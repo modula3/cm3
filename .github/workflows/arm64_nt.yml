@@ -1,0 +1,188 @@
+---
+name: ARM64_NT
+
+# This is temporary workflow until ARM64_NT catches up to the rest, workflow/distribution-wise.
+# It bootstraps ARM64_NT from a slightly old AMD64 release.
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        default: windows-11-arm
+        type: string
+      msvcver:
+        default: 14.52.37025
+# Options include:
+# 14.29.30133
+# 14.44.35207
+# 14.52.37025
+# Discover these by running dir /s/b in workflow, i.e. of ProgramFiles and ProgramFilesX86.
+# ARM64 host not in 14.29
+        type: string
+      winsdkver:
+        default: 10.0.26100.0
+# Options include:
+# 10.0.22621.0
+# 10.0.26100.0
+# Discover these by running dir /s/b in workflow, i.e. of ProgramFiles and ProgramFilesX86.
+        type: string
+      bootstrap_compiler_url_base:
+        default: https://github.com/modula3/cm3/releases/download/20210312
+        type: string
+      # Inputs cannot reference inputs?
+      bootstrap_version:
+        default: d5.11.0-20210312
+        type: string
+      bootstrap_compiler_archive:
+        default: cm3-boot-win64-d5.11.0-20210312.zip
+        type: string
+      bootstrap_compiler_dir:
+        default: cm3-boot-AMD64_NT-d5.11.0-20210312
+        type: string
+      bootstrap_library_url:
+        default: https://github.com/modula3/cm3/archive/refs/tags/20210312.tar.gz
+        type: string
+      bootstrap_library_archive:
+        default: 20210312.tar.gz
+        type: string
+      bootstrap_library_dir:
+        default: cm3-20210312
+        type: string
+
+jobs:
+  build-and-test:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    env:
+      CM3_TARGET: ARM64_NT
+    steps:
+    - name: Environment
+      shell: pwsh
+      run: |
+        Set-PSDebug -Trace 1
+        $ErrorActionPreference = "Stop"
+        $PSNativeCommandUseErrorActionPreference = $true
+
+        $CM3_INSTALL = "$PWD/../install/cm3"
+        "CM3_INSTALL=$CM3_INSTALL" >> $env:GITHUB_ENV
+        mkdir -force ../install/cm3/bin/config
+        "GIT_REVISION=$($env:GITHUB_SHA.Substring(0, 7))" >> $env:GITHUB_ENV
+        "BUILD_DATETIME=$((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd'))" >> $env:GITHUB_ENV
+        # Alternatively run vcvars from cmd to get LIB, INCLUDE, PATH.
+        "INCLUDE=${env:ProgramFiles}/Microsoft Visual Studio/18/Enterprise/VC/Tools/MSVC/${{inputs.msvcver}}/include;${env:ProgramFiles(x86)}/Windows Kits/10/Include/${{inputs.winsdkver}}/ucrt;${env:ProgramFiles(x86)}/Windows Kits/10/Include/${{inputs.winsdkver}}/um;${env:ProgramFiles(x86)}/Windows Kits/10/Include/${{inputs.winsdkver}}/shared" >> $env:GITHUB_ENV
+        "LIB=${env:ProgramFiles(x86)}/Windows Kits/10/Lib/${{inputs.winsdkver}}/um/arm64;${env:ProgramFiles(x86)}/Windows Kits/10/Lib/${{inputs.winsdkver}}/ucrt/arm64;${env:ProgramFiles}/Microsoft Visual Studio/18/Enterprise/VC/Tools/MSVC/${{inputs.msvcver}}/lib/arm64" >> $env:GITHUB_ENV
+        # Host can also be x86 or x64 and emulated.
+        "${env:ProgramFiles}/Microsoft Visual Studio/18/Enterprise/VC/Tools/MSVC/${{inputs.msvcver}}/bin/Hostarm64/arm64" >> $env:GITHUB_PATH
+        # rc.exe; host can also be x86 or x64 and emulated.
+        "${env:ProgramFiles(x86)}/Windows Kits/10/bin/${{inputs.winsdkver}}/arm64" >> $env:GITHUB_PATH
+        "${CM3_INSTALL}/bin" >> $env:GITHUB_PATH
+
+    - name: get source
+      uses: actions/checkout@v7
+
+# Some steps run in ".." in order to not conflict with get_source.
+
+    - parallel:
+      - name: bootstrap compiler
+        shell: pwsh
+        working-directory: ..
+        run: |
+          Set-PSDebug -Trace 1
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+
+          # Piping curl to tar reliably partially fails, misses some files.
+          curl -fLO ${{inputs.bootstrap_compiler_url_base}}/${{inputs.bootstrap_compiler_archive}}
+          tar xf ${{inputs.bootstrap_compiler_archive}}
+          rm ${{inputs.bootstrap_compiler_archive}}
+          cd ${{inputs.bootstrap_compiler_dir}}
+          copy ../cm3/m3-libs/m3core/src/thread/WIN32/ThreadWin32C.c .
+          copy ../cm3/m3-libs/m3core/src/thread/Common/ThreadDebug.c .
+          # TODO: parallel
+          cl -c -Zi A*.c B*.c C*.c D*.c E*.c
+          cl -c -Zi F*.c G*.c H*.c I*.c J*.c
+          cl -c -Zi K*.c L*.c M*.c N*.c O*.c
+          cl -c -Zi P*.c Q*.c R*.c S*.c T*.c
+          cl -c -Zi U*.c V*.c W*.c
+          nmake
+          copy cm3*   "${env:CM3_INSTALL}/bin"
+          copy mklib* "${env:CM3_INSTALL}/bin"
+          & "${env:CM3_INSTALL}/bin/cm3" -version
+          & cm3 -version
+
+      # The bootstrap archive is only the compiler.
+      # While m3core/libm3 have proven very compatible through time,
+      # depending on this is not great. Future bootstraps
+      # will maybe include m3core, libm3, and config.
+      - name: bootstrap library download
+        shell: pwsh
+        working-directory: ..
+        run: |
+          Set-PSDebug -Trace 1
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+
+          # Piping curl to tar reliably partially fails, misses some files.
+          curl -fLO ${{inputs.bootstrap_library_url}}
+          tar xf ${{inputs.bootstrap_library_archive}}
+          rm ${{inputs.bootstrap_library_archive}}
+          cd ${{inputs.bootstrap_library_dir}}
+          copy ../cm3/m3-libs/m3core/src/thread/WIN32/ThreadWin32C.c m3-libs/m3core/src/thread/WIN32
+          copy ../cm3/m3-libs/m3core/src/thread/Common/ThreadDebug.c m3-libs/m3core/src/thread/Common
+          # TARGET/m3makefile is included, and AMD64_NT/m3makefiles just includes ../NT386/m3makefile.
+          # Do same for ARM64_NT for RTMachInfo and RTSignal.
+          mkdir m3-libs/m3core/src/runtime/ARM64_NT
+          copy  m3-libs/m3core/src/runtime/AMD64_NT/m3makefile m3-libs/m3core/src/runtime/ARM64_NT
+
+    - name: install current config for old compiler
+      run: python3 scripts/python3/make-dist-cfg.py
+
+    - name: bootstrap library build
+      shell: pwsh
+      working-directory: ..
+      run: |
+        Set-PSDebug -Trace 1
+        $ErrorActionPreference = "Stop"
+        $PSNativeCommandUseErrorActionPreference = $true
+
+        cd ${{inputs.bootstrap_library_dir}}
+        cd m3-libs/m3core
+        cm3 -build -DM3BOOT2 -DTARGET=ARM64_NT -no-m3ship-resolution -group-writable
+        cm3 -ship -DM3BOOT2 -DTARGET=ARM64_NT -no-m3ship-resolution -group-writable
+        cd  ../libm3
+        cm3 -build -DM3BOOT2 -DTARGET=ARM64_NT -no-m3ship-resolution -group-writable
+        cm3 -ship -DM3BOOT2 -DTARGET=ARM64_NT -no-m3ship-resolution -group-writable
+
+    - name: Patch RTIO.PutRef
+      run: python3 scripts/python3/patch_RTIO_PutRef.py m3-sys/m3front
+
+    - name: build new compiler with old (M3BOOT2)
+      run: python3 scripts/python3/upgrade.py skip_runtime pass1
+
+    - name: Unpatch RTIO.PutRef
+      run: git checkout m3-sys/m3front
+
+    - name: build new compiler with itself (twice because old compiler miscompiles EXTENDED).
+      run: python3 scripts/python3/upgrade.py skip_runtime pass2
+
+    - name: Run compiler validation suite
+      id: test
+      background: true
+      continue-on-error: true
+      run: cm3 -DHTML
+      working-directory: m3-sys/m3tests
+
+    - name: build the rest beyond the compiler (in parallel to compiler tests)
+      run: python3 scripts/python3/do-cm3-all.py buildship skipgcc c
+
+    - name: wait-test-then-testreport
+      wait: test
+
+    - name: Generate test report
+      uses: dorny/test-reporter@v3
+      with:
+        name: ${{ format('m3tests ({0})', env.CM3_TARGET) }}
+        fail-on-error: false
+        max-annotations: 49
+        path: m3-sys/m3tests/m3tests-results.xml
+        reporter: java-junit

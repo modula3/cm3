@@ -283,7 +283,7 @@ if not defined("AdjustShared")
 
 proc AdjustShared(shared) is
 
-  return shared
+  return shared and not defined ("M3BOOT2")
 
     % Do not support shared with older compilers.
     % There are, I vaguely recall, problems due to the way

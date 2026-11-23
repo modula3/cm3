@@ -988,6 +988,9 @@ end
 %------------------------------------------------------------------------------
 
 proc make_lib(lib, options, objects, imported_libs, shared) is
+    if defined ("M3BOOT2")
+      shared = FALSE
+    end
     local ret_code = 0
 
     local readonly lib_file = format(FormatLib, lib)
