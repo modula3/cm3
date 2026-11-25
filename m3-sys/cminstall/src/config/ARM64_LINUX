@@ -6,5 +6,10 @@ SYSTEM_CXXC = "g++ -fPIC" % C++ compiler
 
 readonly SYSTEM_ASM = "as" % Assembler
 
+% C++ EH requires linking with g++
+M3_USE_STACK_WALKER = TRUE
+M3_BACKEND_MODE = "C"
+SYSTEM_CXXXC = "g++ -g -fPIC"
+
 include("ARM64.common")
 include("Linux.common")
