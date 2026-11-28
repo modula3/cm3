@@ -100,7 +100,7 @@ EOF
 
 log "Stage 1: C backend"
 # AMD64_LINUX now turns ex_stack on for the C backend itself (#1418), and
-# the d5.12.0 bootstrap already has ex_stack, so one full-upgrade suffices
+# the release bootstrap (d5.12.0 on) already has ex_stack, so one full-upgrade suffices
 # on every target.
 set_cfg "$SRC_CFG" C 1
 scripts/concierge.py full-upgrade --backend c base
