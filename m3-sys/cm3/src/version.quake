@@ -88,7 +88,22 @@ proc version_impl(name) is
             equal (0, try_exec("@git rev-parse --verify HEAD >", nul)) % or git rev-list -n 1 HEAD
           local revision = compress(q_exec_get("git rev-parse --verify HEAD")[1])
           local branch = compress(q_exec_get("git symbolic-ref -q --short HEAD")[1])
-          local remote_name = compress(q_exec_get("git config branch." & branch & ".remote")[1])
+          local remote_name = ""
+          if not equal(branch, "")
+            remote_name = compress(q_exec_get("git config branch." & branch & ".remote")[1])
+          end
+
+          % A release is built from a tag, with HEAD detached: no branch, so
+          % no branch remote.  Fall back to origin, and link the history at
+          % the revision itself.
+
+          if equal(remote_name, "")
+            remote_name = "origin"
+          end
+          local history = branch
+          if equal(history, "")
+            history = revision
+          end
           local remote_url = compress(q_exec_get("git config remote." & remote_name & ".url")[1])
 
           % Replace git@github.com:x.git with https://github.com/x
@@ -105,7 +120,7 @@ proc version_impl(name) is
           write(
           "  GitInfo = \"",
             remote_url, "/", "commit", "/", revision, "\\n",
-            remote_url, "/", "commits", "/", branch, "\\n",
+            remote_url, "/", "commits", "/", history, "\\n",
             "remote: ", remote_url, "\\n",
             "revision: ", revision, "\\n",
             "branch: ", branch, "\\n", "\";", CR)
