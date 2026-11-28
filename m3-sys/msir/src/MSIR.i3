@@ -793,7 +793,15 @@ TYPE Op = {
   AtomicLoad,     (* %v = load atomic T, ptr %p <ordering>, align N; targetType = elem type *)
   AtomicStore,    (* store atomic T %v, ptr %p <ordering>, align N; no result *)
   AtomicRMW,      (* %old = atomicrmw <op> ptr %p, T %v <ordering>; targetType = elem type *)
-  AtomicCmpXchg   (* %ok = cmpxchg expanded (load exp, cmpxchg, store back); result = i1 *)
+  AtomicCmpXchg,  (* %ok = cmpxchg expanded (load exp, cmpxchg, store back); result = i1 *)
+  (* checked integer arithmetic (-OverflowChk): the result, or the fault
+     checkCode (RuntimeError.IntegerOverflow) at srcLine if the signed
+     operation overflows.  Check ops: MSIRRuntime.Expand replaces each with
+     the flag below, a branch to the fault, and the plain operation. *)
+  IAddOvf, ISubOvf, IMulOvf,
+  (* pure, i1: does the signed operation on its two operands overflow?
+     MSIRToLLVM lowers them to llvm.s{add,sub,mul}.with.overflow *)
+  IAddOverflows, ISubOverflows, IMulOverflows
 };
 
 TYPE CmpPred = {
@@ -845,6 +853,15 @@ PROCEDURE BuildISub(b: Block;  name: TEXT;  x, y: Value): Value;
 PROCEDURE BuildIMul(b: Block;  name: TEXT;  x, y: Value): Value;
 PROCEDURE BuildIDiv(b: Block;  name: TEXT;  x, y: Value): Value;
 PROCEDURE BuildIMod(b: Block;  name: TEXT;  x, y: Value): Value;
+
+(* `iadd.ovf x, y` (op IAddOvf, ISubOvf or IMulOvf): x op y, faulting with
+   code at line if the signed operation overflows (-OverflowChk). *)
+PROCEDURE BuildCheckedArith(b: Block;  name: TEXT;  op: Op;  x, y: Value;
+                            code, line: INTEGER): Value;
+
+(* `iadd.overflows x, y` (op IAddOverflows, ISubOverflows or
+   IMulOverflows): i1, whether the signed operation overflows. *)
+PROCEDURE BuildOverflows(b: Block;  name: TEXT;  op: Op;  x, y: Value): Value;
 PROCEDURE BuildIAnd(b: Block;  name: TEXT;  x, y: Value): Value;
 PROCEDURE BuildIOr (b: Block;  name: TEXT;  x, y: Value): Value;
 PROCEDURE BuildIXor(b: Block;  name: TEXT;  x, y: Value): Value;

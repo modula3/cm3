@@ -227,6 +227,10 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     blk := MSIRBuilder.CurrentBlock ();
     (* Operands are ZType/float (uniform width); no width reconciliation needed. *)
     IF (p.class = Class.cINT) OR (p.class = Class.cLINT) THEN
+      IF DivExpr.MayOverflow (p.a, p.b, Type.CGType (p.type)) THEN
+        (* FIRST MOD -1 is 0, as Compile *)
+        RETURN DivExpr.CompileWrappedMSIR (a, b, div := FALSE);
+      END;
       RETURN MSIR.BuildIMod (blk, "", a, b);
     ELSE
       (* Floating point: x MOD y == x - y * FLOOR (x / y)  — matches the CG

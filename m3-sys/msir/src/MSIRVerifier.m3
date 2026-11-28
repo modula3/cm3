@@ -347,6 +347,16 @@ PROCEDURE CheckInsn(c: Ctx;  i: MSIR.Insn;  resultT: MSIR.T) =
       MSIR.Op.IAnd, MSIR.Op.IOr,  MSIR.Op.IXor,
       MSIR.Op.IShl, MSIR.Op.ILShr, MSIR.Op.IAShr =>
         CheckBinaryArith(c, i);
+    | MSIR.Op.IAddOvf, MSIR.Op.ISubOvf, MSIR.Op.IMulOvf,
+      MSIR.Op.IAddOverflows, MSIR.Op.ISubOverflows, MSIR.Op.IMulOverflows =>
+        (* -OverflowChk: two signed integers of one type *)
+        CheckBinaryArith(c, i);
+        IF MSIR.InsnOperandCount(i) = 2
+          AND NOT MSIR.Kind(MSIR.ValueType(MSIR.InsnOperand(i, 0)))
+                    IN SET OF MSIR.TypeKind {MSIR.TypeKind.I8 ..
+                                             MSIR.TypeKind.I64} THEN
+          Err(c, "checked arithmetic: operands must be signed integers");
+        END;
     | MSIR.Op.FAdd, MSIR.Op.FSub, MSIR.Op.FMul, MSIR.Op.FDiv =>
         CheckBinaryArith(c, i);
     | MSIR.Op.SetUnion, MSIR.Op.SetIntersect, MSIR.Op.SetDifference,

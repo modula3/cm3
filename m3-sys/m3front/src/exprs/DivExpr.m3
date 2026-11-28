@@ -218,9 +218,34 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     a := Expr.CompileMSIR (p.a);  IF a = NIL THEN RETURN NIL END;
     b := Expr.CompileMSIR (p.b);  IF b = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
-    (* Operands are ZType (machine width); no width reconciliation needed. *)
+    (* Operands are ZType (machine width); no width reconciliation needed.
+       As Compile: FIRST DIV -1 aborts with -OverflowChk, and otherwise
+       wraps around where the bounds allow it. *)
+    IF Host.doOverflowChk THEN
+      OverflowChk.CheckDivMSIR (a, b);
+      blk := MSIRBuilder.CurrentBlock ();
+    ELSIF MayOverflow (p.a, p.b, Type.CGType (p.type)) THEN
+      RETURN CompileWrappedMSIR (a, b, div := TRUE);
+    END;
     RETURN MSIR.BuildIDiv (blk, "", a, b);
   END CompileMSIR;
+
+PROCEDURE CompileWrappedMSIR (a, b: MSIR.Value;  div: BOOLEAN): MSIR.Value =
+  (* CompileWrapped's transformation, in MSIR: divide by b + 2*m, m =
+     ORD (b = -1), then negate the quotient (wrapping around) where m = 1. *)
+  VAR
+    t   := MSIR.ValueType (a);
+    blk := MSIRBuilder.CurrentBlock ();
+    m   := MSIR.BuildZExt (blk, "", MSIR.BuildICmp (blk, "", MSIR.CmpPred.Eq,
+                                                    b, MSIR.ConstInt (t, -1)), t);
+    d   := MSIR.BuildIAdd (blk, "", MSIR.BuildIAdd (blk, "", b, m), m);
+  BEGIN
+    IF NOT div THEN RETURN MSIR.BuildIMod (blk, "", a, d) END;
+    RETURN MSIR.BuildIAdd (blk, "",
+             MSIR.BuildIXor (blk, "", MSIR.BuildIDiv (blk, "", a, d),
+                             MSIR.BuildISub (blk, "", MSIR.ConstInt (t, 0), m)),
+             m);
+  END CompileWrappedMSIR;
 
 BEGIN
 END DivExpr.

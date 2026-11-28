@@ -168,6 +168,9 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     CASE p.class OF
     | cINT, cLINT =>
         (* Operands are ZType (machine width); no width reconciliation needed. *)
+        IF Host.doOverflowChk THEN
+          RETURN OverflowChk.ArithMSIR (MSIR.Op.IMulOvf, a, b);
+        END;
         RETURN MSIR.BuildIMul (blk, "", a, b);
     | cREAL, cLONG, cEXTND =>
         RETURN MSIR.BuildFMul (blk, "", a, b);

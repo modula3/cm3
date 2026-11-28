@@ -483,6 +483,8 @@ CONST
     Op.Alloca, Op.Load, Op.Store, Op.GcLoad, Op.GcStore, Op.GcDirty,
     Op.GcLoadBlock,
     Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IURem,
+    Op.IAddOvf, Op.ISubOvf, Op.IMulOvf,
+    Op.IAddOverflows, Op.ISubOverflows, Op.IMulOverflows,
     Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr, Op.IAShr, Op.IRotL, Op.IRotR,
     Op.Select,
     Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.FNeg, Op.FPAbs,
@@ -3045,6 +3047,79 @@ PROCEDURE PassArgs (i: MSIR.Insn;  k: INTEGER;  target: MSIR.Block) =
     FOR j := n - 1 TO 0 BY -1 DO Def (MSIR.BlockParamValue (target, j)) END;
   END PassArgs;
 
+(* -OverflowChk: push, at Int, 1 if the signed operation of i (IAddOverflows,
+   ISubOverflows or IMulOverflows) on its operands overflows, else 0.  As
+   the front end's OverflowChk does, with no jumps: the operations wrap
+   around in every backend, so the result is computed and tested.  Operands
+   are pushed again where needed, as everywhere here. *)
+PROCEDURE OverflowFlag (i: MSIR.Insn) =
+  VAR
+    a := MSIR.InsnOperand (i, 0);
+    b := MSIR.InsnOperand (i, 1);
+    t := MSIR.ValueType (a);
+    z := StackZ (t);
+    first: Target.Int;
+
+  PROCEDURE PushEq (v: MSIR.Value;  READONLY c: Target.Int) =
+    (* (v = c), at Int *)
+    BEGIN
+      Push (v);  PushIntT (c, z);  cg.compare (z, Int, M3CG.CompareOp.EQ);
+    END PushEq;
+
+  PROCEDURE PushProduct () =
+    BEGIN
+      Push (a);  Push (b);  cg.multiply (z);
+    END PushProduct;
+
+  PROCEDURE PushTrivial () =
+    (* (a = 0) OR (a = -1), at Int: the multiplier whose test is skipped *)
+    BEGIN
+      PushEq (a, TInt.Zero);  PushEq (a, TInt.MOne);  cg.or (Int);
+    END PushTrivial;
+
+  PROCEDURE Widen () =
+    (* the Int flag on the stack, at z *)
+    BEGIN
+      IF z # Int THEN cg.loophole (Int, z) END;
+    END Widen;
+
+  BEGIN
+    <* ASSERT IntBits (t) = StackBits (t) *>
+    IF z = Target.Integer.cg_type
+      THEN first := Target.Integer.min;
+      ELSE first := Target.Longint.min;
+    END;
+    CASE MSIR.InsnOp (i) OF
+    | Op.IAddOverflows =>
+        (* ((a XOR r) AND (b XOR r)) < 0, r = a + b *)
+        Push (a);  Push (a);  Push (b);  cg.add (z);  cg.xor (z);
+        Push (b);  Push (a);  Push (b);  cg.add (z);  cg.xor (z);
+        cg.and (z);
+        PushIntT (TInt.Zero, z);  cg.compare (z, Int, M3CG.CompareOp.LT);
+    | Op.ISubOverflows =>
+        (* ((a XOR b) AND (a XOR r)) < 0, r = a - b *)
+        Push (a);  Push (b);  cg.xor (z);
+        Push (a);  Push (a);  Push (b);  cg.subtract (z);  cg.xor (z);
+        cg.and (z);
+        PushIntT (TInt.Zero, z);  cg.compare (z, Int, M3CG.CompareOp.LT);
+    | Op.IMulOverflows =>
+        (* (a = -1 AND b = FIRST)  OR  (a NOT IN {0, -1} AND r DIV d # b),
+           r = a * b, dividing by d = 1 when a IN {0, -1} so that the test
+           cannot trap: d = (a AND (t - 1)) OR t, t = ORD (a IN {0, -1}) *)
+        PushProduct ();
+        Push (a);  PushTrivial ();  Widen ();  PushIntT (TInt.One, z);
+        cg.subtract (z);  cg.and (z);
+        PushTrivial ();  Widen ();  cg.or (z);
+        cg.div (z, M3CG.Sign.Unknown, M3CG.Sign.Unknown);
+        Push (b);  cg.compare (z, Int, M3CG.CompareOp.NE);
+        PushTrivial ();  PushIntT (TInt.One, Int);  cg.xor (Int);
+        cg.and (Int);
+        PushEq (a, TInt.MOne);  PushEq (b, first);  cg.and (Int);
+        cg.or (Int);
+    ELSE <* ASSERT FALSE *>
+    END;
+  END OverflowFlag;
+
 PROCEDURE Binop (i: MSIR.Insn) =
   BEGIN
     Push (MSIR.InsnOperand (i, 0));
@@ -3323,6 +3398,8 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
         Def (res);
 
     | Op.IAdd => Binop (i);  cg.add (StackZ (rt));  Canon (rt);  Def (res);
+    | Op.IAddOverflows, Op.ISubOverflows, Op.IMulOverflows =>
+        OverflowFlag (i);  Def (res);
     | Op.ISub => Binop (i);  cg.subtract (StackZ (rt));  Canon (rt);  Def (res);
     | Op.IMul => Binop (i);  cg.multiply (StackZ (rt));  Canon (rt);  Def (res);
     | Op.IDiv =>

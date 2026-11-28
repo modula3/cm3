@@ -244,7 +244,15 @@ PROCEDURE Arith (ce: CallExpr.T;  old: MSIR.Value;  dec: BOOLEAN): MSIR.Value =
     ELSE
       delta := MSIR.ConstInt (wt, 1);
     END;
-    IF dec
+    IF Host.doOverflowChk
+      AND MSIR.Kind (wt) IN SET OF MSIR.TypeKind {MSIR.TypeKind.I32,
+                                                  MSIR.TypeKind.I64} THEN
+      IF dec
+        THEN r := OverflowChk.ArithMSIR (MSIR.Op.ISubOvf, old, delta);
+        ELSE r := OverflowChk.ArithMSIR (MSIR.Op.IAddOvf, old, delta);
+      END;
+      blk := MSIRBuilder.CurrentBlock ();
+    ELSIF dec
       THEN r := MSIR.BuildISub (blk, "", old, delta);
       ELSE r := MSIR.BuildIAdd (blk, "", old, delta);
     END;

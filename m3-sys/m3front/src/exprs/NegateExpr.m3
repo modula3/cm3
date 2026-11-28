@@ -126,6 +126,10 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     IF MSIR.IsFloat (k) THEN
       RETURN MSIR.BuildFNeg (blk, "", v);
     ELSE
+      IF Host.doOverflowChk AND OverflowChk.Signed (Type.CGType (p.type)) THEN
+        OverflowChk.CheckNotFirstMSIR (v);
+        blk := MSIRBuilder.CurrentBlock ();
+      END;
       RETURN MSIR.BuildISub (blk, "", MSIR.ConstInt (t, 0), v);
     END;
   END CompileMSIR;

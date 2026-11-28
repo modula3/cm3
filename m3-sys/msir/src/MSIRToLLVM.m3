@@ -1182,6 +1182,33 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
     | MSIR.Op.IUDiv => EmitBinop(wr, "udiv", res, MSIR.InsnOperand(i,0), MSIR.InsnOperand(i,1));
     | MSIR.Op.IURem => EmitBinop(wr, "urem", res, MSIR.InsnOperand(i,0), MSIR.InsnOperand(i,1));
 
+    | MSIR.Op.IAddOverflows, MSIR.Op.ISubOverflows, MSIR.Op.IMulOverflows =>
+        (* -OverflowChk's flag: the second field of
+           llvm.s{add,sub,mul}.with.overflow *)
+        VAR
+          x    := MSIR.InsnOperand(i, 0);
+          xt   := MSIR.ValueType(x);
+          pair := MSIR.ValueName(res) & ".ovf";
+          kind : TEXT;
+        BEGIN
+          CASE MSIR.InsnOp(i) OF
+          | MSIR.Op.IAddOverflows => kind := "sadd";
+          | MSIR.Op.ISubOverflows => kind := "ssub";
+          ELSE                       kind := "smul";
+          END;
+          Wr.PutText(wr, "  " & pair & " = call {");
+          LLType(wr, xt);
+          Wr.PutText(wr, ", i1} @llvm." & kind & ".with.overflow.i"
+                         & Fmt.Int(MSIR.BitWidth(xt)) & "(");
+          LLTypedVal(wr, x);
+          Wr.PutText(wr, ", ");
+          LLTypedVal(wr, MSIR.InsnOperand(i, 1));
+          Wr.PutText(wr, ")\n");
+          Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = extractvalue {");
+          LLType(wr, xt);
+          Wr.PutText(wr, ", i1} " & pair & ", 1\n");
+        END;
+
     | MSIR.Op.IRotL, MSIR.Op.IRotR =>
         VAR
           x      := MSIR.InsnOperand(i, 0);

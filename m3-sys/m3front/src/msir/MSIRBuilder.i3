@@ -369,6 +369,12 @@ PROCEDURE EmitFault(errCode: INTEGER);
    idx < bound, unsigned, at the current line. *)
 PROCEDURE EmitSubscriptCheck(idx, bound: MSIR.Value;  errCode: INTEGER);
 
+(* checked arithmetic (-OverflowChk): op (IAddOvf, ISubOvf or IMulOvf) on a
+   and b, faulting with errCode at the current line on signed overflow.
+   Outside a procedure, the plain operation. *)
+PROCEDURE EmitCheckedArith(op: MSIR.Op;  a, b: MSIR.Value;
+                           errCode: INTEGER): MSIR.Value;
+
 (* range_check v, lo, hi (D32), at the current line. *)
 PROCEDURE EmitRangeCheck(v, lo, hi: MSIR.Value;  unsigned: BOOLEAN;
                          errCode: INTEGER);

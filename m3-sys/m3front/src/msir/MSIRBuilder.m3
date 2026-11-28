@@ -1540,6 +1540,21 @@ PROCEDURE EmitSubscriptCheck(idx, bound: MSIR.Value;  errCode: INTEGER) =
     MSIR.BuildSubscriptCheck(CurrentBlock(), idx, bound, errCode, line);
   END EmitSubscriptCheck;
 
+PROCEDURE EmitCheckedArith(op: MSIR.Op;  a, b: MSIR.Value;
+                           errCode: INTEGER): MSIR.Value =
+  VAR f: TEXT;  line: INTEGER;  blk := CurrentBlock();
+  BEGIN
+    IF NOT InProc() THEN
+      CASE op OF
+      | MSIR.Op.IAddOvf => RETURN MSIR.BuildIAdd(blk, "", a, b);
+      | MSIR.Op.ISubOvf => RETURN MSIR.BuildISub(blk, "", a, b);
+      ELSE                 RETURN MSIR.BuildIMul(blk, "", a, b);
+      END;
+    END;
+    Scanner.Here(f, line);
+    RETURN MSIR.BuildCheckedArith(blk, "", op, a, b, errCode, line);
+  END EmitCheckedArith;
+
 PROCEDURE EmitRangeCheck(v, lo, hi: MSIR.Value;  unsigned: BOOLEAN;
                          errCode: INTEGER) =
   VAR f: TEXT;  line: INTEGER;

@@ -16,7 +16,8 @@ CONST NoArgs = ARRAY OF MSIR.Value {};
 PROCEDURE IsCheck (op: Op): BOOLEAN =
   BEGIN
     RETURN op IN SET OF Op {Op.NilCheck, Op.RangeCheck, Op.SubscriptCheck,
-                            Op.Fault, Op.ShapeCheck, Op.Narrow};
+                            Op.Fault, Op.ShapeCheck, Op.Narrow,
+                            Op.IAddOvf, Op.ISubOvf, Op.IMulOvf};
   END IsCheck;
 
 (* Does Expand replace op? *)
@@ -378,6 +379,9 @@ PROCEDURE FailCond (m: MSIR.Module;  p: MSIR.Proc;  like: MSIR.Block;
     | Op.SubscriptCheck =>
         RETURN MSIR.BuildICmp (b, "", MSIR.CmpPred.Uge, v,
                                MSIR.InsnOperand (i, 1));
+    | Op.IAddOvf, Op.ISubOvf, Op.IMulOvf =>
+        RETURN MSIR.BuildOverflows (b, "", OvfFlagOp (MSIR.InsnOp (i)), v,
+                                    MSIR.InsnOperand (i, 1));
     | Op.RangeCheck =>
         VAR
           lo := MSIR.InsnOperand (i, 1);
@@ -402,6 +406,28 @@ PROCEDURE FailCond (m: MSIR.Module;  p: MSIR.Proc;  like: MSIR.Block;
     ELSE <* ASSERT FALSE *>
     END;
   END FailCond;
+
+(* A checked arithmetic op's overflow flag, and its plain operation. *)
+PROCEDURE OvfFlagOp (op: Op): Op =
+  BEGIN
+    CASE op OF
+    | Op.IAddOvf => RETURN Op.IAddOverflows;
+    | Op.ISubOvf => RETURN Op.ISubOverflows;
+    | Op.IMulOvf => RETURN Op.IMulOverflows;
+    ELSE <* ASSERT FALSE *>
+    END;
+  END OvfFlagOp;
+
+PROCEDURE Plain (b: MSIR.Block;  i: MSIR.Insn): MSIR.Value =
+  VAR x := MSIR.InsnOperand (i, 0);  y := MSIR.InsnOperand (i, 1);
+  BEGIN
+    CASE MSIR.InsnOp (i) OF
+    | Op.IAddOvf => RETURN MSIR.BuildIAdd (b, "", x, y);
+    | Op.ISubOvf => RETURN MSIR.BuildISub (b, "", x, y);
+    | Op.IMulOvf => RETURN MSIR.BuildIMul (b, "", x, y);
+    ELSE <* ASSERT FALSE *>
+    END;
+  END Plain;
 
 (* In b, report check i's failure: RTHooks.ReportFault (module,
    line * 32 + code), which does not return. *)
@@ -478,7 +504,12 @@ PROCEDURE ExpandProc (m: MSIR.Module;  p: MSIR.Proc) =
                                       cont,  ARRAY OF MSIR.Value {});
                     CallHook (m, fault, i);
                     cur := cont;
-                    IF MSIR.InsnOp (i) = Op.Narrow THEN
+                    IF MSIR.InsnOp (i) IN SET OF Op {Op.IAddOvf, Op.ISubOvf,
+                                                     Op.IMulOvf} THEN
+                      (* past the check: the plain operation's result *)
+                      MSIR.InsnMakeCopy (i, Plain (cur, i));
+                      MSIR.BlockAppendInsn (cur, i);
+                    ELSIF MSIR.InsnOp (i) = Op.Narrow THEN
                       (* the narrowed value: v, at the result's type *)
                       MSIR.InsnMakeCopy (i,
                         MSIR.BuildConvert (cur, "", MSIR.InsnOperand (i, 0),

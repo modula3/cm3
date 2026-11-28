@@ -89,6 +89,7 @@ PROCEDURE AbsMSIR (ce: CallExpr.T): MSIR.Value =
     END;
     arg := Expr.CompileMSIR (ce.args[0]);
     IF arg = NIL THEN RETURN NIL END;
+    IF Host.doOverflowChk THEN OverflowChk.CheckNotFirstMSIR (arg) END;
     mt := MSIR.ValueType (arg);
     slot     := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", mt);
     zero     := MSIR.ConstInt (mt, 0);

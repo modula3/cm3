@@ -212,6 +212,9 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     CASE p.class OF
     | Class.cINT, Class.cLINT, Class.cENUM =>
         (* Operands are ZType (machine width); no width reconciliation needed. *)
+        IF Host.doOverflowChk AND p.class # Class.cENUM THEN
+          RETURN OverflowChk.ArithMSIR (MSIR.Op.ISubOvf, a, b);
+        END;
         RETURN MSIR.BuildISub (blk, "", a, b);
     | Class.cREAL, Class.cLONG, Class.cEXTND =>
         RETURN MSIR.BuildFSub (blk, "", a, b);

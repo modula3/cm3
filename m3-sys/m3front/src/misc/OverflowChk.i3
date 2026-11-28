@@ -24,7 +24,7 @@
 
 INTERFACE OverflowChk;
 
-IMPORT CG;
+IMPORT CG, MSIR;
 
 PROCEDURE Signed (t: CG.Type): BOOLEAN;
 (* TRUE if t is the stack type of INTEGER or LONGINT, i.e. arithmetic on
@@ -40,5 +40,18 @@ PROCEDURE Div      (t: CG.IType;  a, b: CG.Sign);
 (* Each aborts with RuntimeError.IntegerOverflow if the exact result is
    outside t's range.  (MOD needs no check: x MOD y is always between 0
    and y.) *)
+
+(* The MSIR front end's counterparts (D25): the same checks, as MSIR's
+   checked-arithmetic ops (IAddOvf, ISubOvf, IMulOvf) and range checks,
+   faulting with RuntimeError.IntegerOverflow at the current line. *)
+
+PROCEDURE ArithMSIR (op: MSIR.Op;  a, b: MSIR.Value): MSIR.Value;
+(* a op b, op IAddOvf, ISubOvf or IMulOvf *)
+
+PROCEDURE CheckNotFirstMSIR (v: MSIR.Value);
+(* before -v or ABS (v): v # FIRST of its type *)
+
+PROCEDURE CheckDivMSIR (a, b: MSIR.Value);
+(* before a DIV b: NOT (a = FIRST AND b = -1) *)
 
 END OverflowChk.

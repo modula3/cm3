@@ -1737,6 +1737,37 @@ PROCEDURE buildBin(b: Block;  op: Op;  name: TEXT;  x, y: Value): Value =
     RETURN i.result;
   END buildBin;
 
+PROCEDURE BuildCheckedArith(b: Block;  name: TEXT;  op: Op;  x, y: Value;
+                            code, line: INTEGER): Value =
+  VAR
+    i := NEW(Insn);
+    ops := NEW(REF ARRAY OF Value, 2);
+  BEGIN
+    <* ASSERT op IN SET OF Op {Op.IAddOvf, Op.ISubOvf, Op.IMulOvf} *>
+    i.op := op;
+    i.checkCode := code;  i.srcLine := line;
+    ops[0] := x; ops[1] := y;
+    i.operands := ops;
+    i.result := makeResult(b, binOpType(x, y), name, i);
+    addInsn(b, i);
+    RETURN i.result;
+  END BuildCheckedArith;
+
+PROCEDURE BuildOverflows(b: Block;  name: TEXT;  op: Op;  x, y: Value): Value =
+  VAR
+    i := NEW(Insn);
+    ops := NEW(REF ARRAY OF Value, 2);
+  BEGIN
+    <* ASSERT op IN SET OF Op {Op.IAddOverflows, Op.ISubOverflows,
+                               Op.IMulOverflows} *>
+    i.op := op;
+    ops[0] := x; ops[1] := y;
+    i.operands := ops;
+    i.result := makeResult(b, TI1(), name, i);
+    addInsn(b, i);
+    RETURN i.result;
+  END BuildOverflows;
+
 PROCEDURE BuildIAdd(b: Block; name: TEXT; x, y: Value): Value =
   BEGIN RETURN buildBin(b, Op.IAdd, name, x, y) END BuildIAdd;
 PROCEDURE BuildISub(b: Block; name: TEXT; x, y: Value): Value =

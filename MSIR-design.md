@@ -2504,6 +2504,34 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
 - Next: the same `.m3x`/`.msir` parity check over the std packages; the
   MSIR -> M3CG ladder on an `ex_frame` target; then D25 step 6.
 
+**Progress (2026-11-29): `-OverflowChk` and the DIV wraparound in MSIR.**
+
+Master gained an opt-in checked mode for integer overflow (#1438) and
+wraparound for FIRST DIV -1 (#1439); the MSIR front end now matches both
+(Tony, 2026-11-28: checked arithmetic is an MSIR op, not checks expanded in
+the builder).
+
+- New check ops `IAddOvf`, `ISubOvf`, `IMulOvf`: the result, or the fault
+  `RuntimeError.IntegerOverflow` at the op's line on signed overflow.  Like
+  the other checks (D32) they are visible to the verifier and replaced by
+  `MSIRRuntime.Expand` with a flag, a branch to the fault block and the
+  plain operation.
+- New pure ops `IAddOverflows`, `ISubOverflows`, `IMulOverflows` (i1),
+  which Expand emits: MSIRToLLVM lowers them to
+  `llvm.s{add,sub,mul}.with.overflow`; MSIRToM3CG computes the flag
+  branch-free, as the front end's `OverflowChk` does.
+- Unary minus and ABS check with a `range_check` on `[FIRST+1, LAST]`, and
+  DIV with one on the flag `a = FIRST AND b = -1`, as on master.
+- Unchecked DIV and MOD use master's transformation (`DivExpr.
+  CompileWrappedMSIR`, beside `CompileWrapped`) where the bounds allow
+  FIRST and -1, so FIRST DIV -1 wraps and FIRST MOD -1 is 0 with no trap
+  in either lowering (LLVM's `sdiv` would otherwise be undefined there).
+- The MSIR counterparts sit beside the CG ones (`OverflowChk.ArithMSIR`,
+  `CheckNotFirstMSIR`, `CheckDivMSIR`), as D29 asks.
+
+On ARM64_DARWIN p338 and p339 pass through the C backend, MSIRToM3CG and
+MSIRObj; the LLVM IR uses the intrinsics.
+
 **Progress (2026-11-28): 32-bit targets through MSIRToM3CG.**
 
 The 32-bit review's audit found 72 places assuming 64 bits, 49 of them in

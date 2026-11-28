@@ -263,6 +263,12 @@ PROCEDURE OpText(op: MSIR.Op): TEXT =
     | MSIR.Op.AtomicStore        => RETURN "atomic.store";
     | MSIR.Op.AtomicRMW          => RETURN "atomic.rmw";
     | MSIR.Op.AtomicCmpXchg      => RETURN "atomic.cmpxchg";
+    | MSIR.Op.IAddOvf            => RETURN "iadd.ovf";
+    | MSIR.Op.ISubOvf            => RETURN "isub.ovf";
+    | MSIR.Op.IMulOvf            => RETURN "imul.ovf";
+    | MSIR.Op.IAddOverflows      => RETURN "iadd.overflows";
+    | MSIR.Op.ISubOverflows      => RETURN "isub.overflows";
+    | MSIR.Op.IMulOverflows      => RETURN "imul.overflows";
     END;
   END OpText;
 
@@ -307,6 +313,8 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
     | MSIR.Op.IAdd, MSIR.Op.ISub, MSIR.Op.IMul,
       MSIR.Op.IDiv, MSIR.Op.IMod,
       MSIR.Op.IUDiv, MSIR.Op.IURem,
+      MSIR.Op.IAddOvf, MSIR.Op.ISubOvf, MSIR.Op.IMulOvf,
+      MSIR.Op.IAddOverflows, MSIR.Op.ISubOverflows, MSIR.Op.IMulOverflows,
       MSIR.Op.IAnd, MSIR.Op.IOr, MSIR.Op.IXor,
       MSIR.Op.IShl, MSIR.Op.ILShr, MSIR.Op.IAShr,
       MSIR.Op.IRotL, MSIR.Op.IRotR =>
