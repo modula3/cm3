@@ -15,6 +15,13 @@ end
 import("libm3")
 if SYSTEM_LIBS contains "X11"
   import_sys_lib ("X11")
+else
+  if equal (TARGET_OS, "DARWIN")
+    % Darwin.common configures X11 only if XQuartz is installed.  Say so,
+    % rather than let the GUI programs fail to link.
+    error ("X11 not found: the GUI packages need XQuartz (/opt/X11)."
+           & " Install it (brew install --cask xquartz), or build headless." & CR)
+  end
 end
 
 if equal(TARGET, "ALPHA_OSF")
