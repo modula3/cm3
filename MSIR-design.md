@@ -1811,9 +1811,11 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        a backend-neutral pass (B), skip the discarded CG work (C).
        Checked against both MSIR backends.
     5a. *Fix the reference* (Tony, 2026-11-29).  Just before step 6, merge
-       master into msir and record that merge's master parent: master never
-       gets MSIR, so it stays the CG front end other maintainers know, and
-       that commit is the reference for step 8.  Also list msir's own
+       master into msir and tag that merge's master parent `pre-msir`:
+       until step 9 master has no MSIR, so it is the CG front end other
+       maintainers know, and the tag keeps that commit nameable after msir
+       merges.  It is the reference for step 8 and for the CG → MSIR guide.
+       Also list msir's own
        changes to shared front-end code that are not part of the CG → MSIR
        translation (for example `Variable.cgInitDone` and
        `DoneAtDeclaration`, which msir added to the CG walk), so step 8
@@ -1837,7 +1839,7 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     8. *Post-excise alignment review* (Tony, 2026-11-29).  The point is to
        minimize the shock to maintainers who know the front end through
        `Compile`, `Prep` and CG: the move should read as a translation, not
-       a rewrite.  After step 7, against step 5a's master commit:
+       a rewrite.  After step 7, against `pre-msir` (step 5a):
        - *Inventory.*  For each AST node and statement, its CG path on
          master (`Prep`, `Compile`, `CompileLV`, `CompileBR`, and the CG
          operations it emits) against its MSIR path (the emitting method and
@@ -1870,6 +1872,23 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        The review is done by at least one maintainer other than the
        author, ideally Rodney Bates, who knows the CG layer best
        (CONTRIBUTING item 7), before MSIR is proposed for master.
+    9. *Merge msir into master* (Tony, 2026-11-29).
+       - *Before:* steps 1–8 done, including the review by someone other
+         than the author.  Every master CI target passes through MSIR:
+         the `ex_stack` targets through MSIRToLLVM and MSIRToM3CG, and the
+         32-bit and Windows targets through MSIRToM3CG, including AMD64_NT
+         and AMD64_MINGW (not yet run) and the gated Windows known-failures
+         lists.
+       - *The merge:* a merge commit, not a squash.  This document cites
+         msir commits by hash (the review bug batch `4a1fc240e0`, the D31
+         deletions `aa912bbb1c`, the progress entries), and a squash would
+         leave those pointing at commits that are not on master; it would
+         also collapse msir's reviewable history into one commit.
+         `pre-msir` is tagged before the merge (step 5a).
+       - *After:* new bootstraps and a release, since the bootstrap's
+         pre-translated C then comes from the MSIR path, so that CI and
+         users start from an MSIR-built compiler; and an announcement
+         (m3devel and a Discussion) pointing to the CG → MSIR guide.
 - Clutter (session transcripts, a test binary, editor backups) removed in
   `77a724b298`.
 
