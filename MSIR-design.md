@@ -1810,6 +1810,16 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     5. Decouple (O17): an MSIR-only driver walk (A), link information in
        a backend-neutral pass (B), skip the discarded CG work (C).
        Checked against both MSIR backends.
+    5a. *Alignment inventory* (Tony, 2026-11-29), while both paths still
+       exist and can be read side by side.  For each AST node and statement,
+       record its CG path (`Prep`, `Compile`, `CompileLV`, `CompileBR`, and
+       the CG operations it emits) against its MSIR path (the emitting
+       method and the MSIR ops), and every point where they differ: order
+       of evaluation and side effects, the `Prep`/`Compile` split, where
+       range, NIL and overflow checks are emitted, runtime hooks and
+       `RuntimeError` codes, temporaries.  This extends D29's divergence
+       table from architecture to every node.  The last commit before step
+       6 is tagged as the reference for step 8.
     6. Make MSIR → M3CG the default; delete the per-node CG methods
        (`compile`, `prep*`, `compileLV`, `compileBR`).  With them go the CG-only
        initialization routines (`Variable.LangInit`, `UserInit`,
@@ -1825,6 +1835,31 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        on for every `xxxMSIR`/`xxx_MSIR` name in the front end.  Done
        only after step 6, as one mechanical rename with no behaviour
        change.
+    8. *Post-excise alignment review* (Tony, 2026-11-29).  The point is to
+       minimize the shock to maintainers who know the front end through
+       `Compile`, `Prep` and CG: the move should read as a translation, not
+       a rewrite.  After step 7, review the MSIR passes against step 5a's
+       inventory and the tagged reference, for:
+       - *placement and naming*: each node's lowering in the module that
+         held its `Compile`, as a node method (the MSIR builder stays
+         node-agnostic);
+       - *responsibilities*: the same `Prep`/`Compile` division, order of
+         evaluation, and points where checks are emitted, or a recorded
+         reason for each difference;
+       - *vocabulary*: for each CG concept that disappears (the stack
+         machine, `Force`, temporaries, `Val`/`Var`), what replaces it,
+         stated where a reader of the old code would look;
+       - *runtime contracts*: the same hooks, `RuntimeError` codes and M3RT
+         layouts, so the runtime sees no change.
+
+       Behavioural parity is not re-argued here: it rests on m3tests on
+       every CI target, the bootstrap fixpoint, and the MSIR → M3CG ladder
+       jobs.  Deliverables: fixes for unrecorded divergences, and a "from
+       CG to MSIR" guide for maintainers (each familiar CG idiom, where it
+       lives now and what it looks like), linked from CONTRIBUTING.md.
+       The review is done by at least one maintainer other than the
+       author, ideally Rodney Bates, who knows the CG layer best
+       (CONTRIBUTING item 7), before MSIR is proposed for master.
 - Clutter (session transcripts, a test binary, editor backups) removed in
   `77a724b298`.
 
