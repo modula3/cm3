@@ -187,6 +187,35 @@ proc configure_odbc() is
   end
 end
 
+% X11 and OpenGL come from XQuartz, in /opt/X11 (macOS has not shipped X11
+% since 10.8).  On the current targets, use them only if XQuartz has the
+% libraries the GUI packages link; otherwise leave X11 out, so HasTrestle()
+% is FALSE and m3-ui/X11R4 stops with a message saying to install XQuartz,
+% instead of the GUI packages failing at link time.
+
+proc configure_x11() is
+  if SYSTEM_LIBS contains "X11"
+    return
+  end
+  local x11 = [ "Xft", "fontconfig", "Xaw", "Xmu", "Xext", "Xt", "SM", "ICE",
+                "Xpm", "X11" ]
+  local flags = [ "-L/opt/X11/lib" ]
+  foreach lib in x11
+    if not FileExists("/opt/X11/lib/lib" & lib & ".dylib")
+      return
+    end
+    flags += "-l" & lib
+  end
+  foreach lib in [ "GLU", "GL" ]
+    if not FileExists("/opt/X11/lib/lib" & lib & ".dylib")
+      return
+    end
+  end
+  SYSTEM_LIBS{"X11"} = flags
+  SYSTEM_LIBS{"OPENGL"} = [ "-Wl,-dylib_file," & LIBGL_DYLIB & ":" & LIBGL_DYLIB,
+                            "-L/opt/X11/lib", "-lGLU", "-lGL", "-lXext" ]
+end
+
 proc configure_system_libs() is
 
   % X11 is no longer provided by Apple.
@@ -196,7 +225,9 @@ proc configure_system_libs() is
 
   configure_odbc()
 
-  if not equal(TARGET, "ARM64_DARWIN")
+  if equal(TARGET, "ARM64_DARWIN") or equal(TARGET, "AMD64_DARWIN")
+    configure_x11()
+  else
 
     internal_configure_system_lib(
       "X11",
