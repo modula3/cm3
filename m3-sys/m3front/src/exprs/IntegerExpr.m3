@@ -11,6 +11,7 @@ MODULE IntegerExpr;
 
 IMPORT M3, CG, Expr, ExprRep, Type, Int, LInt, Error, M3Buf, Target, TInt, TWord;
 IMPORT MSIR, MSIRType, MSIRBuilder;
+IMPORT Host;
 
 TYPE
   P = Expr.T BRANDED "IntegerExpr.T" OBJECT
@@ -141,6 +142,13 @@ PROCEDURE Multiply (a, b: Expr.T;  VAR c: Expr.T): BOOLEAN =
     RETURN Arith (Op.Multiply, a, b, c, overflow);
   END Multiply;
 
+PROCEDURE IsMinusOne (e: Expr.T): BOOLEAN =
+  VAR x: Target.Int;  t: Type.T;
+  BEGIN
+    e := Expr.ConstValue (e);
+    RETURN (e # NIL) AND Split (e, x, t) AND TInt.EQ (x, TInt.MOne);
+  END IsMinusOne;
+
 PROCEDURE Div (a, b: Expr.T;  VAR c: Expr.T): BOOLEAN =
   VAR x, y, min, max, res: Target.Int;  t: Type.T;
   BEGIN
@@ -148,6 +156,10 @@ PROCEDURE Div (a, b: Expr.T;  VAR c: Expr.T): BOOLEAN =
     IF TInt.EQ (y, TInt.Zero) THEN
       Error.Msg ("attempt to DIV by 0");
       RETURN FALSE;
+    END;
+    IF TInt.EQ (y, TInt.MOne) THEN
+      (* x DIV -1 = -x, which wraps around for FIRST, as at run time *)
+      RETURN Negate (a, c);
     END;
     IF NOT TInt.Div (x, y, res) THEN RETURN FALSE END;
     IF NOT Type.GetBounds (t, min, max) THEN RETURN FALSE END;
@@ -163,6 +175,10 @@ PROCEDURE Mod (a, b: Expr.T;  VAR c: Expr.T): BOOLEAN =
     IF TInt.EQ (y, TInt.Zero) THEN
       Error.Msg ("attempt to MOD by 0");
       RETURN FALSE;
+    END;
+    IF TInt.EQ (y, TInt.MOne) THEN
+      c := New (t, TInt.Zero);  (* even for FIRST, whose DIV -1 overflows *)
+      RETURN TRUE;
     END;
     IF NOT TInt.Mod (x, y, res) THEN RETURN FALSE END;
     IF NOT Type.GetBounds (t, min, max) THEN RETURN FALSE END;
@@ -228,6 +244,17 @@ PROCEDURE Overflows (op: Op;  a, b: Expr.T): BOOLEAN =
     IF op # Op.Negate THEN b := Expr.ConstValue (b) END;
     RETURN Arith (op, a, b, c, overflow) AND overflow;
   END Overflows;
+
+PROCEDURE CheckOverflow (op: Op;  a, b: Expr.T) =
+  BEGIN
+    IF NOT Overflows (op, a, b) THEN
+      (* fine *)
+    ELSIF Host.doOverflowChk THEN
+      Error.Msg ("integer overflow in a constant expression");
+    ELSE
+      Error.Warn (2, "integer overflow in a constant expression: the result wraps around");
+    END;
+  END CheckOverflow;
 
 PROCEDURE Abs (a: Expr.T;  VAR c: Expr.T): BOOLEAN =
   VAR x, min, max, res: Target.Int;  t: Type.T;
