@@ -1929,8 +1929,13 @@ class MakeDistributionCommand(MakeBootstrapCommand):
                 "--exclude=*.7z",
                 "--exclude=*.tar.xz",
                 f"--transform=s!^{source}!{distname}!",
+                # bootstrap is git-ignored, so name it explicitly, then
+                # exclude it from the walk of the tree below: GNU tar's
+                # --exclude applies to the names after it, and a second copy
+                # is stored as a hard link to the first, which bsdtar (the
+                # macOS tar) reports as an error and exits non-zero.
                 f"{source}/bootstrap",
-                f"{source}/m3-sys/cminstall/src/config",
+                f"--exclude={source}/bootstrap",
                 "--exclude-vcs",          # Don't include .git
                 "--exclude-vcs-ignores",  # Don't include things ignored by git
                 "--exclude=m3-sys/m3cc",  # Don't include GCC
