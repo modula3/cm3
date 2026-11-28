@@ -42,7 +42,7 @@ the rationale in the commit.
 | **32-bit and ex_frame review** | **Done for the 32-bit targets (2026-11-28).**  I386_LINUX through MSIRToM3CG passes 478/478 and is a gating ladder job; I386_NT through MSIRToM3CG fails exactly the tests C mode fails on the same tree, with every unit lowered (787 units, no fallbacks); ex_frame through MSIRToM3CG passes 478/478 on ARM64_DARWIN.  See the 2026-11-28 progress entry.  Remaining for D25: AMD64_NT and AMD64_MINGW through MSIRToM3CG, not yet run.  **Planned (Tony, 2026-11-27); before D25.**  Development has targeted the three 64-bit `ex_stack` targets only.  The LLVM path needs `ex_stack`, so today 32-bit never reaches MSIR, but D25 makes MSIR the front end's only output: every target master's CI builds (I386_LINUX, I386_NT, AMD64_NT, AMD64_MINGW) would go through `MSIRToM3CG`, with `ex_frame` on the Windows and 32-bit targets.  Steps: (1) decide which targets MSIR must support at D25 (expected: all of master's CI targets through MSIRToM3CG; LLVM only on `ex_stack` targets); (2) audit `m3-sys/msir` and `m3front/src/msir` for 64-bit assumptions (hard-coded `i64`, `Address.size = 64`, 8-byte pointer alignment, 64-bit set indices and debug types; the 2026-11-27 module review found several, and `MSIRToM3CG.Lower` asserts a 64-bit target), making each use `Target`/`M3RT` or be explicitly LLVM-only; (3) add a 32-bit C-mode target (I386_LINUX through `MSIRToM3CG`) to the MSIR ladder, non-gating at first, since running it is what will find the bugs that matter.  32-bit through MSIRToLLVM is not a D25 goal; O21 lists what it would take. |
 | **Merge from master (2026-11)** | **Merged and pushed** (`593cb56d0c`, then `15ab336899` for #1251, #1253, #1254). See *Merge from master (2026-11)* below. |
 | **Optimised m3tests**           | **Done (2026-11-23).** MSIRObj and MSIRAsm are in `m3tests/src/m3makefile`'s `-O3` clause, as master's llvm backends are (`a03e61e15b`), so the LLVM ladder's m3tests run optimised. The first run failed only p280, which found B32; with B32 fixed all 304 pass. |
-| **EXTENDED on AMD64_LINUX**     | **Failing (2026-11-19).** fp128 comparisons, negation and constants fixed (`544b07b7c9`), but the MSIR-built stage-2 compiler still differs from stage 1 in three files and p113/p118/p123/p131 fail: probably fp128 arithmetic in the compiler's own constant folding. Original note: **Unvalidated.** MSIR lowers EXTENDED to `fp128` there. Peter needed parameter-alignment (`99e4d7c0ca`) and pickle (`cf2fa27f90`) fixes for the 128-bit change, so the first AMD64_LINUX ladder run should include an EXTENDED test. Revisit when #1249 (upgrade across extended128) and #1251 (`_Float128` with older g++, cross-host size) merge. |
+| **EXTENDED on AMD64_LINUX**     | **Passing (2026-11-28).** The ladder's AMD64_LINUX job runs m3tests in MSIRObj mode (p113, p118, p123 and p131 among them) with an empty `known-failures/AMD64_LINUX-msir`, and fails on any fixpoint difference; it has been green since the 2026-11-28 master merge. History: **Failing (2026-11-19).** fp128 comparisons, negation and constants fixed (`544b07b7c9`), but the MSIR-built stage-2 compiler still differs from stage 1 in three files and p113/p118/p123/p131 fail: probably fp128 arithmetic in the compiler's own constant folding. Original note: **Unvalidated.** MSIR lowers EXTENDED to `fp128` there. Peter needed parameter-alignment (`99e4d7c0ca`) and pickle (`cf2fa27f90`) fixes for the 128-bit change, so the first AMD64_LINUX ladder run should include an EXTENDED test. Revisit when #1249 (upgrade across extended128) and #1251 (`_Float128` with older g++, cross-host size) merge. |
 | **Full compiler self-hosting**  | **Achieved 2026-07-14**: m3middle+m3linker+m3front+m3quake+m3objfile+m3back+cm3 all built from 100% LLVM IR objects (MSIRObj mode). Resulting `cm3` binary runs, compiles M3 programs, and passes the same 292-test suite as the C-backend cm3 (26 errors in both — all pre-existing C-backend failures). Zero new regressions. |
 | **Full stack self-hosting**     | **Achieved 2026-07-14**: m3core (311 objects) + libm3 (299 objects) also build clean in MSIRObj mode. Full m3tests with MSIRObj runtime+stdlib: 292 tests, 26 errors — identical to C-backend baseline. The entire CM3 system (runtime, stdlib, compiler) runs from LLVM IR. |
 | **Bootstrap fixpoint stability** | **Confirmed 2026-07-14**: Two consecutive three-stage fixpoint tests pass. Stage-1 (C-backend cm3) and stage-2 (MSIRObj cm3) generate bit-for-bit identical .ll files for all 383 compiler-package modules (m3middle×26, m3linker×12, m3front×299, m3quake×18, m3objfile×4, cm3×15). Stage-3 repeats the result. The MSIR code generator is fully deterministic and self-consistent. |
@@ -1401,6 +1401,43 @@ exports the `_Unwind_*` symbols libstdc++ takes from libgcc_s.  Two
 unwinders in one process work today but are a known source of subtle bugs;
 when the C++-free personality lands, choose a single unwinder deliberately
 (LLVM's libunwind provides both APIs from one library, as Darwin's does).
+
+### O23. MSIRToLLVM as the preferred backend.
+**Recorded (Tony, 2026-11-29).**  What making MSIRToLLVM the default on a
+target needs.  C stays available everywhere, as the fallback and for the
+bootstrap.
+- *Every target first:*
+  1. D25 done and msir merged into master (steps 1-9).
+  2. LLVM as a dependency.  A pinned version (O7; CI uses llvm@22), with
+     `llc` (and `opt` for `-O`) located through the config, documented in
+     `docs/INSTALL.md`, and the C backend used when LLVM is absent.  The C
+     backend needs only the C compiler users already link with.
+  3. Triple and data layout from `Target` or the config (O19), not
+     hard-coded in `MSIREmit`.
+  4. Bootstraps stay C (D27): pre-translated through MSIRToM3CG and M3C,
+     so cold starts need no LLVM; the default switches on the upgrade, by
+     the two-phase protocol (O8).
+  5. Measured parity with the C backend: m3tests and the three-stage
+     fixpoint (both hold on the `ex_stack` targets), the std packages
+     (195 of 196 in July; to recheck), usable debug info (the DWARF type
+     dedup is deferred review item 3), debugger support, and compile and
+     run times (`llc` runs per unit).
+- *Per target:*
+  | Target | Distance | Beyond the above |
+  |--------|----------|------------------|
+  | ARM64_DARWIN, AMD64_DARWIN, AMD64_LINUX | Small | Already `ex_stack`, green in the ladder and at the fixpoint.  Make the LLVM job gate master for a period, with C still tested, then change the config's default. |
+  | I386_LINUX | Medium | O21's steps: 32-bit MSIRToLLVM lowering and `ex_stack` on I386 (it uses `ex_frame`). |
+  | AMD64_MINGW | Medium | Itanium-style EH through libgcc, close to Linux; a COFF triple; it runs no m3tests in CI yet. |
+  | AMD64_NT, I386_NT (MSVC) | Large | The LLVM path uses the Itanium C++ personality; MSVC needs a design of its own: funclet EH (`catchswitch`/`catchpad`), CodeView debug info and MSVC linking.  I386_NT is 32-bit too. |
+  | Others (ARM64_LINUX, the BSDs) | Small once tested | The config-driven triple (3), and CI. |
+- *When:*  LLVM becomes a target's default once it has gated CI there for
+  a period, holds the fixpoint, builds the std packages, has usable debug
+  info, and shows no performance regression.  Order: the three 64-bit
+  `ex_stack` targets soon after D25; I386_LINUX and MinGW on demand; MSVC
+  Windows last, as its own design item, or not at all if C remains the
+  better fit there.  O22 (a Modula-3 personality instead of C++'s) is not
+  required for the switch, but would make the LLVM path independent of
+  C++ on Unix-like targets.
 
 ## Cross-references
 
