@@ -140,8 +140,11 @@ converted to Git and kept since.
 elego also hosted modula3.org, opencm3.net and the m3devel mailing list.
 
 In this period the garbage collector moved from page protection to barriers
-compiled into the code. SRC's incremental and generational collection used
-virtual-memory protection: a per-platform `RTHeapDep` protected heap pages and
+compiled into the code. SRC Modula-3's collector is an adaptation of Joel
+Bartlett's mostly-copying collector, which compacts the heap although the
+stacks hold ambiguous roots (Bartlett 1988); John DeTreville made it
+incremental, generational and VM-synchronized. That incremental and
+generational collection used virtual-memory protection: a per-platform `RTHeapDep` protected heap pages and
 a fault handler unprotected them, so every system call that might touch a
 protected page needed a wrapper (in CM3, the `m3gc-enhanced` library). PM3
 kept that design. In May 2005 Antony Hosking added compiler support for
@@ -153,6 +156,8 @@ into each object's header (`943ac04eea`), with performance as good as the VM
 version. The
 motivation was native threads on multiprocessors, where a VM-synchronized
 incremental collector must stop every other thread while it cleans grey pages.
+The resulting collector, mostly concurrent and needing only POSIX thread
+primitives, is described in Hosking 2006.
 The barriers became the default in June 2006 (`5dc472c302`), and the
 VM-synchronized collector, `m3gc-simple`, `m3gc-enhanced` and the per-target
 `RTHeapDep.c` were removed in June 2007 (`366c51efc9`). Over the same years
@@ -198,6 +203,14 @@ Sessoms, and many others; `git shortlog -sn` lists them all.
 - [PM3 history](https://softwarepreservation.computerhistory.org/modula3/archive/PolyMTL/pm3-1.1.15/intro/src/history.html),
   Polytechnique Montréal.
 - Michel Dagenais, *Modula-3 FAQ* (comp.lang.modula3, last updated January 2002).
+- Joel F. Bartlett, [*Compacting Garbage Collection with Ambiguous Roots*](https://bitsavers.org/pdf/dec/tech_reports/WRL-88-2.pdf),
+  WRL Research Report 88/2, Digital Equipment Corporation Western Research
+  Laboratory, February 1988.
+- Antony L. Hosking, [*Portable, Mostly-Concurrent, Mostly-Copying Garbage
+  Collection for Multi-Processors*](https://hosking.github.io/links/Hosking2006ISMM.pdf),
+  Proceedings of the 5th International Symposium on Memory Management
+  (ISMM '06), Ottawa, June 2006, pp. 40–51,
+  [doi:10.1145/1133956.1133963](https://doi.org/10.1145/1133956.1133963).
 - In this repository: `docs/help/cm3/history.html` (release notes from SRC
   1.x to CM3 5.x), `docs/reference/complete/html/1_1History.html`, the
   `COPYRIGHT-*` files, and the Git history and tags.
