@@ -66,6 +66,7 @@ CONST
   EXCEPTION_INT_DIVIDE_BY_ZERO    = WinNT.STATUS_INTEGER_DIVIDE_BY_ZERO;
   EXCEPTION_INT_OVERFLOW          = WinNT.STATUS_INTEGER_OVERFLOW;
   EXCEPTION_PRIV_INSTRUCTION      = WinNT.STATUS_PRIVILEGED_INSTRUCTION;
+  EXCEPTION_STACK_OVERFLOW        = WinNT.STATUS_STACK_OVERFLOW;
   CONTROL_C_EXIT                  = WinNT.STATUS_CONTROL_C_EXIT;
 
 (* File creation flags must start at the high end since they *)
@@ -1276,6 +1277,11 @@ TYPE
   LPTOP_LEVEL_EXCEPTION_FILTER = PTOP_LEVEL_EXCEPTION_FILTER;
   PTOP_LEVEL_EXCEPTION_FILTER
     = <*WINAPI*> PROCEDURE (ExceptionInfo: WinNT.PEXCEPTION_POINTERS): INT32;
+
+(* Reserve StackSizeInBytes^ bytes of the calling thread's stack for handling
+   a stack overflow; the previous guarantee is returned in StackSizeInBytes^. *)
+<*EXTERNAL SetThreadStackGuarantee:WINAPI*>
+PROCEDURE SetThreadStackGuarantee (StackSizeInBytes: PUINT32): BOOL;
 
 <*EXTERNAL SetUnhandledExceptionFilter:WINAPI*>
 PROCEDURE SetUnhandledExceptionFilter (

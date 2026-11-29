@@ -4,7 +4,7 @@
 UNSAFE MODULE RTSignal;
 
 IMPORT RT0, RTMachInfo, RTError, RTException, RTProcess, RuntimeError, RTSignalC;
-IMPORT WinBase, WinCon, WinDef, WinNT, ThreadContext, Thread, RTThread;
+IMPORT WinBase, WinBaseTypes, WinCon, WinDef, WinNT, ThreadContext, Thread, RTThread;
 
 TYPE
   RTE = RuntimeError.T;
@@ -12,8 +12,19 @@ TYPE
 VAR
   old_filter: WinBase.PTOP_LEVEL_EXCEPTION_FILTER := NIL;
 
+(* Stack the exception filter and the runtime error report it makes can use
+   after a thread's stack overflows (ReserveOverflowStack). *)
+CONST OverflowStack = 64 * 1024;
+
+PROCEDURE ReserveOverflowStack () =
+  VAR size: WinBaseTypes.UINT32 := OverflowStack;
+  BEGIN
+    EVAL WinBase.SetThreadStackGuarantee (ADR (size));
+  END ReserveOverflowStack;
+
 PROCEDURE InstallHandlers () =
   BEGIN
+    ReserveOverflowStack ();  (* for the main thread *)
     old_filter := WinBase.SetUnhandledExceptionFilter (RuntimeFilter);
     RTProcess.RegisterInterruptSetup (InstallInterruptHandler,
                                       RestoreInterruptHandler);
@@ -40,6 +51,15 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
           RETURN -1; (* == EXCEPTION_CONTINUE_EXECUTION in EXCPT.H *)
         END;
       END;
+    END;
+
+    IF (err = WinBase.EXCEPTION_STACK_OVERFLOW) THEN
+      (* Report it here rather than as an M3 exception: the stack is gone,
+         and with C++ exception handling (ex_stack) a raise cannot unwind
+         out of this filter.  The stack ReserveOverflowStack keeps is what
+         the report runs on.  Then let Windows end the process. *)
+      RTError.ReportPC (pc, "A thread stack overflowed.");
+      RETURN 0; (* == EXCEPTION_CONTINUE_SEARCH in EXCPT.H *)
     END;
 
     (* try converting the system exception into an M3 exception *)
