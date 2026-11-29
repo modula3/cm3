@@ -2690,8 +2690,9 @@ which differ when the name tables are numbered differently).
   Two modules that both subclass `M3CId.T` and access a field: only the
   first gets the records.  A latent bug on master: the builder and linker
   use these records to catch a stale layout, so the second unit could keep
-  stale offsets if `M3CHash.Id` changed.  To fix on master (record the
-  dependency in every unit that uses the cached offsets), not in MSIR.
+  stale offsets if `M3CHash.Id` changed.  Fixed on master in #1467
+  (`NoteMagicUse`: every unit that uses the cached offsets records the
+  dependency; m3test p341), not in MSIR.
 - The extras in MSIR are as before: version stamps of inherited method
   defaults (`RdClass.CloseDefault` and others, in vbtkit's `MTextRd` and
   `TypescriptVBT`), their `t` records, and opaque `Q` records in http and
