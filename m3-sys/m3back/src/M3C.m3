@@ -3224,9 +3224,20 @@ BEGIN
        ex_stack builds, the only ones MSIR supports, so other platforms are
        untouched. *)
     IF Target.Has_stack_walker THEN
-      print(self, "extern char m3_abi_cg_v1;\n");
-      print(self, "static char * const _m3_abi_cg_ref "
-                  & "__attribute__((used)) = &m3_abi_cg_v1;\n");
+      (* MSVC has no __attribute__((used)); /include forces the linker to
+         resolve the symbol, which is the same guard.  x86 C names carry a
+         leading underscore. *)
+      print(self, "extern char m3_abi_cg_v1;\n" &
+                  "#if defined(_MSC_VER)\n" &
+                  "#if defined(_M_IX86)\n" &
+                  "#pragma comment(linker, \"/include:_m3_abi_cg_v1\")\n" &
+                  "#else\n" &
+                  "#pragma comment(linker, \"/include:m3_abi_cg_v1\")\n" &
+                  "#endif\n" &
+                  "#else\n" &
+                  "static char * const _m3_abi_cg_ref " &
+                  "__attribute__((used)) = &m3_abi_cg_v1;\n" &
+                  "#endif\n");
     END;
 END Prefix_Print;
 
