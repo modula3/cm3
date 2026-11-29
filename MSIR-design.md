@@ -1857,7 +1857,8 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        translation (for example `Variable.cgInitDone` and
        `DoneAtDeclaration`, which msir added to the CG walk), so step 8
        reviews them as deliberate changes rather than finding them in the
-       diff.
+       diff.  The list, against `753598ad48` (master as of #1467), is
+       *Step 5a: msir's changes to shared front-end code* below.
     6. Make MSIR → M3CG the default; delete the per-node CG methods
        (`compile`, `prep*`, `compileLV`, `compileBR`).  With them go the CG-only
        initialization routines (`Variable.LangInit`, `UserInit`,
@@ -2657,6 +2658,83 @@ reports, no fallback or abandon), and the two runs fail the same five tests
 by program output: p040, p306 and p324 (fixed on master by #1430 and #1432)
 and r001 and r002 (Windows runtime-error reporting, not MSIR).  So both
 32-bit targets of master's CI go through MSIRToM3CG with no regression.
+
+**Step 5a: msir's changes to shared front-end code (2026-11-29).**  The
+changes msir makes to front-end code that exists on master and are not the
+CG → MSIR translation itself (new `*MSIR` procedures, `src/msir/`, and D29's
+calls from master's driver into them are left out).  Base `753598ad48`
+(master as of #1467); 75 changed pre-existing procedures were examined, of
+which 28 were new MSIR code placed after them, 8 only D29 hook calls and 1
+whitespace.  None changes the C path's output in a normal build: every
+behavioural change is guarded by a BackendMSIRSet mode, `MSIREmit.IsEnabled`
+or `MSIRBuilder.InProc` (the typecell rework's claim of unchanged output,
+`cf01a2f2d4`, was not re-checked by a build here).
+- *The CG walk's control flow.*
+  - `Procedure.GenBody`: the CG body is wrapped in `IF p.cg_proc # NIL`
+    (`2412c555bd`), so MSIRObj skips it; a second `Marker.PushProcedure`
+    frame serves the MSIR walk (D29a); `Scope.Exit` moved inside the
+    TRY/FINALLY after the CG `Marker.Pop`; the CG calls are unchanged.
+  - `Module.EmitBody`: master's early return when `cg_proc = NIL` now
+    applies only when MSIR is off; the CG body calls are under
+    `IF x.cg_proc # NIL`, and the MSIR body (warnings muted) comes between
+    `Stmt.Compile` and the skip label.
+  - `Variable.UserInit`: the CG emission (`LoadLValue`, `AssignStmt.DoEmit`)
+    is skipped in BackendMSIRSet modes, where it tripped an assertion in
+    `Module.LoadGlobalAddr` for imported structured initializers (p205); it
+    sets `cgInitDone` beside `initDone`.  `Variable.DeclareGlobalMSIR` sets
+    `initDone` for globals with a constant initializer in those modes only.
+  - `Type.GenCells`: `ObjectType.NoteOffsets` moved here from the end of
+    `ObjectType.InitTypecell`, run once in every mode, same order
+    (`cf01a2f2d4`).
+  - `Error.Toss`: a `muted` count drops warnings while the MSIR walk
+    compiles a body the CG walk also compiled (`f471df0b68`).
+- *Refactorings, no change in behaviour.*
+  - `CompareExpr` and `EqualExpr` have their own `Op` enumerations instead of
+    `CG.Cmp` subranges, mapped to CG by a `CGOp` table at each CG call;
+    `ExprParse.E3` passes them (`bf60ae08ad`: the interfaces no longer import
+    CG).
+  - `TextExpr`: the literal table holds each uid's representative `P`, with
+    its offset in a new `cgOffset` field, instead of offsets, so that both
+    walks share one registry (`ab5e8a5fe6`); allocation is unchanged.
+  - `NamedExpr.InFrame` calls a new `Variable.InFrame`; `Expr.LoadNeedsBarrier`
+    has its traced-reference half split out as `TracedRefLoad` (D30).
+  - `TipeMap.Finish` and `TipeDesc.Finish` are `Emit (FinishBytes ())`, the
+    same bytes (`0c3753fb94`), so MSIR can place the maps.
+  - `ObjectType.InitTypecell` and `RefType.InitTypecell`: a backend-neutral
+    `Describe` (new interface `types/Typecell.i3`) and then the CG writes;
+    `GenTypeMap`/`GenTypeDesc` renamed (`FieldsMap`/`FieldsDesc`,
+    `TargetMap`/`TargetDesc`); `RefType.OpenArraySizes` split out.  The map
+    and descriptor walks now run before `Brand.Compile`, but allocation
+    order is master's.
+  - `Marker.PushTry`/`PushTryElse`/`PushFinally`/`PushExit` take trailing
+    MSIR parameters, all defaulted, so master's call sites are unchanged.
+  - `CallExpr.MethodList`, `Tracer.T` (`msir_apply`, `Suspend`/`Resume`) and
+    alignment-only edits in OVERRIDES blocks.
+- *A bug fix to master code.*  `CaseStmt.FlattenTree` clears the stale
+  `less` link (`cf7ce08446`): master's left the flattened list with search-
+  tree links, so flattening the same CASE twice (the MSIR walk after the
+  CG walk) made a cycle.  Latent on master, where a CASE is compiled once;
+  it could go to master on its own.
+- *New fields and state on master types.*  `Variable.T`: `cgInitDone` (with
+  `DoneAtDeclaration`, `f7dacff31d`: without it the MSIR module body
+  re-initialized globals the runtime had set, crashing the stage-2 cm3),
+  `msirInitDone`, `msirLangDone`.  `Procedure.T.captures`.
+  `TextExpr.P.cgOffset`.  `Type`'s `foreign_cells` (`cd64dbadc6`, behind
+  `IsForeignCell`/`OwnsCell`).  New methods on `Expr.T`, `Stmt.T`,
+  `Type.T`, `Value.T` (`capture`, `compileMSIR` and the like), Marker's
+  `msirExit`/`msirScope`, `Error`'s `muted`.
+- *New helpers on master interfaces.*  Used by the CG path:
+  `Variable.InFrame`, `Describe`, `Typecell.i3`, `OpenArraySizes`,
+  `FinishBytes`/`Emit`, `Error.MuteWarnings`, `Expr.TracedRefLoad`.  Used
+  only by MSIR or capture analysis: `Variable.IsUpLevel`/`InitExpr`/
+  `DeclLine`/`DoneAtDeclaration`, `Expr.VarLoadNeedsBarrier`,
+  `Scope.Encloses`/`Within`/`ForEachValue`, `Type.OwnsCell`/
+  `IsForeignCell`, `Procedure.Captures`, `misc/CaptureAnalysis` and others.
+  `m3front`'s m3makefile imports `msir`.
+
+At step 6 most of the first group goes with the CG walk; the refactorings
+stay (they are the shape the MSIR-only front end keeps); the CaseStmt fix
+can go to master at any time.
 
 **Progress (2026-11-29): AMD64_NT and AMD64_MINGW through MSIRToM3CG.**
 Both were run once on a Windows VM: the msir tree built with the C backend,
