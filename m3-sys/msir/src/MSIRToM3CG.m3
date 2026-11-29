@@ -11,7 +11,7 @@
 
 MODULE MSIRToM3CG;
 
-IMPORT RTParams, MSIR, MSIRPrinter, MSIRRuntime, M3CG, M3CG_Ops, M3ID, RefSeq, M3RT, Target, TargetMap, TInt, TWord, TextRefTbl, Fmt,
+IMPORT RTParams, Stdio, MSIR, MSIRPrinter, MSIRRuntime, M3CG, M3CG_Ops, M3ID, RefSeq, M3RT, Target, TargetMap, TInt, TWord, TextRefTbl, Fmt,
        Text, Word, Wr, Thread;
 
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
@@ -82,6 +82,7 @@ VAR
   deferred  : TextRefTbl.T;   (* SSA name -> its Insn, if built at its use (B59) *)
   inlineVal : MSIR.Value := NIL;  (* the deferred value being built *)
   noTrees   := FALSE;        (* @M3nomsirtrees *)
+  trace     := FALSE;        (* @M3msircgtrace: name each procedure *)
   blocks    : TextRefTbl.T;   (* block label -> LabelRef, per procedure *)
   binder    : M3CG.Proc;
   curLine   : INTEGER;
@@ -1765,6 +1766,7 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
     generated := NEW (TextRefTbl.Default).init ();
     curLine := -1;
     noTrees := RTParams.IsPresent ("nomsirtrees");
+    trace := RTParams.IsPresent ("msircgtrace");
 
     cg.begin_unit (0);
     cg.widechar_size (Target.WideCharSize ());
@@ -3056,6 +3058,10 @@ PROCEDURE Deferrable (i: MSIR.Insn): BOOLEAN =
   BEGIN
     IF res = NIL OR NOT MSIR.InsnOp (i) IN DeferrableOps THEN RETURN FALSE END;
     t := MSIR.ValueType (res);
+    (* Not a value wider than a word (LONGINT on a 32-bit target): the
+       integrated back end keeps those in register pairs, and chains of them
+       left on its stack leak a register (SimFP.Times on I386_NT, B61). *)
+    IF IsInt (t) AND IntBits (t) > Target.Word.size THEN RETURN FALSE END;
     RETURN NOT IsAgg (t) AND NOT IsOddInt (t);
   END Deferrable;
 
@@ -3173,6 +3179,10 @@ PROCEDURE GenProc (p: MSIR.Proc) =
     vals := NEW (TextRefTbl.Default).init ();
     blocks := NEW (TextRefTbl.Default).init ();
     curProc := p;
+    IF trace THEN
+      TRY Wr.PutText (Stdio.stderr, "msircg proc " & sym & "\n");  Wr.Flush (Stdio.stderr);
+      EXCEPT Wr.Failure, Thread.Alerted => END;
+    END;
     ChooseDeferred (p);
     EVAL paramVars.get (sym, r);
     pv := r;

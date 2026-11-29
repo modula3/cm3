@@ -698,7 +698,9 @@ PROCEDURE binOp1 (t: T; op: Op; READONLY dest, src: Operand) =
       build_modrm(t, src, dest, ins);
       ins.opcode := opcode[op].rrm + 1;
     ELSE
-      <* ASSERT src.loc = OLoc.register AND CG_Bytes[src.mvar.mvar_type] = 4 *>
+      (* A register is 32 bits; its mvar describes no memory (it may still
+         name the 64-bit value it is half of, after SplitOperand). *)
+      <* ASSERT src.loc = OLoc.register *>
       build_modrm(t, dest, src, ins);
       ins.opcode := opcode[op].rmr + 1;
     END;

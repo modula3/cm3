@@ -3504,15 +3504,24 @@ can fall back to it):
   bound hook with `set_runtime_proc`, and `MSIRRuntime.Hooks` binds
   `ReportFault` wherever MSIRToM3CG may emit `abort` (an `unreachable`, a
   `raise`, an EH scope).
-- **B61. MSIR -> M3CG -> the integrated x86 back end (open).**  First
-  reached on 2026-11-30 (earlier runs failed before it: the link.exe PATH,
-  then B58, then B60).  Cross-compiling m3core for I386_NT in mode 0 on
-  ARM64_DARWIN reproduces each failure.  Fixed so far: B60, and
-  `M3x86.zero`, which took a copy of its address operand before moving it
-  into a register (`store_ind` asserted; a latent master bug).  Next:
-  `Grisu.m3` (64-bit arithmetic on a 32-bit target) fails
-  `Codex86.binOp1`'s assertion that its source is a 32-bit register, with
-  or without B59; 179 of m3core's units get that far.
+- **B61. MSIR -> M3CG -> the integrated x86 back end.**  First reached on
+  2026-11-30 (earlier runs failed before it: the link.exe PATH, then B58,
+  then B60).  Cross-compiling m3core for I386_NT in mode 0 on ARM64_DARWIN
+  reproduces each failure; the MSIR stream exercises operand shapes the
+  CG walk rarely produced, and found latent M3x86 bugs:
+  - `M3x86.zero` took a copy of its address operand before moving it into
+    a register (`store_ind` asserted);
+  - `Codex86.binOp1` asserted that a register source's `mvar` is 4 bytes,
+    which is false for half of a split 64-bit operand (Grisu.m3);
+  - `Stackx86.find`'s `anytemp` case indexed `reguse` with `in[...]` for
+    `to[...]` (a subscript fault in Long.m3);
+  - chains of 64-bit values left on the stack leak a register pair entry
+    (SimFP.Times: a 64-bit load, shift and add of an immediate), so B59
+    no longer defers a value wider than the target's word.
+  With these, all 294 of m3core's Modula-3 units compile for I386_NT
+  (mode 0, strict) on the Mac; the C files need cl.exe.  The first three
+  are master bugs too.  `@M3msircgtrace` names each procedure as
+  MSIRToM3CG starts it, for bisecting such failures.
 
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
