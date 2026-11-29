@@ -2,7 +2,7 @@
 
 [Modula-3](https://modula3.github.io/cm3/reference/) is a systems programming language. It is strongly typed and memory safe, with modules and interfaces, objects, garbage collection, threads and exceptions, plus explicitly marked unsafe code for low-level work.
 
-This repository holds **CM3** (Critical Mass Modula-3), the actively maintained implementation. It contains the `cm3` compiler, which is written in Modula-3 and builds itself, the runtime, the standard libraries and many applications.
+This repository holds **CM3** (Critical Mass Modula-3), the actively maintained implementation. It contains the `cm3` compiler, which is written in Modula-3 and builds itself, the runtime, the standard libraries and many applications. It descends from DEC SRC's original Modula-3 compiler of 1989; [HISTORY.md](HISTORY.md) tells how it came here.
 
 ## Getting CM3
 
@@ -44,6 +44,7 @@ Configurations for many other systems are in [`m3-sys/cminstall/src/config`](m3-
 - [Library interfaces](https://modula3.github.io/cm3/help/interfaces.html)
 - [Books and papers](https://modula3.github.io/cm3/help/bib.html)
 - [`examples/`](examples) holds small example programs.
+- [HISTORY.md](HISTORY.md): the history of CM3, from DEC SRC and Olivetti to this repository.
 
 This documentation dates from earlier releases. A new site is being built: see [#1434](https://github.com/modula3/cm3/issues/1434).
 

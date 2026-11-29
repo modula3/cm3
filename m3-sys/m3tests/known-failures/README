@@ -3,3 +3,7 @@ with no file is expected to pass every test.  CI runs
 ../check-results.py after m3tests and fails the job if a test fails
 that is not listed, or if a listed test passes.  When you fix a test,
 remove it from the list in the same change.
+
+A test that fails only sometimes on a job is listed with a leading "?"
+(?r002): it may pass or fail, and the job accepts either.  Say in a
+comment why it is flaky, and remove the "?" entry once it is fixed.

@@ -322,12 +322,17 @@ PROCEDURE Compile (p: P): Stmt.Outcomes =
   END Compile;
 
 PROCEDURE FlattenTree (t, tail: Tree): Tree =
+  (* The search tree t, as a list in label order linked by greater and
+     followed by tail.  Each node's less link is cleared, so the result is a
+     plain list: flattening it again returns it unchanged.  (Left in place,
+     a stale less link points back into the list, and a second flattening
+     makes a cycle.) *)
   VAR less: Tree;
   BEGIN
     IF (t = NIL) THEN RETURN tail END;
     t.greater := FlattenTree (t.greater, tail);
     less := t.less;
-    t.less := NIL;   (* clear stale BST link so re-entrant FlattenTree is safe *)
+    t.less := NIL;
     RETURN FlattenTree (less, t);
   END FlattenTree;
 
