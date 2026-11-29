@@ -147,16 +147,19 @@ protected page needed a wrapper (in CM3, the `m3gc-enhanced` library). PM3
 kept that design. In May 2005 Antony Hosking added compiler support for
 incremental and generational collection without VM primitives (`9fa1099d44`):
 the compiler emits a read barrier when it loads a traced reference and a write
-barrier when it stores one, and the runtime keeps each object's grey and dirty
-state itself (`943ac04eea`, with performance as good as the VM version). The
+barrier when it stores one, and the runtime tracks the pages' state without
+asking the operating system. A few weeks later the grey and dirty state moved
+into each object's header (`943ac04eea`), with performance as good as the VM
+version. The
 motivation was native threads on multiprocessors, where a VM-synchronized
 incremental collector must stop every other thread while it cleans grey pages.
 The barriers became the default in June 2006 (`5dc472c302`), and the
 VM-synchronized collector, `m3gc-simple`, `m3gc-enhanced` and the per-target
 `RTHeapDep.c` were removed in June 2007 (`366c51efc9`). Over the same years
-Antony Hosking replaced the thread library with native POSIX threads, and the
-Caltech packages (`caltech-parser`, `caltech-other`, from the
-California Institute of Technology) were added in 2001. After more than
+Antony Hosking replaced the thread library with native POSIX threads.
+
+The Caltech packages (`caltech-parser`, `caltech-other`, from the California
+Institute of Technology) were added in 2001. After more than
 a decade, elego ended its Modula-3 projects, and could no longer justify
 dedicated support.
 
