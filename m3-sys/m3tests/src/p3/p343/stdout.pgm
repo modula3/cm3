@@ -1,0 +1,14 @@
+array =: pass
+array #: pass
+long array =: pass
+long array #: pass
+record =: pass
+record #: pass
+record, field after =: pass
+record, field after #: pass
+record, array first =: pass
+record, array first #: pass
+packed record field =: pass
+packed record field #: pass
+bit fields =: pass
+bit fields #: pass

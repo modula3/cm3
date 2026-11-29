@@ -2320,8 +2320,8 @@ PROCEDURE BeginModuleInit(name: TEXT): BOOLEAN =
     RETURN TRUE;
   END BeginModuleInit;
 
-PROCEDURE ExtractBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
-                            rawFieldType: Type.T): MSIR.Value =
+PROCEDURE ExtractRawBits (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
+                          VAR wordBits: INTEGER): MSIR.Value =
   VAR
     b         := curBlock;
     byteStart := bitOff DIV 8;
@@ -2329,7 +2329,6 @@ PROCEDURE ExtractBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
     p0        := MSIR.BuildPtrAdd (b, "", base, byteStart);
     b0        := MSIR.BuildLoad (b, "", MSIR.TI (8), p0);
     word      : MSIR.Value;
-    wordBits  : INTEGER;
   BEGIN
     IF bitInByte + bitWidth <= 8 THEN
       word     := b0;
@@ -2431,6 +2430,19 @@ PROCEDURE ExtractBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
         maskVal := maskVal - 1;
       END;
       extracted := MSIR.BuildIAnd (b, "", shifted, MSIR.ConstInt (wordT, maskVal));
+      RETURN extracted;
+    END;
+  END ExtractRawBits;
+
+PROCEDURE ExtractBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
+                            rawFieldType: Type.T): MSIR.Value =
+  VAR
+    b         := curBlock;
+    wordBits  : INTEGER;
+    extracted := ExtractRawBits (base, bitOff, bitWidth, wordBits);
+    wordT     := MSIR.TI (wordBits);
+  BEGIN
+    BEGIN
       (* Aggregate field (a misaligned {i8,i8}/[3 x i8] record/array field read
          via Misaligned.TheField): the extracted bits are not a scalar ordinal —
          write them out as the aggregate's byte image and return the aggregate

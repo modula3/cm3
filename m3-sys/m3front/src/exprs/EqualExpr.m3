@@ -647,10 +647,31 @@ PROCEDURE GenFixedValueCheck (t1, i1, e1: Type.T;  p1, p2: CG.Val;
     b         : BOOLEAN;
     top       : CG.Label;
     o1, o2    : CG.Val;
+    pack      : INTEGER;
   BEGIN
     (* compute the total number of elements that need to be compared *)
     b := TInt.ToInt (Type.Number (i1), n_elts); <* ASSERT b *>
     IF (n_elts <= 0) THEN RETURN END;
+
+    pack := ArrayType.EltPack (t1);
+    IF (pack MOD Target.Byte # 0) THEN
+      (* Packed elements not on byte boundaries.  A loop would address them
+         at a run-time bit offset, which CompileTest's loads cannot take, so
+         compare them one by one at their static bit offsets. *)
+      FOR k := 0 TO n_elts - 1 DO
+        CG.Push (p1);
+        CG.Add_offset (k * pack);
+        o1 := CG.Pop ();
+        CG.Push (p2);
+        CG.Add_offset (k * pack);
+        o2 := CG.Pop ();
+        CompileTest (o1, o2, e1, e1, false, freq);
+        CG.Free (o1);
+        CG.Free (o2);
+      END;
+      RETURN;
+    END;
+
     CG.Load_intt (n_elts - 1);
     cnt := CG.Pop_temp ();
 
@@ -906,26 +927,60 @@ PROCEDURE EqualBlockMSIR (pA, pB: MSIR.Value;  t: Type.T;
      padding between fields, never written by a field store, is never
      compared (B45).  Branches to failBlk when they differ and otherwise
      continues in a new current block.  FALSE if abandoned. *)
+  BEGIN
+    RETURN EqualBitsMSIR (pA, pB, 0, t, failBlk);
+  END EqualBlockMSIR;
+
+CONST RawChunk = 56;  (* bits per raw compare: bitOff MOD 8 + 56 <= 64 *)
+
+PROCEDURE EqualBitsMSIR (pA, pB: MSIR.Value;  bitOff: INTEGER;  t: Type.T;
+                         failBlk: MSIR.Block): BOOLEAN =
+  (* EqualBlockMSIR for the values of type t at bit offset bitOff from pA and
+     pB.  A solid component on byte boundaries is compared with memcmp; one
+     that is not (a packed field or element, B53) is compared as raw bits, in
+     chunks of at most RawChunk bits. *)
   VAR info: Type.Info;  blk, next: MSIR.Block;  index, elt: Type.T;
       v: Value.T;
   BEGIN
     t := Type.CheckInfo (t, info);
     IF info.size = 0 THEN RETURN TRUE END;
-    IF info.size < 0 OR info.size MOD Target.Byte # 0 THEN
-      MSIRBuilder.Abandon ("equality: component not byte-sized");
+    IF info.size < 0 THEN
+      MSIRBuilder.Abandon ("equality: component of unknown size");
       RETURN FALSE;
     END;
     blk := MSIRBuilder.CurrentBlock ();
     IF info.isSolid THEN
-      VAR cmp := MSIRBuilder.BuildMemcmp (blk, pA, pB,
-                                          info.size DIV Target.Byte);
-          ne  := MSIR.BuildICmp (blk, "", MSIR.CmpPred.Ne, cmp,
-                                 MSIR.ConstInt (MSIR.TI (32), 0));
-      BEGIN
-        next := MSIRBuilder.NewBlock ("eq.next");
-        MSIR.BuildCondBr (blk, ne, failBlk, ARRAY OF MSIR.Value{},
-                          next, ARRAY OF MSIR.Value{});
-        MSIRBuilder.SetCurrentBlock (next);
+      IF bitOff MOD Target.Byte = 0 AND info.size MOD Target.Byte = 0 THEN
+        VAR cmp := MSIRBuilder.BuildMemcmp (
+                     blk,
+                     MSIRBuilder.BuildPtrByteOff (blk, "", pA, bitOff DIV Target.Byte),
+                     MSIRBuilder.BuildPtrByteOff (blk, "", pB, bitOff DIV Target.Byte),
+                     info.size DIV Target.Byte);
+            ne  := MSIR.BuildICmp (blk, "", MSIR.CmpPred.Ne, cmp,
+                                   MSIR.ConstInt (MSIR.TI (32), 0));
+        BEGIN
+          next := MSIRBuilder.NewBlock ("eq.next");
+          MSIR.BuildCondBr (blk, ne, failBlk, ARRAY OF MSIR.Value{},
+                            next, ARRAY OF MSIR.Value{});
+          MSIRBuilder.SetCurrentBlock (next);
+        END;
+      ELSE
+        VAR done := 0;  w, wbA, wbB: INTEGER;  vA, vB: MSIR.Value;
+        BEGIN
+          WHILE done < info.size DO
+            w := MIN (RawChunk, info.size - done);
+            vA := MSIRBuilder.ExtractRawBits (pA, bitOff + done, w, wbA);
+            vB := MSIRBuilder.ExtractRawBits (pB, bitOff + done, w, wbB);
+            <* ASSERT wbA = wbB *>
+            blk := MSIRBuilder.CurrentBlock ();
+            next := MSIRBuilder.NewBlock ("eq.next");
+            MSIR.BuildCondBr (blk, MSIR.BuildICmp (blk, "", MSIR.CmpPred.Ne, vA, vB),
+                              failBlk, ARRAY OF MSIR.Value{},
+                              next, ARRAY OF MSIR.Value{});
+            MSIRBuilder.SetCurrentBlock (next);
+            INC (done, w);
+          END;
+        END;
       END;
       RETURN TRUE;
     END;
@@ -935,17 +990,8 @@ PROCEDURE EqualBlockMSIR (pA, pB: MSIR.Value;  t: Type.T;
       BEGIN
         WHILE v # NIL DO
           Field.Split (v, field);
-          IF field.offset MOD Target.Byte # 0 THEN
-            MSIRBuilder.Abandon ("equality: field not byte-aligned");
-            RETURN FALSE;
-          END;
-          blk := MSIRBuilder.CurrentBlock ();
-          IF NOT EqualBlockMSIR (
-                   MSIRBuilder.BuildPtrByteOff (blk, "", pA,
-                                                field.offset DIV Target.Byte),
-                   MSIRBuilder.BuildPtrByteOff (blk, "", pB,
-                                                field.offset DIV Target.Byte),
-                   field.type, failBlk) THEN
+          IF NOT EqualBitsMSIR (pA, pB, bitOff + field.offset, field.type,
+                                failBlk) THEN
             RETURN FALSE;
           END;
           v := v.next;
@@ -957,20 +1003,35 @@ PROCEDURE EqualBlockMSIR (pA, pB: MSIR.Value;  t: Type.T;
           intT := MSIR.TI (Target.Integer.size);
           l: MSIRBuilder.CountedLoop;  i, off: MSIR.Value;
       BEGIN
-        IF NOT TInt.ToInt (Type.Number (index), n)
-           OR pack MOD Target.Byte # 0 THEN
-          MSIRBuilder.Abandon ("equality: array elements not byte-packed");
+        IF NOT TInt.ToInt (Type.Number (index), n) THEN
+          MSIRBuilder.Abandon ("equality: array of unknown length");
           RETURN FALSE;
         END;
         IF n <= 0 THEN RETURN TRUE END;
+        IF pack MOD Target.Byte # 0 OR bitOff MOD Target.Byte # 0 THEN
+          (* Elements off byte boundaries: one compare per element, unrolled
+             (the element is not solid, so it has gaps to skip). *)
+          IF n > 1024 THEN
+            MSIRBuilder.Abandon ("equality: long array of packed non-solid elements");
+            RETURN FALSE;
+          END;
+          FOR k := 0 TO n - 1 DO
+            IF NOT EqualBitsMSIR (pA, pB, bitOff + k * pack, elt, failBlk) THEN
+              RETURN FALSE;
+            END;
+          END;
+          RETURN TRUE;
+        END;
         i := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, n), l);
         IF i = NIL THEN RETURN FALSE END;
         blk := MSIRBuilder.CurrentBlock ();
-        off := MSIR.BuildIMul (blk, "", i,
-                               MSIR.ConstInt (intT, pack DIV Target.Byte));
-        IF NOT EqualBlockMSIR (MSIR.BuildGepByte (blk, "", pA, off),
-                               MSIR.BuildGepByte (blk, "", pB, off),
-                               elt, failBlk) THEN
+        off := MSIR.BuildIAdd (blk, "",
+                 MSIR.BuildIMul (blk, "", i,
+                   MSIR.ConstInt (intT, pack DIV Target.Byte)),
+                 MSIR.ConstInt (intT, bitOff DIV Target.Byte));
+        IF NOT EqualBitsMSIR (MSIR.BuildGepByte (blk, "", pA, off),
+                              MSIR.BuildGepByte (blk, "", pB, off),
+                              0, elt, failBlk) THEN
           RETURN FALSE;
         END;
         MSIRBuilder.EndCountedLoop (l);
@@ -979,7 +1040,7 @@ PROCEDURE EqualBlockMSIR (pA, pB: MSIR.Value;  t: Type.T;
     END;
     MSIRBuilder.Abandon ("equality: unsupported non-solid type");
     RETURN FALSE;
-  END EqualBlockMSIR;
+  END EqualBitsMSIR;
 
 PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
   VAR

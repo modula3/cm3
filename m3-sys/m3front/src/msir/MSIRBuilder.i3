@@ -309,6 +309,12 @@ PROCEDURE AddRevelation (lhsUID, rhsUID: INTEGER);
 PROCEDURE ExtractBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
                             rawFieldType: Type.T): MSIR.Value;
 
+(* The bitWidth bits at bit offset bitOff from base (bitOff MOD 8 + bitWidth
+   <= 72, bitWidth <= 64), zero-extended in an integer of wordBits bits (8, 16,
+   32 or 64), with no conversion to an M3 type. *)
+PROCEDURE ExtractRawBits (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
+                          VAR wordBits: INTEGER): MSIR.Value;
+
 (* Read-modify-write: store rhs into bitWidth bits at bit offset bitOff
    in the byte array at base.  Single-byte or two-byte depending on span. *)
 PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
