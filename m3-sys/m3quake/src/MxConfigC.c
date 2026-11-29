@@ -103,7 +103,11 @@ MxConfigC__HOST(void)
         strcpy(name, "I386");
     else if (strcmp(name, "ARM") == 0)
         strcpy(name, "ARM32");
+#ifdef __MINGW32__
+    strcat(name, "_MINGW"); /* e.g. AMD64_MINGW: the GCC toolchain, not NT's */
+#else
     strcat(name, "_NT");
+#endif
     return _strdup(name);
 #else
     // Regarding endian:
