@@ -14,6 +14,7 @@ env:
 jobs:
   AMD64_DARWIN:
     runs-on: macos-15-intel
+    timeout-minutes: 90
     env:
       CM3DIST: cm3-dist-AMD64_DARWIN-${{ github.event.inputs.tag }}.tar.xz
     steps:
@@ -25,6 +26,7 @@ jobs:
 
   ARM64_DARWIN:
     runs-on: macos-latest
+    timeout-minutes: 90
     env:
       CM3DIST: cm3-dist-ARM64_DARWIN-${{ github.event.inputs.tag }}.tar.xz
     steps:
@@ -36,6 +38,7 @@ jobs:
 
   AMD64_LINUX:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     env:
       CM3DIST: cm3-dist-AMD64_LINUX-${{ github.event.inputs.tag }}.tar.xz
     steps:
@@ -50,6 +53,7 @@ jobs:
 
   AMD64_MINGW:
     runs-on: windows-latest
+    timeout-minutes: 90
     env:
       CM3DIST: cm3-dist-AMD64_NT-${{ github.event.inputs.tag }}.7z
     steps:
@@ -67,12 +71,14 @@ jobs:
         wget --quiet "${CM3RELEASE}/${CM3DIST}"
         7z x -o.. "${CM3DIST}"
         cd ../build
-        cmake -S ../cm3/bootstrap -B . -DCMAKE_INSTALL_PREFIX=../cm3/install -DCMAKE_LIBRARY_PATH=/mingw64/x86_64-w64-mingw32/lib
-        ../cm3/scripts/concierge.py install --prefix ../install
+        # concierge passes -DCMAKE_* to cmake; without the MinGW library path
+        # find_library picks Windows libraries and cm3.exe fails to start.
+        ../cm3/scripts/concierge.py install --prefix ../install -DCMAKE_LIBRARY_PATH=/mingw64/x86_64-w64-mingw32/lib
       shell: msys2 {0}
 
   AMD64_NT:
     runs-on: windows-latest
+    timeout-minutes: 90
     env:
       CM3DIST: cm3-dist-AMD64_NT-${{ github.event.inputs.tag }}.7z
     steps:
@@ -89,6 +95,7 @@ jobs:
 
   I386_NT:
     runs-on: windows-latest
+    timeout-minutes: 90
     env:
       CM3DIST: cm3-dist-I386_NT-${{ github.event.inputs.tag }}.7z
     steps:
