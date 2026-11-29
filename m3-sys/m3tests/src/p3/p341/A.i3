@@ -1,0 +1,5 @@
+INTERFACE A;
+
+PROCEDURE Go ();
+
+END A.

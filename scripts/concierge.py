@@ -1716,12 +1716,12 @@ class InstallCommand(ConciergeCommand):
 
         self.bootstrap()
 
-        # Ensure new install is in PATH.
+        # Ensure new install is in PATH.  Use the host's separator: on
+        # AMD64_MINGW the target is not NT but Python is a Windows Python, and
+        # ":" would fuse the install with MSYS2's mingw64/bin, whose DLLs
+        # cm3.exe then cannot find (0xC0000135).
         path = os.environ["PATH"]
-        if self.target().is_nt():
-            path=f"{str(self.prefix())}/bin;{path}"
-        else:
-            path=f"{str(self.prefix())}/bin:{path}"
+        path = f"{str(self.prefix())}/bin{os.pathsep}{path}"
 
         os.environ["CM3_INSTALL"] = str(self.prefix())
         os.environ["PATH"] = path
@@ -1906,6 +1906,28 @@ include(bootstrap.cmake)
 
 class MakeDistributionCommand(MakeBootstrapCommand):
 
+    @staticmethod
+    def excluded_sources(source_path):
+        "Tracked files under a directory that 7z's -xr@.gitignore drops"
+        root = Path(source_path)
+        ignored = set()
+        for line in (root / ".gitignore").read_text().splitlines():
+            line = line.strip()
+            # plain directory names only: no negation, comment, glob or path
+            if line.endswith("/") and not line.startswith(("!", "#")) \
+               and not any(c in line[:-1] for c in "*?[/"):
+                ignored.add(line.rstrip("/"))
+        skipped = [l.strip().rstrip("/") for l in (root / "scripts/7z.exclude").read_text().splitlines() if l.strip()]
+        tracked = subprocess.check_output(["git", "ls-files"], cwd=root, errors="ignore").splitlines()
+        result = []
+        for f in tracked:
+            parts = f.split("/")
+            if parts[0] in skipped or any(p in skipped for p in parts[:-1]):
+                continue
+            if any(p in ignored for p in parts[:-1]):
+                result.append(f)
+        return result
+
     def execute(self):
         # Prepare bootstrap.
         super().execute()
@@ -1922,6 +1944,15 @@ class MakeDistributionCommand(MakeBootstrapCommand):
         if self.target().is_win32():
             self.zip(f"{source}/{distname}.7z", [f"-xr@{source}/.gitignore", f"-xr@{source}/scripts/7z.exclude", f"{source}"], cwd=parent)
             self.zip(f"{source}/{distname}.7z", [f"{source}/bootstrap"], cwd=parent, noclean=True)
+            # 7z's -xr@.gitignore ignores .gitignore's "!**/src/**/", so it
+            # drops source directories named like a build directory (e.g.
+            # m3core/src/thread/AMD64_NT).  Add those tracked files back.
+            missing = self.excluded_sources(source_path)
+            if missing:
+                listfile = Path(parent) / f"{distname}.7z.list"
+                listfile.write_text("".join(f"{source}/{f}\n" for f in missing))
+                self.zip(f"{source}/{distname}.7z", [f"@{listfile}"], cwd=parent, noclean=True)
+                listfile.unlink()
         else:
             parent  = str(source_path.parent)
             command = [

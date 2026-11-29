@@ -19,3 +19,14 @@ if(WIN32)
    find_library(WS2_32   ws2_32   REQUIRED)
    set(win32_libs "${COMCTL32}" "${IPHLPAPI}" "${WS2_32}")
 endif()
+
+# Modula-3 procedures are extern "C".  Under ex_stack (C++ exceptions, as on
+# AMD64_NT) a RAISE unwinds through them, but MSVC's default /EHsc assumes
+# extern "C" functions never throw; the bootstrap cm3 then hangs unwinding
+# its first exception.  Use /EHs, as NT.common does.
+if(MSVC)
+   string(REPLACE "/EHsc" "/EHs" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+   if(NOT CMAKE_CXX_FLAGS MATCHES "/EHs")
+      string(APPEND CMAKE_CXX_FLAGS " /EHs")
+   endif()
+endif()

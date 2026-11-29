@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 60
 
     env:
-      BOOTSTRAP: https://github.com/modula3/cm3/releases/download/d5.12.0/cm3-boot-AMD64_LINUX-d5.12.0.tar.xz
+      BOOTSTRAP: https://github.com/modula3/cm3/releases/download/d5.12.2/cm3-boot-AMD64_LINUX-d5.12.2.tar.xz
 
     steps:
     - name: Install prerequisites
@@ -63,7 +63,7 @@ jobs:
     timeout-minutes: 120
 
     env:
-      BOOTSTRAP: https://github.com/modula3/cm3/releases/download/d5.12.0/cm3-boot-ARM64_DARWIN-d5.12.0.tar.xz
+      BOOTSTRAP: https://github.com/modula3/cm3/releases/download/d5.12.2/cm3-boot-ARM64_DARWIN-d5.12.2.tar.xz
 
     steps:
     - name: Install prerequisites
@@ -106,8 +106,79 @@ jobs:
         path: |
           *.tar.xz
 
-  create-release:
+  # Install every distribution from its own bootstrap before making the draft,
+  # as check-release does after publishing: d5.12.1 shipped AMD64_LINUX and
+  # AMD64_NT bootstraps whose CMake builds failed.
+  verify:
     needs: [build-linux, build-macos]
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: AMD64_LINUX,  os: ubuntu-latest,   artifact: dist-linux, kind: unix}
+          - {target: ARM64_DARWIN, os: macos-latest,    artifact: dist-macos, kind: unix}
+          - {target: AMD64_DARWIN, os: macos-15-intel,  artifact: dist-macos, kind: unix}
+          - {target: AMD64_NT,     os: windows-latest,  artifact: dist-linux, kind: msvc, arch: x64}
+          - {target: I386_NT,      os: windows-latest,  artifact: dist-linux, kind: msvc, arch: x86}
+          - {target: AMD64_MINGW,  os: windows-latest,  artifact: dist-linux, kind: mingw}
+    name: verify ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+    - name: Download artifacts
+      uses: actions/download-artifact@v4
+      with:
+        name: ${{ matrix.artifact }}
+        path: ../dl
+
+    - name: Install (Unix)
+      if: matrix.kind == 'unix'
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then
+          sudo apt-get update --quiet
+          sudo apt-get install --quiet --assume-yes libunwind-dev
+        fi
+        TAR=tar; command -v gtar >/dev/null && TAR=gtar
+        mkdir ../build ../dist
+        $TAR Jxf ../dl/cm3-dist-${{ matrix.target }}-*.tar.xz --directory=../dist --strip-components=1
+        cd ../build
+        ../dist/scripts/concierge.py install --prefix ../install
+
+    - uses: egor-tensin/vs-shell@v2
+      if: matrix.kind == 'msvc'
+      with: {arch: "${{ matrix.arch }}"}
+
+    - name: Install (MSVC)
+      if: matrix.kind == 'msvc'
+      shell: cmd
+      run: |
+        mkdir "../build"
+        7z x -o.. ../dl/cm3-dist-${{ matrix.target }}-*.7z
+        cd ../build
+        python3 ../cm3/scripts/concierge.py install --prefix ../install --target ${{ matrix.target }}
+
+    - uses: msys2/setup-msys2@v2
+      if: matrix.kind == 'mingw'
+      with:
+        msystem: mingw64
+        install: >-
+          mingw-w64-x86_64-cmake
+          mingw-w64-x86_64-ninja
+          mingw-w64-x86_64-toolchain
+          p7zip
+
+    - name: Install (MinGW)
+      if: matrix.kind == 'mingw'
+      shell: msys2 {0}
+      run: |
+        mkdir ../build
+        7z x -o.. ../dl/cm3-dist-AMD64_NT-*.7z
+        cd ../build
+        ../cm3/scripts/concierge.py install --prefix ../install
+
+  create-release:
+    needs: [build-linux, build-macos, verify]
     runs-on: ubuntu-latest
 
     steps:
