@@ -3212,19 +3212,30 @@ VAR
 
 CONST
   (* the builtin types M3C knows without declarations (M3C.UID_...) *)
+  (* as signed 32-bit TypeUIDs, so that they compile on a 32-bit host:
+     16_195C2A74 INTEGER, 16_05562176 LONGINT, 16_97E237E2 CARDINAL,
+     16_48E16572 REAL, 16_94FE32F6 LONGREAL, 16_9EE024E3 EXTENDED,
+     16_1E59237D BOOLEAN, 16_56E16863 CHAR, 16_88F439FC WIDECHAR,
+     16_1541F475 MUTEX, 16_50F86574 TEXT, 16_898EA789 UNTRACED ROOT,
+     16_9D8FB489 ROOT, 16_1C1C45E6 REFANY, 16_08402063 ADDRESS,
+     16_48EC756E NULL *)
   BuiltinUIDs = ARRAY OF INTEGER {
-    16_195C2A74, 16_05562176, 16_97E237E2, 16_48E16572, 16_94FE32F6,
-    16_9EE024E3, 16_1E59237D, 16_56E16863, 16_88F439FC, 16_1541F475,
-    16_50F86574, 16_898EA789, 16_9D8FB489, 16_1C1C45E6, 16_08402063,
-    16_48EC756E };
+    425470580, 89530742, -1746782238, 1222731122, -1795280138,
+    -1629477661, 509158269, 1457612899, -1997260292, 356643957,
+    1358456180, -1987139703, -1651526519, 471614950, 138420323,
+    1223456110 };
   UID_INTEGER = 16_195C2A74;
+  MaxArrayElts = 16_10000000;
+  MaxArrayBytes = 16_40000000;
   UID_ADDR = 16_08402063;
 
 (* A 32-bit UID as the signed TypeUID the front end uses. *)
 PROCEDURE Sign32 (x: INTEGER): INTEGER =
   BEGIN
-    x := Word.And (x, 16_FFFFFFFF);
-    IF x >= 16_80000000 THEN x := x - 16_100000000 END;
+    IF BITSIZE (INTEGER) <= 32 THEN RETURN x END;
+    (* no literal >= 2^31, which a 32-bit host cannot compile *)
+    x := Word.And (x, Word.Minus (Word.LeftShift (1, 32), 1));
+    IF x >= Word.LeftShift (1, 31) THEN x := x - Word.LeftShift (1, 32) END;
     RETURN x;
   END Sign32;
 
@@ -3287,7 +3298,11 @@ PROCEDURE Gather (d: MSIR.DbgT) =
           Gather (MSIR.DbgFieldAt (d, k).type);
         END;
     | MSIR.DbgKind.Array =>
-        ti.ok := MSIR.DbgBase (d) # NIL AND MSIR.DbgArrayCount (d) > 0;
+        (* not an array of 2^28 or more elements, such as the
+           ARRAY [0..LAST (INTEGER)] behind an UNTRACED REF: C compilers
+           reject an object over 2^31 bytes *)
+        ti.ok := MSIR.DbgBase (d) # NIL AND MSIR.DbgArrayCount (d) > 0
+                 AND MSIR.DbgArrayCount (d) < MaxArrayElts;
         Gather (MSIR.DbgBase (d));
     ELSE
         ti.ok := FALSE;  (* procedures, MSIR-only types *)
@@ -3334,7 +3349,9 @@ PROCEDURE Settle () =
               e := InfoOf (MSIR.DbgBase (d));
               IF e = NIL OR NOT e.ok OR BitsOf (e) <= 0
                  OR MSIR.DbgKindOf (d) = MSIR.DbgKind.Array
-                    AND BitsOf (e) MOD Target.Byte # 0 THEN
+                    AND (BitsOf (e) MOD Target.Byte # 0
+                         OR MSIR.DbgArrayCount (d)
+                              >= MaxArrayBytes DIV (BitsOf (e) DIV Target.Byte)) THEN
                 ti.ok := FALSE;  changed := TRUE;
               END;
           ELSE

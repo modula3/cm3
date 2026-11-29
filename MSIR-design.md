@@ -3459,7 +3459,11 @@ can fall back to it):
   `Module__Type`, through the `typename` argument, since M3C ignores
   `declare_typename`.  `@M3nomsirtypes` turns it off.  Not rebuilt:
   objects, opaque types, sets, packed types, procedure types and open
-  arrays, which become ADDRESS or stay untyped as before.
+  arrays, which become ADDRESS or stay untyped as before; nor an array of
+  2^28 or more elements or 2^30 or more bytes (the ARRAY [0..LAST
+  (INTEGER)] behind an UNTRACED REF, which MSVC rejects: p269).  The UID
+  constants are written as signed 32-bit values, so msir still compiles
+  on a 32-bit host.
   Results (ARM64_DARWIN, strict): m3tests 487/487, every unit lowered;
   m3core, libm3, m3middle and m3front self-build; 206 s against the CG
   walk's 156 s (208 s before B52, so no cost).  m3middle's C has 78 enums
