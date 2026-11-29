@@ -68,13 +68,29 @@ describes its design.
   and September 1996), with minor changes to 3.5.3 (June 1995).
 
 Bill Kalsow left SRC in July 1995, and compiler development there moved to
-maintenance. Except for Olivetti's compiler and a short-lived GNU project at
-UMass Amherst, every later Modula-3 compiler and distribution was based on the
+maintenance. Except for Olivetti's compiler and the GNU Modula-3 project at
+UMass Amherst (below), every later Modula-3 compiler and distribution was based on the
 SRC code base. Much of this repository is still SRC's: the front end
 (`m3-sys/m3front`), the M3CG interface, `m3cc`, `m3gdb`, the runtime and
 libm3, Trestle and the user-interface toolkits under `m3-ui`, Network Objects
 (`m3-comm`), Obliq (`m3-obliq`), Juno-2, and the Simplify prover under `ESC`.
 `COPYRIGHT-DEC` is SRC's license.
+
+## GNU Modula-3 at UMass Amherst (1990–1993)
+
+At the University of Massachusetts Amherst, Eliot Moss, Rick Hudson, Amer
+Diwan and Antony Hosking set out in 1990 to build a Modula-3 compiler on the
+GNU C compiler: portable, producing native code competitive with a first-rate
+C compiler, and a base for research on persistence, distributed objects and
+garbage collection. When they began, SRC's compiler generated C. By 1993 SRC
+had its own native compiler on the GCC back end, and in October 1993 Rick
+Hudson wrote to SRC that the Modula-3 community would be better served by one
+compiler. The UMass group would instead fold its work into GCC and SRC
+Modula-3: its exception-handling design (then being folded into the GCC back
+end as language-independent exception handling), its garbage collection and
+persistence work, and its two-pass front end. The project's papers on
+compiler support for persistence (Hosking and Moss, 1990 and 1991) are the
+beginning of Persistent Modula-3 (below).
 
 ## Critical Mass, Inc. (1995–c. 2000)
 
@@ -112,8 +128,10 @@ John D. Polstra's **EZM3**, derived from PM3, was a smaller distribution for
 people who wanted to build his CVSup tool, which was written in Modula-3
 (versions 1.0 to 1.2).
 
-At Purdue University, Antony Hosking's Persistent Programming Systems Group
-built **Persistent Modula-3** on PM3, under the same name: transparent
+**Persistent Modula-3** grew out of the UMass work: a language definition by
+Antony Hosking and Eliot Moss (1996) and storage in UMass's Mneme object store,
+with John Ridgway. At Purdue University, Antony Hosking's Persistent
+Programming Systems Group then built it on PM3, under the same name: transparent
 orthogonal persistence for heap-allocated Modula-3 objects of any type, stored
 by a transactional page server (GRAS3) that several clients can use
 concurrently. Its design and performance are described in Hosking and Chen
@@ -128,9 +146,10 @@ From 2003 to 2005 the persistence work was merged into the PM3 repository
 (`database/persistence`, with Berkeley DB as a storage engine). It also relied
 on page protection, to fault persistent pages in.
 
-Dagenais gave up Modula-3 in 2002. elego took over the PM3 repository
-(the Computer History Museum dates this to March 2002) and the Polytechnique
-server was shut down. Some PM3 packages came into CM3 later: `m3-libs/sgml`
+Dagenais gave up Modula-3 in 2002. In March 2002 he handed the PM3 repository
+to elego, which set it up on its own server for PM3's remaining developers,
+Antony Hosking and John Polstra; Olaf Wagner hoped to integrate PM3 and CM3
+over the following years. The Polytechnique server was then shut down. Some PM3 packages came into CM3 later: `m3-libs/sgml`
 was imported from PM3 by Darko Volaric in July 2003.
 
 ## elego Software Solutions (2001–c. 2012)
@@ -142,13 +161,18 @@ repository's history starts in elego's CVS repository on 13 January 2001;
 Dragiša Durić's conversion of that repository with cvs2svn preserved it, and
 it has been kept through the move to Git.
 
-- **CM3 5.1 (2001):** the first open-source release. It added FreeBSD and
-  LINUXLIBC6 platforms, 64-bit arithmetic, mapping of runtime errors to
+- **CM3 5.1 (2001):** the first open-source release. Its notes list FreeBSD
+  and LINUXLIBC6 platforms, 64-bit arithmetic, mapping of runtime errors to
   exceptions, dynamically loadable modules, and Unicode support (TEXT as an
-  object holding 8- and 16-bit characters).
+  object holding 8- and 16-bit characters). Much of this was Critical Mass's
+  work, released for the first time: by 1999 its CM3 already had 64-bit
+  integers, wide characters and text, and runtime faults as exceptions.
 - **5.2 to 5.4 (2003–2006):** releases tagged `release_CM3_5_2_0` to
   `release_CM3_5_4_0`.
-- **LONGINT (2007):** a 64-bit integer type on every target.
+- **LONGINT (2007):** a 64-bit integer type on every target, after several
+  years of discussion of 64-bit support, from Rodney Bates's proposals of 2003
+  to his "nonnative 64-bit" proposal of October 2006, with Henning
+  Thielemann, Mika Nyström, Darko Volaric and Antony Hosking.
 - **CM3-IDE (2008):** Critical Mass's Reactor, open-sourced in June 2008 and
   renamed CM3-IDE (`m3-sys/cm3ide`).
 - **5.8 (2009–2010):** release candidates from 2009, and 5.8.6 in July 2010
@@ -259,6 +283,8 @@ Sessoms, and many others; `git shortlog -sn` lists them all.
   Collection for Multi-Processors*](https://dl.acm.org/doi/10.1145/1133956.1133963),
   Proceedings of the 5th International Symposium on Memory Management
   (ISMM '06), Ottawa, June 2006, pp. 40–51, ACM.
+- Correspondence of the UMass Modula-3 group (1990–1993) and of the Modula-3
+  maintainers (1999–2006), in Antony Hosking's files.
 - In this repository: `docs/help/cm3/history.html` (release notes from SRC
   1.x to CM3 5.x), `docs/reference/complete/html/1_1History.html`, the
   `COPYRIGHT-*` files, and the Git history and tags.
