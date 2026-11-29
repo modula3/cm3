@@ -27,8 +27,12 @@ BOOLEAN __cdecl RTCoverage__Begin(void)
   const char* name = getenv("COVERAGE_DATABASE");
   if (name == NULL || name[0] == 0) name = "coverage.out";
   database = fopen(name, "ab");
-  if (database == NULL)
-    fprintf(stderr, "coverage: cannot report coverage to %s\n", name);
+  if (database == NULL) {
+    /* fputs, not fprintf: m3core.dll links no inline-stdio library (MSVC) */
+    fputs("coverage: cannot report coverage to ", stderr);
+    fputs(name, stderr);
+    fputs("\n", stderr);
+  }
   return database != NULL;
 }
 
