@@ -6,11 +6,13 @@ usage: check-results.py RESULTS.xml KNOWN-FAILURES-FILE
 RESULTS.xml is the m3tests-results.xml written by "cm3 -DHTML".  The
 known-failures file lists test ids (p109, c142, ...), one or more per
 line; "#" starts a comment.  A missing file means no known failures.
+An id written with a leading "?" (?r002) is flaky: it may pass or fail,
+and either is accepted.
 
 Exits non-zero, so that CI fails, when
   - a test fails that is not listed (a regression), or
   - a listed test passes or no longer exists (remove it from the list,
-    so that the fix stays fixed).
+    so that the fix stays fixed); a flaky test may pass, but must exist.
 """
 
 import re
@@ -37,13 +39,18 @@ def results(path):
 
 
 def known(path):
+    """Return (ids expected to fail, ids that may pass or fail)."""
     p = Path(path)
     if not p.exists():
-        return set()
-    ids = set()
+        return set(), set()
+    ids, flaky = set(), set()
     for line in p.read_text().splitlines():
-        ids.update(line.split("#", 1)[0].split())
-    return ids
+        for tok in line.split("#", 1)[0].split():
+            if tok.startswith("?"):
+                flaky.add(tok[1:])
+            else:
+                ids.add(tok)
+    return ids, flaky
 
 
 def main(argv):
@@ -59,16 +66,18 @@ def main(argv):
         print(f"::error::{res_path} lists no tests")
         return 1
     failing = {t for t, f in tests.items() if f}
-    expected = known(known_path)
+    expected, flaky = known(known_path)
 
-    new = sorted(failing - expected)
+    new = sorted(failing - expected - flaky)
     fixed = sorted(t for t in expected if t in tests and not tests[t])
-    gone = sorted(t for t in expected if t not in tests)
+    gone = sorted(t for t in expected | flaky if t not in tests)
 
     print(f"{len(tests)} tests, {len(failing)} failing; "
-          f"{len(expected)} known failures in {known_path}")
+          f"{len(expected)} known failures and {len(flaky)} flaky in {known_path}")
     if failing & expected:
         print("known failures: " + " ".join(sorted(failing & expected)))
+    for t in sorted(flaky & set(tests)):
+        print(f"flaky: {t} {'failed' if tests[t] else 'passed'}")
     for t in new:
         print(f"::error::{t} failed and is not a known failure (regression?)")
     for t in fixed:
