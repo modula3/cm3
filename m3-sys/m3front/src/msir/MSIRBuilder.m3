@@ -12,7 +12,7 @@
 MODULE MSIRBuilder;
 
 IMPORT MSIR, MSIRType, MSIREmit, MSIRBitLoc;
-IMPORT M3ID, Type, Value, Formal, Variable, Scope, ProcType, Fmt, Target, Text;
+IMPORT M3ID, Type, Value, Formal, Variable, Scope, ProcType, Fmt, Target, Text, Word;
 IMPORT Error;
 IMPORT RunTyme, Procedure, M3FP, CaptureAnalysis, M3RT;
 IMPORT PackedType, TInt;
@@ -1572,20 +1572,27 @@ PROCEDURE WidenCallResult(v: MSIR.Value;  resultType: Type.T): MSIR.Value =
 
 PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
                         bitOff, bitWidth, value: INTEGER) =
-  VAR twoW := 1;  v := value;  p2 := 1;
+  (* OR the low bitWidth bits of value (two's complement; bits past the
+     host word repeat its sign) into byteVals at bit offset bitOff.  Bit by
+     bit with Word.Extract: 2^bitWidth, which this once computed, wraps to 0
+     for a full-word field (a 32-bit field on a 32-bit host, a 64-bit one on
+     a 64-bit host), and "MOD 0" traps on x86 (SIGFPE compiling m3core's
+     LongRealRep on I386) and silently gives garbage on ARM64. *)
+  VAR b, pos: INTEGER;
   BEGIN
-    FOR k := 1 TO bitWidth DO twoW := twoW * 2 END;    (* 2^bitWidth *)
-    v := v MOD twoW;
-    IF v < 0 THEN v := v + twoW END;
     FOR bit := 0 TO bitWidth - 1 DO
-      IF (v DIV p2) MOD 2 = 1 THEN
-        VAR pos := bitOff + bit;  bitp2 := 1;
-        BEGIN
-          FOR z := 1 TO pos MOD Target.Byte DO bitp2 := bitp2 * 2 END;  (* 2^(pos MOD 8) *)
-          byteVals[pos DIV Target.Byte] := byteVals[pos DIV Target.Byte] + bitp2;
-        END;
+      IF bit < BITSIZE(INTEGER) THEN
+        b := Word.Extract(value, bit, 1);
+      ELSIF value < 0 THEN
+        b := 1;
+      ELSE
+        b := 0;
       END;
-      p2 := p2 * 2;
+      IF b = 1 THEN
+        pos := bitOff + bit;
+        byteVals[pos DIV Target.Byte] := Word.Or(byteVals[pos DIV Target.Byte],
+                                          Word.Shift(1, pos MOD Target.Byte));
+      END;
     END;
   END PackConstBits;
 

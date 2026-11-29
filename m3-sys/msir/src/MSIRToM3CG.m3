@@ -1334,6 +1334,11 @@ PROCEDURE InitConst (off: INTEGER;  v: MSIR.Value;  t: MSIR.T) =
           END;
         END;
     | ValueKind.ConstAggArray =>
+        (* A wide SET constant is a word array whose slot type is IWide;
+           take the array shape from the value itself. *)
+        IF MSIR.Kind (t) # MSIR.TypeKind.FixedArray THEN
+          t := MSIR.ValueType (v);
+        END;
         VAR elt := MSIR.FixedArrayElt (t);  a: INTEGER;
             sz := Size (elt, a);
         BEGIN
@@ -1577,8 +1582,12 @@ PROCEDURE GenLinkProcs () =
           BEGIN
             IF MSIR.TypeDescKind (d) = TK_Obj THEN mode := MethodMode (d) END;
             IF mode IN SET OF LinkMode {LinkMode.Inits, LinkMode.Slots} THEN
+              (* Qualified by the unit, as the CG walk's <unit>_M3_t<uid>_LINK
+                 is: M3C gives a non-exported procedure external linkage,
+                 and two units may each build one for the same type. *)
               q := cg.declare_procedure (
-                     ID (MinusToM (MSIR.TypeDescName (d)) & "_linkproc"), 1,
+                     ID (modName & "_" & MinusToM (MSIR.TypeDescName (d))
+                         & "_linkproc"), 1,
                      M3CG.Type.Void, 0, Target.DefaultCall, FALSE, NIL);
               tp := cg.declare_param (ID ("tp"), ptr, ptr, Addr, 0, FALSE,
                                       FALSE, M3CG.Always);
@@ -1966,6 +1975,11 @@ PROCEDURE StoreConstAt (addr: MSIR.Value;  off: INTEGER;  v: MSIR.Value;
           END;
         END;
     | ValueKind.ConstAggArray =>
+        (* A wide SET constant is a word array whose slot type is IWide;
+           take the array shape from the value itself. *)
+        IF MSIR.Kind (t) # MSIR.TypeKind.FixedArray THEN
+          t := MSIR.ValueType (v);
+        END;
         VAR elt := MSIR.FixedArrayElt (t);  a: INTEGER;
             sz := Size (elt, a);
         BEGIN

@@ -20,6 +20,15 @@ mkdir -p "$WORK/bin"
 
 log "Build: concierge upgrade (C backend)"
 PY=${PYTHON:-python3}
+# Git Bash puts its own /usr/bin (with coreutils' link) ahead of the MSVC
+# tools that vs-shell added; NT.common's "link /lib" needs MSVC's link.exe.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    if command -v cl >/dev/null 2>&1; then
+      export PATH="$(dirname "$(command -v cl)"):$PATH"
+    fi
+    ;;
+esac
 $PY scripts/concierge.py upgrade --backend "${BACKEND:-c}" || { fail "upgrade failed"; exit 1; }
 # m3tests' p204 imports tcp, which upgrade does not build
 $PY scripts/concierge.py buildship tcp || { fail "tcp failed"; exit 1; }

@@ -152,6 +152,11 @@ TYPE
     index_address := index_address;
     start_call_direct := start_call_direct;
     call_direct := call_direct;
+    start_try := start_try;
+    end_try := end_try;
+    invoke_direct := invoke_direct;
+    invoke_indirect := invoke_indirect;
+    landing_pad := landing_pad;
     start_call_indirect := start_call_indirect;
     call_indirect := call_indirect;
     pop_param := pop_param;
@@ -580,13 +585,18 @@ PROCEDURE declare_procedure (xx: U;  n: Name;  n_params: INTEGER;
                              exported: BOOLEAN;  parent: Proc;
                              return_typeid: TypeUID;
                              return_typename: Name): Proc =
-  VAR result := NEW(ProcPair);
+  VAR result := NEW(ProcPair);  par1, par2: Proc := NIL;
   BEGIN
+    (* A nested procedure's parent is a ProcPair here, like any tee Proc. *)
+    IF parent # NIL THEN
+      par1 := NARROW (parent, ProcPair).p1;
+      par2 := NARROW (parent, ProcPair).p2;
+    END;
     result.p1 := xx.child.declare_procedure
-      (n, n_params, return_type, lev, cc, exported, parent,
+      (n, n_params, return_type, lev, cc, exported, par1,
        return_typeid, return_typename);
     result.p2 := xx.child2.declare_procedure
-      (n, n_params, return_type, lev, cc, exported, parent,
+      (n, n_params, return_type, lev, cc, exported, par2,
        return_typeid, return_typename);
     RETURN result;
   END declare_procedure;
@@ -657,9 +667,15 @@ PROCEDURE if_compare (xx: U;  t: ZType;  op: CompareOp;  l: Label;  f: Frequency
   END if_compare;
 
 PROCEDURE case_jump (xx: U;  t: IType;  READONLY labels: ARRAY OF Label) =
+  VAR l1 := NEW (REF ARRAY OF Label, NUMBER (labels));
+      l2 := NEW (REF ARRAY OF Label, NUMBER (labels));
   BEGIN
-    xx.child.case_jump (t, labels);
-    xx.child2.case_jump (t, labels);
+    FOR i := FIRST (labels) TO LAST (labels) DO
+      l1[i] := L1 (labels[i]);
+      l2[i] := L2 (labels[i]);
+    END;
+    xx.child.case_jump (t, l1^);
+    xx.child2.case_jump (t, l2^);
   END case_jump;
 
 PROCEDURE exit_proc (xx: U;  t: Type) =
@@ -1109,6 +1125,56 @@ PROCEDURE call_direct (xx: U; p: Proc;  t: Type) =
     xx.child.call_direct (pp.p1, t);
     xx.child2.call_direct (pp.p2, t);
   END call_direct;
+
+(* The ex_stack ops (start_try ... landing_pad) were missing here, so a tee
+   passed them to the first child only, and invoke_direct passed it the
+   ProcPair itself instead of that child's procedure. *)
+
+PROCEDURE start_try (xx: U) =
+  BEGIN
+    xx.child.start_try ();
+    xx.child2.start_try ();
+  END start_try;
+
+PROCEDURE end_try (xx: U) =
+  BEGIN
+    xx.child.end_try ();
+    xx.child2.end_try ();
+  END end_try;
+
+(* A tee label names a pair of labels, one per child (next_label). *)
+PROCEDURE L1 (l: Label): Label =
+  BEGIN
+    IF l = No_label THEN RETURN l END;
+    RETURN Labels^[l].l1;
+  END L1;
+
+PROCEDURE L2 (l: Label): Label =
+  BEGIN
+    IF l = No_label THEN RETURN l END;
+    RETURN Labels^[l].l2;
+  END L2;
+
+PROCEDURE invoke_direct (xx: U;  p: Proc;  t: Type;  next, handler: Label) =
+  VAR pp: ProcPair := p;
+  BEGIN
+    xx.child.invoke_direct (pp.p1, t, L1 (next), L1 (handler));
+    xx.child2.invoke_direct (pp.p2, t, L2 (next), L2 (handler));
+  END invoke_direct;
+
+PROCEDURE invoke_indirect (xx: U;  t: Type;  cc: CallingConvention;
+                           next, handler: Label) =
+  BEGIN
+    xx.child.invoke_indirect (t, cc, L1 (next), L1 (handler));
+    xx.child2.invoke_indirect (t, cc, L2 (next), L2 (handler));
+  END invoke_indirect;
+
+PROCEDURE landing_pad (xx: U;  t: ZType;  handler: Label;
+                       READONLY catches: ARRAY OF TypeUID) =
+  BEGIN
+    xx.child.landing_pad (t, L1 (handler), catches);
+    xx.child2.landing_pad (t, L2 (handler), catches);
+  END landing_pad;
 
 PROCEDURE call_indirect (xx: U;  t: Type;  cc: CallingConvention) =
   BEGIN
