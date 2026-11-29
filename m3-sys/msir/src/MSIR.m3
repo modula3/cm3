@@ -519,6 +519,7 @@ REVEAL Insn = BRANDED "MSIR.Insn" REF RECORD
   dbgArg:    INTEGER := 0;        (* Alloca: VALUE formal's 1-based number *)
   dbgLine:   INTEGER := 0;        (* Alloca: the variable's declaration line *)
   srcLine:   INTEGER     := 0;                 (* source line when emitted; 0 = unknown *)
+  callConv:  CallingConvention := CallingConvention.M3;  (* CallIndirect: the callee's *)
   unbarriered: BOOLEAN := FALSE;  (* Load: see BuildUnbarrieredLoad *)
   checkCode:   INTEGER := 0;      (* check ops: M3CG.RuntimeError code *)
   checkUnsigned: BOOLEAN := FALSE; (* range_check: unsigned compare *)
@@ -2412,13 +2413,15 @@ PROCEDURE BuildGepByte(b: Block;  name: TEXT;  base, offset: Value): Value =
   END BuildGepByte;
 
 PROCEDURE BuildCallIndirect(b: Block;  name: TEXT;  fn: Value;  rtype: T;
-                             READONLY args: ARRAY OF Value): Value =
+                             READONLY args: ARRAY OF Value;
+                             cc := CallingConvention.M3): Value =
   VAR
     i    := NEW(Insn);
     nOps := 1 + NUMBER(args);
     ops  := NEW(REF ARRAY OF Value, nOps);
   BEGIN
     i.op       := Op.CallIndirect;
+    i.callConv := cc;
     ops[0]     := fn;    (* ops[0] = function pointer *)
     FOR k := 0 TO NUMBER(args) - 1 DO ops[1 + k] := args[k] END;
     i.operands  := ops;
@@ -2621,6 +2624,9 @@ PROCEDURE BuildFault(b: Block;  code, line: INTEGER) =
     i.operands := NEW(REF ARRAY OF Value, 0);
     addInsn(b, i);
   END BuildFault;
+
+PROCEDURE InsnCallConv(i: Insn): CallingConvention =
+  BEGIN RETURN i.callConv END InsnCallConv;
 
 PROCEDURE BuildCovCount(b: Block;  table: Value;  off: INTEGER) =
   VAR i := NEW(Insn);  ops := NEW(REF ARRAY OF Value, 1);

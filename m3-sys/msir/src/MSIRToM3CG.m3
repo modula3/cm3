@@ -1683,7 +1683,7 @@ PROCEDURE ImportProc (sym: TEXT;  p: MSIR.Proc): M3CG.Proc =
     END;
     q := cg.import_procedure (ID (name), n + ORD (HasAggResult (p)),
                               RetType (MSIR.ProcResultType (p)),
-                              Target.DefaultCall);
+                              Conv (MSIR.ProcGetCallingConvention (p)));
     EVAL DeclareParams (p);
     EVAL procs.put (sym, NEW (ProcRef, p := q));
     RETURN q;
@@ -1878,7 +1878,8 @@ PROCEDURE DeclareProc (p: MSIR.Proc) =
     IF procs.get (sym, r) THEN RETURN END;
     q := cg.declare_procedure (ID (sym), n + ORD (HasAggResult (p)),
                                RetType (MSIR.ProcResultType (p)),
-                               0, Target.DefaultCall, TRUE, NIL);
+                               0, Conv (MSIR.ProcGetCallingConvention (p)),
+                               TRUE, NIL);
     EVAL procs.put (sym, NEW (ProcRef, p := q));
     EVAL paramVars.put (sym, DeclareParams (p));
   END DeclareProc;
@@ -2957,14 +2958,26 @@ PROCEDURE CallDirect (q: M3CG.Proc;  t: M3CG.Type) =
     END;
   END CallDirect;
 
-PROCEDURE CallIndirect (t: M3CG.Type) =
+(* The M3CG calling convention for c (B58): __stdcall for WinAPI where the
+   target has it (32-bit Windows), else the target's default. *)
+PROCEDURE Conv (c: MSIR.CallingConvention): Target.CallingConvention =
+  VAR t: Target.CallingConvention;
+  BEGIN
+    IF c = MSIR.CallingConvention.WinAPI THEN
+      t := Target.FindConvention ("WINAPI");
+      IF t # NIL THEN RETURN t END;
+    END;
+    RETURN Target.DefaultCall;
+  END Conv;
+
+PROCEDURE CallIndirect (t: M3CG.Type;  cc: Target.CallingConvention) =
   BEGIN
     IF curPad = M3CG.No_label THEN
-      cg.call_indirect (t, Target.DefaultCall);
+      cg.call_indirect (t, cc);
     ELSE
       VAR next := cg.next_label ();
       BEGIN
-        cg.invoke_indirect (t, Target.DefaultCall, next, curPad);
+        cg.invoke_indirect (t, cc, next, curPad);
         cg.set_label (next);
       END;
     END;
@@ -3670,7 +3683,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
         VAR rt0 := MSIR.InsnTargetType (i);  rtype := RetType (rt0);
             agg := rt0 # NIL AND IsAgg (rt0);
         BEGIN
-          cg.start_call_indirect (rtype, Target.DefaultCall);
+          cg.start_call_indirect (rtype, Conv (MSIR.InsnCallConv (i)));
           IF agg AND ResultFirst () THEN PassResult (res) END;
           FOR k := 1 TO nOps - 1 DO
             VAR v := MSIR.InsnOperand (i, k);
@@ -3681,7 +3694,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
           END;
           IF agg AND NOT ResultFirst () THEN PassResult (res) END;
           Push (MSIR.InsnOperand (i, 0));
-          CallIndirect (rtype);
+          CallIndirect (rtype, Conv (MSIR.InsnCallConv (i)));
           IF agg THEN
           ELSIF res # NIL THEN
             IF IsInt (rt) THEN Canon (rt) END;

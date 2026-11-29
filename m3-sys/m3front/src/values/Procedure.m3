@@ -794,6 +794,7 @@ PROCEDURE GenBodyMSIR (p: T) =
               p.syms, ProcType.Result (p.signature),
               isExternal := TRUE,
               captures := ca) THEN RETURN END;
+    MSIRBuilder.SetCallConv (p.signature);
     MSIRBuilder.RegisterProc (p, MSIRBuilder.CurrentProc ());
     SetCaptures (p, CaptureAnalysis.GetCaptures (ca));
     NoteRaisesMSIR (p);
@@ -914,6 +915,7 @@ PROCEDURE GenBody (p: T) =
                                   tresult,
                                   isExternal := TRUE);
       IF MSIRBuilder.InProc () THEN
+        MSIRBuilder.SetCallConv (p.signature);
         MSIRBuilder.RegisterProc (p, MSIRBuilder.CurrentProc ());
         NoteRaisesMSIR (p);
       END;

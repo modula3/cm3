@@ -3462,6 +3462,19 @@ can fall back to it):
   directly (`check_nil`, `check_index`, `check_range`/`check_lo`/`check_hi`,
   `check_eq`, `abort`) would shrink the C and let the back ends treat them as
   checks.  Code quality only, like B54; not needed before 6b.
+- **B58. Calling conventions (found by the 6a CI run, 2026-11-29).**
+  `ProcSetCallingConvention` was set by nothing and MSIRToM3CG passed
+  `Target.DefaultCall` everywhere (A7), so on I386_NT every `<*WINAPI*>`
+  procedure lost `__stdcall`: m3core's own link failed on undecorated names
+  (`_GetModuleFileNameA`).  Earlier I386_NT checks had sent only m3tests
+  through MSIR.  **Fixed:** the front end sets the convention from the
+  procedure type (`MSIRBuilder.CallConvOf`, `SetCallConv`) on procedures it
+  defines or imports and on indirect calls (`BuildCallIndirect`'s `cc`,
+  `InsnCallConv`); MSIRToM3CG passes it to `declare_procedure`,
+  `import_procedure`, `start_call_indirect` and `call_indirect`/
+  `invoke_indirect`.  Checked by cross-compiling m3core for I386_NT: the C
+  from MSIR declares `GetModuleFileNameA` and `RTSignal.RuntimeFilter`
+  `__stdcall`, as the CG walk's does.
 
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.

@@ -1376,7 +1376,8 @@ PROCEDURE BuildClosureValue(v: Value.T; procType: Type.T;
   END BuildClosureValue;
 
 PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
-                           READONLY args: ARRAY OF MSIR.Value): MSIR.Value =
+                           READONLY args: ARRAY OF MSIR.Value;
+                           cc := MSIR.CallingConvention.M3): MSIR.Value =
   (* Runtime CL_marker check: if *fn == -1 it's a closure, else a direct ptr.
      Uses an alloca slot to merge the result across the two paths, since
      MSIRToLLVM does not yet lower block-param values to phi nodes.  The result
@@ -1434,7 +1435,7 @@ PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
     shimArgs[0] := envPtr;
     FOR i := 0 TO nArgs - 1 DO shimArgs[1 + i] := args[i] END;
     (* fn was checked above; the shim of a closure is never NIL *)
-    closureRes := MSIR.BuildCallIndirect(CurrentBlock(), name, shimPtr, rtype, shimArgs^);
+    closureRes := MSIR.BuildCallIndirect(CurrentBlock(), name, shimPtr, rtype, shimArgs^, cc);
     IF NOT isVoid THEN
       MSIR.BuildStore(CurrentBlock(), closureRes, resultSlot);
     END;
@@ -1442,7 +1443,7 @@ PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
 
     (* Direct path: call fn directly. *)
     SetCurrentBlock(directBlk);
-    directRes := MSIR.BuildCallIndirect(CurrentBlock(), name, fn, rtype, args);
+    directRes := MSIR.BuildCallIndirect(CurrentBlock(), name, fn, rtype, args, cc);
     IF NOT isVoid THEN
       MSIR.BuildStore(CurrentBlock(), directRes, resultSlot);
     END;
@@ -1468,14 +1469,15 @@ PROCEDURE EmitCall(name: TEXT;  callee: MSIR.Proc;
   END EmitCall;
 
 PROCEDURE EmitCallIndirect(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
-                            READONLY args: ARRAY OF MSIR.Value): MSIR.Value =
+                            READONLY args: ARRAY OF MSIR.Value;
+                            cc := MSIR.CallingConvention.M3): MSIR.Value =
   VAR
     b:       MSIR.Block;
     result:  MSIR.Value;
   BEGIN
     CheckCallee(fn);
     b      := CurrentBlock();
-    result := MSIR.BuildCallIndirect(b, name, fn, rtype, args);
+    result := MSIR.BuildCallIndirect(b, name, fn, rtype, args, cc);
     RETURN result;
   END EmitCallIndirect;
 
@@ -1819,6 +1821,23 @@ PROCEDURE ProcMapHasBody(v: Value.T): BOOLEAN =
     RETURN FALSE;
   END ProcMapHasBody;
 
+PROCEDURE CallConvOf(procType: Type.T): MSIR.CallingConvention =
+  VAR cc: Target.CallingConvention := NIL;
+  BEGIN
+    IF procType # NIL THEN cc := ProcType.CallConv(procType) END;
+    IF cc # NIL AND cc.m3cg_id = 1 THEN
+      RETURN MSIR.CallingConvention.WinAPI;
+    END;
+    RETURN MSIR.CallingConvention.M3;
+  END CallConvOf;
+
+PROCEDURE SetCallConv(procType: Type.T) =
+  BEGIN
+    IF curProc # NIL THEN
+      MSIR.ProcSetCallingConvention(curProc, CallConvOf(procType));
+    END;
+  END SetCallConv;
+
 PROCEDURE LookupOrCreateProc(v: Value.T;  procType: Type.T): MSIR.Proc =
   VAR
     f:            Value.T;
@@ -1860,6 +1879,7 @@ PROCEDURE LookupOrCreateProc(v: Value.T;  procType: Type.T): MSIR.Proc =
          of generating "InterfaceName.proc" with the interface's name. *)
       VAR stub := MSIR.NewProc(Value.GlobalName(v, dots := FALSE), params^, resultT);
       BEGIN
+        MSIR.ProcSetCallingConvention(stub, CallConvOf(procType));
         RegisterProc(v, stub);
         RETURN stub;
       END;

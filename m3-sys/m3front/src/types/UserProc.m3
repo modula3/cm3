@@ -382,7 +382,8 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
         END;
         rtype := MSIRType.TranslateResult(procResult);
         RETURN MSIRBuilder.WidenCallResult(
-          MSIRBuilder.EmitClosureCall("", fnVal, rtype, iArgVals^),
+          MSIRBuilder.EmitClosureCall("", fnVal, rtype, iArgVals^,
+                                        MSIRBuilder.CallConvOf(procType)),
           procResult);
       END;
     END;

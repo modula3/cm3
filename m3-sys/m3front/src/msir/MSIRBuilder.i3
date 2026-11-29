@@ -188,6 +188,12 @@ PROCEDURE RegisterProc(v: Value.T;  p: MSIR.Proc);
    any parameter or result type is unsupported. *)
 PROCEDURE LookupOrCreateProc(v: Value.T;  procType: Type.T): MSIR.Proc;
 
+(* The MSIR calling convention of procedure type procType (B58): WinAPI for
+   a <*WINAPI*> or <*__stdcall*> type, which is __stdcall on 32-bit Windows;
+   else M3.  SetCallConv gives it to the procedure being compiled. *)
+PROCEDURE CallConvOf(procType: Type.T): MSIR.CallingConvention;
+PROCEDURE SetCallConv(procType: Type.T);
+
 (* TRUE only if v is registered AND its MSIR proc already has a compiled body
    (>= 1 block).  A bodyless forward stub returns FALSE so GenBodyMSIR fills it
    in rather than skipping (used with capture pre-registration to compile a
@@ -205,7 +211,8 @@ PROCEDURE EmitCall(name: TEXT;  callee: MSIR.Proc;
    fn is the ptr-typed callee value; rtype is the return type (NIL for void).
    Always a call; inside a TRY the EH lowering makes it an invoke. *)
 PROCEDURE EmitCallIndirect(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
-                            READONLY args: ARRAY OF MSIR.Value): MSIR.Value;
+                            READONLY args: ARRAY OF MSIR.Value;
+                            cc := MSIR.CallingConvention.M3): MSIR.Value;
 
 
 (* For <*ASSERT expr*> with a message: when faultCond is TRUE, calls
@@ -255,7 +262,8 @@ PROCEDURE EmitMethodCall(name: TEXT;  obj: MSIR.Value;  midx: INTEGER;
    Otherwise calls fn(args…) directly.  The result comes back by value.
    Used by indirect-call sites where CouldBeClosure is true. *)
 PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
-                           READONLY args: ARRAY OF MSIR.Value): MSIR.Value;
+                           READONLY args: ARRAY OF MSIR.Value;
+                           cc := MSIR.CallingConvention.M3): MSIR.Value;
 
 (* Construct a stack-allocated fat-pointer closure for a nested procedure
    value.  v is the nested Procedure.T; procType is its M3 PROCEDURE type.

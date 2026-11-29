@@ -1208,7 +1208,12 @@ PROCEDURE BuildGepByte(b: Block;  name: TEXT;  base, offset: Value): Value;
    rtype is the MSIR return type (NIL for void).  Like BuildCall but the
    callee is a runtime value rather than a statically known Proc. *)
 PROCEDURE BuildCallIndirect(b: Block;  name: TEXT;  fn: Value;  rtype: T;
-                             READONLY args: ARRAY OF Value): Value;
+                             READONLY args: ARRAY OF Value;
+                             cc := CallingConvention.M3): Value;
+
+(* The calling convention of an indirect call's callee (B58): a procedure
+   variable of a <*WINAPI*> type is called __stdcall on 32-bit Windows. *)
+PROCEDURE InsnCallConv(i: Insn): CallingConvention;
 
 
 (*------------------------------------------------- heap-array builders *)
