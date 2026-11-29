@@ -37,7 +37,7 @@ the rationale in the commit.
 | **Clean re-validation (2026-11-19)** | **Superseded by the row above.** Fresh `ci-ladder.sh` runs on ARM64_DARWIN: m3tests under the stage-2 driver **290/292** before the master merge (p165 regression, stale e020 expected output); full three-stage IR fixpoint holds (1416/1416 `.mb`/`.ib` files). See *Merge from master (2026-11)*. |
 | **Latest validation (2026-07-24)** | *Not reproducible from a clean build (see above).* **m3tests 292/292, 0 errors**, both with the C-backend driver and with the MSIR-built stage-2 driver, under live incremental + generational GC. Three-stage bootstrap reaches a fixpoint (see *Validation Ladder* below). Supersedes the 2026-07-14 "26 errors" figures in the rows below. Last run of the `msir` branch HEAD (`b28fd265c3`). |
 | **Platform coverage**           | **CI on all three `ex_stack` targets, all green (2026-11-20).** The x86_64 code-generation bugs found on the way are fixed (see *CI results on the x86_64 targets*). |
-| **Front end decoupled from M3CG** | **Largely done (2026-11-23 to 26); see O17 and D25.**  Under D29 it is one driver with two payloads, not a separate MSIR walk: in MSIRObj the per-body C walk is off, the MSIR walk reaches master's entry points (`Type.Compile` and the rest), and the `.m3x` matches C's in every base package.  The step 6 rehearsal (C-only steps skipped) left one item before step 6: the extra imports MSIR makes (a decision for Tony).  The imports MSIR was missing in nine std packages are examined (2026-11-29 progress entry): none is an MSIR omission, and one exposed a front-end bug on master (magic-offset notes cached across units).  The two link-note gaps it found are closed (rehearsed again 2026-11-29 at `8556e2d929`, in MSIRObj mode, with each C-only step switched off): mscheme's 61 units and http's 17 keep identical `.m3x` records with C's `Scope.InitValues` or `InitTypecell` skipped.  http's `RTHooks.CheckLoadTracedRef` came from C's needless barrier on a constant, which D30 removed.  The sgml crash found there was B33, fixed (rechecked 2026-11-29: every sgml unit compiles through MSIR).  See the 2026-11-26 progress entry. |
+| **Front end decoupled from M3CG** | **Largely done (2026-11-23 to 26); see O17 and D25.**  Under D29 it is one driver with two payloads, not a separate MSIR walk: in MSIRObj the per-body C walk is off, the MSIR walk reaches master's entry points (`Type.Compile` and the rest), and the `.m3x` matches C's in every base package.  The step 6 rehearsal (C-only steps skipped) left one item before step 6: the extra opaque-type (`Q`) records MSIR makes in http and zeus, still to check; the extra version stamps of static method suites are allowed (D37).  The imports MSIR was missing in nine std packages are examined (2026-11-29 progress entry): none is an MSIR omission, and one exposed a front-end bug on master (magic-offset notes cached across units).  The two link-note gaps it found are closed (rehearsed again 2026-11-29 at `8556e2d929`, in MSIRObj mode, with each C-only step switched off): mscheme's 61 units and http's 17 keep identical `.m3x` records with C's `Scope.InitValues` or `InitTypecell` skipped.  http's `RTHooks.CheckLoadTracedRef` came from C's needless barrier on a constant, which D30 removed.  The sgml crash found there was B33, fixed (rechecked 2026-11-29: every sgml unit compiles through MSIR).  See the 2026-11-26 progress entry. |
 | **Code review and documentation** | **Done for the MSIR modules (2026-11-27); the front end waits for D25.**  Four reviews (MSIRToLLVM, MSIRToM3CG, MSIR, MSIRBuilder/MSIREmit) led to: a bug batch (`4a1fc240e0`: packed one-byte stores unmasked, code after RETURN/RAISE failing verification, helper-procedure context, source lines, unbound runtime hooks, MSIRToM3CG on 32-bit, proc_info symbols, unlowered ops; m3tests p332, p333); the D31 deletions (`aa912bbb1c`, 884 lines); and runtime constants from M3RT, shared helpers (DeclareMethod, FormalParam), stale comments, and an overview at the head of each module's interface with a section map in the large implementations.  MSIRChecks became MSIRRuntime.  Deferred, recorded here: (1) the EH exit logic MSIREH and MSIRToM3CG duplicate (scope queries, selector codes, the Finally exit walk) could be one shared module; (2) MSIRToM3CG recognises block copies and zeroing by the callee's name (memcpy, memmove, memset), a contract with MSIRBuilder a structural op would state; (3) MSIRToLLVM's DWARF type dedup can merge unrelated types by name and field count, and silently caps large types; (4) the RT0 padding walk is written three times in MSIRToLLVM; (5) verifier gaps (IUDiv, IURem, the rotates, Select, CallIndirect, the atomics, the open-array ops) and printer gaps (invoke targets, atomic orderings, alloca counts); (6) ProcSetNoReturn and ProcSetCallingConvention are set by nothing and lowered by nothing (A7); (7) 64-bit assumptions, left to the 32-bit review below; (8) MSIRBuilder's front-end decisions (D23), left to D25.  The front end's documentation is part of D25 step 8, after the CG paths are excised and the MSIR names renamed, so it describes the MSIR-only front end. |
 | **32-bit and ex_frame review** | **Done for the 32-bit targets (2026-11-28).**  I386_LINUX through MSIRToM3CG passes 478/478 and is a gating ladder job; I386_NT through MSIRToM3CG fails exactly the tests C mode fails on the same tree, with every unit lowered (787 units, no fallbacks); ex_frame through MSIRToM3CG passes 478/478 on ARM64_DARWIN.  See the 2026-11-28 progress entry.  Remaining for D25: AMD64_NT and AMD64_MINGW through MSIRToM3CG, not yet run.  **Planned (Tony, 2026-11-27); before D25.**  Development has targeted the three 64-bit `ex_stack` targets only.  The LLVM path needs `ex_stack`, so today 32-bit never reaches MSIR, but D25 makes MSIR the front end's only output: every target master's CI builds (I386_LINUX, I386_NT, AMD64_NT, AMD64_MINGW) would go through `MSIRToM3CG`, with `ex_frame` on the Windows and 32-bit targets.  Steps: (1) decide which targets MSIR must support at D25 (expected: all of master's CI targets through MSIRToM3CG; LLVM only on `ex_stack` targets); (2) audit `m3-sys/msir` and `m3front/src/msir` for 64-bit assumptions (hard-coded `i64`, `Address.size = 64`, 8-byte pointer alignment, 64-bit set indices and debug types; the 2026-11-27 module review found several, and `MSIRToM3CG.Lower` asserts a 64-bit target), making each use `Target`/`M3RT` or be explicitly LLVM-only; (3) add a 32-bit C-mode target (I386_LINUX through `MSIRToM3CG`) to the MSIR ladder, non-gating at first, since running it is what will find the bugs that matter.  32-bit through MSIRToLLVM is not a D25 goal; O21 lists what it would take. |
 | **Merge from master (2026-11)** | **Merged and pushed** (`593cb56d0c`, then `15ab336899` for #1251, #1253, #1254). See *Merge from master (2026-11)* below. |
@@ -2489,6 +2489,34 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     for every method call ran a program of overriding, inherited,
     opaque-subtype and NIL methods, LOCK and FINALLY with the same output
     as C mode.
+- **D37. Static method suites stay; link information may record what they
+  name** (Tony, 2026-11-29; option (a) of the extra-imports question).
+  - **The two forms.**  C fills every method suite at startup:
+    `RTType.FinishTypecell` callocs it, copies the parent's suite, and calls
+    the type's `linkProc`, which stores only the methods the type declares or
+    overrides.  MSIR (`ObjectType.InitTypecellMSIR`) emits the whole suite as
+    constant data when every slot is known at compile time (no opaque
+    supertype in the chain, every inherited default a nameable procedure),
+    and otherwise falls back to C's form (`GenLinkProcMSIR`).
+  - **Why static.**  No startup allocation, copy or `linkProc` call; the
+    suite is read-only data; and it is visible to the optimizer, so LLVM can
+    turn a method call on an exactly known type into a direct call and
+    inline it.  That last is the reason to keep it.
+  - **What it costs.**  C's form keeps a subtype's object code from naming
+    its parent's default procedures, so changing a supertype's defaults does
+    not force recompiling subtypes in other packages.  A static suite names
+    them, so the unit depends on them: the extra `i` records (version stamps
+    of inherited defaults such as `RdClass.CloseDefault` in vbtkit's
+    `MTextRd` and `TypescriptVBT`) and their `t` records.  The coupling is to
+    interfaces like `RdClass`, which change rarely.
+  - **Rule for (B) parity.**  MSIR's link information must contain every
+    record C's does.  It may contain more where MSIR's code genuinely
+    references the item: the version stamps and types of the procedures a
+    static suite names.  This widens the 2026-11-23 rule, which allowed extra
+    `t` records only.
+  - **Still open.**  The extra opaque-type (`Q`) records in http and zeus
+    (2026-11-29 progress entry) are not covered until shown to be harmless
+    duplicates for the linker.
 
 **Progress (2026-11-22, evening): PickleStubs' fallback; a LOOPHOLE bug on master.**
 - PickleStubs' fallback (below) was `LOOPHOLE (x: REAL, Swap.Int32)`, with
@@ -2660,7 +2688,8 @@ which differ when the name tables are numbered differently).
 - The extras in MSIR are as before: version stamps of inherited method
   defaults (`RdClass.CloseDefault` and others, in vbtkit's `MTextRd` and
   `TypescriptVBT`), their `t` records, and opaque `Q` records in http and
-  zeus.  The decision on them is Tony's.
+  zeus.  Decided (D37): the version stamps and types that a static method
+  suite names are allowed; the `Q` records are still to check.
 
 **Progress (2026-11-26): std-package parity; two step 6 blockers; eleven
 MSIR bugs.**  Each of the 155 std packages that a C build ships (beyond the
