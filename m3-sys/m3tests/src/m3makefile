@@ -504,6 +504,10 @@ readonly proc run_test (class, group, uid, comment, should_run, cm3opts, runopts
     if equal (uid, "r003")
       ignoreTexts = ["40 bytes", "80 bytes"]
     end
+    if equal (uid, "r002")
+      % Where the stack overflowed varies from run to run (Windows reports it).
+      ignoreLines += "***    pc = "
+    end
 
     local ok1 = cmp_file (dir, "stdout.build", ignoreLines, ignoreTexts, probeForTargetSpecificFiles) and
                 cmp_file (dir, "stderr.build", ignoreLines, ignoreTexts, probeForTargetSpecificFiles)
