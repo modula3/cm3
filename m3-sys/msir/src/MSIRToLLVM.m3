@@ -328,6 +328,61 @@ PROCEDURE LLSymbol(p: MSIR.Proc): TEXT =
 
 (*------------------------------------------------------- type emission *)
 
+(* A multi-word set in memory (a struct field or array element): an array
+   of words, aligned as M3 aligns it.  As an iN LLVM aligns it as its
+   largest integer type (16 bytes on AArch64 and x86-64), which moves the
+   field and grows the struct, so LLVM's layout disagrees with the byte
+   offsets everything else uses (p342).  Values stay iN: loads and stores
+   name their type and alignment. *)
+PROCEDURE WideWords(t: MSIR.T): INTEGER =
+  BEGIN
+    RETURN (MSIR.BitWidth(t) + Target.Integer.size - 1) DIV Target.Integer.size;
+  END WideWords;
+
+PROCEDURE LLMemType(wr: Wr.T;  t: MSIR.T) =
+  BEGIN
+    IF t # NIL AND MSIR.Kind(t) = MSIR.TypeKind.IWide THEN
+      Wr.PutText(wr, "[" & Fmt.Int(WideWords(t)) & " x i"
+                     & Fmt.Int(Target.Integer.size) & "]");
+    ELSE
+      LLType(wr, t);
+    END;
+  END LLMemType;
+
+(* "[k x iW] [iW w0, ...]": the wide constant v of type t in its memory
+   form, least significant word first; v is a ConstInt or its words (a
+   ConstAggArray). *)
+PROCEDURE LLWideMem(wr: Wr.T;  t: MSIR.T;  v: MSIR.Value) =
+  VAR n := WideWords(t);  ws := Target.Integer.size;
+      it := "i" & Fmt.Int(ws);  w: Target.Int;  x: INTEGER;
+  BEGIN
+    LLMemType(wr, t);
+    Wr.PutText(wr, " [");
+    FOR k := 0 TO n - 1 DO
+      IF k > 0 THEN Wr.PutText(wr, ", ") END;
+      Wr.PutText(wr, it & " ");
+      IF MSIR.GetValueKind(v) = MSIR.ValueKind.ConstAggArray THEN
+        IF k < MSIR.GetConstStructFieldCount(v) THEN
+          w := MSIR.GetTIntVal(MSIR.GetConstStructField(v, k));
+        ELSE
+          w := TInt.Zero;
+        END;
+      ELSE
+        EVAL TWord.Extract(MSIR.GetTIntVal(v), k * ws, ws, w);
+      END;
+      (* the word's bits, as a signed iW literal *)
+      VAR lo, hi: Target.Int;  ok: BOOLEAN;
+      BEGIN
+        EVAL TWord.Extract(w, 0, ws - 1, lo);
+        EVAL TWord.Extract(w, ws - 1, 1, hi);
+        ok := TInt.ToInt(lo, x);  <* ASSERT ok *>
+        IF NOT TInt.EQ(hi, TInt.Zero) THEN x := x + FIRST(INTEGER) END;
+        Wr.PutText(wr, Fmt.Int(x));
+      END;
+    END;
+    Wr.PutText(wr, "]");
+  END LLWideMem;
+
 PROCEDURE LLType(wr: Wr.T;  t: MSIR.T) =
   BEGIN
     IF t = NIL THEN Wr.PutText(wr, "void"); RETURN END;
@@ -355,7 +410,7 @@ PROCEDURE LLType(wr: Wr.T;  t: MSIR.T) =
         Wr.PutText(wr, "{ ");
         FOR i := 0 TO MSIR.StructFieldCount(t) - 1 DO
           IF i > 0 THEN Wr.PutText(wr, ", ") END;
-          LLType(wr, MSIR.StructField(t, i).type);
+          LLMemType(wr, MSIR.StructField(t, i).type);
         END;
         Wr.PutText(wr, " }");
     | MSIR.TypeKind.Object =>
@@ -370,7 +425,7 @@ PROCEDURE LLType(wr: Wr.T;  t: MSIR.T) =
         Wr.PutText(wr, "[");
         Wr.PutText(wr, Fmt.Int(MSIR.FixedArrayLen(t)));
         Wr.PutText(wr, " x ");
-        LLType(wr, MSIR.FixedArrayElt(t));
+        LLMemType(wr, MSIR.FixedArrayElt(t));
         Wr.PutText(wr, "]");
     | MSIR.TypeKind.Enum =>
         Wr.PutText(wr, "i");
@@ -588,8 +643,9 @@ PROCEDURE LLOpVal(wr: Wr.T;  v: MSIR.Value) =
             IF st # NIL AND MSIR.Kind(st) = MSIR.TypeKind.Struct
                AND i < MSIR.StructFieldCount(st)
                AND MSIR.Kind(MSIR.StructField(st, i).type) = MSIR.TypeKind.IWide
-               AND MSIR.GetValueKind(fv) = MSIR.ValueKind.ConstAggArray THEN
-              LLWideFromWords(wr, MSIR.StructField(st, i).type, fv);
+               AND MSIR.GetValueKind(fv) IN SET OF MSIR.ValueKind {
+                     MSIR.ValueKind.ConstAggArray, MSIR.ValueKind.ConstInt } THEN
+              LLWideMem(wr, MSIR.StructField(st, i).type, fv);
             ELSE
               LLTypedVal(wr, fv);
             END;
@@ -598,12 +654,23 @@ PROCEDURE LLOpVal(wr: Wr.T;  v: MSIR.Value) =
         END;
     | MSIR.ValueKind.ConstAggArray =>
         (* Inline constant array literal: [ elt0, elt1, ... ] *)
-        VAR n := MSIR.GetConstStructFieldCount(v);
+        VAR n := MSIR.GetConstStructFieldCount(v);  e: MSIR.Value;
+            at := MSIR.ValueType(v);  et: MSIR.T := NIL;
         BEGIN
+          IF at # NIL AND MSIR.Kind(at) = MSIR.TypeKind.FixedArray THEN
+            et := MSIR.FixedArrayElt(at);
+          END;
           Wr.PutText(wr, "[");
           FOR i := 0 TO n - 1 DO
             IF i > 0 THEN Wr.PutText(wr, ", ") END;
-            LLTypedVal(wr, MSIR.GetConstStructField(v, i));
+            e := MSIR.GetConstStructField(v, i);
+            IF et # NIL AND MSIR.Kind(et) = MSIR.TypeKind.IWide
+               AND MSIR.GetValueKind(e) IN SET OF MSIR.ValueKind {
+                     MSIR.ValueKind.ConstAggArray, MSIR.ValueKind.ConstInt } THEN
+              LLWideMem(wr, et, e);
+            ELSE
+              LLTypedVal(wr, e);
+            END;
           END;
           Wr.PutText(wr, "]");
         END;
@@ -636,27 +703,6 @@ PROCEDURE LLOpVal(wr: Wr.T;  v: MSIR.Value) =
         END;
     END;
   END LLOpVal;
-
-(* Write the wide integer type t and its value given as words, the first
-   the least significant, as an LLVM hexadecimal literal: "i256 u0x...". *)
-PROCEDURE LLWideFromWords(wr: Wr.T;  t: MSIR.T;  words: MSIR.Value) =
-  VAR n := MSIR.GetConstStructFieldCount(words);  w: MSIR.Value;
-  BEGIN
-    Wr.PutText(wr, "i" & Fmt.Int(MSIR.BitWidth(t)) & " u0x");
-    FOR i := n - 1 TO 0 BY -1 DO
-      (* From the word's target value, a byte at a time: a word with its top
-         bit set (all ones, say) does not fit a host INTEGER. *)
-      w := MSIR.GetConstStructField(words, i);
-      VAR tv := MSIR.GetTIntVal(w);  b: Target.Int;  x: INTEGER;
-      BEGIN
-        FOR k := MSIR.BitWidth(MSIR.ValueType(w)) DIV 8 - 1 TO 0 BY -1 DO
-          EVAL TWord.Extract(tv, 8 * k, 8, b);
-          EVAL TInt.ToInt(b, x);
-          Wr.PutText(wr, Fmt.Pad(Fmt.Unsigned(x, 16), 2, '0'));
-        END;
-      END;
-    END;
-  END LLWideFromWords;
 
 (* Emit "type val" — used as the first (type-carrying) operand. *)
 PROCEDURE LLTypedVal(wr: Wr.T;  v: MSIR.Value) =
