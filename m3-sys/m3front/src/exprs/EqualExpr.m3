@@ -647,10 +647,31 @@ PROCEDURE GenFixedValueCheck (t1, i1, e1: Type.T;  p1, p2: CG.Val;
     b         : BOOLEAN;
     top       : CG.Label;
     o1, o2    : CG.Val;
+    pack      : INTEGER;
   BEGIN
     (* compute the total number of elements that need to be compared *)
     b := TInt.ToInt (Type.Number (i1), n_elts); <* ASSERT b *>
     IF (n_elts <= 0) THEN RETURN END;
+
+    pack := ArrayType.EltPack (t1);
+    IF (pack MOD Target.Byte # 0) THEN
+      (* Packed elements not on byte boundaries.  A loop would address them
+         at a run-time bit offset, which CompileTest's loads cannot take, so
+         compare them one by one at their static bit offsets. *)
+      FOR k := 0 TO n_elts - 1 DO
+        CG.Push (p1);
+        CG.Add_offset (k * pack);
+        o1 := CG.Pop ();
+        CG.Push (p2);
+        CG.Add_offset (k * pack);
+        o2 := CG.Pop ();
+        CompileTest (o1, o2, e1, e1, false, freq);
+        CG.Free (o1);
+        CG.Free (o2);
+      END;
+      RETURN;
+    END;
+
     CG.Load_intt (n_elts - 1);
     cnt := CG.Pop_temp ();
 
