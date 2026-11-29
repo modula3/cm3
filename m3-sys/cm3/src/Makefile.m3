@@ -325,11 +325,6 @@ PROCEDURE ConvertOption (VAR s: State;  arg: TEXT;  arg_len: INTEGER)
              
     | 'X' => Out (wr, "M3_OPTIONS += \"" & Text.Sub(arg,2) & "\"");  ok := TRUE;
 
-    | 'Z' => IF (arg_len = 2) THEN
-               Out (wr, "M3_OPTIONS += \"-Z\"");
-               Out (wr, "M3_COVERAGE = TRUE");  ok := TRUE;
-             END;
-
     ELSE (* error *)
     END;
 
@@ -672,7 +667,6 @@ CONST
     "  -A             disable code generation for assertions",
     "  -once          don't recompile to improve opaque object code",
     "  -w0 .. -w3     limit compiler warning messages",
-    "  -Z             generate coverage analysis code",
     "  -profile       generate profiling code",
     "  -widechar16    give WIDECHAR a 16-bit range",
     "  -widecharuni   give WIDECHAR the full Unicode range",

@@ -223,8 +223,9 @@ declare_global (n: Name;  s: ByteSize;  a: Alignment;  t: Type;
                 m3t: TypeUID;  exported, init: BOOLEAN; typename := M3ID.NoID): Var;
 (* Declare a global variable, local to the current unit. *)
 (* 'n' is a mangled linker name. *)
-(* As of 2016-12-7, this is generated only by coverage generation, for a
-   statistics block, and that has a null name. *) 
+(* The front end declares one for each global variable kept outside the
+   module's data segment (Variable's "indirect" globals).  The coverage
+   generator, which also declared one with a null name, has been removed. *)
 
 declare_constant (n: Name;  s: ByteSize;  a: Alignment;  t: Type;
               m3t: TypeUID;  exported, init: BOOLEAN; typename := M3ID.NoID): Var;

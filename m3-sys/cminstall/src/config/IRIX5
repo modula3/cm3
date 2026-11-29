@@ -363,12 +363,6 @@ M3_OPTIONS = [ ]
 % M3_WINDOWS_GUI = TRUE
 % --- generate a Windows GUI subsystem program instead of a console one.
 
-% M3_COVERAGE = TRUE
-% --- compile & link with coverage options
-
-M3_COVERAGE_LIB = LIB_USE & "/report_coverage.o"
-% --- library linked in programs compiled with "-Z" coverage option
-
 M3_SPLIT_LIBNAMES = TRUE
 % --- split library names and pass -L/-l arguments to the linker
 

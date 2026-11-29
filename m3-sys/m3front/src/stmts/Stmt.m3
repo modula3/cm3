@@ -11,7 +11,7 @@ MODULE Stmt EXPORTS Stmt, StmtRep;
 IMPORT CG, AssertStmt, AssignStmt, BlockStmt, CaseStmt, ExitStmt;
 IMPORT EvalStmt, ForStmt, IfStmt, LockStmt, LoopStmt, RepeatStmt;
 IMPORT ReturnStmt, RaiseStmt, TryStmt, TypeCaseStmt, WhileStmt, WithStmt;
-IMPORT Scanner, Token, Coverage, Error, Tracer, M3ID, DebugStmt;
+IMPORT Scanner, Token, Error, Tracer, M3ID, DebugStmt;
 FROM Scanner IMPORT GetToken, cur;
 
 TYPE TK = Token.T;
@@ -89,13 +89,9 @@ PROCEDURE Init (t: T) =
   END Init;
 
 PROCEDURE TypeCheck (t: T;  VAR cs: CheckState) =
-  (* we defer calling Coverage.NoteLine until typechecking because
-     some statements (e.g. assign, call) adjust their origins after
-     they've called Init. *)
   BEGIN
     WHILE (t # NIL) DO
       Scanner.offset := t.origin;
-      Coverage.NoteLine ();
       t.check (cs);
       t := t.next;
     END;
@@ -110,7 +106,6 @@ PROCEDURE Compile (t: T): Outcomes =
       CG.Free_temps ();
       Scanner.offset := t.origin;
       CG.Gen_location (t.origin);
-      Coverage.CountLine ();
       Tracer.EmitPending ();
       xc := t.compile ();
       (**** DumpOutcome (t, xc); ****)

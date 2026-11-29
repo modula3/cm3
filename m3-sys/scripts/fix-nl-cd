@@ -20,7 +20,6 @@ fix_nl m3-libs/slisp/src
 fix_nl m3-libs/table-list/src
 fix_nl m3-libs/tempfiles/src
 
-fix_nl m3-tools/coverage/src
 fix_nl m3-tools/m3tk/src
 fix_nl m3-tools/mtex/src
 

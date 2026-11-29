@@ -128,13 +128,11 @@ REVEAL
     keep_resolved : BOOLEAN;            (* pass resolved library names to linker *)
     m3main_m3cc   : BOOLEAN;            (* Use m3cc for _m3main.*)
     gui           : BOOLEAN;            (* generate a Windows GUI subsystem prog *)
-    do_coverage   : BOOLEAN;            (* compile and link for coverage *)
     broken_linker : BOOLEAN;            (* linker can't do build_standalone() *)
     lazy_init     : BOOLEAN;            (* only initialize the main module and
                                            its imports *)
     compile_only  : BOOLEAN;            (* compile only => only run m3front *)
     Rpath_flag    : TEXT;               (* linker needs -R switches too... *)
-    link_coverage : TEXT;               (* coverage library *)
     m3_front_flags: Arg.List;           (* configuration options for the front *)
     m3_options    : Arg.List;           (* misc. user options for the frontend *)
     parallelback  : INTEGER;            (* back-end parallelism *)
@@ -344,11 +342,9 @@ PROCEDURE CompileUnits (main     : TEXT;
       s.m3main_m3cc  := FALSE;
     END;
     s.gui            := GetConfigBool (s, "M3_WINDOWS_GUI");
-    s.do_coverage    := GetConfigBool (s, "M3_COVERAGE");
     s.broken_linker  := GetConfigBool (s, "M3_NEED_STANDALONE_LINKS");
     s.lazy_init      := GetConfigBool (s, "M3_LAZY_MODULE_INIT", TRUE);
     s.Rpath_flag     := GetConfigText (s, "M3_SHARED_LIB_ARG");
-    s.link_coverage  := GetConfigText (s, "M3_COVERAGE_LIB");
     s.m3_front_flags := GetConfigArray (s, "M3_FRONT_FLAGS");
     s.m3_options     := GetConfigArray (s, "M3_OPTIONS");
 
@@ -2721,10 +2717,6 @@ PROCEDURE BuildCProgram (s: State;  shared: BOOLEAN) =
       ELSE pgm_objects := GetObjects (s, pgmTime, pgmValid, "linking ", pgm_file);
     END;
 
-    IF (s.do_coverage) THEN
-      Arg.Append (pgm_objects, s.link_coverage);
-    END;
-
     IF s.skip_link
       THEN import_libs := GetLibraries (s, pgmTime, pgmValid, NIL, NIL, FALSE, shared);
       ELSE import_libs := GetLibraries (s, pgmTime, pgmValid, "linking ", pgm_file,
@@ -2781,10 +2773,6 @@ PROCEDURE BuildProgram (s: State;  shared: BOOLEAN) =
       ELSE pgm_objects := GetObjects (s, pgmTime, pgmValid, "linking ", pgm_file);
     END;
     Arg.Prepend (pgm_objects, Main_O);
-
-    IF (s.do_coverage) THEN
-      Arg.Append (pgm_objects, s.link_coverage);
-    END;
 
     IF s.skip_link
       THEN import_libs := GetLibraries (s, pgmTime, pgmValid, NIL, NIL, FALSE, shared);
@@ -2958,13 +2946,6 @@ PROCEDURE WriteProgramDesc (s: State;  desc_file, main_o: TEXT) =
           Wr.PutText (wr, Wr.EOL);
         END;
         u := u.next;
-      END;
-
-      IF (s.do_coverage) THEN
-        Wr.PutText (wr, s.link_coverage);
-        Wr.PutChar (wr, ' ');
-        Wr.PutText (wr, Fmt.Int (Utils.ModificationTime (s.link_coverage)));
-        Wr.PutText (wr, Wr.EOL);
       END;
 
       (* write the object timestamps *)

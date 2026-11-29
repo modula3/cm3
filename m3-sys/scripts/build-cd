@@ -22,7 +22,6 @@ cd $SOURCE
 
 (cd m3-tools/m3bundle        ; cm3 -silent && cp $M3TARGET/m3bundle $BIN ; cp $M3TARGET/m3bundle.1 $MAN1 ; rm -rf $M3TARGET )
 
-(cd m3-tools/coverage        ; cm3 -silent && cm3 -ship -silent ; rm -rf $M3TARGET )
 (cd m3-tools/m3tk            ; cm3  )
 (cd m3-tools/mtex            ; cm3 -silent && cm3 -ship -silent ; rm -rf $M3TARGET )
 

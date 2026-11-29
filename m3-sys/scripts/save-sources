@@ -25,7 +25,6 @@ tar -cf - \
 | gzip > $CDSRC/M3-LIBS.TGZ
 
 tar -cf - \
-  m3-tools/coverage/src \
   m3-tools/m3tk/src \
   m3-tools/mtex/src \
   m3-tools/hexdump/src \

@@ -10,7 +10,7 @@ UNSAFE MODULE Module;
 
 IMPORT M3, M3ID, CG, Value, ValueRep, Scope, Stmt, Error, ESet,  External;
 IMPORT Variable, Type, Procedure, Ident, M3Buf, BlockStmt, Int;
-IMPORT Host, Token, Revelation, Coverage, Decl, Scanner, WebInfo;
+IMPORT Host, Token, Revelation, Decl, Scanner, WebInfo;
 IMPORT ProcBody, Target, M3RT, Marker, File, Tracer, Wr;
 IMPORT Jmpbufs;
 
@@ -999,9 +999,6 @@ PROCEDURE CompileModule (t: T) =
 
     (* declare any visible revelations *)
     Revelation.Declare (t.revelations, rev_full, rev_part);
-
-    (* generate the tables for coverage *)
-    Coverage.GenerateTables ();
 
     (* generate any internal procedures *)
     ProcBody.EmitAll (proc_info);

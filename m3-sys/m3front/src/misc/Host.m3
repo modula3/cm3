@@ -16,7 +16,6 @@ PROCEDURE Initialize (READONLY options: ARRAY OF TEXT): BOOLEAN =
     verbose              := FALSE;
     errorDie             := -1;
     warnings             := 2;
-    coverage             := FALSE;
     versionStamps        := TRUE;
     emitBuiltins         := FALSE;
     init_floats          := FALSE;
@@ -74,8 +73,6 @@ PROCEDURE ProcessArg (t: TEXT): BOOLEAN =
       warnings := GetInt (t, 2);
     ELSIF (Text.Equal (t, "-builtins")) THEN
       emitBuiltins := TRUE; (* emit the predefined scopes *)
-    ELSIF (Text.Equal (t, "-Z")) THEN
-      coverage := TRUE; (* generate line profiling *)
     ELSIF (Text.Equal (key, "-E")) THEN
       errorDie := GetInt (t, 2);
     ELSIF (Text.Equal (t, "-NoAsserts")) THEN

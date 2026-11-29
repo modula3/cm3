@@ -10,7 +10,7 @@
 MODULE Procedure;
 
 IMPORT M3, M3ID, CG, Value, ValueRep, Type, Scope, Error, Host;
-IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage, M3RT;
+IMPORT ProcType, Stmt, BlockStmt, Marker, M3RT;
 IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal, Jmpbufs;
 IMPORT Module;
@@ -317,7 +317,6 @@ PROCEDURE CheckBody (p: T;  VAR cs: Value.CheckState) =
   BEGIN
     IF (p.body = NIL) THEN RETURN END;
 
-    Coverage.NoteProcedure (p);
     zz := Scope.Push (p.syms);
     p.body.name := Value.GlobalName (p, with_module := FALSE);
     result := ProcType.Result (p.signature);
@@ -666,7 +665,6 @@ PROCEDURE GenBody (p: T) =
       StartRaises (p, l, frame);
         Scope.InitValues (p.syms);
         Scanner.offset := BlockStmt.BodyOffset (p.block);
-        Coverage.CountProcedure (p);
         Jmpbufs.CompileProcAllocateJmpbufs (p.jmpbufs);
         oc := Stmt.Compile (p.block);
         fallThru := (Stmt.Outcome.FallThrough IN oc);

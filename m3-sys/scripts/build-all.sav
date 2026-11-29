@@ -27,7 +27,6 @@ cd $SOURCE
 # (cd m3-libs/dps              ; xm3 && xship ; xtidy )
 # (cd m3-libs/tcl              ; xm3 && xship ; xtidy )
 
-(cd m3-tools/coverage        ; xm3 && xship ; xtidy )
 
 (cd m3-tools/m3tk            ; xm3  )
 (cd m3-tools/mtex            ; xm3 && xship ; xtidy )
