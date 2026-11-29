@@ -3265,12 +3265,15 @@ PROCEDURE zero (u: U;  n: INTEGER;  type: MType) =
       u.vstack.newdest(u.cg.reg[EDI]);
 
     ELSE
-      WITH stack0 = u.vstack.pos(0, "zero"),
-           stop0 = u.vstack.op(stack0) DO
+      WITH stack0 = u.vstack.pos(0, "zero") DO
         u.vstack.find(stack0, Force.anyreg, AllRegisters, TRUE);
-        FOR i := 0 TO n - 1 DO
-          u.cg.store_ind(Operand { loc := OLoc.imm, imm := TZero, optype := type },
-                         stop0, i * size, faketype[size]);
+        (* op returns a copy: take it after find has put the address in a
+           register, or store_ind sees where it was before *)
+        WITH stop0 = u.vstack.op(stack0) DO
+          FOR i := 0 TO n - 1 DO
+            u.cg.store_ind(Operand { loc := OLoc.imm, imm := TZero, optype := type },
+                           stop0, i * size, faketype[size]);
+          END
         END
       END
     END;
