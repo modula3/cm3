@@ -19,7 +19,7 @@ IMPORT PackedType, TInt;
 IMPORT Scanner;
 IMPORT RefType, Exceptionz, Host, M3CG, Expr, TipeMap, OpenArrayType;
 
-CONST MaxVarMap    = 512;  (* EmitInsn alone has ~108 local vars; 512 gives headroom *)
+CONST InitVarMap   = 64;   (* initial varMap size; it grows (B55) *)
 (* Initial sizes of the module-wide maps, which grow on demand: a module has
    no procedure to abandon, so an entry must never be dropped. *)
 CONST InitProcMap   = 256;
@@ -53,13 +53,15 @@ TYPE VarEntry = RECORD
 END;
 
 (* Saved state for one level of proc context (for nested proc compilation). *)
+TYPE VarMapRef = REF ARRAY OF VarEntry;
+
 TYPE ProcContext = RECORD
   proc:          MSIR.Proc;
   block:         MSIR.Block;
   abandoned:     BOOLEAN;
   blockSeq:      INTEGER;
   varMapN:       INTEGER;
-  varMap:        ARRAY [0..MaxVarMap-1] OF VarEntry;
+  varMap:        VarMapRef;    (* the outer proc's, handed back on pop *)
   scope:         MSIR.Scope;   (* curScope *)
 END;
 
@@ -87,7 +89,7 @@ VAR
   procContextStack: ARRAY [0..MaxNestDepth-1] OF ProcContext;
   procContextDepth: INTEGER := 0;
 
-  varMap:  ARRAY [0..MaxVarMap-1]  OF VarEntry;
+  varMap:  VarMapRef := NIL;      (* grows with GrowVarMap *)
   varMapN: INTEGER := 0;
 
 
@@ -142,7 +144,7 @@ PROCEDURE PopBeginContext() =
       blockSeq         := ctx.blockSeq;
       varMapN          := ctx.varMapN;
       curScope         := ctx.scope;
-      FOR i := 0 TO varMapN - 1 DO varMap[i] := ctx.varMap[i] END;
+      varMap           := ctx.varMap;
     END;
   END PopBeginContext;
 
@@ -200,7 +202,8 @@ PROCEDURE BeginProc(name: TEXT;
         ctx.blockSeq   := blockSeq;
         ctx.varMapN    := varMapN;
         ctx.scope      := curScope;
-        FOR i := 0 TO varMapN - 1 DO ctx.varMap[i] := varMap[i] END;
+        ctx.varMap     := varMap;
+        varMap         := NIL;   (* the inner proc gets its own *)
       END;
       INC(procContextDepth);
       (* The caller (Procedure.GenBodyMSIR) now passes the canonical
@@ -370,7 +373,8 @@ PROCEDURE BeginProc(name: TEXT;
             mt := MSIRType.Translate(vt);
             IF CapturedBitLoc(v, bfStat) THEN
               BindCapturedBitField(v, MSIR.ProcParam(curProc, i), bfStat);
-            ELSIF mt # NIL AND varMapN < MaxVarMap THEN
+            ELSIF mt # NIL THEN
+              GrowVarMap ();
               varMap[varMapN].key := v;
               varMap[varMapN].isBitField := FALSE;  (* slot reused: clear stale flag *)
               varMap[varMapN].val := MSIR.ProcParam(curProc, i);
@@ -714,10 +718,7 @@ PROCEDURE BindVarAddr(v: Variable.T; addr: MSIR.Value; elemType: MSIR.T;
                       container: MSIR.Value := NIL) =
   (* WITH designator: addr is already a pointer to the target; no alloca widening. *)
   BEGIN
-    IF varMapN >= MaxVarMap THEN
-      Abandon("too many variables in proc");
-      RETURN;
-    END;
+    GrowVarMap ();
     varMap[varMapN].key         := v;
     varMap[varMapN].isBitField  := FALSE;  (* slot reused: clear stale flag *)
     varMap[varMapN].val         := addr;
@@ -784,10 +785,7 @@ PROCEDURE BindVarBitField(v: Variable.T;  READONLY loc: MSIRBitLoc.T;
                           captured := FALSE) =
   VAR l := loc;
   BEGIN
-    IF varMapN >= MaxVarMap THEN
-      Abandon("too many variables in proc");
-      RETURN;
-    END;
+    GrowVarMap ();
     IF captured AND l.view = NIL THEN
       VAR b    := CurrentBlock();
           ptrT := MSIR.TPtr(MSIR.TVoid());
@@ -900,7 +898,7 @@ PROCEDURE EndProc() =
         blockSeq         := ctx.blockSeq;
         varMapN          := ctx.varMapN;
         curScope         := ctx.scope;
-        FOR i := 0 TO varMapN - 1 DO varMap[i] := ctx.varMap[i] END;
+        varMap           := ctx.varMap;
       END;
     ELSE
       curProc          := NIL;
@@ -1020,7 +1018,8 @@ PROCEDURE BeginHelperProc(p: MSIR.Proc;  entry: MSIR.Block) =
       ctx.blockSeq   := blockSeq;
       ctx.varMapN    := varMapN;
       ctx.scope      := curScope;
-      FOR i := 0 TO varMapN - 1 DO ctx.varMap[i] := varMap[i] END;
+      ctx.varMap     := varMap;
+      varMap         := NIL;   (* the inner proc gets its own *)
     END;
     INC(procContextDepth);
     curProc   := p;
@@ -1182,7 +1181,8 @@ PROCEDURE GetOrCreateClosureShim(v: Value.T;  nested: MSIR.Proc;
         ctx.blockSeq   := blockSeq;
         ctx.varMapN    := varMapN;
         ctx.scope      := curScope;
-        FOR i := 0 TO varMapN - 1 DO ctx.varMap[i] := varMap[i] END;
+        ctx.varMap     := varMap;
+        varMap         := NIL;   (* the inner proc gets its own *)
       END;
       INC(procContextDepth);
     END;
@@ -1252,7 +1252,7 @@ PROCEDURE GetOrCreateClosureShim(v: Value.T;  nested: MSIR.Proc;
         blockSeq         := ctx.blockSeq;
         varMapN          := ctx.varMapN;
         curScope         := ctx.scope;
-        FOR i := 0 TO varMapN - 1 DO varMap[i] := ctx.varMap[i] END;
+        varMap           := ctx.varMap;
       END;
     ELSE
       curProc  := NIL;
@@ -2242,6 +2242,19 @@ PROCEDURE GlobalMapAddStruct(v: Variable.T;  g: MSIR.Global;  m: MSIR.Module;
     INC(globalMapN);
   END GlobalMapAddStruct;
 
+PROCEDURE GrowVarMap () =
+  (* Make room in varMap for one more entry (B55). *)
+  VAR n: VarMapRef;
+  BEGIN
+    IF varMap = NIL THEN
+      varMap := NEW (VarMapRef, InitVarMap);
+    ELSIF varMapN >= NUMBER (varMap^) THEN
+      n := NEW (VarMapRef, 2 * NUMBER (varMap^));
+      SUBARRAY (n^, 0, varMapN) := SUBARRAY (varMap^, 0, varMapN);
+      varMap := n;
+    END;
+  END GrowVarMap;
+
 PROCEDURE VarMapAdd(v: Variable.T;  val: MSIR.Value;  storageType: MSIR.T) =
   (* Register a local variable in the varMap.  storageType is the narrow MType
      (actual memory layout).  wideType (ZType) and signedWiden are computed
@@ -2250,10 +2263,7 @@ PROCEDURE VarMapAdd(v: Variable.T;  val: MSIR.Value;  storageType: MSIR.T) =
   VAR wideType    := storageType;
       signedWiden := FALSE;
   BEGIN
-    IF varMapN >= MaxVarMap THEN
-      Abandon("VarMapAdd: overflow — increase MaxVarMap");
-      RETURN;
-    END;
+    GrowVarMap ();
     IF storageType # NIL THEN
       VAR vType: Type.T;  vg, vi, vlhs: BOOLEAN;
           lo, hi: Target.Int;
