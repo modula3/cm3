@@ -20,7 +20,7 @@ on:
 jobs:
   build:
     runs-on: ${{ inputs.os }}
-    timeout-minutes: 35
+    timeout-minutes: 75
 
     defaults:
       run:
@@ -63,3 +63,14 @@ jobs:
     - name: Build everything
       run: |
         python3 scripts/concierge.py full-upgrade all -caltech-other -caltech-parser -m3-scheme
+
+    - name: Run compiler validation suite
+      continue-on-error: true
+      run: |
+        cm3 -DHTML
+      working-directory: m3-sys/m3tests
+
+    - name: Check m3tests against known failures
+      if: ${{ !cancelled() }}
+      run: |
+        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${CM3_TARGET}-c"
