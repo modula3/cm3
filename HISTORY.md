@@ -112,6 +112,19 @@ John D. Polstra's **EZM3**, derived from PM3, was a smaller distribution for
 people who wanted to build his CVSup tool, which was written in Modula-3
 (versions 1.0 to 1.2).
 
+At Purdue University, Antony Hosking's Persistent Programming Systems Group
+built **Persistent Modula-3** on PM3, under the same name: transparent
+orthogonal persistence for heap-allocated Modula-3 objects of any type, stored
+by a transactional page server (GRAS3) that several clients can use
+concurrently. Its beta releases (0.1.x, 1999) were based on PM3 1.1.13, with
+enhancements by Antony Hosking and Jiawan Chen; release 1.1.15 (November 2001),
+the first non-beta, was based on PM3 1.1.15 merged with the public release of
+CM3, with work by Antony Hosking, Jiawan Chen and Adam Welc. Its sources are
+still on Purdue's FTP server, under `ftp://ftp.cs.purdue.edu/pub/hosking/m3/old`.
+From 2003 to 2005 the persistence work was merged into the PM3 repository
+(`database/persistence`, with Berkeley DB as a storage engine). It also relied
+on page protection, to fault persistent pages in.
+
 Dagenais gave up Modula-3 in 2002. elego took over the PM3 repository
 (the Computer History Museum dates this to March 2002) and the Polytechnique
 server was shut down. Some PM3 packages came into CM3 later: `m3-libs/sgml`
