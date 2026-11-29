@@ -122,8 +122,9 @@ was imported from PM3 by Darko Volaric in July 2003.
 elego Software Solutions GmbH in Berlin, led by Olaf Wagner, took over CM3's
 development and support after Critical Mass opened the sources, and provided
 its website, repositories, continuous integration and bug tracking. This
-repository's history starts in elego's CVS repository on 13 January 2001,
-converted to Git and kept since.
+repository's history starts in elego's CVS repository on 13 January 2001;
+Dragiša Durić's conversion of that repository with cvs2svn preserved it, and
+it has been kept through the move to Git.
 
 - **CM3 5.1 (2001):** the first open-source release. It added FreeBSD and
   LINUXLIBC6 platforms, 64-bit arithmetic, mapping of runtime errors to
@@ -160,8 +161,17 @@ The resulting collector, mostly concurrent and needing only POSIX thread
 primitives, is described in Hosking 2006.
 The barriers became the default in June 2006 (`5dc472c302`), and the
 VM-synchronized collector, `m3gc-simple`, `m3gc-enhanced` and the per-target
-`RTHeapDep.c` were removed in June 2007 (`366c51efc9`). Over the same years
-Antony Hosking replaced the thread library with native POSIX threads.
+`RTHeapDep.c` were removed in June 2007 (`366c51efc9`).
+
+Over the same years the thread library moved to native POSIX threads. Dragiša
+Durić had ported the threads subsystem to Linux's NPTL early in 2005 (part of
+it came in through `d7853798b7`); Antony Hosking's pthreads implementation
+followed in June 2005 (`76765f60f7`, based on the Windows thread library),
+first on Mac OS X and then on Linux and Solaris. In 2007 it was reworked so
+that every Modula-3 `MUTEX` and `Condition` is a pthread mutex and condition
+variable, following Dragiša Durić's comments and suggestions (`2fe45884a9`),
+and he later fixed a bug in how threads are stopped for collection
+(`a37f3f9b71`, 2012).
 
 The Caltech packages (`caltech-parser`, `caltech-other`, from the California
 Institute of Technology) were added in 2001. After more than
