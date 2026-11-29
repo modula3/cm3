@@ -14,7 +14,7 @@ MODULE MSIRToLLVM;
 
 IMPORT RTParams;
 IMPORT MSIR, Wr, Fmt, Thread, Text, RefSeq, TextWr, Word;
-IMPORT Target, TFloat, TInt, M3RT, Process, MSIREH, MSIRRuntime, MSIRPrinter;
+IMPORT Target, TFloat, TInt, TWord, M3RT, Process, MSIREH, MSIRRuntime, MSIRPrinter;
 <*FATAL Thread.Alerted, Wr.Failure*>
 
 (* RT0.RefHeaderBits bit-field offsets come from M3RT (D24). *)
@@ -644,9 +644,17 @@ PROCEDURE LLWideFromWords(wr: Wr.T;  t: MSIR.T;  words: MSIR.Value) =
   BEGIN
     Wr.PutText(wr, "i" & Fmt.Int(MSIR.BitWidth(t)) & " u0x");
     FOR i := n - 1 TO 0 BY -1 DO
+      (* From the word's target value, a byte at a time: a word with its top
+         bit set (all ones, say) does not fit a host INTEGER. *)
       w := MSIR.GetConstStructField(words, i);
-      Wr.PutText(wr, Fmt.Pad(Fmt.Unsigned(MSIR.GetIntVal(w), 16),
-                             MSIR.BitWidth(MSIR.ValueType(w)) DIV 4, '0'));
+      VAR tv := MSIR.GetTIntVal(w);  b: Target.Int;  x: INTEGER;
+      BEGIN
+        FOR k := MSIR.BitWidth(MSIR.ValueType(w)) DIV 8 - 1 TO 0 BY -1 DO
+          EVAL TWord.Extract(tv, 8 * k, 8, b);
+          EVAL TInt.ToInt(b, x);
+          Wr.PutText(wr, Fmt.Pad(Fmt.Unsigned(x, 16), 2, '0'));
+        END;
+      END;
     END;
   END LLWideFromWords;
 
