@@ -14,8 +14,13 @@ PROCEDURE Open (library (* or program *): TEXT;
                 target_wr: Wr.T;
                 target_base_name (* Has suffix*): TEXT;
                 f_ir_name (* Has suffix .ic or .mc *): TEXT;
-                backend_mode: Target.M3BackendMode_t
+                backend_mode: Target.M3BackendMode_t;
+                fromFront := TRUE
                ): M3CG.T;
+(* With fromFront, the unit's M3CG comes from the front end, and, when
+   MSIREmit.LowersM3CG (), Close lowers the unit's MSIR into the backend
+   instead (D25 step 6a); otherwise (the generated main program) the
+   caller's M3CG goes straight to the backend. *)
 
 PROCEDURE Close (cg: M3CG.T);
 

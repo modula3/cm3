@@ -1,0 +1,6 @@
+# AMD64_MINGW through MSIRToM3CG: as AMD64_MINGW-c (the same on a Windows VM, 2026-11-29).
+# p204 (IP address initializers) passes on the GitHub runner but failed on a Windows VM.
+p217 p218 p219 p220 p221 p222 p223  # .M3SHIP tests: Windows installs pgm.exe; needs Windows expected files (as AMD64_NT)
+p227 p228 p229  # also fail on AMD64_NT; unexamined
+p306  # ROUND ties to even: output differs; unexamined
+r002  # stack overflow in the main thread: output differs; unexamined

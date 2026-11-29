@@ -2713,7 +2713,8 @@ PROCEDURE GenCGMain (s: State;  object: TEXT) =
         wr,
         object,
         s.m3env.sideIRName,
-        s.m3backend_mode);
+        s.m3backend_mode,
+        fromFront := FALSE);
     END;
     IF cg # NIL THEN
       MxGen.GenerateMain (s.link_base, NIL, cg, Msg.level >= Msg.Level.Debug,

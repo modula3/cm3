@@ -32,11 +32,23 @@ PROCEDURE IsEnabled(): BOOLEAN =
   BEGIN
     IF NOT enabledSet THEN
       enabled := RTParams.IsPresent("m3front-msir")
-              OR (Target.BackendMode IN Target.BackendMSIRSet);
+              OR (Target.BackendMode IN Target.BackendMSIRSet)
+              OR LowersM3CG();
       enabledSet := TRUE;
     END;
     RETURN enabled;
   END IsEnabled;
+
+PROCEDURE LowersM3CG(): BOOLEAN =
+  BEGIN
+    (* Coverage (-Z) counters are made only by the CG walk (Coverage.m3
+       has no MSIR form yet), so a unit compiled for coverage keeps the
+       CG walk's output. *)
+    RETURN NOT RTParams.IsPresent("nomsircg")
+       AND NOT Host.coverage
+       AND NOT (Target.BackendMode IN Target.BackendMSIRSet)
+       AND NOT (Target.BackendMode IN Target.BackendLlvmSet);
+  END LowersM3CG;
 
 PROCEDURE BeginUnit(name: M3ID.T;  isInterface: BOOLEAN := FALSE) =
   VAR txt, triple, datalayout: TEXT;
@@ -133,13 +145,19 @@ PROCEDURE EndUnit() =
       END;
     END;
 
-    path := MSIR.ModuleName(curModule) & ".msir";
-    TRY
-      wr := FileWr.Open(path);
-      MSIRPrinter.Module(wr, curModule);
-      Wr.Close(wr);
-    EXCEPT
-      OSError.E => (* best-effort *)
+    (* The <unit>.msir dump: in the MSIR modes, with @M3m3front-msir, or on
+       request (@M3msirdump); not by default, where MSIR only feeds M3CG. *)
+    IF (Target.BackendMode IN Target.BackendMSIRSet)
+       OR RTParams.IsPresent("m3front-msir")
+       OR RTParams.IsPresent("msirdump") THEN
+      path := MSIR.ModuleName(curModule) & ".msir";
+      TRY
+        wr := FileWr.Open(path);
+        MSIRPrinter.Module(wr, curModule);
+        Wr.Close(wr);
+      EXCEPT
+        OSError.E => (* best-effort *)
+      END;
     END;
     IF RTParams.IsPresent("msirrbaudit") THEN
       (* Incremental read-barrier completeness audit: report every traced-ref

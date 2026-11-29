@@ -181,3 +181,87 @@ jobs:
         max-annotations: 49
         path: m3-sys/m3tests/m3tests-results.xml
         reporter: java-junit
+
+  # MSIR through M3CG on the Windows targets (D25 step 9 requires them):
+  # m3tests compiled by MSIRToM3CG, as the m3cg job.  Non-gating for now.
+  m3cg-windows:
+    name: ${{ matrix.target }} ${{ matrix.backend }} (MSIRToM3CG)
+    runs-on: windows-latest
+    timeout-minutes: 150
+    continue-on-error: true
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: AMD64_NT,    kind: msvc,  arch: x64, cmake_arch: x64,   backend: c}
+          - {target: I386_NT,     kind: msvc,  arch: x86, cmake_arch: Win32, backend: c}
+          - {target: I386_NT,     kind: msvc,  arch: x86, cmake_arch: Win32, backend: integrated}
+          - {target: AMD64_MINGW, kind: mingw, backend: c}
+
+    env:
+      CM3_TARGET: ${{ matrix.target }}
+      BACKEND: ${{ matrix.backend }}
+      LIST: ${{ matrix.target }}-msircg${{ matrix.backend == 'integrated' && '-integrated' || '' }}
+      RELEASE: https://github.com/modula3/cm3/releases/download/d5.12.2
+
+    steps:
+    - name: Fetch sources
+      uses: actions/checkout@v4
+
+    - uses: egor-tensin/vs-shell@v2
+      if: matrix.kind == 'msvc'
+      with: {arch: "${{ matrix.arch }}"}
+
+    - name: Install bootstrap release (MSVC)
+      if: matrix.kind == 'msvc'
+      shell: cmd
+      run: |
+        echo CM3_INSTALL=%CD%/../install/cm3>>%GITHUB_ENV%
+        curl -f -L -o ../boot.7z %RELEASE%/cm3-boot-%CM3_TARGET%-d5.12.2.7z
+        7z x -o.. ../boot.7z
+        cmake -S ../bootstrap -B ../build -DCMAKE_INSTALL_PREFIX=%CD%/../install/cm3 -A ${{ matrix.cmake_arch }}
+        cmake --build ../build --config Release
+        cmake --install ../build --config Release
+        echo %CD%/../install/cm3/bin>>%GITHUB_PATH%
+
+    - name: Run m3tests through MSIRToM3CG (MSVC)
+      if: matrix.kind == 'msvc'
+      shell: bash
+      run: m3-sys/msir/test/ci-m3cg.sh
+      env:
+        WORK: ${{ runner.temp }}/msir-m3cg
+
+    - uses: msys2/setup-msys2@v2
+      if: matrix.kind == 'mingw'
+      with:
+        msystem: mingw64
+        install: >-
+          mingw-w64-x86_64-cmake
+          mingw-w64-x86_64-ninja
+          mingw-w64-x86_64-toolchain
+          mingw-w64-x86_64-python
+          p7zip
+
+    - name: Install bootstrap release and run m3tests through MSIRToM3CG (MinGW)
+      if: matrix.kind == 'mingw'
+      shell: msys2 {0}
+      run: |
+        export CM3_INSTALL="$(pwd)/../install/cm3"
+        mkdir -p ../build ../install
+        curl -f -L -o ../boot.7z "$RELEASE/cm3-boot-AMD64_NT-d5.12.2.7z"
+        7z x -o.. ../boot.7z > /dev/null
+        cmake -S ../bootstrap -B ../build -G Ninja -DCMAKE_INSTALL_PREFIX="$CM3_INSTALL" -DCMAKE_LIBRARY_PATH=/mingw64/x86_64-w64-mingw32/lib
+        cmake --build ../build
+        cmake --install ../build
+        export PATH="$CM3_INSTALL/bin:$PATH"
+        WORK="$(cygpath -u '${{ runner.temp }}')/msir-m3cg" m3-sys/msir/test/ci-m3cg.sh
+
+    - name: Upload m3tests results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: m3cg-${{ matrix.target }}-${{ matrix.backend }}
+        path: m3-sys/m3tests/m3tests-results.xml
+        if-no-files-found: ignore
+

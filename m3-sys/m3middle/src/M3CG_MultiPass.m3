@@ -66,6 +66,7 @@ METHODS
 OVERRIDES
     Init := Init;
     Replay := Replay;
+    labels := Labels;
 
     next_label := next_label;
     set_error_handler := set_error_handler;
@@ -331,6 +332,11 @@ BEGIN
     ref.tag := self.NewRef(ref);
     RETURN ref;
 END GrowableRefs_NewProc;
+
+PROCEDURE Labels(self: T): INTEGER =
+BEGIN
+    RETURN self.next_label_id;
+END Labels;
 
 PROCEDURE next_label(self: T; label_count: INTEGER := 1): Label =
 VAR label := self.next_label_id;

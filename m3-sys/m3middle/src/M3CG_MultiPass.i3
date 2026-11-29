@@ -39,6 +39,7 @@ METHODS
         end := LAST(INTEGER); (* one past end *)
         );
     Init(): T;
+    labels(): INTEGER;  (* labels allocated so far: next_label's next result *)
 END;
 
 TYPE Replay_t <: REFANY;
