@@ -71,9 +71,7 @@ jobs:
         wget --quiet "${CM3RELEASE}/${CM3DIST}"
         7z x -o.. "${CM3DIST}"
         cd ../build
-        # concierge passes -DCMAKE_* to cmake; without the MinGW library path
-        # find_library picks Windows libraries and cm3.exe fails to start.
-        ../cm3/scripts/concierge.py install --prefix ../install -DCMAKE_LIBRARY_PATH=/mingw64/x86_64-w64-mingw32/lib
+        ../cm3/scripts/concierge.py install --prefix ../install
       shell: msys2 {0}
 
   AMD64_NT:

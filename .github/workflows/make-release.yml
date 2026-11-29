@@ -176,7 +176,7 @@ jobs:
         mkdir ../build
         7z x -o.. ../dl/cm3-dist-AMD64_NT-*.7z
         cd ../build
-        ../cm3/scripts/concierge.py install --prefix ../install -DCMAKE_LIBRARY_PATH=/mingw64/x86_64-w64-mingw32/lib
+        ../cm3/scripts/concierge.py install --prefix ../install
 
   create-release:
     needs: [build-linux, build-macos, verify]
