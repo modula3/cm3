@@ -185,8 +185,8 @@ moved the cm3 and pm3 repositories there from elego's CVS. Work has
 continued there since, with releases:
 
 - **d5.10.0 (2016)**, then **d5.11** (2021–2025): ports to ARM64 macOS,
-  RISC-V and 64-bit Windows; a C back end (`m3back`'s M3C) that generates C++
-  for any target with a C++ compiler; bootstraps built with CMake.
+  RISC-V, Haiku, Cygwin and 64-bit Windows, built on the C back end below;
+  bootstraps built with CMake.
 - **d5.12 (2026):** d5.12.0 in the spring, then d5.12.1 and d5.12.2 in
   November: C++ zero-cost exception handling (`ex_stack`) on AMD64_LINUX,
   AMD64_NT and macOS, 128-bit EXTENDED on AMD64_LINUX, integer overflow that
@@ -195,6 +195,21 @@ continued there since, with releases:
   publication.
 - Mika Nyström added a Scheme interpreter and Modula-3/Scheme interoperation
   (`m3-scheme`) in 2019.
+
+The C back end is Jay Krell's work. He began it in August 2010
+(`8ac9471167`) to free CM3 from its own GCC: the `m3cc` back end meant
+merging each new GCC release, chasing errors in the trees it built, and
+following the GCC forks some platforms (Apple, OpenBSD) maintain. Generating C
+instead would give portability to any system with a C compiler, the host
+compiler's optimizations (link-time optimization among them), debugging with
+an unmodified gdb, C++ exception handling where the target has it, and "a
+portable distribution format -- just C source". `M3C`, in `m3-sys/m3back`,
+translates the M3CG intermediate form into C, compiled as C++. Most of it was
+written in 2012–2013 and 2021–2022; in February 2022 every target moved to it
+in the build scripts (#980), and it now produces the bootstraps: each
+release's `cm3-boot` archive is the compiler pre-translated to C++, built with
+CMake on the target. It made the recent ports possible, and C++ exception
+handling (`ex_stack`) is built on it.
 
 Work under way includes MSIR, a typed SSA intermediate representation between
 the front end and the back ends, with an LLVM back end (see `MSIR-design.md`
