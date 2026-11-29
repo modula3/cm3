@@ -40,12 +40,19 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
   BEGIN
     FOR pi := 0 TO MSIR.ModuleProcCount (m) - 1 DO
       p := MSIR.ModuleProc (m, pi);
+      (* MSIRToM3CG lowers unreachable code, a re-raise and the end of a
+         FINALLY that cannot return to M3CG's abort, and the integrated
+         back end's abort calls RTHooks.ReportFault (B60). *)
+      IF MSIR.ProcScopeCount (p) > 1 THEN
+        s := s + SET OF MSIR.RtHook {MSIR.RtHook.ReportFault};
+      END;
       FOR k := 0 TO MSIR.ProcBlockCount (p) - 1 DO
         b := MSIR.ProcBlock (p, k);
         FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
           i := MSIR.BlockInsn (b, j);
           op := MSIR.InsnOp (i);
-          IF IsCheck (op) THEN
+          IF IsCheck (op) OR op IN SET OF Op {Op.Unreachable, Op.Raise} THEN
+            (* a raise expands to RaiseEx and unreachable (Raise) *)
             s := s + SET OF MSIR.RtHook {MSIR.RtHook.ReportFault};
           END;
           IF op IN SET OF Op {Op.Istype, Op.Narrow}
@@ -107,6 +114,11 @@ CONST HookName = ARRAY MSIR.RtHook OF TEXT {
   "ScanTypecase", "ResumeRaiseEx", "PushEFrame", "PopEFrame",
   "TextLitInfo", "TextLitGetChar", "TextLitGetWideChar",
   "TextLitGetChars", "TextLitGetWideChars", "RegisterCoverage" };
+
+PROCEDURE HookNameOf (h: MSIR.RtHook): TEXT =
+  BEGIN
+    RETURN HookName[h];
+  END HookNameOf;
 
 PROCEDURE Unbound (m: MSIR.Module): TEXT =
   VAR need := Hooks (m);

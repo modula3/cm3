@@ -11,7 +11,7 @@
 
 MODULE MSIRToM3CG;
 
-IMPORT MSIR, MSIRPrinter, MSIRRuntime, M3CG, M3CG_Ops, M3ID, RefSeq, M3RT, Target, TargetMap, TInt, TWord, TextRefTbl, Fmt,
+IMPORT RTParams, MSIR, MSIRPrinter, MSIRRuntime, M3CG, M3CG_Ops, M3ID, RefSeq, M3RT, Target, TargetMap, TInt, TWord, TextRefTbl, Fmt,
        Text, Word, Wr, Thread;
 
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
@@ -81,6 +81,7 @@ VAR
   vals      : TextRefTbl.T;   (* SSA name -> ValLoc, per procedure *)
   deferred  : TextRefTbl.T;   (* SSA name -> its Insn, if built at its use (B59) *)
   inlineVal : MSIR.Value := NIL;  (* the deferred value being built *)
+  noTrees   := FALSE;        (* @M3nomsirtrees *)
   blocks    : TextRefTbl.T;   (* block label -> LabelRef, per procedure *)
   binder    : M3CG.Proc;
   curLine   : INTEGER;
@@ -1763,6 +1764,7 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
     paramVars := NEW (TextRefTbl.Default).init ();
     generated := NEW (TextRefTbl.Default).init ();
     curLine := -1;
+    noTrees := RTParams.IsPresent ("nomsirtrees");
 
     cg.begin_unit (0);
     cg.widechar_size (Target.WideCharSize ());
@@ -1822,6 +1824,17 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
       IF MSIR.ProcBlockCount (p) > 0 AND NOT Generated (p) THEN GenProc (p) END;
     END;
     GenLinkProcs ();
+
+    (* The runtime procedures, as the CG walk's RunTyme names them: the
+       integrated back end's checks and abort call ReportFault (B60). *)
+    FOR h := FIRST (MSIR.RtHook) TO LAST (MSIR.RtHook) DO
+      VAR q := MSIR.ModuleRtHook (m, h);
+      BEGIN
+        IF q # NIL THEN
+          cg.set_runtime_proc (ID (MSIRRuntime.HookNameOf (h)), ProcFor (q));
+        END;
+      END;
+    END;
 
     GenSeg (cseg);
     GenSeg (dseg);
@@ -3087,6 +3100,7 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
 
   BEGIN
     deferred := NEW (TextRefTbl.Default).init ();
+    IF noTrees THEN RETURN END;  (* @M3nomsirtrees: every value a local *)
     FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
       b := MSIR.ProcBlock (p, bi);
       FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO

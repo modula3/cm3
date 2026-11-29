@@ -3475,6 +3475,44 @@ can fall back to it):
   `invoke_indirect`.  Checked by cross-compiling m3core for I386_NT: the C
   from MSIR declares `GetModuleFileNameA` and `RTSignal.RuntimeFilter`
   `__stdcall`, as the CG walk's does.
+- **B59. Frame size: expression trees in MSIRToM3CG (2026-11-30).**
+  MSIRToM3CG gave every SSA value its own local, so frames were several
+  times the CG walk's: `Builder.GetLibraries.Recurse`, which recurses once
+  per unit, took 1,568 bytes against 144 at `-O0`, and cm3 overflowed
+  Windows' 1 MB stack building libm3 on AMD64_NT (reported by CI as an
+  access violation).  **Fixed:** a value used once, later in its own
+  block, by an operand its user's lowering pushes exactly once, is
+  generated where it is pushed and stays on the M3CG stack (`ChooseDeferred`,
+  `DeferrableOps`, `PushesOnce`).  Only pure instructions move, and only
+  past nothing impure; `@M3nomsirtrees` turns it off.  Results:
+  `Recurse` 1,568 -> 688 bytes (160 at `-O1`, where the C compiler packs
+  locals anyway); the AMD64_NT build of m3core, libm3 and tcp passes on a
+  Windows VM; self-build of m3core, libm3, m3middle and m3front 208 s
+  against the CG walk's 170 s (was 223 s against 163 s); strict m3tests
+  487/487.  m3middle's C is still 1.47 times the CG walk's: what remains
+  is call results (not moved: a call cannot pass memory reads) and
+  aggregate temporaries, which the front end gives one `alloca` each and
+  never reuses (the CG walk frees them at each statement).  Both are
+  left until there is a reason (frame size at `-O0` on Windows was the
+  reason here).  Exposed one latent bug: `Word.Extract`/`Insert`'s mask
+  shifted by the word width when `n = 0` (selected away, but undefined in
+  C, and clang rejected it once constant: p137); the count is now masked.
+- **B60. Runtime hooks for the integrated back end (2026-11-30).**  M3x86
+  calls `ReportFault` from its fault paths and finds it through
+  `set_runtime_proc`, which the CG walk issues for every hook it looks up
+  and MSIRToM3CG issued for none.  **Fixed:** MSIRToM3CG declares every
+  bound hook with `set_runtime_proc`, and `MSIRRuntime.Hooks` binds
+  `ReportFault` wherever MSIRToM3CG may emit `abort` (an `unreachable`, a
+  `raise`, an EH scope).
+- **B61. MSIR -> M3CG -> the integrated x86 back end (open).**  First
+  reached on 2026-11-30 (earlier runs failed before it: the link.exe PATH,
+  then B58, then B60).  Cross-compiling m3core for I386_NT in mode 0 on
+  ARM64_DARWIN reproduces each failure.  Fixed so far: B60, and
+  `M3x86.zero`, which took a copy of its address operand before moving it
+  into a register (`store_ind` asserted; a latent master bug).  Next:
+  `Grisu.m3` (64-bit arithmetic on a 32-bit target) fails
+  `Codex86.binOp1`'s assertion that its source is a 32-bit register, with
+  or without B59; 179 of m3core's units get that far.
 
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.

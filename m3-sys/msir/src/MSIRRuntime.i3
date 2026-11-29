@@ -23,6 +23,9 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook;
    TEXT literals.  The front end binds each with MSIR.SetModuleRtHook
    before lowering. *)
 
+PROCEDURE HookNameOf (h: MSIR.RtHook): TEXT;
+(* h's procedure name in RTHooks, as M3CG's set_runtime_proc names it. *)
+
 PROCEDURE Unbound (m: MSIR.Module): TEXT;
 (* The name of a runtime procedure in Hooks (m) that the front end has not
    bound, or NIL if all are.  Each lowering checks this first, before
