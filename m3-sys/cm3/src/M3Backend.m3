@@ -66,10 +66,6 @@ PROCEDURE Open (library (* or program *): TEXT;
     IF backend_mode = Target.M3BackendMode_t.C THEN
       (* C backend: *)
       cg := M3C.New (library, source_base_name, target_wr, target_name);
-      IF RTParams.IsPresent ("m3cgtext") THEN
-        text_name := target_name & ".m3cg";
-        text_wr := Utils.OpenWriter (text_name, fatal := TRUE);
-      END;
       (* cg.comment would not appear at the top because
        * earlier passes ignore it
        *)
@@ -110,6 +106,12 @@ PROCEDURE Open (library (* or program *): TEXT;
          file is the target. *)
       cg := M3CG_BinWr.New (target_wr);
       tee := FALSE;
+    END;
+
+    IF RTParams.IsPresent ("m3cgtext") AND tee THEN
+      (* the M3CG text beside the target, for any back end *)
+      text_name := target_name & ".m3cg";
+      text_wr := Utils.OpenWriter (text_name, fatal := TRUE);
     END;
 
     IF fromFront AND MSIREmit.LowersM3CG () THEN
@@ -184,7 +186,10 @@ PROCEDURE Close (<*UNUSED*> cg: M3CG.T) =
       END;
       IF m # NIL AND MSIRToM3CG.Lowerable (m, why) THEN
         IF text_wr # NIL THEN
-          msir_c := M3CG_Tee.New (msir_c, M3CG_Wr.New (text_wr));
+          (* The text first, by a lowering of its own: it is complete even
+             if the backend then fails, and needs no tee's label map. *)
+          MSIRToM3CG.Lower (m, M3CG_Wr.New (text_wr));
+          TRY Wr.Flush (text_wr) EXCEPT Wr.Failure, Thread.Alerted => END;
         END;
         MSIRToM3CG.Lower (m, msir_c);
       ELSE
