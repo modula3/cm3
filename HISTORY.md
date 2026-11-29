@@ -186,7 +186,7 @@ elego also hosted modula3.org, opencm3.net and the m3devel mailing list.
 In this period the garbage collector moved from page protection to barriers
 compiled into the code. SRC Modula-3's collector is an adaptation of Joel
 Bartlett's mostly-copying collector, which compacts the heap although the
-stacks hold ambiguous roots (Bartlett 1988); John DeTreville made it
+stacks hold ambiguous roots ([Bartlett 1988](https://bitsavers.org/pdf/dec/tech_reports/WRL-88-2.pdf)); John DeTreville made it
 incremental, generational and VM-synchronized. That incremental and
 generational collection used virtual-memory protection: a per-platform `RTHeapDep` protected heap pages and
 a fault handler unprotected them, so every system call that might touch a
@@ -201,7 +201,9 @@ version. The
 motivation was native threads on multiprocessors, where a VM-synchronized
 incremental collector must stop every other thread while it cleans grey pages.
 The resulting collector, mostly concurrent and needing only POSIX thread
-primitives, is described in Hosking 2006.
+primitives, is described in Antony Hosking's ISMM 2006 paper, [*Portable,
+Mostly-Concurrent, Mostly-Copying Garbage Collection for
+Multi-Processors*](https://dl.acm.org/doi/10.1145/1133956.1133963).
 The barriers became the default in June 2006 (`5dc472c302`), and the
 VM-synchronized collector, `m3gc-simple`, `m3gc-enhanced` and the per-target
 `RTHeapDep.c` were removed in June 2007 (`366c51efc9`).
