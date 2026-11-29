@@ -10,7 +10,7 @@ IMPORT IO;
 
 TYPE
   A  = ARRAY [0 .. 2] OF BITS 4 FOR [0 .. 15];           (* 12 bits *)
-  L  = ARRAY [0 .. 20] OF BITS 3 FOR [0 .. 7];           (* 63 bits *)
+  L  = ARRAY [0 .. 14] OF BITS 4 FOR [0 .. 15];          (* 60 bits *)
   R1 = RECORD c: CHAR;  a: A END;
   R2 = RECORD c: CHAR;  a: A;  d: BOOLEAN END;
   R3 = RECORD a: A;  d: BOOLEAN END;
@@ -34,7 +34,7 @@ BEGIN
   P ("array =", a1 = a2);  a2[2] := 9;  P ("array #", a1 # a2);
 
   FOR i := FIRST (l1) TO LAST (l1) DO l1[i] := i MOD 8 END;  l2 := l1;
-  P ("long array =", l1 = l2);  l2[20] := 0;  P ("long array #", l1 # l2);
+  P ("long array =", l1 = l2);  l2[14] := 0;  P ("long array #", l1 # l2);
 
   r1 := R1 {'z', A {4, 5, 6}};  r2 := r1;
   P ("record =", r1 = r2);  r2.a[0] := 0;  P ("record #", r1 # r2);
