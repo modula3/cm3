@@ -455,7 +455,7 @@ PROCEDURE find (t: T; stackp: CARDINAL;
 
       (* If it is in a temporary variable and can stay there, leave it *)
 
-      IF force = Force.anytemp AND t.reguse[to[0]].stackp # -1 AND t.reguse[in[size - 1]].stackp # -1
+      IF force = Force.anytemp AND t.reguse[to[0]].stackp # -1 AND t.reguse[to[size - 1]].stackp # -1
             AND op.loc = OLoc.mem
             AND op.mvar.var.stack_temp THEN
         RETURN;
