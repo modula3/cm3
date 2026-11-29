@@ -90,7 +90,10 @@ Modula-3: its exception-handling design (then being folded into the GCC back
 end as language-independent exception handling), its garbage collection and
 persistence work, and its two-pass front end. The project's papers on
 compiler support for persistence (Hosking and Moss, 1990 and 1991) are the
-beginning of Persistent Modula-3 (below).
+beginning of Persistent Modula-3 (below). The group's later work used SRC
+Modula-3: Amer Diwan's thesis on the performance of modern programming
+languages (Diwan 1996) and type-based alias analysis (Diwan, McKinley and
+Moss 1998) measured and optimized Modula-3 programs.
 
 ## Critical Mass, Inc. (1995–c. 2000)
 
@@ -268,6 +271,13 @@ Sessoms, and many others; `git shortlog -sn` lists them all.
 - [PM3 history](https://softwarepreservation.computerhistory.org/modula3/archive/PolyMTL/pm3-1.1.15/intro/src/history.html),
   Polytechnique Montréal.
 - Michel Dagenais, *Modula-3 FAQ* (comp.lang.modula3, last updated January 2002).
+- Amer Suleman Diwan, *Understanding and Improving the Performance of Modern
+  Programming Languages*, PhD thesis, University of Massachusetts Amherst,
+  October 1996.
+- Amer Diwan, Kathryn S. McKinley and J. Eliot B. Moss, [*Type-Based Alias
+  Analysis*](https://doi.org/10.1145/277650.277670), Proceedings of the ACM
+  SIGPLAN 1998 Conference on Programming Language Design and Implementation
+  (PLDI '98), Montréal, June 1998, pp. 106–117, ACM.
 - Antony L. Hosking and Jiawan Chen, [*PM3: An Orthogonally Persistent Systems
   Programming Language – Design, Implementation, Performance*](http://www.vldb.org/conf/1999/P55.pdf),
   Proceedings of the 25th International Conference on Very Large Data Bases
