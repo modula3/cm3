@@ -166,7 +166,8 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     END;
     ones        := MSIR.ConstInt (wt, -1);
     wConst      := MSIR.ConstInt (wt, W);
-    wMinusN     := MSIR.BuildISub  (b, "", wConst, n);
+    wMinusN     := MSIR.BuildIAnd  (b, "", MSIR.BuildISub (b, "", wConst, n),
+                     MSIR.ConstInt (wt, W - 1));  (* never shift by W *)
     mask        := MSIR.BuildILShr (b, "", ones, wMinusN);
     (* lshr by W (the n = 0 case) yields a POISON value in LLVM, not 0, so the
        mask would be garbage and Insert(x, y, i, 0) would corrupt x instead of

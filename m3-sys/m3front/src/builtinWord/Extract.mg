@@ -172,7 +172,8 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     END;
     ones    := MSIR.ConstInt (wt, -1);
     wConst  := MSIR.ConstInt (wt, W);
-    wMinusN := MSIR.BuildISub  (b, "", wConst, n);
+    wMinusN := MSIR.BuildIAnd  (b, "", MSIR.BuildISub (b, "", wConst, n),
+                     MSIR.ConstInt (wt, W - 1));  (* never shift by W *)
     mask    := MSIR.BuildILShr (b, "", ones, wMinusN);
     (* lshr by W (the n = 0 case) is POISON in LLVM, not 0; force mask = 0 so
        Extract(x, i, 0) = 0. *)
