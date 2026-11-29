@@ -1599,6 +1599,7 @@ PROCEDURE GenLinkProcs () =
               tp := cg.declare_param (ID ("tp"), ptr, ptr, Addr, 0, FALSE,
                                       FALSE, M3CG.Always);
               it.linkProc := q;
+              StartLine (1);
               cg.begin_procedure (q);
               CASE mode OF
               | LinkMode.Inits =>
@@ -1922,6 +1923,7 @@ VAR paramVars: TextRefTbl.T;
 PROCEDURE GenBinder (modeVar: M3CG.Var) =
   VAR done: M3CG.Label;  body := BodyProc ();  q: M3CG.Proc;
   BEGIN
+    StartLine (1);
     cg.begin_procedure (binder);
     IF body # NIL THEN
       done := cg.next_label ();
@@ -3598,6 +3600,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
     ChooseDeferred (p);
     EVAL paramVars.get (sym, r);
     pv := r;
+    StartLine (MSIR.ProcSrcLine (p));
     cg.begin_procedure (q);
     resultVar := pv[MSIR.ProcParamCount (p)];
     FOR k := 0 TO MSIR.ProcParamCount (p) - 1 DO
@@ -3865,6 +3868,17 @@ PROCEDURE PassResult (res: MSIR.Value) =
     cg.load_address (Loc0 (res).var, 0);
     cg.pop_param (Addr);
   END PassResult;
+
+(* A procedure's line, before its begin_procedure, as the CG walk gives
+   it: the integrated back end's COFF writer takes a procedure's first line
+   from the last line before it, and marks its symbol a function only if
+   that is not 0 (mklib then leaves it out of a DLL's exports: B61). *)
+PROCEDURE StartLine (line: INTEGER) =
+  BEGIN
+    IF line <= 0 THEN line := 1 END;
+    cg.set_source_line (line);
+    curLine := line;
+  END StartLine;
 
 PROCEDURE LineOf (i: MSIR.Insn) =
   VAR line := MSIR.InsnSrcLine (i);

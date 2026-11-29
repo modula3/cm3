@@ -3560,6 +3560,15 @@ can fall back to it):
   assertion recorded an assumption, not a requirement: `find` loads an
   immediate into a register like any operand, so it is gone.  m3core and
   libm3 now compile for I386_NT (mode 0, strict) on the Mac.
+  The next run compiled libm3 but could not link it: m3core.dll exported
+  none of 212 procedures.  mklib exports only symbols whose COFF type is
+  "function", and NTObjFile marks a procedure so only if it has a first
+  source line, which it takes from the last `set_source_line` before
+  `begin_procedure`.  The CG walk gives every procedure its line first;
+  MSIRToM3CG emitted lines only from instructions, so each unit's first
+  procedure, its binder and its link procedures had none.  **Fixed:**
+  `StartLine` emits the procedure's line (1 for a binder or link
+  procedure) before `begin_procedure`.
 
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
