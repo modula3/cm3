@@ -443,7 +443,7 @@ TYPE RtHook = {ReportFault, CheckIsType, RaiseEx,
                CheckLoadTracedRef, CheckStoreTraced, CheckLoadTracedBlock,
                ScanTypecase, ResumeRaiseEx, PushEFrame, PopEFrame,
                TextLitInfo, TextLitGetChar, TextLitGetWideChar,
-               TextLitGetChars, TextLitGetWideChars};
+               TextLitGetChars, TextLitGetWideChars, RegisterCoverage};
 PROCEDURE SetModuleRtHook(m: Module;  h: RtHook;  p: Proc);
 PROCEDURE ModuleRtHook(m: Module;  h: RtHook): Proc;
 PROCEDURE ModuleAddProc(m: Module;  p: Proc);
@@ -720,6 +720,10 @@ PROCEDURE ConstArrayEltType (ca: ConstArray): T;
 PROCEDURE ConstArrayEltCount(ca: ConstArray): INTEGER;
 PROCEDURE ConstArrayElt     (ca: ConstArray; i: INTEGER): Value;
 PROCEDURE ConstArrayValue   (ca: ConstArray): Value;  (* ptr to the global *)
+(* A writable array: initialized like the others, but in writable storage
+   (a unit's coverage table, D38). *)
+PROCEDURE ConstArraySetWritable(ca: ConstArray);
+PROCEDURE ConstArrayIsWritable (ca: ConstArray): BOOLEAN;
 
 PROCEDURE ModuleAddConstArray  (m: Module; ca: ConstArray);
 PROCEDURE ModuleConstArrayCount(m: Module): INTEGER;
@@ -767,6 +771,9 @@ TYPE Op = {
   SubscriptCheck, NilCheck, RangeCheck,
   Fault,        (* a runtime error known to be inevitable (terminator) *)
   ShapeCheck,   (* two array dimension counts must be equal *)
+  (* coverage (-Z, D38) *)
+  CovCount,     (* add 1 to a counter in the unit's coverage table *)
+  CovRegister,  (* register the unit's coverage table with the runtime *)
   (* type conversion / casting *)
   Convert,
   SIToFP,     (* signed integer → float *)
@@ -1138,6 +1145,16 @@ PROCEDURE BuildShapeCheck(b: Block;  n, m: Value;  code, line: INTEGER);
 (* `fault code` — the runtime error code (M3CG.RuntimeError) at line,
    statically inevitable; terminates b. *)
 PROCEDURE BuildFault(b: Block;  code, line: INTEGER);
+
+(* `cov_count table, off` — adds 1 to the integer at byte offset off of the
+   unit's coverage table (a ptr to it), which counts a line or a procedure
+   of a unit compiled with -Z (D38).  MSIRRuntime.Expand makes it a load,
+   an add and a store.  InsnCheckCode gives off. *)
+PROCEDURE BuildCovCount(b: Block;  table: Value;  off: INTEGER);
+
+(* `cov_register table` — RTHooks.RegisterCoverage (table), which reports
+   the table's counts at exit; in the unit's initialization (D38). *)
+PROCEDURE BuildCovRegister(b: Block;  table: Value);
 
 (* `nil_check ref` — raises if ref is nil. *)
 PROCEDURE BuildNilCheck(b: Block;  ref: Value;  code, line: INTEGER);

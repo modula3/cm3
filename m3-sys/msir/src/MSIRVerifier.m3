@@ -419,6 +419,17 @@ PROCEDURE CheckInsn(c: Ctx;  i: MSIR.Insn;  resultT: MSIR.T) =
         IF MSIR.InsnOperandCount(i) # 0 THEN
           Err(c, "fault takes no operands");
         END;
+    | MSIR.Op.CovCount, MSIR.Op.CovRegister =>
+        (* D38: the unit's coverage table *)
+        IF MSIR.InsnOperandCount(i) # 1 THEN
+          Err(c, "cov_count/cov_register take one operand");
+        ELSIF MSIR.Kind(MSIR.ValueType(MSIR.InsnOperand(i, 0)))
+                # MSIR.TypeKind.Ptr THEN
+          Err(c, "cov_count/cov_register: the table must be a ptr");
+        ELSIF MSIR.InsnOp(i) = MSIR.Op.CovCount
+          AND MSIR.InsnCheckCode(i) < 0 THEN
+          Err(c, "cov_count: negative offset");
+        END;
     | MSIR.Op.SubscriptCheck, MSIR.Op.ShapeCheck =>
         (* D32: index and bound, or two counts; integers *)
         IF MSIR.InsnOperandCount(i) # 2 THEN

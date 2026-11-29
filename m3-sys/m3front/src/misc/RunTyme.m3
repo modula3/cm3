@@ -24,7 +24,8 @@ CONST
     "ReportFault", "AssertFailed", "DebugMsg",
     "TextLitInfo", "TextLitGetChar", "TextLitGetWideChar",
     "TextLitGetChars", "TextLitGetWideChars",
-    "CheckLoadTracedRef", "CheckLoadTracedBlock", "CheckStoreTraced", "NoOp"
+    "CheckLoadTracedRef", "CheckLoadTracedBlock", "CheckStoreTraced", "NoOp",
+    "RegisterCoverage"
   };
 
 VAR

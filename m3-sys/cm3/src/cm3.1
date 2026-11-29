@@ -89,7 +89,14 @@ Don't recompile to improve opaque object code
 Limit the compiler warning messages.
 .TP
 .B "\-Z"
-Generate coverage analysis code.
+Generate coverage analysis code: the program counts how often each line
+and procedure of the units compiled with
+.B \-Z
+runs, and at exit appends the counts to the file named by the environment
+variable COVERAGE_DATABASE, or else
+.IR coverage.out .
+.BR analyze_coverage (1)
+reports them.
 .TP
 .B "\-profile"
 Generate profiling code.

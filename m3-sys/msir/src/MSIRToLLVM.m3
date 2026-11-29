@@ -3758,8 +3758,13 @@ PROCEDURE EmitConstArrays(wr: Wr.T;  m: MSIR.Module) =
         ca  := MSIR.ModuleConstArray(m, i);
         cnt := MSIR.ConstArrayEltCount(ca);
       BEGIN
-        Wr.PutText(wr, "@" & MSIR.ConstArrayName(ca)
-                       & " = private constant [" & Fmt.Int(cnt) & " x ");
+        IF MSIR.ConstArrayIsWritable(ca) THEN
+          Wr.PutText(wr, "@" & MSIR.ConstArrayName(ca)
+                         & " = private global [" & Fmt.Int(cnt) & " x ");
+        ELSE
+          Wr.PutText(wr, "@" & MSIR.ConstArrayName(ca)
+                         & " = private constant [" & Fmt.Int(cnt) & " x ");
+        END;
         LLType(wr, MSIR.ConstArrayEltType(ca));
         Wr.PutText(wr, "] [");
         IF cnt = 0 THEN

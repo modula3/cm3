@@ -39,6 +39,16 @@ PROCEDURE CountProcedure (v: Value.T);
    For any procedure v, NoteProcedure must be called prior to
    CountProcedure. *)
 
+(* The MSIR walk's counterparts (D38).  GenerateTablesMSIR builds the unit's
+   table, with the layout GenerateTables gives it, as a writable array in
+   the MSIR module; CountLineMSIR and CountProcedureMSIR count with
+   cov_count in the current block; RegisterMSIR registers the table
+   (cov_register) in the unit's initialization. *)
+PROCEDURE GenerateTablesMSIR ();
+PROCEDURE CountLineMSIR ();
+PROCEDURE CountProcedureMSIR (v: Value.T);
+PROCEDURE RegisterMSIR ();
+
 PROCEDURE Reset ();
 
 END Coverage.

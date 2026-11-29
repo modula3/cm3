@@ -499,9 +499,6 @@ end
 % they can be set "permanently" here in the config file or in as needed
 % in user's m3makefiles.
 
-M3_COVERAGE_LIB = LIB_USE & "/report_coverage.o"
-% --- library linked in programs compiled with "-Z" coverage option
-
 M3_SPLIT_LIBNAMES = TRUE
 % --- split library names and pass -L/-l arguments to the linker
 

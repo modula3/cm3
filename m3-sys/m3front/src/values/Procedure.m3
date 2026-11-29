@@ -822,6 +822,7 @@ PROCEDURE GenBodyMSIR (p: T) =
                           ProcType.CallConv (p.signature));
     TRY
       Scope.InitValuesMSIR (p.syms);
+      Coverage.CountProcedureMSIR (p);
       TRY
         Stmt.CompileMSIR (p.block);
       EXCEPT ELSE
@@ -969,6 +970,7 @@ PROCEDURE GenBody (p: T) =
       Scope.Exit (p.syms);
 
       IF NOT msirSkip AND MSIRBuilder.InProc () THEN
+        Coverage.CountProcedureMSIR (p);
         TRY
           Stmt.CompileMSIR (p.block);
         EXCEPT ELSE

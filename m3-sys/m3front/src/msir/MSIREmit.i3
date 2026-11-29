@@ -29,9 +29,8 @@ PROCEDURE IsEnabled(): BOOLEAN;
    every backend that consumes M3CG (C, the integrated x86 backend, and the
    binary M3CG file read by m3cc or the stand-alone LLVM translator); FALSE
    in the MSIR modes, which lower MSIR to LLVM, in the integrated LLVM
-   modes, whose LLGen is a stub, with -Z (coverage counters, which only the
-   CG walk makes), and with @M3nomsircg, which restores the CG walk's
-   output.  It implies IsEnabled. *)
+   modes, whose LLGen is a stub, and with @M3nomsircg, which restores the
+   CG walk's output.  It implies IsEnabled. *)
 PROCEDURE LowersM3CG(): BOOLEAN;
 
 (* Return the current MSIR.Module being assembled.  NIL outside a

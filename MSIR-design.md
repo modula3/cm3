@@ -2532,6 +2532,49 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     the first record and ignores repeats with the same supertype (it
     reports only a different supertype), so they are harmless and allowed.
 
+- **D38. Coverage (`-Z`) is made by MSIR and reported by the runtime**
+  (Tony, 2026-11-29; closes B56).  Coverage stays, in MSIR rather than the
+  CG walk, so that `-Z` works on every back end and no longer needs the CG
+  walk.  The CG walk's counters had not worked through the C back end for
+  years (M3C declared the table twice), and the runtime half,
+  `report_coverage.o`, found the tables by scanning the main executable's
+  data segment between `etext` and `edata` for their marker strings, which
+  works on neither macOS nor Windows nor for units in shared libraries.
+  - **Table.**  Unchanged in layout, so `analyze_coverage` reads the data
+    as before: header, timestamp, file name, first line and line counts,
+    then each procedure's name and count, then the trailer, each part
+    padded to whole integers.  `Coverage.GenerateTablesMSIR` builds it as a
+    writable array of target integers (`ConstArraySetWritable`: the data
+    segment in MSIRToM3CG, `private global` in MSIRToLLVM), with the
+    characters packed in the target's byte order.
+  - **Counting.**  `cov_count table, off` adds 1 to the integer at byte
+    offset `off`: at the first statement on each line (`Stmt.CompileMSIR`)
+    and at each procedure's entry (`Procedure`).  `MSIRRuntime.Expand` makes
+    it a load, an add and a store for both back ends; MSIRToLLVM can instead
+    lower it to `llvm.instrprof.increment` with a coverage map later
+    (region coverage for `llvm-cov`).
+  - **Reporting.**  `cov_register table`, at the start of the unit's
+    initialization, calls the new `RTHooks.RegisterCoverage`.
+    `RTCoverage` (m3core) keeps the registered tables and, from an
+    `RTProcess` exitor, appends each to `coverage.out` (or
+    `$COVERAGE_DATABASE`) as `[long length][contents]`, the record
+    `report_coverage.o` wrote, through C stdio (`RTCoverageC.c`).  So
+    every unit whose initialization runs reports: shared libraries, and
+    units added later with `RTLinker.AddUnit`.  Limits: counts are lost
+    if the program does not exit normally, and a unit unloaded before
+    exit (nothing in M3 does that) would leave a dangling table.
+  - **Driver and tools.**  The driver no longer links `report_coverage.o`
+    (`M3_COVERAGE_LIB` and `M3_COVERAGE` are gone from the configs);
+    `report_coverage.c` is deleted.  `m3-tools/coverage` (analyze_coverage)
+    is in pkginfo (`core`), built on POSIX targets; it is not yet ported
+    to Windows.
+  - **Tests.**  m3tests p345 compiles, links and runs a `-Z` program.
+    Checked by hand: two runs of a small program give `analyze_coverage`
+    the expected line and procedure counts (10 calls of `F`, its branches
+    4 and 6, `Never` 0).
+  - The CG walk's counters stay until step 6b removes the walk; #1473
+    (drop `-Z` on master) is withdrawn in favour of this.
+
 **Progress (2026-11-22, evening): PickleStubs' fallback; a LOOPHOLE bug on master.**
 - PickleStubs' fallback (below) was `LOOPHOLE (x: REAL, Swap.Int32)`, with
   `Swap.Int32 = BITS 32 FOR [-2^31 .. 2^31-1]`: MSIR widens the subrange
@@ -3398,14 +3441,27 @@ can fall back to it):
 - **B53. Packed record equality.**  `EqualExpr` builds `rec.eq.fail` and
   `rec.eq.merge` blocks that stay empty for some packed records; verification
   fails and the unit falls back to the CG walk (in strict mode it is fatal).
+  **Fixed (`d1e7658ba0`):** MSIR compares components off byte boundaries
+  as raw bits (`EqualBitsMSIR`); the CG walk could not compile some of
+  these either, fixed on master in #1471.  m3tests p343.
 - **B54. CASE jump tables.**  CASE lowers to compare chains; MSIR needs a
   switch op, lowered to `case_jump` here and `switch` in LLVM.  Performance
   only.
 - **B55. `MaxVarMap = 512`.**  MSIRBuilder's variable map is a fixed array;
   a procedure with more than 512 locals overflows it.  Make it grow.
+  **Fixed (`a27629e912`).**  m3tests p344.
 - **B56. Coverage (`-Z`).**  The coverage counters exist only in the CG walk,
   so step 6a keeps `-Z` units on it.  Either give MSIR the counters or drop
-  `-Z`; check first whether `-Z` works on master at all.
+  `-Z`; check first whether `-Z` works on master at all.  **Resolved by
+  D38:** `-Z` did not work on master (M3C declares the table twice); MSIR
+  now makes the counters, and the runtime reports them.
+- **B57. Checks as M3CG check ops.**  MSIR's `nil_check`, `subscript_check`,
+  `range_check`, `shape_check` and `fault` are expanded by
+  `MSIRRuntime.Expand` into compares, branches and `ReportFault` calls for
+  both back ends, so MSIRToM3CG emits no `check_*` ops.  Lowering them
+  directly (`check_nil`, `check_index`, `check_range`/`check_lo`/`check_hi`,
+  `check_eq`, `abort`) would shrink the C and let the back ends treat them as
+  checks.  Code quality only, like B54; not needed before 6b.
 
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.

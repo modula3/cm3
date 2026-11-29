@@ -21,6 +21,7 @@ m3cgcat base core front headless tool unicode
 libunicode headless unicode
 m3gdb headless m3gdb m3gnudevtool
 m3bundle base core headless
+coverage core headless
 mklib base core front headless
 fix_nl headless tool
 libdump headless tool

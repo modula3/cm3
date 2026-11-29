@@ -135,6 +135,16 @@ PROCEDURE DebugMsg (module: ADDRESS(*RT0.ModulePtr*);  line: INTEGER;
                      READONLY msg: ARRAY OF TEXT) RAISES ANY;
 (* Print debugging information from the program *)
 
+(*------------------------------------------------------------- coverage ---*)
+
+PROCEDURE RegisterCoverage (table: ADDRESS);
+(* Record the coverage table of a unit compiled with -Z: its line and
+   procedure counts, between the markers "<<<<Coverage 1.0" and
+   "Coverage 1.0>>>>".  Called from the unit's initialization.  At exit the
+   tables are appended to the coverage database, the file named by the
+   environment variable COVERAGE_DATABASE or else "coverage.out", which
+   analyze_coverage reads. *)
+
 (*----------------------------------------------------- some useful types ---*)
 (* These types are declared here so that anonymous instances of them
    elsewhere in the libraries will have a name and so that redundant

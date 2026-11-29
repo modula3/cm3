@@ -25,7 +25,7 @@ PROCEDURE Expands (op: Op): BOOLEAN =
   BEGIN
     RETURN IsCheck (op)
         OR op IN SET OF Op {Op.Istype, Op.New, Op.OpenArrayNew, Op.Raise,
-                            Op.Method};
+                            Op.Method, Op.CovCount, Op.CovRegister};
   END Expands;
 
 CONST AllocHook = ARRAY MSIR.AllocKind OF MSIR.RtHook {
@@ -53,6 +53,8 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
             s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckIsType};
           ELSIF op IN SET OF Op {Op.New, Op.OpenArrayNew} THEN
             s := s + SET OF MSIR.RtHook {AllocHook [MSIR.InsnAllocKind (i)]};
+          ELSIF op = Op.CovRegister THEN
+            s := s + SET OF MSIR.RtHook {MSIR.RtHook.RegisterCoverage};
           ELSIF op = Op.Raise THEN
             s := s + SET OF MSIR.RtHook {MSIR.RtHook.RaiseEx};
             IF MSIR.InsnOperandCount (i) = 1
@@ -104,7 +106,7 @@ CONST HookName = ARRAY MSIR.RtHook OF TEXT {
   "CheckLoadTracedRef", "CheckStoreTraced", "CheckLoadTracedBlock",
   "ScanTypecase", "ResumeRaiseEx", "PushEFrame", "PopEFrame",
   "TextLitInfo", "TextLitGetChar", "TextLitGetWideChar",
-  "TextLitGetChars", "TextLitGetWideChars" };
+  "TextLitGetChars", "TextLitGetWideChars", "RegisterCoverage" };
 
 PROCEDURE Unbound (m: MSIR.Module): TEXT =
   VAR need := Hooks (m);
@@ -429,6 +431,17 @@ PROCEDURE Plain (b: MSIR.Block;  i: MSIR.Insn): MSIR.Value =
     END;
   END Plain;
 
+(* In b, cov_count i: table[off] := table[off] + 1, an integer (D38). *)
+PROCEDURE CovCount (b: MSIR.Block;  i: MSIR.Insn) =
+  VAR
+    intT := MSIR.TI (Target.Integer.size);
+    p    := MSIR.BuildPtrAdd (b, "", MSIR.InsnOperand (i, 0),
+                              MSIR.InsnCheckCode (i));
+    n    := MSIR.BuildLoad (b, "", intT, p);
+  BEGIN
+    MSIR.BuildStore (b, MSIR.BuildIAdd (b, "", n, MSIR.ConstInt (intT, 1)), p);
+  END CovCount;
+
 (* In b, report check i's failure: RTHooks.ReportFault (module,
    line * 32 + code), which does not return. *)
 PROCEDURE CallHook (m: MSIR.Module;  b: MSIR.Block;  i: MSIR.Insn) =
@@ -484,6 +497,11 @@ PROCEDURE ExpandProc (m: MSIR.Module;  p: MSIR.Proc) =
                   CallHook (m, cur, i);
                 ELSIF MSIR.InsnOp (i) = Op.Raise THEN
                   Raise (m, cur, i);
+                ELSIF MSIR.InsnOp (i) = Op.CovCount THEN
+                  CovCount (cur, i);
+                ELSIF MSIR.InsnOp (i) = Op.CovRegister THEN
+                  EVAL MSIR.BuildCall (cur, "", Hook (m, MSIR.RtHook.RegisterCoverage),
+                         ARRAY OF MSIR.Value {MSIR.InsnOperand (i, 0)});
                 ELSIF MSIR.InsnOp (i) = Op.Istype THEN
                   (* the test's answer replaces i's result *)
                   MSIR.InsnMakeCopy (i, TypeTest (m, p, b, cur, i));

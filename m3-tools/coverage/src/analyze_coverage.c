@@ -78,7 +78,7 @@ char *safe_malloc (size_t size)
 {
   char *p = (char *)malloc (size);
   if (p == NULL) {
-    sprintf (error_message,
+    snprintf (error_message, sizeof (error_message),
              "Cannot malloc %ld byte%s", size, (size==1?"":"s"));
     error (); }
   return (p);
@@ -165,7 +165,7 @@ void read_coverage_data (const char* data_file)
   }
 
   if (f < 0) {
-    sprintf (error_message, "cannot read coverage file %s", data_file); 
+    snprintf (error_message, sizeof (error_message), "cannot read coverage file %s", data_file); 
     error (); }
 
   while (read (f, &chunk_size, sizeof (long)) != 0) {
@@ -182,7 +182,7 @@ void read_coverage_data (const char* data_file)
 
     fs = locate_and_open (source_name, "r");
     if (fs == NULL || fstat (fileno (fs), &stat_buf) == -1) {
-      sprintf (error_message,
+      snprintf (error_message, sizeof (error_message),
                "cannot obtain stats about %s", source_name);
       error ();
     } else {
@@ -190,7 +190,7 @@ void read_coverage_data (const char* data_file)
     }
 
     if (/*** stat_buf.st_mtime ***/ 0 != time_stamp) {
-      sprintf (error_message, "wrong timestamp for %s", source_name);
+      snprintf (error_message, sizeof (error_message), "wrong timestamp for %s", source_name);
       warning ();
     }
 
@@ -202,15 +202,15 @@ void read_coverage_data (const char* data_file)
 
     if ((c = find_collection (source_name)) != NULL) {
       if (c->time_stamp != time_stamp) {
-        sprintf (error_message, 
+        snprintf (error_message, sizeof (error_message), 
                  "different timestamps for %s", source_name);
         warning (); }
       if (c->first_line != first_line) {
-        sprintf (error_message, 
+        snprintf (error_message, sizeof (error_message), 
            "new and old data have different source lines for %s", source_name);
         warning (); }
       if (c->data_size != data_size) {
-        sprintf (error_message, 
+        snprintf (error_message, sizeof (error_message), 
                  "new and old data of different sizes for %s", source_name);
         warning (); }
       { long i;
@@ -299,7 +299,7 @@ void write_coverage_data (const char* data_file)
   }
 
   if (f == 0) {
-    sprintf (error_message, "cannot write coverage file %s", data_file);
+    snprintf (error_message, sizeof (error_message), "cannot write coverage file %s", data_file);
     error ();
   }
 
@@ -347,7 +347,7 @@ void show_procs (const char* file_name)
   proc p;
 
   if (c == NULL) {
-    sprintf (error_message,
+    snprintf (error_message, sizeof (error_message),
              "no data collected for %s", file_name);
     error (); }
 
@@ -385,12 +385,12 @@ void show_lines (char* source_file)
 
   code = locate_and_open (source_file, "r");
   if (code == NULL) {
-    sprintf (error_message,
+    snprintf (error_message, sizeof (error_message),
              "cannot open source file %s", source_file);
     error (); }
 
   if ((c = find_collection (source_file)) == NULL) {
-    sprintf (error_message,
+    snprintf (error_message, sizeof (error_message),
              "no data collected for %s", source_file); 
     error (); }
 
@@ -454,7 +454,7 @@ void get_command (void)
       command = QUIT;
       return; }
     if (argv[0][0] != '-') {
-      sprintf (error_message, "commands should start with a '-' (%s)",
+      snprintf (error_message, sizeof (error_message), "commands should start with a '-' (%s)",
                   argv[0]);
       error (); }
     command = UNKNOWN;
@@ -470,7 +470,7 @@ void get_command (void)
       case letter: { command = name; some_args = args; break; }
 #include "analyze_coverage.h"
       default: 
-        sprintf (error_message, "%s: unknown command", argv[0]);
+        snprintf (error_message, sizeof (error_message), "%s: unknown command", argv[0]);
         error (); }
     argc--; argv++;
     if (command != UNKNOWN) {
@@ -482,7 +482,7 @@ void get_command (void)
             arg_c = 1; arg_v = argv;
             argc--; argv++; }
           else {
-            sprintf (error_message, "not enough arguments for %s",
+            snprintf (error_message, sizeof (error_message), "not enough arguments for %s",
                         argv[-1]);
             error (); }
           break; }
@@ -516,7 +516,7 @@ void get_command (void)
     switch (command_char[0]) {
 #include "analyze_coverage.h"
       default:
-        sprintf (error_message, "%s: unknown command", command_char);
+        snprintf (error_message, sizeof (error_message), "%s: unknown command", command_char);
         error (); }
 
     for (arg_c = 0;
@@ -548,7 +548,7 @@ int main (int argc, char** argv)
       case EXEC_FILE: {
         FILE *f = fopen (*arg_v, "r");
         if (f == NULL) {
-          sprintf (error_message, "cannot open command file %s",
+          snprintf (error_message, sizeof (error_message), "cannot open command file %s",
                       *arg_v);
           error (); }
         command_file_stack [++nb_command_files] = f;
@@ -592,7 +592,7 @@ int main (int argc, char** argv)
       case SELECT_OUTPUT: {
         FILE* f = fopen (*arg_v, "w"); 
         if (f == NULL) {
-          sprintf (error_message,
+          snprintf (error_message, sizeof (error_message),
                    "cannot open %s for output - %s", *arg_v,
                    "redirection ignored\n");
           warning (); }

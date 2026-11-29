@@ -1230,6 +1230,7 @@ REVEAL ConstArray = BRANDED "MSIR.ConstArray" REF RECORD
   eltType: T;
   elts:    REF ARRAY OF Value;
   ptrVal:  Value;
+  writable := FALSE;
 END;
 
 PROCEDURE NewConstArray(name: TEXT; eltType: T;
@@ -1254,6 +1255,8 @@ PROCEDURE ConstArrayEltCount(ca: ConstArray): INTEGER =
 PROCEDURE ConstArrayElt (ca: ConstArray; i: INTEGER): Value =
   BEGIN RETURN ca.elts^[i] END ConstArrayElt;
 PROCEDURE ConstArrayValue(ca: ConstArray): Value = BEGIN RETURN ca.ptrVal END ConstArrayValue;
+PROCEDURE ConstArraySetWritable(ca: ConstArray) = BEGIN ca.writable := TRUE END ConstArraySetWritable;
+PROCEDURE ConstArrayIsWritable(ca: ConstArray): BOOLEAN = BEGIN RETURN ca.writable END ConstArrayIsWritable;
 
 PROCEDURE ModuleAddConstArray(m: Module; ca: ConstArray) =
   BEGIN m.constArrays.addhi(ca) END ModuleAddConstArray;
@@ -2618,6 +2621,25 @@ PROCEDURE BuildFault(b: Block;  code, line: INTEGER) =
     i.operands := NEW(REF ARRAY OF Value, 0);
     addInsn(b, i);
   END BuildFault;
+
+PROCEDURE BuildCovCount(b: Block;  table: Value;  off: INTEGER) =
+  VAR i := NEW(Insn);  ops := NEW(REF ARRAY OF Value, 1);
+  BEGIN
+    i.op := Op.CovCount;
+    i.checkCode := off;
+    ops[0] := table;
+    i.operands := ops;
+    addInsn(b, i);
+  END BuildCovCount;
+
+PROCEDURE BuildCovRegister(b: Block;  table: Value) =
+  VAR i := NEW(Insn);  ops := NEW(REF ARRAY OF Value, 1);
+  BEGIN
+    i.op := Op.CovRegister;
+    ops[0] := table;
+    i.operands := ops;
+    addInsn(b, i);
+  END BuildCovRegister;
 
 PROCEDURE BuildNilCheck(b: Block;  ref: Value;  code, line: INTEGER) =
   VAR

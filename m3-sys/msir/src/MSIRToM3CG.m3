@@ -1107,9 +1107,11 @@ PROCEDURE Setup (m: MSIR.Module) =
     FOR i := 0 TO MSIR.ModuleConstArrayCount (m) - 1 DO
       VAR ca := MSIR.ModuleConstArray (m, i);  a: INTEGER;
           sz := Size (MSIR.ConstArrayEltType (ca), a);
+          s  := cseg;
       BEGIN
-        NewSym (MSIR.ConstArrayName (ca), cseg,
-                Alloc (cseg, MAX (sz, 0) * MSIR.ConstArrayEltCount (ca),
+        IF MSIR.ConstArrayIsWritable (ca) THEN s := dseg END;
+        NewSym (MSIR.ConstArrayName (ca), s,
+                Alloc (s, MAX (sz, 0) * MSIR.ConstArrayEltCount (ca),
                        MAX (a, ptr), NEW (ConstArrayItem, ca := ca)));
       END;
     END;

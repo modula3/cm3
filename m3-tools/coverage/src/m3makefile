@@ -18,26 +18,27 @@
 %
 % does not work.
 
-if defined ("_all")
-  local src = path_of ("report_coverage.c")
-  local obj = "report_coverage" & ".o"
-  local toss = 0
-  if stale (obj, src)
-    toss = compile_c (src, obj, [], FALSE, TRUE)
-  end
-  LibdExport (obj)
-end
+% Programs compiled with -Z (cm3 -Z) count how often each line and procedure
+% runs; m3core's RTCoverage writes the counts to coverage.out (or the file
+% named by COVERAGE_DATABASE) at exit, and analyze_coverage reports them.
+% analyze_coverage is POSIX C; it is not built for Windows yet.
 
-if defined ("_all")
+if defined ("_all") and not equal (OS_TYPE, "WIN32")
   local src = path_of ("analyze_coverage.c")
   local obj = "analyze_coverage.o"
   local pgm = program_name ("analyze_coverage")
   local toss = 0
+  local libc = [ ]
+  if SYSTEM_LIBS contains "LIBC"
+    libc = SYSTEM_LIBS{"LIBC"}
+  end
   if stale (pgm, src)
     toss = compile_c (src, obj, [], FALSE, TRUE)
-    toss = m3_link (pgm, [ "-I" & path_of ("") ], obj, SYSTEM_LIBS{"LIBC"}, FALSE)
+    toss = m3_link (pgm, [ "-I" & path_of ("") ], obj, libc, FALSE)
   end
   BindExport (pgm)
 end
 
-ManPage ("analyze_coverage","1")
+if not equal (OS_TYPE, "WIN32")
+  ManPage ("analyze_coverage","1")
+end

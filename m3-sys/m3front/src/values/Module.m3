@@ -1024,6 +1024,7 @@ PROCEDURE CompileModule (t: T) =
 
     (* generate the tables for coverage *)
     Coverage.GenerateTables ();
+    Coverage.GenerateTablesMSIR ();
 
     (* generate any internal procedures *)
     ProcBody.EmitAll (proc_info);
@@ -1302,6 +1303,7 @@ PROCEDURE EmitBody (x: InitBody) =
          CG walk compiled the body it has reported the warnings, so the MSIR
          walk's are muted (Procedure.GenBody). *)
       IF x.cg_proc # NIL THEN Error.MuteWarnings () END;
+      Coverage.RegisterMSIR ();
       TRY
         Scope.InitValuesMSIR (t.importScope);
         Scope.InitValuesMSIR (t.localScope);

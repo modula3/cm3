@@ -326,8 +326,7 @@ PROCEDURE ConvertOption (VAR s: State;  arg: TEXT;  arg_len: INTEGER)
     | 'X' => Out (wr, "M3_OPTIONS += \"" & Text.Sub(arg,2) & "\"");  ok := TRUE;
 
     | 'Z' => IF (arg_len = 2) THEN
-               Out (wr, "M3_OPTIONS += \"-Z\"");
-               Out (wr, "M3_COVERAGE = TRUE");  ok := TRUE;
+               Out (wr, "M3_OPTIONS += \"-Z\"");  ok := TRUE;
              END;
 
     ELSE (* error *)

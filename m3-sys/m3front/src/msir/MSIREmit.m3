@@ -41,11 +41,7 @@ PROCEDURE IsEnabled(): BOOLEAN =
 
 PROCEDURE LowersM3CG(): BOOLEAN =
   BEGIN
-    (* Coverage (-Z) counters are made only by the CG walk (Coverage.m3
-       has no MSIR form yet), so a unit compiled for coverage keeps the
-       CG walk's output. *)
     RETURN NOT RTParams.IsPresent("nomsircg")
-       AND NOT Host.coverage
        AND NOT (Target.BackendMode IN Target.BackendMSIRSet)
        AND NOT (Target.BackendMode IN Target.BackendLlvmSet);
   END LowersM3CG;
@@ -124,7 +120,7 @@ CONST RtHookOf = ARRAY MSIR.RtHook OF RunTyme.Hook {
   RunTyme.Hook.ResumeRaiseEx, RunTyme.Hook.PushEFrame, RunTyme.Hook.PopEFrame,
   RunTyme.Hook.TextLitInfo, RunTyme.Hook.TextLitGetChar,
   RunTyme.Hook.TextLitGetWideChar, RunTyme.Hook.TextLitGetChars,
-  RunTyme.Hook.TextLitGetWideChars };
+  RunTyme.Hook.TextLitGetWideChars, RunTyme.Hook.RegisterCoverage };
 
 PROCEDURE EndUnit() =
   VAR wr: Wr.T;  path: TEXT;  errs: REF ARRAY OF TEXT;
