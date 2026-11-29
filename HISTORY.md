@@ -207,10 +207,9 @@ Sessoms, and many others; `git shortlog -sn` lists them all.
   WRL Research Report 88/2, Digital Equipment Corporation Western Research
   Laboratory, February 1988.
 - Antony L. Hosking, [*Portable, Mostly-Concurrent, Mostly-Copying Garbage
-  Collection for Multi-Processors*](https://hosking.github.io/links/Hosking2006ISMM.pdf),
+  Collection for Multi-Processors*](https://dl.acm.org/doi/10.1145/1133956.1133963),
   Proceedings of the 5th International Symposium on Memory Management
-  (ISMM '06), Ottawa, June 2006, pp. 40–51,
-  [doi:10.1145/1133956.1133963](https://doi.org/10.1145/1133956.1133963).
+  (ISMM '06), Ottawa, June 2006, pp. 40–51, ACM.
 - In this repository: `docs/help/cm3/history.html` (release notes from SRC
   1.x to CM3 5.x), `docs/reference/complete/html/1_1History.html`, the
   `COPYRIGHT-*` files, and the Git history and tags.
