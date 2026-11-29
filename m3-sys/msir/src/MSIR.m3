@@ -725,7 +725,42 @@ REVEAL DbgT = BRANDED "MSIR.DbgT" REF RECORD
   lo, count: INTEGER := 0;
   msirT:  T := NIL;
   uid:    INTEGER := 0;
+  (* for M3CG's type declarations (B52) *)
+  hasBounds := FALSE;            (* a subrange: [tlo .. thi] of domain *)
+  tlo, thi: Target.Int;
+  domain: INTEGER := 0;          (* the UID of the subrange's base type *)
+  isRef := FALSE;                (* a REF or UNTRACED REF *)
+  traced := FALSE;
+  brand: TEXT := NIL;
+  seq := 0;                      (* DbgSeq *)
 END;
+
+VAR dbgSeq := 0;
+
+PROCEDURE DbgSeq (d: DbgT): INTEGER =
+  BEGIN
+    IF d.seq = 0 THEN INC (dbgSeq);  d.seq := dbgSeq END;
+    RETURN d.seq;
+  END DbgSeq;
+
+PROCEDURE DbgSetSubrange (d: DbgT;  READONLY lo, hi: Target.Int;  domain: INTEGER) =
+  BEGIN d.hasBounds := TRUE;  d.tlo := lo;  d.thi := hi;  d.domain := domain END DbgSetSubrange;
+
+PROCEDURE DbgSubrange (d: DbgT;  VAR lo, hi: Target.Int;  VAR domain: INTEGER): BOOLEAN =
+  BEGIN
+    IF NOT d.hasBounds THEN RETURN FALSE END;
+    lo := d.tlo;  hi := d.thi;  domain := d.domain;
+    RETURN TRUE;
+  END DbgSubrange;
+
+PROCEDURE DbgSetRef (d: DbgT;  traced: BOOLEAN;  brand: TEXT) =
+  BEGIN d.isRef := TRUE;  d.traced := traced;  d.brand := brand END DbgSetRef;
+
+PROCEDURE DbgRef (d: DbgT;  VAR traced: BOOLEAN;  VAR brand: TEXT): BOOLEAN =
+  BEGIN
+    traced := d.traced;  brand := d.brand;
+    RETURN d.isRef;
+  END DbgRef;
 
 PROCEDURE DbgBasic (name: TEXT;  enc: DbgEncoding;  bits: INTEGER): DbgT =
   BEGIN RETURN NEW (DbgT, kind := DbgKind.Basic, name := name, enc := enc, bits := bits) END DbgBasic;

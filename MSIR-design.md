@@ -3438,6 +3438,34 @@ can fall back to it):
   (which carry the names, fields and enum labels, since MSIRToLLVM uses them
   for DWARF), or the front end's `Type.Compile` walk runs on as part of the
   backend-neutral pass.  Decide which.
+  **Done (2026-11-30): MSIRToM3CG rebuilds them** (Tony's choice).  The
+  debug types now carry what M3CG needs beyond DWARF: a subrange's bounds
+  and base (`DbgSetSubrange`), a REF's tracedness and brand (`DbgSetRef`,
+  from `RefType.Detail`), and a per-type sequence number (`DbgSeq`).
+  `DeclareTypes` gathers the debug types of every local and VALUE formal
+  (a formal's is on the alloca it is spilled to) and what they reach, and
+  declares a type only if it can be described completely, settled to a
+  fixpoint: a record whose fields all can, an array whose element can; a
+  REF always, pointing at ADDRESS if its target cannot.  It emits
+  `declare_enum`/`_elt`, `declare_subrange`, `declare_record`/`_field`,
+  `declare_pointer`, `declare_array` (with a synthesized index subrange),
+  `declare_packed` for a field narrower than its type (M3C lays out a bit
+  field only from a packed type; an array of sub-byte elements is left
+  undeclared) and `declare_typename`, each UID once (one source type can reach MSIR
+  as two debug types); builtin UIDs pass through.  A local gets its
+  type's UID only if the sizes agree (ordinal locals are widened to a
+  word, so they stay untyped); a formal only if it is a scalar (records
+  travel by address or as words); both get the C name M3C uses,
+  `Module__Type`, through the `typename` argument, since M3C ignores
+  `declare_typename`.  `@M3nomsirtypes` turns it off.  Not rebuilt:
+  objects, opaque types, sets, packed types, procedure types and open
+  arrays, which become ADDRESS or stay untyped as before.
+  Results (ARM64_DARWIN, strict): m3tests 487/487, every unit lowered;
+  m3core, libm3, m3middle and m3front self-build; 206 s against the CG
+  walk's 156 s (208 s before B52, so no cost).  m3middle's C has 78 enums
+  (CG walk 101, before 0) and 3,280 parameters named `Module__Type`
+  (CG walk 5,655).  m3core and libm3 also compile for I386_NT through the
+  integrated back end, which ignores most declarations.
 - **B53. Packed record equality.**  `EqualExpr` builds `rec.eq.fail` and
   `rec.eq.merge` blocks that stay empty for some packed records; verification
   fails and the unit falls back to the CG walk (in strict mode it is fatal).
@@ -3522,6 +3550,12 @@ can fall back to it):
   (mode 0, strict) on the Mac; the C files need cl.exe.  The first three
   are master bugs too.  `@M3msircgtrace` names each procedure as
   MSIRToM3CG starts it, for bisecting such failures.
+  The CI run on `986c5959dd` then got through m3core and stopped in
+  libm3 (Lex.m3): `M3x86.set_singleton` asserted that the element is not
+  an immediate, which the CG walk never pushes but MSIRToM3CG does.  The
+  assertion recorded an assumption, not a requirement: `find` loads an
+  immediate into a register like any operand, so it is gone.  m3core and
+  libm3 now compile for I386_NT (mode 0, strict) on the Mac.
 
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.

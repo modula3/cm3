@@ -117,6 +117,15 @@ PROCEDURE IsBranded (t: Type.T): BOOLEAN =
   END IsBranded;
 
 (* EXPORTED *)
+PROCEDURE Detail (t: Type.T;  VAR traced: BOOLEAN;  VAR brand: TEXT): BOOLEAN =
+  VAR p := Reduce (t);
+  BEGIN
+    IF p = NIL THEN RETURN FALSE END;
+    traced := p.isTraced;
+    brand := Brand.ToText (p.brand);
+    RETURN TRUE;
+  END Detail;
+
 PROCEDURE Split (t: Type.T;  VAR target: Type.T): BOOLEAN =
   VAR p := Reduce (t);
   BEGIN

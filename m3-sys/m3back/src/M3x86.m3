@@ -2586,11 +2586,9 @@ PROCEDURE set_singleton (u: U;  s: ByteSize;  type: IType) =
 
       u.vstack.unlock();
 
-      (* single byte constants can be immediate
-       * but the front end never generates that
+      (* The CG walk never pushes a constant element here, but MSIRToM3CG
+       * may; find loads it into a register like any other operand.
        *)
-
-      <* ASSERT u.vstack.loc(stack0) # OLoc.imm *>
 
       (*IF u.vstack.loc(stack0) # OLoc.imm OR TWordN.GT(u.vstack.op(stack0).imm, TWordN.Max8) THEN*)
         u.vstack.find(stack0, Force.anyreg);

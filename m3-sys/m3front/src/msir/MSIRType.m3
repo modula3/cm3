@@ -687,6 +687,7 @@ PROCEDURE DbgType(t: Type.T): MSIR.DbgT =
           ELSE  (* a subrange of an enumeration or CHAR *)
             d := MSIR.DbgAlias(Pick(name, Bounds(ok, lo, hi)), DbgType(b));
           END;
+          IF ok THEN MSIR.DbgSetSubrange(d, lo, hi, Type.GlobalUID(b)) END;
         END;
     | Type.Class.Enum =>
         IF u = Bool.T THEN
@@ -771,6 +772,12 @@ PROCEDURE DbgType(t: Type.T): MSIR.DbgT =
         BEGIN
           d := MSIR.DbgPointer(Pick(name, ""), NIL);
           DbgRemember(t, d);       (* before the target: recursive types *)
+          VAR traced: BOOLEAN;  brand: TEXT;
+          BEGIN
+            IF RefType.Detail(u, traced, brand) THEN
+              MSIR.DbgSetRef(d, traced, brand);
+            END;
+          END;
           IF RefType.Split(u, target) AND target # NIL THEN
             MSIR.DbgSetBase(d, DbgType(target));
           END;

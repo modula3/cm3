@@ -249,6 +249,15 @@ PROCEDURE DbgArrayLo (d: DbgT): INTEGER;
 PROCEDURE DbgArrayCount (d: DbgT): INTEGER;
 PROCEDURE DbgMSIRType (d: DbgT): T;            (* FromType *)
 
+(* What M3CG's type declarations need beyond the debug description (B52):
+   a subrange's bounds and the UID of its base type, and whether a REF is
+   traced, and its brand.  DbgSubrange and DbgRef are FALSE where unset. *)
+PROCEDURE DbgSeq (d: DbgT): INTEGER;  (* a number unique to d, > 0 *)
+PROCEDURE DbgSetSubrange (d: DbgT;  READONLY lo, hi: Target.Int;  domain: INTEGER);
+PROCEDURE DbgSubrange (d: DbgT;  VAR lo, hi: Target.Int;  VAR domain: INTEGER): BOOLEAN;
+PROCEDURE DbgSetRef (d: DbgT;  traced: BOOLEAN;  brand: TEXT);
+PROCEDURE DbgRef (d: DbgT;  VAR traced: BOOLEAN;  VAR brand: TEXT): BOOLEAN;
+
 (* The variable an alloca holds: its debug type, and its parameter number
    (1-based) when it is a VALUE formal's copy, 0 for a local. *)
 PROCEDURE SetAllocaDbg (alloca: Value;  d: DbgT;  argNo: INTEGER := 0;

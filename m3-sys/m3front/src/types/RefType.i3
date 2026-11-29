@@ -19,6 +19,10 @@ PROCEDURE IsBranded (t: Type.T): BOOLEAN;
 
 PROCEDURE Split (t: Type.T;  VAR target: Type.T): BOOLEAN;
 
+PROCEDURE Detail (t: Type.T;  VAR traced: BOOLEAN;  VAR brand: TEXT): BOOLEAN;
+(* If t is a REF type: whether it is traced, and its brand (NIL if none),
+   as M3CG's declare_pointer takes them. *)
+
 PROCEDURE ReduceToRef (t: Type.T): Type.T;
 (* Return the underlying revealed REF type: follows opaque revelation chains.
    Returns NIL if t is not a REF type (directly or via revelation). *)
