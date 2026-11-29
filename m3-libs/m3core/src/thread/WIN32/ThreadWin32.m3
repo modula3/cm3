@@ -9,7 +9,7 @@ UNSAFE MODULE ThreadWin32 EXPORTS
 Thread, ThreadF, Scheduler, RTThread, RTOS, RTHooks, ThreadWin32;
 
 IMPORT RTError, WinGDI, RTParams, FloatMode, RuntimeError;
-IMPORT MutexRep, RTHeapRep, RTCollectorSRC, RTIO, WinBase;
+IMPORT MutexRep, RTHeapRep, RTCollectorSRC, RTIO, WinBase, WinBaseTypes;
 IMPORT ThreadEvent, RTPerfTool, RTProcess, ThreadDebug;
 FROM Compiler IMPORT ThisFile, ThisLine;
 FROM WinNT IMPORT DWORD, HANDLE, SIZE_T;
@@ -24,6 +24,9 @@ FROM ThreadContext IMPORT PCONTEXT;
 (*----------------------------------------- Exceptions, types and globals ---*)
 
 VAR default_stack: DWORD := 8192;
+
+(* Stack kept for reporting a stack overflow, as in RTSignal. *)
+CONST OverflowStack = 64 * 1024;
 
 REVEAL
   Mutex = MutexRep.Public BRANDED "MUTEX Win32-1.0" OBJECT
@@ -570,6 +573,12 @@ PROCEDURE ThreadBase (param: ADDRESS): DWORD =
     END;
 
     GetStackBounds(me.stackStart, me.stackEnd); (* enable GC scanning of this stack *)
+
+    (* Keep stack for the report of a stack overflow (RTSignal). *)
+    VAR size: WinBaseTypes.UINT32 := OverflowStack;
+    BEGIN
+      EVAL WinBase.SetThreadStackGuarantee (ADR (size));
+    END;
 
     (* add to the list of active threads *)
     <* ASSERT allThreads # NIL *>
