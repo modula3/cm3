@@ -116,7 +116,10 @@ At Purdue University, Antony Hosking's Persistent Programming Systems Group
 built **Persistent Modula-3** on PM3, under the same name: transparent
 orthogonal persistence for heap-allocated Modula-3 objects of any type, stored
 by a transactional page server (GRAS3) that several clients can use
-concurrently. Its beta releases (0.1.x, 1999) were based on PM3 1.1.13, with
+concurrently. Its design and performance are described in Hosking and Chen
+(VLDB 1999), and its extension of Bartlett's mostly-copying collector to
+decide persistence by reachability in Hosking and Chen (OOPSLA 1999). Its
+beta releases (0.1.x, 1999) were based on PM3 1.1.13, with
 enhancements by Antony Hosking and Jiawan Chen; release 1.1.15 (November 2001),
 the first non-beta, was based on PM3 1.1.15 merged with the public release of
 CM3, with work by Antony Hosking, Jiawan Chen and Adam Welc. Its sources are
@@ -241,6 +244,14 @@ Sessoms, and many others; `git shortlog -sn` lists them all.
 - [PM3 history](https://softwarepreservation.computerhistory.org/modula3/archive/PolyMTL/pm3-1.1.15/intro/src/history.html),
   Polytechnique Montréal.
 - Michel Dagenais, *Modula-3 FAQ* (comp.lang.modula3, last updated January 2002).
+- Antony L. Hosking and Jiawan Chen, [*PM3: An Orthogonally Persistent Systems
+  Programming Language – Design, Implementation, Performance*](http://www.vldb.org/conf/1999/P55.pdf),
+  Proceedings of the 25th International Conference on Very Large Data Bases
+  (VLDB '99), Edinburgh, September 1999, pp. 587–598.
+- Antony L. Hosking and Jiawan Chen, [*Mostly-Copying Reachability-Based
+  Orthogonal Persistence*](https://doi.org/10.1145/320384.320427),
+  Proceedings of the ACM Conference on Object-Oriented Programming, Systems,
+  Languages, and Applications (OOPSLA '99), November 1999, ACM.
 - Joel F. Bartlett, [*Compacting Garbage Collection with Ambiguous Roots*](https://bitsavers.org/pdf/dec/tech_reports/WRL-88-2.pdf),
   WRL Research Report 88/2, Digital Equipment Corporation Western Research
   Laboratory, February 1988.
