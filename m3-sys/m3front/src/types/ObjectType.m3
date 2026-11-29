@@ -34,6 +34,9 @@ TYPE
         methodOffset : INTEGER;
         overrideSize : INTEGER;
         tc_module    : Module.T;
+        magicFound   : BOOLEAN;   (* offsets came from FindMagic (magicUID) *)
+        magicUID     : INTEGER;
+        magicUnit    : Module.T;  (* the last unit that noted that use *)
         inPrimLookUp : BOOLEAN;
         isTraced     : BOOLEAN;
         user_name    : TEXT;
@@ -168,6 +171,9 @@ PROCEDURE New (super: Type.T;  traced: BOOLEAN;  brand: Brand.T;
     p.methodOffset := Unchecked_offset;
     p.overrideSize := 0;
     p.tc_module    := NIL;
+    p.magicFound   := FALSE;
+    p.magicUID     := 0;
+    p.magicUnit    := NIL;
     p.inPrimLookUp := FALSE;
     p.user_name    := NIL;
     RETURN p;
@@ -1155,7 +1161,8 @@ PROCEDURE GetOffsets (p: P;  use_magic: BOOLEAN) =
   VAR super: P;  d_size, m_size, super_id, save: INTEGER;
   BEGIN
     IF (p.fieldOffset >= 0) THEN
-      (* already done *)
+      (* already done, perhaps while compiling another unit *)
+      IF (use_magic) THEN NoteMagicUse (p) END;
       RETURN;
     ELSIF (p.fieldOffset = Unchecked_offset) THEN
       (* we haven't tried yet *)
@@ -1200,10 +1207,34 @@ PROCEDURE GetOffsets (p: P;  use_magic: BOOLEAN) =
         ELSIF FindMagic (super_id, d_size, m_size) THEN
           p.fieldOffset  := RecordType.RoundUp (d_size, p.fieldAlign);
           p.methodOffset := m_size;
+          p.magicFound   := TRUE;
+          p.magicUID     := super_id;
+          p.magicUnit    := Module.Current ();
         END;
       END;
     END;
   END GetOffsets;
+
+PROCEDURE NoteMagicUse (p: P) =
+  (* p's offsets are known.  If they came from magic (an opaque supertype's
+     size, found through another unit's link information), note the use in
+     the current unit too.  FindMagic notes it only in the unit that first
+     computes the offsets, but they are cached on p, and an imported type is
+     shared by every unit compiled in one run: without this, only the first
+     unit to use the layout records its dependency on it, and a later one
+     keeps stale offsets when that layout changes. *)
+  VAR cur := Module.Current ();  d_size, m_size: INTEGER;
+  BEGIN
+    WHILE (p # NIL) AND (p.fieldOffset >= 0) AND (p.magicUnit # cur) DO
+      p.magicUnit := cur;
+      IF (p.magicFound) THEN
+        EVAL FindMagic (p.magicUID, d_size, m_size);
+        RETURN;
+      END;
+      IF (p.superType = NIL) THEN RETURN END;
+      p := Confirm (p.superType);
+    END;
+  END NoteMagicUse;
 
 PROCEDURE IsMagicRoot (t_id: INTEGER): BOOLEAN =
   BEGIN
