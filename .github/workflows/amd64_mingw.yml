@@ -67,6 +67,7 @@ jobs:
     - name: Run compiler validation suite
       continue-on-error: true
       run: |
+        export PATH="${CM3_INSTALL}/bin:${PATH}"
         cm3 -DHTML
       working-directory: m3-sys/m3tests
 
