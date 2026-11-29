@@ -1870,6 +1870,10 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        flag that tells the CG walk's setting of `initDone` from a
        declaration's (`Variable.cgInitDone`, `DoneAtDeclaration`):
        `initDone` then means initialized at declaration only.
+       Step 6 runs in two parts: 6a makes MSIR → M3CG the default with the CG
+       walk kept as a fallback (`@M3msircgstrict` makes a fallback fatal),
+       and 6b deletes the CG walk once B52–B56 from the *CG coverage audit
+       (2026-11-29)* are closed.
     7. Rename the MSIR procedures and methods to the generic names the
        CG path frees: `compileMSIR` → `compile`, `InitTypecellMSIR` →
        `InitTypecell`, `Type.InitValueMSIR` → `Type.InitValue`, and so
@@ -3325,6 +3329,86 @@ queries (`EnumType.EltList`, `ObjectType.FieldList`, `RefType.ReduceToRef`,
 `Type.GenMap`/`GenDesc`; `Target.i3` additions; MSIRObj/MSIRAsm fitting Builder's
 mode structure; `MSIRToLLVM.Module(forRuntime)`; verifier/printer use only the API;
 ABI marker design.
+
+### CG coverage audit (2026-11-29)
+
+Asked before D25 step 6b deletes the CG walk: is there anything the CG walk
+produces that MSIR → M3CG does not?  Four probes, on `msir-6a` (step 6a,
+MSIR → M3CG the default for every M3CG backend), ARM64_DARWIN, C mode:
+
+1. *Op mix.*  14 packages (m3core, libm3, set, sysutils, m3middle, m3linker,
+   m3quake, m3front, m3back, msir, tcp, netobj, sgml, m3tk) built twice with
+   `@M3m3cgtext`, once through the CG walk (`@M3nomsircg`) and once through
+   MSIR, and the M3CG op counts compared.  1,957 units each way.
+2. *Method inventory.*  Every M3CG_Ops method the front end calls, against
+   what MSIRToM3CG calls.
+3. *Abandon sites.*  The 183 places MSIRBuilder and the front end's MSIR
+   emitters give up on a unit (56 "unsupported", 31 internal guards; the
+   rest are type or shape mismatches that should not arise).
+4. *Probes.*  Small programs for constructs the inventory flagged: address
+   constants, LOOPHOLE to an open array, packed subscripts and objects, array
+   shape assignment and return, VALUE formals, big packed arrays, LONGINT
+   CASE and FOR, WIDECHAR CASE, wide SET constants in records.  All lower and
+   run correctly except where noted below.
+
+**Op mix.**  MSIR emits 5.36M ops against CG's 2.62M (×2.05).  Ops the CG
+walk emits that MSIRToM3CG never does:
+
+| Group | Ops (CG count) | Meaning |
+|---|---|---|
+| Type declarations | `declare_formal` 95k, `declare_proctype` 49k, `declare_typename` 43k, `declare_field` 34k, `declare_enum_elt` 30k, `declare_method` 14k, `declare_opaque` 14k, `declare_record` 8k, `declare_indirect` 8k, `declare_pointer`, `declare_subrange`, `declare_open_array`, `declare_enum`, `declare_array`, `declare_packed`, `declare_set`, `declare_raises`, `reveal_opaque`, `declare_exception` | **Gap (B52).**  `Type.Compile`'s output.  M3C uses it for C type names and debug info; m3cc for DWARF. |
+| Checks | `check_nil` 15k, `check_index` 5k, `check_lo`/`check_hi`/`check_range` 6.6k, `check_eq` | Not a gap: MSIR makes checks explicit (D19); they reach M3CG as compares, branches and runtime-error calls. |
+| Control | `case_jump` 776, `if_ge`/`if_gt`/`if_le`/`if_lt` 8k | Not a gap in behaviour.  CASE becomes compare chains, so jump tables are lost (B54). |
+| Stack shuffles | `swap`, `pop`, `pop_struct`, `pop_static_link`, `load_static_link` | Not a gap: SSA values live in locals, and nested procedures are lambda-lifted (D15). |
+| Bit ops | `insert*`, `extract`, `extract_n`, `shift`, `rotate_*`, `not`, `min`, `max` | Not a gap: expressed with `and`/`or`/shifts or `extract_mn`. |
+| Units and blocks | `import_unit` 13k, `export_unit` 2k, `set_runtime_proc` 6.5k, `begin_block`/`end_block` 5.8k, `note_procedure_origin` | `import_unit`/`export_unit` are link information, which MSIR records through the same backend-neutral pass (D29).  `set_runtime_proc` and blocks only affect debug info and C scoping. |
+
+Ops only MSIRToM3CG emits: `set_range` 171, `set_intersection` 1.  Largest
+shifts among shared ops: `declare_local` ×22 (735k against 34k, while
+`declare_temp` falls from 42k to 0.6k: every SSA value becomes a local),
+`jump` ×14, `add_offset` ×40, `load_address` ×11, `eq` ×68.
+
+**Size and time.**  The C that M3C writes from MSIR is about 2.3× larger in
+code lines (m3middle's Target.m3: 5,779 against 2,499 lines), and it declares
+no C enums where the CG output declares 202.  Building m3core, libm3,
+m3middle and m3front takes 37% longer (223 s against 163 s).  Both come from
+one local per SSA value and from the missing type declarations, so they
+belong with B52 and B53.
+
+**Bugs found and fixed** (in `f9935a8d2d` on `msir-6a`):
+- M3CG_Tee did not forward the `ex_stack` ops (`start_try`, `end_try`,
+  `invoke_*`, `landing_pad`) and passed `case_jump`'s labels unmapped; once the
+  MSIR replay's label counter differs from the recording's, M3C gets undeclared
+  goto targets.  The missing EH ops are a latent bug on master too.
+- `MSIRBuilder.PackConstBits` divided by zero for 64-bit fields on 32-bit hosts
+  (I386_LINUX, m3core's LongRealRep).
+- A wide SET constant inside a record or array constant crashed InitConst and
+  StoreConstAt (NIL element type; m3tk's M3CParse).  m3tests p342.
+- Object link procedures were not qualified by the unit, and M3C gives them
+  external linkage, so two m3tk units defined the same symbol.
+
+**Gaps that must close before step 6b** (6b deletes the CG walk, so nothing
+can fall back to it):
+- **B52. Type declarations.**  MSIRToM3CG emits none of `Type.Compile`'s
+  `declare_*` ops.  Behaviour is unaffected, but M3C's C types and the debug
+  information are.  Either MSIRToM3CG regenerates them from MSIR's types
+  (which carry the names, fields and enum labels, since MSIRToLLVM uses them
+  for DWARF), or the front end's `Type.Compile` walk runs on as part of the
+  backend-neutral pass.  Decide which.
+- **B53. Packed record equality.**  `EqualExpr` builds `rec.eq.fail` and
+  `rec.eq.merge` blocks that stay empty for some packed records; verification
+  fails and the unit falls back to the CG walk (in strict mode it is fatal).
+- **B54. CASE jump tables.**  CASE lowers to compare chains; MSIR needs a
+  switch op, lowered to `case_jump` here and `switch` in LLVM.  Performance
+  only.
+- **B55. `MaxVarMap = 512`.**  MSIRBuilder's variable map is a fixed array;
+  a procedure with more than 512 locals overflows it.  Make it grow.
+- **B56. Coverage (`-Z`).**  The coverage counters exist only in the CG walk,
+  so step 6a keeps `-Z` units on it.  Either give MSIR the counters or drop
+  `-Z`; check first whether `-Z` works on master at all.
+
+None of the other inventory items, Abandon sites or probes showed CG coverage
+that MSIR lacks.
 
 ### Known Limitations
 
