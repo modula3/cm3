@@ -1859,6 +1859,8 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        reviews them as deliberate changes rather than finding them in the
        diff.  The list, against `753598ad48` (master as of #1467), is
        *Step 5a: msir's changes to shared front-end code* below.
+       **Done (2026-11-29):** master merged into msir (`53457b9a74`), and its
+       master parent `753598ad48` tagged `pre-msir`.
     6. Make MSIR → M3CG the default; delete the per-node CG methods
        (`compile`, `prep*`, `compileLV`, `compileBR`).  With them go the CG-only
        initialization routines (`Variable.LangInit`, `UserInit`,
