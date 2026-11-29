@@ -79,6 +79,8 @@ VAR
   syms      : TextRefTbl.T;   (* symbol (no '@') -> Loc *)
   procs     : TextRefTbl.T;   (* C symbol -> ProcRef *)
   vals      : TextRefTbl.T;   (* SSA name -> ValLoc, per procedure *)
+  deferred  : TextRefTbl.T;   (* SSA name -> its Insn, if built at its use (B59) *)
+  inlineVal : MSIR.Value := NIL;  (* the deferred value being built *)
   blocks    : TextRefTbl.T;   (* block label -> LabelRef, per procedure *)
   binder    : M3CG.Proc;
   curLine   : INTEGER;
@@ -1925,6 +1927,7 @@ PROCEDURE Loc0 (v: MSIR.Value): ValLoc =
   VAR r: REFANY;  l: ValLoc;  name := MSIR.ValueName (v);
   BEGIN
     IF vals.get (name, r) THEN RETURN r END;
+    <* ASSERT NOT IsDeferred (v) *>  (* no local: reached only by Push (B59) *)
     l := NEW (ValLoc, kind := ValKind.Temp, t := MSIR.ValueType (v));
     IF IsAgg (l.t) THEN
       l.kind := ValKind.AddrOf;
@@ -2252,6 +2255,18 @@ PROCEDURE Push (v: MSIR.Value) =
         PushAddr (NARROW (r, Loc).s.var, NARROW (r, Loc).off);
         RETURN;
       END;
+      IF IsDeferred (v) THEN
+        VAR r: REFANY;  save := inlineVal;
+        BEGIN
+          EVAL deferred.get (name, r);
+          <* ASSERT r # NIL *>          (* pushed once: see PushesOnce *)
+          EVAL deferred.put (name, NIL);
+          inlineVal := v;
+          GenInsn (r);
+          inlineVal := save;
+        END;
+        RETURN;
+      END;
       VAR l := Loc0 (v);
       BEGIN
         CASE l.kind OF
@@ -2266,8 +2281,10 @@ PROCEDURE Push (v: MSIR.Value) =
 
 (* Store the value on the stack as the result of insn i. *)
 PROCEDURE Def (v: MSIR.Value) =
-  VAR l := Loc0 (v);
+  VAR l: ValLoc;
   BEGIN
+    IF Inlining (v) THEN RETURN END;  (* stays on the stack *)
+    l := Loc0 (v);
     IF l.kind = ValKind.AddrOf THEN
       (* an aggregate: the stack holds the address of its new value *)
       VAR src := cg.declare_temp (Target.Address.bytes, Target.Address.bytes,
@@ -2983,6 +3000,158 @@ PROCEDURE CallIndirect (t: M3CG.Type;  cc: Target.CallingConvention) =
     END;
   END CallIndirect;
 
+(*------------------------------------------------- expression trees (B59) *)
+
+(* Giving every SSA value its own local made frames several times the CG
+   walk's (Builder.GetLibraries.Recurse: 1.6 KB against 144 bytes), enough
+   to overflow Windows' 1 MB stack, and the C 2.3 times as large.  So a
+   value used once, later in its own block, by an operand its user's
+   lowering pushes exactly once, is not given a local: its instruction is
+   generated where the user pushes it, leaving the value on the M3CG
+   stack, as the CG walk's expression trees do.  Moving the instruction is
+   safe because it is pure (Deferrable) and nothing between its place and
+   where it is now generated has a side effect (Pure). *)
+
+CONST
+  DeferrableOps = SET OF Op {
+    Op.Load, Op.PtrAdd, Op.GepByte, Op.ArrayElemAddr, Op.OpenArraySize,
+    Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IURem,
+    Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr, Op.IRotL, Op.IRotR,
+    Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.FNeg, Op.FPAbs,
+    Op.FPFloor, Op.FPCeil, Op.FPRound, Op.ICmp, Op.FCmp, Op.SetMember,
+    Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc, Op.ZExt, Op.SExt, Op.Trunc,
+    Op.Convert };
+  (* no side effect: may lie between a deferred value and its user *)
+  PureOps = DeferrableOps + SET OF Op {
+    Op.Alloca, Op.OpenArrayElemAddr, Op.Select };
+  (* users whose lowering pushes operands 0 and 1 once each *)
+  BinaryUsers = SET OF Op {
+    Op.GepByte, Op.ArrayElemAddr,
+    Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IURem,
+    Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr, Op.IRotL, Op.IRotR,
+    Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.ICmp, Op.FCmp, Op.SetMember };
+  (* users whose lowering pushes operand 0 once *)
+  UnaryUsers = SET OF Op {
+    Op.PtrAdd, Op.OpenArraySize, Op.FNeg, Op.FPAbs,
+    Op.FPFloor, Op.FPCeil, Op.FPRound, Op.SIToFP, Op.FPToSI,
+    Op.FPExt, Op.FPTrunc, Op.ZExt, Op.SExt, Op.Trunc, Op.Convert,
+    Op.CondBr, Op.Select };
+
+(* Is i's result one that can be built at its use? *)
+PROCEDURE Deferrable (i: MSIR.Insn): BOOLEAN =
+  VAR res := MSIR.InsnResult (i);  t: MSIR.T;
+  BEGIN
+    IF res = NIL OR NOT MSIR.InsnOp (i) IN DeferrableOps THEN RETURN FALSE END;
+    t := MSIR.ValueType (res);
+    RETURN NOT IsAgg (t) AND NOT IsOddInt (t);
+  END Deferrable;
+
+(* Does u's lowering push its operand k exactly once? *)
+PROCEDURE PushesOnce (u: MSIR.Insn;  k: INTEGER;  raises: BOOLEAN): BOOLEAN =
+  VAR op := MSIR.InsnOp (u);  rt: MSIR.T := NIL;
+  BEGIN
+    IF MSIR.InsnResult (u) # NIL THEN rt := MSIR.ValueType (MSIR.InsnResult (u)) END;
+    IF op IN BinaryUsers THEN RETURN k <= 1 END;
+    IF op IN UnaryUsers THEN RETURN k = 0 END;
+    CASE op OF
+    | Op.Load => RETURN k = 0 AND NOT IsOddInt (rt);
+    | Op.Store =>
+        RETURN k <= 1
+           AND NOT IsOddInt (MSIR.ValueType (MSIR.InsnOperand (u, 0)));
+    | Op.OpenArrayElemAddr => RETURN k >= 1;
+    | Op.Ret => RETURN k = 0 AND NOT raises;  (* after PopRaisesFrame *)
+    | Op.Call => RETURN MemOp (MSIR.InsnCallee (u)) = Mem.None;
+    | Op.CallIndirect => RETURN TRUE;
+    ELSE RETURN FALSE;
+    END;
+  END PushesOnce;
+
+TYPE Use = REF RECORD n := 0;  blk: MSIR.Block := NIL;  idx, k := -1 END;
+
+(* Choose p's deferred values (into deferred). *)
+PROCEDURE ChooseDeferred (p: MSIR.Proc) =
+  VAR
+    uses := NEW (TextRefTbl.Default).init ();
+    raises := exFrame AND MSIR.ProcChecksRaises (p);
+    b: MSIR.Block;  i: MSIR.Insn;  r: REFANY;  u: Use;
+
+  PROCEDURE Note (v: MSIR.Value;  j, k: INTEGER) =
+    (* a use of v by b's instruction j, operand k (-1: not an operand) *)
+    BEGIN
+      IF v = NIL OR MSIR.ValueDefInsn (v) = NIL THEN RETURN END;
+      IF uses.get (MSIR.ValueName (v), r) THEN u := r
+      ELSE u := NEW (Use);  EVAL uses.put (MSIR.ValueName (v), u);
+      END;
+      INC (u.n);  u.blk := b;  u.idx := j;  u.k := k;
+    END Note;
+
+  BEGIN
+    deferred := NEW (TextRefTbl.Default).init ();
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, j);
+        FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
+          Note (MSIR.InsnOperand (i, k), j, k);
+        END;
+        IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr} THEN
+          FOR t := 0 TO ORD (MSIR.InsnOp (i) = Op.CondBr) DO
+            FOR a := 0 TO MSIR.InsnBrArgCount (i, t) - 1 DO
+              Note (MSIR.InsnBrArg (i, t, a), j, -1);
+            END;
+          END;
+        END;
+      END;
+    END;
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      VAR n := MSIR.BlockInsnCount (b);
+          at := NEW (REF ARRAY OF INTEGER, n);   (* where each is generated *)
+          impure := NEW (REF ARRAY OF INTEGER, n + 1);  (* impure ones before *)
+      BEGIN
+        impure[0] := 0;
+        FOR j := 0 TO n - 1 DO
+          at[j] := j;
+          impure[j + 1] := impure[j]
+            + ORD (NOT MSIR.InsnOp (MSIR.BlockInsn (b, j)) IN PureOps);
+        END;
+        FOR j := n - 1 TO 0 BY -1 DO
+          i := MSIR.BlockInsn (b, j);
+          IF Deferrable (i)
+             AND uses.get (MSIR.ValueName (MSIR.InsnResult (i)), r) THEN
+            u := r;
+            IF u.n = 1 AND u.blk = b AND u.idx > j AND u.k >= 0
+               AND PushesOnce (MSIR.BlockInsn (b, u.idx), u.k, raises) THEN
+              VAR e := at[u.idx];  (* where i would now be generated *)
+              BEGIN
+                (* nothing impure strictly between j and e *)
+                IF impure[e] - impure[j + 1] = 0 THEN
+                  at[j] := e;
+                  EVAL deferred.put (MSIR.ValueName (MSIR.InsnResult (i)), i);
+                END;
+              END;
+            END;
+          END;
+        END;
+      END;
+    END;
+  END ChooseDeferred;
+
+PROCEDURE IsDeferred (v: MSIR.Value): BOOLEAN =
+  VAR r: REFANY;
+  BEGIN
+    RETURN deferred # NIL AND v # NIL AND MSIR.ValueName (v) # NIL
+       AND deferred.get (MSIR.ValueName (v), r);
+  END IsDeferred;
+
+(* Is v the deferred value being built?  By name: an operand may be a
+   retyped copy of the instruction's result (MSIR.RetypeValue). *)
+PROCEDURE Inlining (v: MSIR.Value): BOOLEAN =
+  BEGIN
+    RETURN v # NIL AND inlineVal # NIL
+       AND Text.Equal (MSIR.ValueName (v), MSIR.ValueName (inlineVal));
+  END Inlining;
+
 PROCEDURE GenProc (p: MSIR.Proc) =
   VAR sym := CSymbol (p);  r: REFANY;  pv: REF ARRAY OF M3CG.Var;
       q := ProcFor (p);  b: MSIR.Block;  i: MSIR.Insn;
@@ -2990,6 +3159,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
     vals := NEW (TextRefTbl.Default).init ();
     blocks := NEW (TextRefTbl.Default).init ();
     curProc := p;
+    ChooseDeferred (p);
     EVAL paramVars.get (sym, r);
     pv := r;
     cg.begin_procedure (q);
@@ -3047,6 +3217,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
     END;
     cg.end_procedure (q);
     vals := NIL;
+    deferred := NIL;
     blocks := NIL;
     eh := NIL;  placedBlk := NIL;  retSlot := NIL;  raisesFrame := NIL;
     curScope := NIL;  curPad := M3CG.No_label;  curProc := NIL;
@@ -3258,7 +3429,7 @@ PROCEDURE PassResult (res: MSIR.Value) =
 PROCEDURE LineOf (i: MSIR.Insn) =
   VAR line := MSIR.InsnSrcLine (i);
   BEGIN
-    IF line > 0 AND line # curLine THEN
+    IF line > 0 AND line # curLine AND inlineVal = NIL THEN
       cg.set_source_line (line);
       curLine := line;
     END;
@@ -3319,6 +3490,8 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
   VAR op := MSIR.InsnOp (i);  res := MSIR.InsnResult (i);
       nOps := MSIR.InsnOperandCount (i);  rt: MSIR.T;  a: INTEGER;
   BEGIN
+    (* a deferred value is generated where its user pushes it (B59) *)
+    IF IsDeferred (res) AND NOT Inlining (res) THEN RETURN END;
     LineOf (i);
     IF res # NIL THEN rt := MSIR.ValueType (res) END;
     CASE op OF
