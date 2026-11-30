@@ -303,6 +303,8 @@ PROCEDURE HasAggResult (p: MSIR.Proc): BOOLEAN =
   END HasAggResult;
 
 (* Where the hidden result parameter goes, as CG's DeclareFormals. *)
+(* Whether a procedure's hidden result parameter is declared first, before
+   its formals; ResultBeforeArgs says when a call passes it first. *)
 PROCEDURE ResultFirst (): BOOLEAN =
   BEGIN
     RETURN Target.DefaultCall.results_on_left;
@@ -2735,11 +2737,14 @@ PROCEDURE LinkFrame (e: EHScope) =
     cg.load (e.jbuf, 0, Addr, Addr);
     cg.store (e.frame, B (M3RT.EF1_jmpbuf), Addr, Addr);
     cg.start_call_direct (setjmpProc, 0, Int);
-    cg.load (e.jbuf, 0, Addr, Addr);
-    cg.pop_param (Addr);
-    IF Target.Sigsetjmp THEN
-      PushInt (0, M3CG.Type.Int32);
-      cg.pop_param (M3CG.Type.Int32);
+    VAR jbuf := Arg {kind := ArgKind.Load, var := e.jbuf, t := Addr};
+    BEGIN
+      IF Target.Sigsetjmp THEN
+        PassArgList (ARRAY OF Arg {jbuf,
+                       Arg {kind := ArgKind.Int, n := 0, t := M3CG.Type.Int32}});
+      ELSE
+        PassArg (jbuf);
+      END;
     END;
     cg.call_direct (setjmpProc, Int);
     cg.if_true (Int, e.pad, M3CG.Never);
@@ -3831,14 +3836,11 @@ PROCEDURE BlockReadBarrier (i: MSIR.Insn) =
     off := Bytes (MSIR.InsnBlockMap (i));
   BEGIN
     cg.start_call_direct (q, 0, M3CG.Type.Void);
-    Push (MSIR.InsnOperand (i, 0));
-    cg.pop_param (Addr);
-    cg.load_address (cseg.var, off);
-    cg.pop_param (Addr);
-    PushAs (MSIR.InsnOperand (i, 1), Int);
-    cg.pop_param (Int);
-    PushInt (MSIR.InsnBlockStride (i));
-    cg.pop_param (Int);
+    PassArgList (ARRAY OF Arg {
+      Arg {kind := ArgKind.Val, v := MSIR.InsnOperand (i, 0), t := Addr},
+      Arg {kind := ArgKind.AddrOf, var := cseg.var, n := off, t := Addr},
+      Arg {kind := ArgKind.ValAs, v := MSIR.InsnOperand (i, 1), t := Int},
+      Arg {kind := ArgKind.Int, n := MSIR.InsnBlockStride (i), t := Int}});
     cg.call_direct (q, M3CG.Type.Void);
   END BlockReadBarrier;
 
@@ -3861,6 +3863,56 @@ PROCEDURE ReadBarrier (v: MSIR.Value) =
     HookCall (MSIR.RtHook.CheckLoadTracedRef, v);
     cg.set_label (skip);
   END ReadBarrier;
+
+(*------------------------------------------------- call arguments (B63) *)
+
+(* A call's arguments are given in source order and passed in the target's:
+   the integrated back end pushes each pop_param as it comes, so with
+   args_left_to_right FALSE they are passed last first, as the CG walk's
+   EmitRightToLeft does.  The hidden result parameter goes before them only
+   when args_left_to_right = results_on_left (UserProc.Compile's rule). *)
+
+TYPE
+  ArgKind = {Val, ValAs, AddrOf, Load, Int};
+  Arg = RECORD
+    kind: ArgKind;
+    v   : MSIR.Value := NIL;   (* Val, ValAs *)
+    var : M3CG.Var := NIL;     (* AddrOf, Load *)
+    n   : INTEGER := 0;        (* AddrOf, Load: offset; Int: value *)
+    t   : M3CG.Type;           (* as passed *)
+  END;
+
+PROCEDURE ArgsLeftToRight (): BOOLEAN =
+  BEGIN
+    RETURN Target.DefaultCall.args_left_to_right;
+  END ArgsLeftToRight;
+
+PROCEDURE ResultBeforeArgs (): BOOLEAN =
+  BEGIN
+    RETURN Target.DefaultCall.args_left_to_right
+             = Target.DefaultCall.results_on_left;
+  END ResultBeforeArgs;
+
+PROCEDURE PassArg (READONLY a: Arg) =
+  BEGIN
+    CASE a.kind OF
+    | ArgKind.Val    => Push (a.v);
+    | ArgKind.ValAs  => PushAs (a.v, a.t);
+    | ArgKind.AddrOf => cg.load_address (a.var, a.n);
+    | ArgKind.Load   => cg.load (a.var, a.n, a.t, a.t);
+    | ArgKind.Int    => PushInt (a.n, a.t);
+    END;
+    cg.pop_param (a.t);
+  END PassArg;
+
+PROCEDURE PassArgList (READONLY args: ARRAY OF Arg) =
+  BEGIN
+    IF ArgsLeftToRight () THEN
+      FOR k := FIRST (args) TO LAST (args) DO PassArg (args[k]) END;
+    ELSE
+      FOR k := LAST (args) TO FIRST (args) BY -1 DO PassArg (args[k]) END;
+    END;
+  END PassArgList;
 
 (* Pass the address of res's temp as the hidden result parameter. *)
 PROCEDURE PassResult (res: MSIR.Value) =
@@ -4251,10 +4303,10 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
                                     Int, FALSE);
         BEGIN
           cg.start_call_direct (q, 0, Int);
-          Push (MSIR.InsnOperand (i, 0));
-          cg.pop_param (Addr);
-          cg.load_address (dseg.var, TypecaseOff (i));
-          cg.pop_param (Addr);
+          PassArgList (ARRAY OF Arg {
+            Arg {kind := ArgKind.Val, v := MSIR.InsnOperand (i, 0), t := Addr},
+            Arg {kind := ArgKind.AddrOf, var := dseg.var, n := TypecaseOff (i),
+                 t := Addr}});
           CallDirect (q, Int);
           cg.store (idx, 0, Int, Int);
           FOR k := 0 TO n - 2 DO
@@ -4289,12 +4341,16 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
             agg := HasAggResult (callee);
         BEGIN
           cg.start_call_direct (q, 0, rtype);
-          IF agg AND ResultFirst () THEN PassResult (res) END;
-          FOR k := 0 TO nOps - 1 DO
-            Push (MSIR.InsnOperand (i, k));
-            cg.pop_param (SigType (MSIR.ValueType (MSIR.ProcParam (callee, k))));
+          IF agg AND ResultBeforeArgs () THEN PassResult (res) END;
+          VAR args := NEW (REF ARRAY OF Arg, nOps);
+          BEGIN
+            FOR k := 0 TO nOps - 1 DO
+              args[k] := Arg {kind := ArgKind.Val, v := MSIR.InsnOperand (i, k),
+                              t := SigType (MSIR.ValueType (MSIR.ProcParam (callee, k)))};
+            END;
+            PassArgList (args^);
           END;
-          IF agg AND NOT ResultFirst () THEN PassResult (res) END;
+          IF agg AND NOT ResultBeforeArgs () THEN PassResult (res) END;
           CallDirect (q, rtype);
           IF agg THEN
             (* the result is already in place *)
@@ -4311,15 +4367,19 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
             agg := rt0 # NIL AND IsAgg (rt0);
         BEGIN
           cg.start_call_indirect (rtype, Conv (MSIR.InsnCallConv (i)));
-          IF agg AND ResultFirst () THEN PassResult (res) END;
-          FOR k := 1 TO nOps - 1 DO
-            VAR v := MSIR.InsnOperand (i, k);
-            BEGIN
-              Push (v);
-              cg.pop_param (SigType (MSIR.ValueType (v)));
+          IF agg AND ResultBeforeArgs () THEN PassResult (res) END;
+          VAR args := NEW (REF ARRAY OF Arg, MAX (nOps - 1, 0));
+          BEGIN
+            FOR k := 1 TO nOps - 1 DO
+              VAR v := MSIR.InsnOperand (i, k);
+              BEGIN
+                args[k - 1] := Arg {kind := ArgKind.Val, v := v,
+                                    t := SigType (MSIR.ValueType (v))};
+              END;
             END;
+            PassArgList (args^);
           END;
-          IF agg AND NOT ResultFirst () THEN PassResult (res) END;
+          IF agg AND NOT ResultBeforeArgs () THEN PassResult (res) END;
           Push (MSIR.InsnOperand (i, 0));
           CallIndirect (rtype, Conv (MSIR.InsnCallConv (i)));
           IF agg THEN

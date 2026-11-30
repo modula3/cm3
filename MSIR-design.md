@@ -3584,6 +3584,20 @@ can fall back to it):
   (B compiled before A, so magic cannot find A's size).  stubgen built
   wholly through MSIR now writes the same stubs as the CG walk's.
 
+- **B63. Argument order on the integrated back end (2026-11-30).**  With
+  B61's fixes, I386_NT integrated built the whole compiler, but the new
+  cm3.exe died at startup (`RTType.FindSlot` from `AddTypecell`, `m` NIL).
+  The integrated back end's calling convention has `args_left_to_right =
+  FALSE`: M3x86 pushes each `pop_param` as it comes, and the CG walk passes
+  arguments last first (`UserProc`'s `EmitRightToLeft`).  MSIRToM3CG
+  passed them first to last everywhere, and the hidden result parameter
+  first whenever `results_on_left`, where the CG walk passes it first only
+  when `args_left_to_right = results_on_left`.  **Fixed:** every call with
+  more than one argument (direct, indirect, TYPECASE's scan, the block read
+  barrier, `sigsetjmp`) passes its arguments through `PassArgList`, which
+  applies the target's order, and the result goes by `ResultBeforeArgs`.
+  The C and gcc back ends are unchanged (both left to right).
+
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
 

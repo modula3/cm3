@@ -31,7 +31,7 @@ case "$(uname -s)" in
 esac
 $PY scripts/concierge.py upgrade --backend "${BACKEND:-c}" || { fail "upgrade failed"; exit 1; }
 # m3tests' p204 imports tcp, which upgrade does not build
-$PY scripts/concierge.py buildship tcp || { fail "tcp failed"; exit 1; }
+$PY scripts/concierge.py buildship --backend "${BACKEND:-c}" tcp || { fail "tcp failed"; exit 1; }
 REAL=$(command -v cm3)
 
 # A cm3 that compiles through MSIRToM3CG and collects the per-unit
