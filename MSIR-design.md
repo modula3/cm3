@@ -3990,7 +3990,8 @@ The audit's two lists, as they stand (2026-12-01).
   `RecordExpr.TryCompileConstMSIR` took a pointer field with no image for
   a null one.  It does so now only for a value that is zero, and an
   address constant has an image (`AddressExpr.GenLiteralMSIR`: its bits as
-  a word, which MSIRToM3CG lays out as CG's `Init_int` does).  A global
+  a word, which MSIRToM3CG lays out as CG's `Init_int` does, and which
+  MSIRToLLVM writes in a pointer member as `inttoptr`).  A global
   with a constant initializer that has no image was left zero, with no
   diagnostic (the CG walk's `ConstInit` takes it as done); it is an error
   now (`Variable.DeclareGlobalMSIR`).  m3tests p367.

@@ -595,6 +595,29 @@ PROCEDURE EmitFloatDecimal(wr: Wr.T;  v: MSIR.Value) =
     EmitFloatHex(wr, v);
   END EmitFloatDecimal;
 
+(* Emit a member of a constant aggregate: v, where the aggregate's type
+   declares a member of type t.  An address constant other than NIL is an
+   integer of a pointer's size (AddressExpr.GenLiteralMSIR); in a pointer
+   member it is written as that integer converted, which is what the
+   member's type requires. *)
+PROCEDURE LLMemberVal(wr: Wr.T;  t: MSIR.T;  v: MSIR.Value) =
+  BEGIN
+    IF t # NIL AND v # NIL
+       AND MSIR.GetValueKind(v) = MSIR.ValueKind.ConstInt
+       AND (MSIR.Kind(t) = MSIR.TypeKind.Ptr
+            OR MSIR.Kind(t) = MSIR.TypeKind.GcRef
+            OR MSIR.Kind(t) = MSIR.TypeKind.GcSlot) THEN
+      LLType(wr, t);
+      Wr.PutText(wr, " inttoptr (");
+      LLTypedVal(wr, v);
+      Wr.PutText(wr, " to ");
+      LLType(wr, t);
+      Wr.PutText(wr, ")");
+    ELSE
+      LLTypedVal(wr, v);
+    END;
+  END LLMemberVal;
+
 (* Emit just the LLVM name/constant for a value (no type prefix). *)
 PROCEDURE LLOpVal(wr: Wr.T;  v: MSIR.Value) =
   BEGIN
@@ -646,6 +669,9 @@ PROCEDURE LLOpVal(wr: Wr.T;  v: MSIR.Value) =
                AND MSIR.GetValueKind(fv) IN SET OF MSIR.ValueKind {
                      MSIR.ValueKind.ConstAggArray, MSIR.ValueKind.ConstInt } THEN
               LLWideMem(wr, MSIR.StructField(st, i).type, fv);
+            ELSIF st # NIL AND MSIR.Kind(st) = MSIR.TypeKind.Struct
+                  AND i < MSIR.StructFieldCount(st) THEN
+              LLMemberVal(wr, MSIR.StructField(st, i).type, fv);
             ELSE
               LLTypedVal(wr, fv);
             END;
@@ -669,7 +695,7 @@ PROCEDURE LLOpVal(wr: Wr.T;  v: MSIR.Value) =
                      MSIR.ValueKind.ConstAggArray, MSIR.ValueKind.ConstInt } THEN
               LLWideMem(wr, et, e);
             ELSE
-              LLTypedVal(wr, e);
+              LLMemberVal(wr, et, e);
             END;
           END;
           Wr.PutText(wr, "]");
