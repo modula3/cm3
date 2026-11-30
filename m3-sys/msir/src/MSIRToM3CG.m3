@@ -3083,6 +3083,19 @@ PROCEDURE Deferrable (i: MSIR.Insn): BOOLEAN =
        integrated back end keeps those in register pairs, and chains of them
        left on its stack leak a register (SimFP.Times on I386_NT, B61). *)
     IF IsInt (t) AND IntBits (t) > Target.Word.size THEN RETURN FALSE END;
+    (* Not a comparison of sets wider than a word: the integrated back end
+       makes set_compare a call (memcmp, set_lt, ...), which clobbers what
+       its users have already left on the M3CG stack, as a second
+       set_compare clobbered the first in (a + b = b) AND (a # b), a < b
+       (p053 on I386_NT, B65).  The CG walk never leaves a value on the
+       stack across a call; the other ops the integrated back end makes
+       calls (set union and friends, copy_n, 64-bit multiply, divide and
+       shifts on a 32-bit target) are aggregates or wider than a word, so
+       never deferred anyway. *)
+    IF MSIR.InsnOp (i) = Op.ICmp
+       AND IsWideSet (MSIR.ValueType (MSIR.InsnOperand (i, 0))) THEN
+      RETURN FALSE;
+    END;
     RETURN NOT IsAgg (t) AND NOT IsOddInt (t);
   END Deferrable;
 

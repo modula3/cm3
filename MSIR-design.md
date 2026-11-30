@@ -3611,6 +3611,18 @@ can fall back to it):
   globals, which every procedure reaches directly.  The abandon message
   now names the variable.
 
+- **B65. A value left on the M3CG stack across a hidden call (2026-11-30,
+  I386_NT integrated m3tests).**  M3x86 makes some M3CG ops calls
+  (`set_compare` calls memcmp or set_lt; set union and friends, `copy_n`,
+  64-bit multiply, divide and shifts call helpers) and assumes, as the CG
+  walk guarantees, that nothing else is on the stack across a call.  B59's
+  expression trees left one set comparison's result on the stack while the
+  next was computed: `a < b`, which MSIR builds as `(a + b = b) AND
+  (a # b)`, gave TRUE for sets that are not subsets (p053, 9 checks).
+  **Fixed:** a comparison of sets wider than a word is never deferred; the
+  other call-making ops already were not (aggregates, or wider than a word
+  on 32-bit targets).
+
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
 
