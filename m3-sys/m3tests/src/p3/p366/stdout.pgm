@@ -1,0 +1,7 @@
+constant: one two three 5 12345 3 123456
+global: one two three 5 12345 3 123456
+around: 11 7 8 13
+local: one two three 5 12345 3 123456
+around: 21 23
+changed: one TWO three 5 12349 3 123450
+constant: one two three 5 12345 3 123456
