@@ -189,6 +189,13 @@ PROCEDURE DirectCheckPass1 (p: P; VAR cs: Expr.CheckState) =
         Expr.TypeCheck (p.a, cs);
         ta := Type.Check (Type.Base (Expr.TypeOf (p.a)));
       END; 
+      IF OpenArrayType.Is (ta) THEN
+        (* An array constructor of an open array type is subscripted as an
+           open array, through its dope.  Left to itself it is represented
+           as a fixed array with no dope (its shape is static), and the
+           subscript read its first elements as one. *)
+        ArrayExpr.NoteTargetType (p.a, ta);
+      END;
     END; 
     IF NOT ArrayType.Split (ta, ti, p.type) THEN
       Error.Msg
