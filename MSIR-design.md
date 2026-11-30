@@ -3794,9 +3794,8 @@ under `M3CG_DoNothing`, global initializers reach the back end as static
 data, and the three *Known Limitations* below (NEW with keyword
 arguments, `<*TRACE*>`, open arrays by value at partial depth) compile
 and run the same both ways, so that list is stale.  Found: B75 to B77.
-Not yet done: the whole tree built both ways, with the compilers' output
-and the link information compared (the `Error.*` audit behind B74 was by
-reading, and skipped procedures named `*Check*`).
+The whole tree built both ways, and the give-up sites probed: *Audit of
+the MSIR walk against the CG walk*, below.
 
 - **B75. An error at code generation ended the build (6b.1).**
   `Builder` closes the back end whether or not the front end compiled
@@ -3842,8 +3841,136 @@ reading, and skipped procedures named `*Check*`).
   the fifth probe of legal source outside the tree, so the give-up sites
   need a wider probe before `@M3nomsircg` goes.
 
-None of the other inventory items, Abandon sites or probes showed CG coverage
-that MSIR lacks.
+**Audit of the MSIR walk against the CG walk (2026-11-30).**  The review's
+two open items, done.
+
+- *The whole tree, both ways* (AMD64_LINUX, `2efbc537f2`, 232 packages
+  each way): the compilers' diagnostics are the same but for one package,
+  elego/fileinfo, which MSIR could not compile (B78).  67 packages fail
+  both ways for want of X11 in the container, so the UI packages are not
+  compared.  Link information, 4,418 units: MSIR's records are a superset
+  but for nine units' imports (B83).
+- *Give-up sites.*  Four independent readers took the 182
+  `MSIRBuilder.Abandon` sites and the `*MSIR` procedures around them,
+  wrote about 270 small legal programs and ran each through both walks
+  with one compiler (`@M3nomsircg` against the default).  About 55 sites
+  are reached by legal source; about 105 are unreachable; the rest
+  unsure.  Worse than the give-ups: dozens of programs compile through
+  MSIR and behave differently, with no diagnostic.  The reports and the
+  probes are kept outside the tree (`cm3-msir-audit-2026-11-30`).
+
+What this corrects.  "Every unit lowered, no fallbacks" (the 2026-11-30
+full tree, and CI's `units fallen back: 0`) counted only units that
+MSIRToM3CG declined.  Under 6a a unit whose MSIR failed verification, or
+whose procedure was abandoned, fell back with no line in that log:
+elego/fileinfo did, in the tree.  And m3tests passed throughout: it has
+no test of a missing check or a stale capture.  The differences are in
+MSIR as `msir` has it, not in 6b.1; 6b.1 only turned the give-ups among
+them into errors.
+
+- **B78. A nested procedure's captures (fixed).**  A scalar that a nested
+  procedure only read was captured by value: a snapshot, stale whenever
+  the variable changed while the procedure, or a closure of it, was live
+  (a sibling wrote it; the outer procedure passed it VAR, or its address,
+  with the closure).  Silent.  And a nested procedure that needed such a
+  variable's address (a VAR actual of a method call, whose formals
+  `UserProc.Capture` did not find; ADR; a WITH alias; LOOPHOLE; a
+  READONLY actual) hit "cannot store to by-value formal".  **Fixed:** a
+  capture is by value only if the variable's address is never needed
+  (the type checker's `need_addr`) and no nested procedure assigns it
+  (`Variable.CaptureByRef`), decided per variable in
+  `CaptureAnalysis.GetCaptures`, so every capturer agrees.  m3tests p352.
+
+- **B79. Run-time checks MSIR did not make (fixed).**  The CG walk stores
+  a value through `AssignStmt.DoEmit`, which checks it; the MSIR walk
+  stores by hand at each site and called `AssignStmt.EmitRTCheckMSIR`
+  only at some.  Missing, and now made:
+  - CASE and TYPECASE with no ELSE fell through when no case matched
+    (UnhandledCase, UnhandledTypecase).
+  - The elements of array constructors and the fields of record
+    constructors and of NEW: an ordinal's range, a reference's NARROW, a
+    nested procedure.  `EmitRTCheckMSIR`'s conditional nested-procedure
+    case, which was empty, is `MSIRBuilder.EmitClosureFault`.
+  - The bounds of a range in a set constructor (single elements were
+    checked).
+  - An open array where a fixed array goes (an element of a constructor
+    of fixed arrays, a record or NEW field, RAISE's argument, RETURN's
+    value, a variable's initializer): its dope was copied as if it were
+    the elements, with no shape check.
+    `AssignStmt.FixedArrayValueMSIR`.
+  - `..` in an array constructor re-evaluated the last element for every
+    slot it filled; it is evaluated once.
+  - An array of zero-size elements: MSIRToM3CG emitted `index_address`
+    with size 0, which M3C asserts against.
+  m3tests p354, its expected output from the CG walk.
+
+- **B80. Array assignment made no shape check (master, since 2019;
+  fixed).**  `fixed := open`, `open := fixed`, `open := open`, RETURN of
+  an open array as a fixed result: neither walk compared the shapes
+  unless the right side was an array constructor, so the copy read or
+  wrote past an array.  `AssignStmt.AssignArray` asks
+  `ArrayExpr.ShapeCheckNeeded`, which since the ArrayExpr rework
+  (`b81c8db45e`) answered FALSE for anything but a constructor; before it
+  the check was unconditional.  **Fixed:** `ShapeCheckNeeded` answers
+  TRUE unless the right side is a constructor that checks for itself;
+  MSIR's `AssignStmt.EmitShapeChecksMSIR` mirrors
+  `GenOpenArrayRTShapeChecks`.  m3tests p353, 9 assignments that match
+  and 19 that do not; a PR for master.
+
+Open, from the audit (silent differences first):
+
+- **B81. Wrong values.**  A fixed array compared with an open one
+  (`EqualExpr`: no shape check, dope not unwrapped); an equality operand
+  evaluated twice; REAL fields of a non-solid record compared as bits
+  (0.0 and -0.0, NaN); MIN and MAX of floats (the same cases); a constant
+  array of bit-addressed elements of 8 bits or more (`BITS 12 FOR`); a
+  constant packed record with an array or record field; a module-level
+  variable initialized from such a record constructor (never
+  initialized); `P (ARRAY OF B4 {})`, whose call disappears; WITH over a
+  designator with no address (`LOOPHOLE (a[k], T)`): writes lost; VALUE
+  and READONLY formals of open arrays of sub-byte elements; TYPECODE of a
+  tagged reference; `SUBARRAY` of a non-constant open constructor (a
+  spurious range fault); FOR evaluates from, by, to (the CG walk: from,
+  to, by); DEBUG evaluates its messages after its condition; `open :=
+  open` copies with `memcpy`, the CG walk with overlap allowed.
+- **B82. Give-ups that legal source reaches.**  A type of size zero with
+  packed elements (`ARRAY [1..0] OF BITS 4 FOR ...`, alone or in a
+  record): `MSIRType.Translate` gives NIL, the root of about twenty
+  sites.  A procedure nested 17 deep (`MaxNestDepth`; `BeginProc` returns
+  FALSE without a word).  LOOPHOLE to an open array, and of a
+  non-designator to a structure, as a designator.  A field of an element
+  of a bit-packed array; ADR and INC of a packed element.  An ADDRESS
+  constant other than NIL.  A DEBUG pragma in a nested procedure that
+  uses outer variables (a link error).  `FOR ... BY 0`.  Equality of long
+  packed arrays and of open arrays of packed elements.  The atomic
+  operations on ADDRESS.
+- **B83. Imports only the CG walk records** (the full tree): `RTHooks.
+  CheckStoreTraced` in kyacclib's `Sym`; `AllocateOpenArray` in m3tk's
+  `M3DepGenFinder` and http's `HTTP`; `Word.And` and four more in m3tk's
+  `M3CBackEnd_C`; `ReportFault` in four units (likely B79's checks).
+  `Sym` is not a missing barrier: it passes `a.code`, an INTEGER field of
+  a traced record, as a VAR actual.  The CG walk dirties the record
+  because the record is traced (`DerefExpr.PrepLV`); MSIR dirties only if
+  the actual's own type is (`Formal.EmitArgMSIR`), and nothing traced can
+  be stored through an INTEGER.  The others are to look at.
+- **The CG walk's own bugs the probes found**, on master: B77 and B80
+  (fixed), and unverified as yet: `NUMBER` and `LAST` of a non-constant
+  open constructor; equality of open arrays of packed elements, and of
+  an open constructor with an open array; `ARRAY [0..1] OF Row {F (), Row
+  {1, ..}}`; LOOPHOLE between signed and unsigned subranges of the same
+  size; several compiler assertions (`SUBARRAY` of a call or of a
+  constructor, a field of a nested packed record, an open array of
+  zero-size elements, `ArrayExpr.m3:844`).  Each to be reproduced on
+  master and given its own PR.
+
+A structural note for step 8.  B79 and B80 have one cause: the CG walk
+has one procedure that stores a value of a type at a location
+(`AssignStmt.DoEmit`), with every check and every array case in it, and
+every construct uses it.  The MSIR walk has `AssignStmt.CompileMSIR` for
+the statement and stores by hand elsewhere (constructors, NEW, RAISE,
+RETURN, initializers), each site choosing its cases by the MSIR types of
+the values.  The fixes above add the checks site by site.  The durable
+form is an MSIR `DoEmit` that the statement and every other site call.
 
 ### Known Limitations
 
