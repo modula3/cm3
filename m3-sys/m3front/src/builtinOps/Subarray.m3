@@ -494,17 +494,17 @@ PROCEDURE WarnRangeMSIR (READONLY n_elts: Target.Int;  start, len: Expr.T) =
     END;
   END WarnRangeMSIR;
 
-PROCEDURE CheckRangeMSIR (base, start, len: Expr.T;  array: Type.T;
+PROCEDURE CheckRangeMSIR (start, len: Expr.T;  array: Type.T;
                           dopeAddr, startVal, lenVal: MSIR.Value) =
   (* As PrepLV: with Host.doRangeChk, fault (ValueOutOfRange) when
      start + len exceeds the length of the source's first dimension.  Check
      has already made start and len non-negative.  The source's length is
-     dimension 0 of its dope, its index type's number for a fixed array, or
-     its constructor's for a constant open array. *)
+     dimension 0 of its dope, or its index type's number for a fixed
+     array. *)
   VAR intT := MSIR.TI (Target.Integer.size);
       blk  := MSIRBuilder.CurrentBlock ();
       index, element: Type.T;
-      n, min, max: Target.Int;  i_n: INTEGER;
+      i_n: INTEGER;
       nVal: MSIR.Value;
   BEGIN
     IF NOT Host.doRangeChk THEN RETURN END;
@@ -512,19 +512,11 @@ PROCEDURE CheckRangeMSIR (base, start, len: Expr.T;  array: Type.T;
       nVal := MSIR.BuildLoad (blk, "", intT,
                 MSIRBuilder.BuildPtrByteOff (blk, "", dopeAddr,
                                              M3RT.OA_sizes DIV Target.Byte));
-    ELSIF OpenArrayType.OpenDepth (array) = 0 THEN
+    ELSE
       EVAL ArrayType.Split (array, index, element);
       WarnRangeMSIR (Type.Number (index), start, len);
       IF NOT TInt.ToInt (Type.Number (index), i_n) THEN RETURN END;
       nVal := MSIR.ConstInt (intT, i_n);
-    ELSE
-      (* A constant open array: its constructor gives the length. *)
-      IF NOT ArrayExpr.GetBounds (Expr.ConstValue (base), min, max)
-        OR NOT TInt.Subtract (max, min, n)
-        OR NOT TInt.ToInt (n, i_n) THEN
-        RETURN;
-      END;
-      nVal := MSIR.ConstInt (intT, i_n + 1);
     END;
     blk := MSIRBuilder.CurrentBlock ();
     MSIRBuilder.EmitRangeCheck (MSIR.BuildIAdd (blk, "", startVal, lenVal),
@@ -574,19 +566,20 @@ PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
       lenVal := MSIR.BuildZExt (blk, "", lenVal, intT);
     END;
 
-    IF src_depth = 0 OR Expr.ConstValue (base) # NIL THEN
-      (* Fixed array, or CONST open array: lvalue IS the raw data pointer. *)
+    IF src_depth = 0 THEN
+      (* A fixed array: its lvalue is the address of the elements. *)
       basePtr := Expr.HeapLValueMSIR (base, container);
       IF basePtr = NIL THEN RETURN NIL END;
     ELSE
-      (* Open-array variable: lvalue points to a dope {data_ptr, dim0, ...}. *)
-      dopeAddr := Expr.HeapLValueMSIR (base, container);
+      (* An open array: the address of its dope {elements, n0, ...}, a new
+         one if the array is a constructor or constant laid out flat. *)
+      dopeAddr := ArrayExpr.OpenLValueMSIR (base, container);
       IF dopeAddr = NIL THEN RETURN NIL END;
       blk := MSIRBuilder.CurrentBlock ();
       basePtr := MSIR.BuildLoad (blk, "", ptrT,
                    MSIRBuilder.BuildPtrByteOff (blk, "", dopeAddr, 0));
     END;
-    CheckRangeMSIR (base, ce.args[1], ce.args[2], array, dopeAddr, startVal, lenVal);
+    CheckRangeMSIR (ce.args[1], ce.args[2], array, dopeAddr, startVal, lenVal);
     blk := MSIRBuilder.CurrentBlock ();
 
     (* Byte offset = start * stride.

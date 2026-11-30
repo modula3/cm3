@@ -3866,7 +3866,8 @@ whose procedure was abandoned, fell back with no line in that log:
 elego/fileinfo did, in the tree.  And m3tests passed throughout: it has
 no test of a missing check or a stale capture.  The differences are in
 MSIR as `msir` has it, not in 6b.1; 6b.1 only turned the give-ups among
-them into errors.
+them into errors.  MSIR stays the default on `msir` while B81 and B82 are
+open (Tony, 2026-12-01).
 
 - **B78. A nested procedure's captures (fixed).**  A scalar that a nested
   procedure only read was captured by value: a snapshot, stale whenever
@@ -3917,33 +3918,99 @@ them into errors.
   `GenOpenArrayRTShapeChecks`.  m3tests p353, 9 assignments that match
   and 19 that do not; a PR for master.
 
-Open, from the audit (silent differences first):
+- **B84. Open array constants and constructors laid out with no dope
+  (fixed).**  A constructor or constant of open array type whose shape is
+  static (`CONST Names = ARRAY OF TEXT {...}`, `ARRAY OF INTEGER {n, n +
+  1}`) is an MSIR fixed array; nothing holds its lengths.  Each use had to
+  notice.  A formal and NUMBER did.  WITH, a subscript that yields a row
+  (`K2[i]`), SUBARRAY and equality read the elements as if they were a
+  dope: the verifier refused most ("load result type does not match
+  pointer element type"), a 2-D constant under SUBARRAY crashed the
+  compiler, and `SUBARRAY` of a non-constant constructor compiled and
+  faulted at run time.  A by-value actual took its lengths from the MSIR
+  type, bytes where the elements are under a byte, and refused an empty
+  2-D constant.  **Fixed:** one place knows the layout.
+  `ArrayExpr.FlatSizesMSIR` gives the lengths (those Check found for the
+  constructor's levels; not `Expr.RepTypeOf`, which fixes a constructor's
+  layout and asserts where the MSIR walk has not noted a target type);
+  `DopeOverFlatMSIR` builds a dope over the elements;
+  `OpenLValueMSIR` is the lvalue of any open array expression as a dope.
+  WITH, SUBARRAY and `Formal` use them.  A subscript indexes the elements
+  in place (`SubscriptExpr.FlatElemMSIR`) and gives a row its dope, so
+  what a subscript yields is laid out as its type says.  This also ends a
+  cost: `Names[i]` loaded and stored the whole table to index it.
+  m3tests p361.
+- **B85. Open arrays of open arrays of elements under a byte (fixed).**
+  NEW allocates such an array with its elements side by side across all
+  the open dimensions (16 by 3 of `BITS 4 FOR` is 24 bytes), and the CG
+  walk addresses element (i, j) at bit (i * n1 + j) * 4.  MSIR gave row i
+  its own dope at byte `i * ceil (n1 * 4 / 8)`: where a row does not fill
+  its bytes the elements were somewhere else, and the last rows were past
+  the end of the object.  Silent, and a write out of bounds.  **Fixed:**
+  `SubscriptExpr.OpenChainMSIR` computes the row-major index over the
+  outermost array's dope, as `CompileLV` does from its `OMDopeVal`; the
+  type checker already refuses a row on its own.  A constructor or
+  constant of such a type is still laid out a row to a byte, so seen
+  through a dope it is right only if a row fills its bytes; otherwise the
+  compiler says so (B82).  m3tests p362.
+- **B86. TYPECODE of a tagged reference (fixed).**  A reference with its
+  low bit set is not a pointer; the CG walk gives it REFANY's typecode.
+  MSIR read a header that is not there.  The runtime answers ISTYPE,
+  NARROW and TYPECASE with TYPECODE (`RTType`), so with m3core compiled
+  through MSIR all of them crashed on a tagged reference, whichever walk
+  compiled the program.  m3tests p364.
+- **B87. LOOPHOLE (fixed).**  Of a designator with no byte address (a
+  field or element under a byte) it yielded a copy: a WITH alias lost its
+  writes, and an assignment or INC was refused.  `LoopholeExpr.BitLocMSIR`
+  gives the same bits as the new type, and the builtin's call forwards it
+  (`CallExpr.SetMethodBitLocMSIR`).  Of a record to a scalar of its size
+  (`LOOPHOLE (r, ADDRESS)`) it relabelled the record value as the scalar,
+  which stored a temporary's address; it now loads the record's bits.
+  (The CG walk yields the record's address: both are addresses on its
+  stack, so the LOOPHOLE is its `Noop`.  That is wrong too.)  Of a value
+  to a structure, as a designator (`LOOPHOLE (F (), R).a`), it was
+  refused; the value goes in a temporary.  m3tests p365.
 
-- **B81. Wrong values.**  A fixed array compared with an open one
-  (`EqualExpr`: no shape check, dope not unwrapped); an equality operand
-  evaluated twice; REAL fields of a non-solid record compared as bits
-  (0.0 and -0.0, NaN); MIN and MAX of floats (the same cases); a constant
-  array of bit-addressed elements of 8 bits or more (`BITS 12 FOR`); a
-  constant packed record with an array or record field; a module-level
-  variable initialized from such a record constructor (never
-  initialized); `P (ARRAY OF B4 {})`, whose call disappears; WITH over a
-  designator with no address (`LOOPHOLE (a[k], T)`): writes lost; VALUE
-  and READONLY formals of open arrays of sub-byte elements; TYPECODE of a
-  tagged reference; `SUBARRAY` of a non-constant open constructor (a
-  spurious range fault); FOR evaluates from, by, to (the CG walk: from,
-  to, by); DEBUG evaluates its messages after its condition; `open :=
-  open` copies with `memcpy`, the CG walk with overlap allowed.
-- **B82. Give-ups that legal source reaches.**  A type of size zero with
-  packed elements (`ARRAY [1..0] OF BITS 4 FOR ...`, alone or in a
-  record): `MSIRType.Translate` gives NIL, the root of about twenty
-  sites.  A procedure nested 17 deep (`MaxNestDepth`; `BeginProc` returns
-  FALSE without a word).  LOOPHOLE to an open array, and of a
-  non-designator to a structure, as a designator.  A field of an element
-  of a bit-packed array; ADR and INC of a packed element.  An ADDRESS
-  constant other than NIL.  A DEBUG pragma in a nested procedure that
-  uses outer variables (a link error).  `FOR ... BY 0`.  Equality of long
-  packed arrays and of open arrays of packed elements.  The atomic
-  operations on ADDRESS.
+The audit's two lists, as they stand (2026-12-01).
+
+- **B81. Wrong values: fixed, but for what is kept or left below.**
+  Fixed, beyond B84 to B87: a fixed array compared with an open one, and
+  an equality operand evaluated twice (`EqualExpr`: the open-array path is
+  taken whichever side is open; an operand's address comes from the value
+  already compiled; m3tests p356, p359).  FOR evaluates FROM, TO, BY in
+  that order.  `open := open` copies with overlap allowed
+  (`MSIRBuilder.EmitMemmoveDyn`).  A constant array of bit-addressed
+  elements and a constant packed record with array, record or set fields
+  have one recursive bit image (`RecordExpr.PackConstMSIR`,
+  `ArrayExpr.PackConstMSIR`), a set wider than a word included; a
+  module-level variable initialized from one is initialized.  An actual
+  with no MSIR value is an error, not a call that disappears
+  (`Formal.EmitArgMSIR`).  m3tests p360, p363.
+  **Kept (Tony, 2026-12-01):** `<*DEBUG cond, msgs*>` evaluates the
+  messages only when the condition holds; the CG walk evaluated them
+  first, whatever the condition.
+  **Left:** REAL and LONGREAL fields of a record that is not solid are
+  compared as bits, so 0.0 differs from -0.0 and a NaN equals itself (the
+  CG walk compares such a record field by field, a solid one as bits
+  too).  MIN and MAX of floats differ from the CG walk's for 0.0 against
+  -0.0 and for a NaN; the language does not say which.
+- **B82. Give-ups that legal source reaches.**  Each is a compile error
+  now, none silent.  **Fixed:** a type of size zero with packed elements
+  (`MSIRType.ByteArrayFallback` gives `[0 x i8]`; it was the root of about
+  twenty sites); a procedure nested 17 deep
+  (`MSIRBuilder.GrowContextStack`); `FOR ... BY 0`; INC of and assignment
+  to a LOOPHOLE of a packed designator; LOOPHOLE of a value to a
+  structure, as a designator.
+  **Open:** LOOPHOLE to an open array, as a value.  A field of an element
+  of a bit-packed array; ADR of a packed element.  An ADDRESS constant
+  other than NIL.  A DEBUG pragma in a nested procedure that uses outer
+  variables (a link error).  Equality of long packed arrays, of open
+  arrays of packed elements, and of values of size zero.  SUBARRAY of an
+  array of elements under a byte.  The atomic operations on ADDRESS.  A
+  packed record with a TEXT or procedure field as the element of a
+  constant array (the record's image is bytes, and an address is not).
+  A constructor of an open array of open arrays of elements under a byte
+  whose rows do not fill their bytes, where a dope is needed (B85).
 - **B83. Imports only the CG walk records** (the full tree): `RTHooks.
   CheckStoreTraced` in kyacclib's `Sym`; `AllocateOpenArray` in m3tk's
   `M3DepGenFinder` and http's `HTTP`; `Word.And` and four more in m3tk's
@@ -3953,14 +4020,45 @@ Open, from the audit (silent differences first):
   because the record is traced (`DerefExpr.PrepLV`); MSIR dirties only if
   the actual's own type is (`Formal.EmitArgMSIR`), and nothing traced can
   be stored through an INTEGER.  The others are to look at.
-- **The CG walk's own bugs the probes found**, on master: B77 and B80
-  (fixed), and unverified as yet: `NUMBER` and `LAST` of a non-constant
-  open constructor; equality of open arrays of packed elements, and of
-  an open constructor with an open array; `ARRAY [0..1] OF Row {F (), Row
-  {1, ..}}`; LOOPHOLE between signed and unsigned subranges of the same
-  size; several compiler assertions (`SUBARRAY` of a call or of a
+
+**The probes as a regression set.**  The audit's 269 programs are kept
+on magpie and run on every change (`score.sh`, about 12 seconds).  The
+reference is master with the audit's open PRs applied (`master-ref.sh`,
+`score3.sh`), not `@M3nomsircg`: on `msir-6b` the CG walk itself fails
+three of them that master passes (a raised imported exception, on
+AMD64_LINUX).  Against that reference, at this commit: 187 the same.  Of
+the other 82, MSIR fails to build 21 (B82); master fails to build 22
+that MSIR builds; 25 fail both ways with different messages; 14 differ in
+output.  Of those 14: master is wrong in seven (a global of fixed array
+type initialized from an open constant, three; a subscript of an open
+constructor; an open constructor compared with an open array; LOOPHOLE
+between signed and unsigned subranges of one size; LOOPHOLE of a record
+to ADDRESS), two print addresses, two are the floats left above, one is
+DEBUG, one is the order of evaluation of two actuals (legal either way),
+and one is ADDRESS arithmetic that wraps (gcc's answer for undefined
+C).
+
+- **The CG walk's own bugs the probes found**, on master.  Fixed there:
+  B77 (#1477), B76 (#1478), B80 (#1479).  PRs open: `NUMBER` and `LAST`
+  of a non-constant open constructor (#1481); equality evaluating an
+  operand twice (#1482); M3C's width of a packed integer type (#1483);
+  `..` in a nested constructor (#1484).  Fixed here in shared code, a PR
+  to come: a global of fixed array type whose initial value is an open
+  array constant was allocated a dope's space
+  (`Variable.AllocGlobalVarSpace` went by the initial value's type), so
+  it overlapped the next global; MSIR's static image of it then tripped
+  M3C's `offset >= self.current_offset`, and the CG walk's program
+  crashed.  No PR yet: a subscript of an open constructor
+  (`SubscriptExpr` goes by `TypeOf`); an open constructor compared with
+  an open array; a fixed array of rows of elements under a byte passed as
+  an open array of open arrays (the rows are padded, the formal expects
+  them side by side: wrong values, no diagnostic); a store through a
+  LOOPHOLE of a packed field to a signed type spills into the next field;
+  LOOPHOLE of a record to a scalar; LOOPHOLE between signed and unsigned
+  subranges of one size; FOR with a constant zero step and FROM above TO
+  runs once; several compiler assertions (`SUBARRAY` of a call or of a
   constructor, a field of a nested packed record, an open array of
-  zero-size elements, `ArrayExpr.m3:844`).  Each to be reproduced on
+  zero-size elements, `ArrayExpr.m3:838`).  Each to be reproduced on
   master and given its own PR.
 
 A structural note for step 8.  B79 and B80 have one cause: the CG walk

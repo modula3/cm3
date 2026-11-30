@@ -540,6 +540,43 @@ PROCEDURE CheckIndexMSIR (idx, oa: MSIR.Value) =
                                     ORD (CG.RuntimeError.SubscriptOutOfRange));
   END CheckIndexMSIR;
 
+PROCEDURE CheckFlatIndexMSIR (idx: MSIR.Value;  n: INTEGER) =
+  (* As CheckIndexMSIR, for an array of n elements. *)
+  VAR intT := MSIR.TI (Target.Integer.size);
+  BEGIN
+    IF NOT Host.doRangeChk OR idx = NIL THEN RETURN END;
+    MSIRBuilder.EmitSubscriptCheck (
+      MSIRBuilder.CoerceToMSIR (MSIRBuilder.CurrentBlock (), idx, intT),
+      MSIR.ConstInt (intT, n), ORD (CG.RuntimeError.SubscriptOutOfRange));
+  END CheckFlatIndexMSIR;
+
+PROCEDURE FlatElemMSIR (p: P;  flat, idxVal: MSIR.Value): MSIR.Value =
+  (* p.a has an open array type but is laid out flat at "flat", with no dope
+     (a constructor or constant whose shape is static): the address of its
+     element idxVal.  An element that is itself an open array gets a dope
+     here, so what a subscript yields is laid out as its type says. *)
+  VAR elem, dope: MSIR.Value;  mt: MSIR.T;
+  BEGIN
+    CheckFlatIndexMSIR (idxVal,
+      ArrayExpr.FlatLengthMSIR (p.a, flat, OpenArrayType.EltPack (p.taBase)));
+    elem := MSIR.BuildArrayElemAddr (MSIRBuilder.CurrentBlock (), "", flat,
+                                     idxVal);
+    IF p.lhsOpenDepth <= 1 THEN RETURN elem END;
+    IF NOT ArrayExpr.IsFlatMSIR (elem) THEN
+      MSIRBuilder.Abandon ("open array laid out flat: element is not an array");
+      RETURN NIL;
+    END;
+    dope := ArrayExpr.DopeOverFlatMSIR (elem, p.a, 1, p.lhsOpenDepth - 1,
+                                        OpenArrayType.EltPack (p.taBase));
+    IF dope = NIL THEN RETURN NIL END;
+    mt := MSIRType.Translate (p.type);
+    IF mt = NIL OR MSIR.Kind (mt) # MSIR.TypeKind.OpenArray THEN
+      RETURN MSIRBuilder.BuildPtrByteOff (MSIRBuilder.CurrentBlock (), "",
+                                          dope, 0);
+    END;
+    RETURN MSIR.RetypeValue (dope, MSIR.TPtr (mt));
+  END FlatElemMSIR;
+
 PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
   VAR blk: MSIR.Block;
       arrAddr, idxVal, oa: MSIR.Value;
@@ -583,7 +620,9 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
       BEGIN
         oaBase := Expr.HeapLValueMSIR (p.a, container);
         oaBase_outer := oaBase;  (* save for depth-2+ fix *)
-        IF oaBase # NIL THEN
+        IF ArrayExpr.IsFlatMSIR (oaBase) THEN
+          RETURN FlatElemMSIR (p, oaBase, idxVal);
+        ELSIF oaBase # NIL THEN
           VAR oaBaseT := MSIR.ValueType (oaBase);
           BEGIN
             IF MSIR.Kind (oaBaseT) = MSIR.TypeKind.GcRef THEN
@@ -816,53 +855,91 @@ PROCEDURE GetPackedElemBase (p: P;  VAR idxVal: MSIR.Value;
     RETURN arrBase;
   END GetPackedElemBase;
 
+PROCEDURE OpenIndexMSIR (p: P): MSIR.Value =
+(* p's index, less the lower bound, as an INTEGER. *)
+  VAR idx := Expr.CompileMSIR (p.biased_b);  bits: INTEGER;
+  BEGIN
+    IF idx = NIL THEN RETURN NIL END;
+    bits := MSIR.BitWidth (MSIR.ValueType (idx));
+    IF bits > 0 AND bits < Target.Integer.size THEN
+      idx := MSIR.BuildZExt (MSIRBuilder.CurrentBlock (), "", idx,
+                             MSIR.TI (Target.Integer.size));
+    END;
+    RETURN idx;
+  END OpenIndexMSIR;
+
+PROCEDURE OpenChainMSIR (p: P;  VAR oa, idx: MSIR.Value): BOOLEAN =
+(* p subscripts an open array of elements under a byte, in a chain of
+   subscripts a[i0]..[ik] of one open array a.  Set oa to a's dope and idx
+   to the row-major index, among the elements at p's level, of the one p
+   names: idx(left) * n(p.shapeSs) + ik.  Such an array is laid out with its
+   elements side by side across all its open dimensions, so a row need not
+   start on a byte and has no dope of its own (CompileLV works the same
+   way, from its OMDopeVal).  Each index is checked against its dimension.
+   The indexes are evaluated right to left, then a, as LValueMSIR does. *)
+  VAR
+    i, left, n, base: MSIR.Value;  blk: MSIR.Block;  cont: MSIR.Value;
+    eltT: MSIR.T;
+  BEGIN
+    i := OpenIndexMSIR (p);
+    IF i = NIL THEN RETURN FALSE END;
+    IF p.leftSs # NIL THEN
+      IF NOT OpenChainMSIR (p.leftSs, oa, left) THEN RETURN FALSE END;
+    ELSE
+      (* the outermost array: the address of its dope, or its dope *)
+      base := ArrayExpr.OpenLValueMSIR (p.a, cont);
+      IF base # NIL THEN
+        eltT := MSIR.EltType (MSIR.ValueType (base));
+        IF MSIR.Kind (eltT) # MSIR.TypeKind.OpenArray THEN
+          eltT := MSIRType.Translate (p.taBase);
+        END;
+        IF eltT = NIL THEN RETURN FALSE END;
+        oa := MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "", eltT, base);
+      ELSE
+        IF MSIRBuilder.IsAbandoned () THEN RETURN FALSE END;
+        oa := Expr.CompileMSIR (p.a);
+      END;
+      IF oa = NIL
+         OR MSIR.Kind (MSIR.ValueType (oa)) # MSIR.TypeKind.OpenArray THEN
+        RETURN FALSE;
+      END;
+      left := NIL;
+    END;
+    blk := MSIRBuilder.CurrentBlock ();
+    n := MSIR.BuildOpenArraySize (blk, "", oa, p.shapeSs);
+    IF Host.doRangeChk THEN
+      MSIRBuilder.EmitSubscriptCheck (
+        i, n, ORD (CG.RuntimeError.SubscriptOutOfRange));
+      blk := MSIRBuilder.CurrentBlock ();
+    END;
+    IF left = NIL THEN
+      idx := i;
+    ELSE
+      idx := MSIR.BuildIAdd (blk, "", MSIR.BuildIMul (blk, "", left, n), i);
+    END;
+    RETURN TRUE;
+  END OpenChainMSIR;
+
 PROCEDURE GetOpenPackedBase (p: P;  VAR idxVal: MSIR.Value;
                              VAR eltPack: INTEGER): MSIR.Value =
-(* Shared helper for sub-byte packed OPEN-array element access (final open
-   dimension, rank-1 dope): returns the flat DATA pointer, the widened element
-   index, and the element pack.  Evaluation order matches LValueMSIR: index
-   first, then the base.  eltPack for open arrays is a power of two dividing
+(* For an element under a byte of an open array (the last open dimension):
+   the address of the array's elements, the element's index among them,
+   and the element pack.  eltPack for open arrays is a power of two dividing
    Target.Byte (CM3 restriction: open scalar packs divide 64), so the
    Extract/InsertBitFieldDyn byte path applies and containerBits is unused. *)
-  VAR oa, oaBase: MSIR.Value;  blk: MSIR.Block;
-      idxBits: INTEGER;
+  VAR oa: MSIR.Value;  blk: MSIR.Block;
+      zeros: REF ARRAY OF MSIR.Value;
   BEGIN
     eltPack := OpenArrayType.EltPack (p.taBase);
     IF eltPack <= 0 OR eltPack >= Target.Byte THEN RETURN NIL END;
-    idxVal := Expr.CompileMSIR (p.biased_b);
-    IF idxVal = NIL THEN RETURN NIL END;
-    idxBits := MSIR.BitWidth (MSIR.ValueType (idxVal));
-    IF idxBits > 0 AND idxBits < Target.Integer.size THEN
-      blk    := MSIRBuilder.CurrentBlock ();
-      idxVal := MSIR.BuildZExt (blk, "", idxVal, MSIR.TI (Target.Integer.size));
-    END;
-    (* Acquire the dope: lvalue of the base (ptr to dope) or, failing that,
-       the dope value directly — same discipline as LValueMSIR. *)
-    oaBase := Expr.LValueMSIR (p.a);
-    IF oaBase # NIL THEN
-      blk := MSIRBuilder.CurrentBlock ();
-      VAR eltT := MSIR.EltType (MSIR.ValueType (oaBase));
-      BEGIN
-        IF MSIR.Kind (eltT) = MSIR.TypeKind.Void THEN
-          eltT := MSIRType.Translate (p.taBase);
-        END;
-        oa := MSIR.BuildLoad (blk, "", eltT, oaBase);
-      END;
-    ELSE
-      IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
-      oa := Expr.CompileMSIR (p.a);
-    END;
-    IF oa = NIL THEN RETURN NIL END;
-    IF MSIR.Kind (MSIR.ValueType (oa)) # MSIR.TypeKind.OpenArray THEN
-      RETURN NIL;
-    END;
-    CheckIndexMSIR (idxVal, oa);
+    IF NOT OpenChainMSIR (p, oa, idxVal) THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
-    VAR zero := MSIR.ConstInt (MSIR.TI (Target.Integer.size), 0);
-    BEGIN
-      RETURN MSIR.BuildOpenArrayElemAddr (blk, "", oa,
-                                          ARRAY OF MSIR.Value{zero});
+    zeros := NEW (REF ARRAY OF MSIR.Value,
+                  MSIR.OpenArrayRank (MSIR.ValueType (oa)));
+    FOR k := 0 TO LAST (zeros^) DO
+      zeros[k] := MSIR.ConstInt (MSIR.TI (Target.Integer.size), 0);
     END;
+    RETURN MSIR.BuildOpenArrayElemAddr (blk, "", oa, zeros^);
   END GetOpenPackedBase;
 
 PROCEDURE BitLocElemMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =

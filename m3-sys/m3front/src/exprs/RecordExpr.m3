@@ -13,7 +13,7 @@ MODULE RecordExpr;
 IMPORT M3, M3ID, CG, Error, Type, RecordType, Module, Target;
 IMPORT Value, Field, AssignStmt, M3Buf;
 IMPORT Expr, ExprRep, KeywordExpr, RangeExpr, ArrayExpr, CaptureAnalysis;
-IMPORT MSIR, MSIRBuilder, MSIRType, Text, ArrayType;
+IMPORT MSIR, MSIRBuilder, MSIRType, Text, ArrayType, TFloat;
 
 TYPE
   Info = RECORD
@@ -905,53 +905,117 @@ PROCEDURE TryCompileConstMSIR(e: Expr.T; VAR v: MSIR.Value): BOOLEAN =
     RETURN TRUE;
   END TryCompileConstMSIR;
 
+(* EXPORTED: *)
+PROCEDURE PackConstMSIR (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
+                         bytes: REF ARRAY OF INTEGER): BOOLEAN =
+  VAR
+    c := Expr.ConstValue (e);
+    s: Expr.T;
+    info: Type.Info;
+    fieldInfo: Field.Info;
+    fv: MSIR.Value;
+    f: Target.Float;
+    buf: ARRAY [0 .. 15] OF TFloat.Byte;
+    n: INTEGER;
+  BEGIN
+    IF c = NIL THEN RETURN FALSE END;
+    s := Expr.StripNamedCons (c);
+    IF s = NIL THEN s := c END;
+    TYPECASE s OF
+    | P (rp) =>
+        (* a record: each field at its offset *)
+        IF rp.map = NIL THEN RETURN FALSE END;
+        FOR i := 0 TO LAST (rp.map^) DO
+          WITH m = rp.map^[i] DO
+            IF m.expr # NIL THEN
+              Field.Split (m.field, fieldInfo);
+              IF NOT PackConstMSIR (m.expr, fieldInfo.type,
+                                    bitOff + fieldInfo.offset, bytes) THEN
+                RETURN FALSE;
+              END;
+            END;
+          END;
+        END;
+        RETURN TRUE;
+    ELSE (* not a record *)
+    END;
+    IF ArrayExpr.Is (s) THEN
+      RETURN ArrayExpr.PackConstMSIR (s, t, bitOff, bytes);
+    END;
+    EVAL Type.CheckInfo (t, info);
+    fv := Expr.ConstLiteralMSIR (c, MSIRType.Translate (t));
+    IF fv = NIL THEN RETURN FALSE END;
+    CASE MSIR.GetValueKind (fv) OF
+    | MSIR.ValueKind.ConstInt =>
+        IF NOT MSIR.IntValFits (fv) THEN RETURN FALSE END;
+        MSIRBuilder.PackConstBits (bytes, bitOff, info.size, MSIR.GetIntVal (fv));
+        RETURN TRUE;
+    | MSIR.ValueKind.ConstNil =>
+        RETURN TRUE;  (* all zero bits *)
+    | MSIR.ValueKind.ConstFloat =>
+        MSIR.GetFloatVal (fv, f);
+        n := TFloat.ToBytes (f, buf);
+        FOR k := 0 TO n - 1 DO
+          MSIRBuilder.PackConstBits (bytes, bitOff + k * Target.Byte,
+                                     Target.Byte, buf[k]);
+        END;
+        RETURN TRUE;
+    | MSIR.ValueKind.ConstAggArray, MSIR.ValueKind.ConstStruct =>
+        (* a value already laid out as an array of integers (a wide set,
+           as bytes or as words) *)
+        VAR vt := MSIR.ValueType (fv);  bv: MSIR.Value;  w: INTEGER;
+            tv: Target.Int;
+        BEGIN
+          IF MSIR.Kind (vt) # MSIR.TypeKind.FixedArray THEN RETURN FALSE END;
+          w := MSIR.BitWidth (MSIR.FixedArrayElt (vt));
+          IF w <= 0 OR w MOD Target.Byte # 0 OR w > 64 THEN RETURN FALSE END;
+          FOR j := 0 TO MSIR.GetConstStructFieldCount (fv) - 1 DO
+            bv := MSIR.GetConstStructField (fv, j);
+            IF MSIR.GetValueKind (bv) # MSIR.ValueKind.ConstInt THEN
+              RETURN FALSE;
+            END;
+            (* byte by byte (a Target.Int is its bytes, low byte first, in
+               two's complement): a word of a set need not fit a host
+               INTEGER *)
+            tv := MSIR.GetTIntVal (bv);
+            FOR k := 0 TO w DIV Target.Byte - 1 DO
+              VAR at := j * w + k * Target.Byte;
+              BEGIN
+                IF at < info.size THEN
+                  MSIRBuilder.PackConstBits (
+                    bytes, bitOff + at, MIN (Target.Byte, info.size - at),
+                    tv[k]);
+                END;
+              END;
+            END;
+          END;
+          RETURN TRUE;
+        END;
+    ELSE
+        RETURN FALSE;  (* an address: a text, a procedure, a global *)
+    END;
+  END PackConstMSIR;
+
 PROCEDURE TryPackedRecordConstMSIR(p: P;  msirT: MSIR.T;
                                    VAR v: MSIR.Value): BOOLEAN =
-  (* Build a packed [N x i8] constant for a const record whose fields are
-     bit-packed (BITS n FOR ...).  Each field's folded value is OR'd into the
-     byte array at its bit offset/size (PackConstBits), matching the runtime
-     constructor (InsertBitField) and the readers (ExtractBitField).  A field
-     that is itself a packed [M x i8] aggregate (nested packed record/array) has
-     its bytes copied in.  Returns FALSE (caller leaves the global unhandled) for
-     any field whose constant we cannot reduce to bytes. *)
+  (* Build a packed [N x i8] constant for a const record that is laid out as
+     bytes because some field is bit-packed (BITS n FOR ...).  Each field's
+     image goes in at its bit offset (PackConstMSIR), nested records and
+     arrays to any depth, matching the runtime constructor (InsertBitField)
+     and the readers (ExtractBitField).  Returns FALSE (caller leaves the
+     global unhandled) for a field with no image as bits. *)
   VAR
-    nBytes    := VAL(MSIR.FixedArrayLen(msirT), INTEGER);
-    byteVals  := NEW(REF ARRAY OF INTEGER, nBytes);
-    fieldInfo : Field.Info;
-    fti       : Type.Info;
-    ft        : MSIR.T;
-    fv        : MSIR.Value;
+    nBytes   := VAL(MSIR.FixedArrayLen(msirT), INTEGER);
+    byteVals := NEW(REF ARRAY OF INTEGER, MAX (nBytes, 1));
+    fieldInfo: Field.Info;
   BEGIN
-    FOR j := 0 TO nBytes - 1 DO byteVals[j] := 0 END;
+    FOR j := 0 TO LAST(byteVals^) DO byteVals[j] := 0 END;
     FOR i := 0 TO LAST(p.map^) DO
       WITH info = p.map^[i] DO
         IF info.expr # NIL THEN
           Field.Split(info.field, fieldInfo);
-          EVAL Type.CheckInfo(fieldInfo.type, fti);
-          ft := MSIRType.Translate(fieldInfo.type);
-          fv := Expr.ConstLiteralMSIR(info.expr, ft);
-          IF fv = NIL THEN RETURN FALSE END;
-          CASE MSIR.GetValueKind(fv) OF
-          | MSIR.ValueKind.ConstInt =>
-              IF NOT MSIR.IntValFits(fv) THEN RETURN FALSE END;
-              MSIRBuilder.PackConstBits(byteVals, fieldInfo.offset, fti.size,
-                                        MSIR.GetIntVal(fv));
-          | MSIR.ValueKind.ConstAggArray, MSIR.ValueKind.ConstStruct =>
-              (* Nested packed [M x i8] aggregate field: copy its bytes in. *)
-              VAR mBytes := MSIR.GetConstStructFieldCount(fv);  bv: MSIR.Value;
-              BEGIN
-                FOR j := 0 TO mBytes - 1 DO
-                  bv := MSIR.GetConstStructField(fv, j);
-                  IF MSIR.GetValueKind(bv) # MSIR.ValueKind.ConstInt THEN
-                    RETURN FALSE;
-                  END;
-                  MSIRBuilder.PackConstBits(byteVals,
-                      fieldInfo.offset + j * Target.Byte,
-                      MIN(Target.Byte, fti.size - j * Target.Byte),
-                      MSIR.GetIntVal(bv));
-                END;
-              END;
-          ELSE
+          IF NOT PackConstMSIR (info.expr, fieldInfo.type, fieldInfo.offset,
+                                byteVals) THEN
             RETURN FALSE;
           END;
         END;

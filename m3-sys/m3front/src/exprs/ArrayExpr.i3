@@ -73,6 +73,12 @@ PROCEDURE CheckStaticRTErrAssign
    statically unconditional runtime error when assigned to a variable
    of lhsType. *)
 
+PROCEDURE PackConstMSIR (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
+                         bytes: REF ARRAY OF INTEGER): BOOLEAN;
+(* As RecordExpr.PackConstMSIR, for the array constructor e of the fixed
+   array type t: each element at its place, ArrayType.EltPack (t) bits
+   apart. *)
+
 PROCEDURE ConstArrayMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value;
 (* The named CONST array 'key', whose value is the array constructor
    constExpr (possibly under a ConsExpr), as a private constant global of
@@ -83,5 +89,37 @@ PROCEDURE ConstDopeMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value;
 (* For a one-dimensional open-array constant: a constant global holding its
    dope {ADR(elements), NUMBER}, as CG lays out the constant's contents;
    NIL if it has no MSIR form. *)
+
+PROCEDURE IsFlatMSIR (lv: MSIR.Value): BOOLEAN;
+(* lv is the address of an MSIR fixed array.  A constructor or constant of
+   open array type whose shape is static is laid out so: flat, with no
+   dope. *)
+
+PROCEDURE FlatSizesMSIR (flat: MSIR.Value;  e: Expr.T;  skip, eltPack: INTEGER;
+                         VAR sizes: ARRAY OF INTEGER): BOOLEAN;
+(* e is an expression of open array type laid out flat, and "flat" the
+   address of its value, or, with skip > 0, of an element "skip" dimensions
+   down.  Set sizes to the numbers of elements of the NUMBER (sizes)
+   dimensions from there: those of e's constructor or concrete type, else
+   the MSIR lengths ("eltPack" is the open type's element pack, for
+   elements under a byte).  FALSE after Abandon if the storage has fewer
+   dimensions. *)
+
+PROCEDURE DopeOverFlatMSIR (flat: MSIR.Value;  e: Expr.T;
+                            skip, depth, eltPack: INTEGER;
+                            static := FALSE): MSIR.Value;
+(* Build a dope of "depth" dimensions over the value at "flat", with the
+   sizes FlatSizesMSIR finds, and return the dope's address.  "static" gives
+   the dope a home in the module, for a named constant.  NIL after
+   Abandon. *)
+
+PROCEDURE OpenLValueMSIR (e: Expr.T;  VAR container: MSIR.Value): MSIR.Value;
+(* The address of the dope of e, an expression of open array type: e's own
+   lvalue, or a new dope over it if e is laid out flat.  NIL if e has no
+   lvalue. *)
+
+PROCEDURE FlatLengthMSIR (e: Expr.T;  flat: MSIR.Value;
+                          eltPack: INTEGER): INTEGER;
+(* The number of elements of e, laid out flat at "flat". *)
 
 END ArrayExpr.

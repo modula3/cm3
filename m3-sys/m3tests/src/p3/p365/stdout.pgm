@@ -1,0 +1,10 @@
+alias write = 7
+alias read = 4
+neighbours = 0
+inc = 4
+dec = 1
+assign = 31
+others = 4
+record bits = 1
+value as array = 4
+value as record = 5

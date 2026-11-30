@@ -6,7 +6,7 @@
    parameter, a WITH alias, a bit location or a capture).  BeginProc,
    BeginModuleInit and the closure-shim builder start it; EndProc ends it.
    A nested BeginProc, and BeginHelperProc (typecell init procedures), save
-   the outer context (at most MaxNestDepth deep) and their end restores it.
+   the outer context and their end restores it.
 
    Per-unit state: procMap (Value.T to MSIR.Proc, including stubs for
    external procedures and hooks), the closure shims, globalMap (module
@@ -400,6 +400,11 @@ PROCEDURE EmitRangeCheck(v, lo, hi: MSIR.Value;  unsigned: BOOLEAN;
 
 (* Dynamic variant: byteCount is a runtime MSIR.Value (i64). *)
 PROCEDURE EmitMemcpyDyn(dst, src, byteCount: MSIR.Value);
+
+(* As EmitMemcpyDyn, where the source and the destination may overlap (an
+   assignment between open arrays, which may be parts of one array):
+   CG's copies with overlap := TRUE. *)
+PROCEDURE EmitMemmoveDyn(dst, src, byteCount: MSIR.Value);
 
 (* The read barrier on a block copy (#1388): after a copy whose source needs
    it (Expr.CopyNeedsBarrier, the front end's decision), gc.load_block on

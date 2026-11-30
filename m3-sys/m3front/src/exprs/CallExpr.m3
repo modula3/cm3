@@ -15,7 +15,7 @@ MODULE CallExpr;
 
 IMPORT CG, Expr, ExprRep, Error, ProcType, Type, UserProc;
 IMPORT KeywordExpr, ESet, QualifyExpr, ErrType, Value, Target;
-IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
+IMPORT MSIR, MSIRBitLoc, MSIRBuilder, CaptureAnalysis;
 
 REVEAL
   MethodList = BRANDED "CallExpr.MethodList" REF RECORD
@@ -45,6 +45,7 @@ REVEAL
                  capture      : Capturer := NIL;
                  compileMSIR  : CompilerMSIR := NIL;
                  lvalueMSIR   : CompilerLValueMSIR := NIL;
+                 bitLocMSIR   : CompilerBitLocMSIR := NIL;
                END;
 
 REVEAL
@@ -77,6 +78,7 @@ REVEAL
         capture           := Capture;
         compileMSIR       := CompileMSIR;
         compileLValueMSIR := LValueMSIR_CE;
+        bitLocMSIR        := BitLocMSIR_CE;
       END;
 
 PROCEDURE New (proc: Expr.T;  args: Expr.List): Expr.T =
@@ -500,6 +502,15 @@ PROCEDURE LValueMSIR_CE (p: T;  VAR container: MSIR.Value): MSIR.Value =
 
 PROCEDURE SetMethodLValueMSIR (ml: MethodList;  c: CompilerLValueMSIR) =
   BEGIN ml.lvalueMSIR := c END SetMethodLValueMSIR;
+
+PROCEDURE BitLocMSIR_CE (p: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+  BEGIN
+    IF p.methods = NIL OR p.methods.bitLocMSIR = NIL THEN RETURN FALSE END;
+    RETURN p.methods.bitLocMSIR (p, loc);
+  END BitLocMSIR_CE;
+
+PROCEDURE SetMethodBitLocMSIR (ml: MethodList;  c: CompilerBitLocMSIR) =
+  BEGIN ml.bitLocMSIR := c END SetMethodBitLocMSIR;
 
 PROCEDURE Capture (ce: T;  ca: CaptureAnalysis.T) =
   BEGIN

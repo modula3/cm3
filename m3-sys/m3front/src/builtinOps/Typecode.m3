@@ -144,7 +144,25 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
                          resAlloca);
         MSIR.BuildBr (nilBlk, mergeBlk, ARRAY OF MSIR.Value {});
 
-        (* Non-NIL: ref header is one word before the data pointer.
+        (* Non-NIL.  A tagged reference (low bit set) is no pointer: it has
+           REFANY's typecode, as Prep gives it. *)
+        VAR taggedBlk := MSIRBuilder.NewBlock ("");
+            hdrBlk    := MSIRBuilder.NewBlock ("");
+            bits      := MSIR.BuildConvert (normalBlk, "", refVal, intT);
+        BEGIN
+          MSIR.BuildCondBr (normalBlk,
+            MSIR.BuildICmp (normalBlk, "", MSIR.CmpPred.Ne,
+              MSIR.BuildIAnd (normalBlk, "", bits, MSIR.ConstInt (intT, 1)),
+              MSIR.ConstInt (intT, 0)),
+            taggedBlk, ARRAY OF MSIR.Value {},
+            hdrBlk,    ARRAY OF MSIR.Value {});
+          MSIR.BuildStore (taggedBlk,
+                           MSIR.ConstInt (intT, M3RT.REFANY_typecode),
+                           resAlloca);
+          MSIR.BuildBr (taggedBlk, mergeBlk, ARRAY OF MSIR.Value {});
+          normalBlk := hdrBlk;
+        END;
+        (* The ref header is one word before the data pointer.
            RH layout: bits [RH_typecode_offset .. +RH_typecode_size) = bits [1..20]. *)
         hdrPtr  := MSIRBuilder.BuildPtrByteOff (normalBlk, "", refVal,
                                                 -(Target.Address.size DIV 8));

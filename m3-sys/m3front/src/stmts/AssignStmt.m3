@@ -1320,7 +1320,10 @@ PROCEDURE CompileMSIR (p: P) =
                                       MSIR.ConstInt (intT, Target.Byte - 1)),
                                     MSIR.ConstInt (intT, 3));
                   END;
-                  MSIRBuilder.EmitMemcpyDyn (dstDataPtr, srcDataPtr, totalBytes);
+                  (* The two may be parts of one array (SUBARRAY (a, 0, n) :=
+                     SUBARRAY (a, 1, n)): a copy that allows overlap, as
+                     GenOpenArrayCopy's (overlap := TRUE). *)
+                  MSIRBuilder.EmitMemmoveDyn (dstDataPtr, srcDataPtr, totalBytes);
                   (* The elements came from the rhs's storage: the block
                      read barrier on them (#1388), per element. *)
                   IF packBits MOD Target.Byte = 0

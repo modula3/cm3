@@ -1045,7 +1045,11 @@ PROCEDURE AllocGlobalVarSpace (t: T) =
       size  := Target.Address.size;
       align := Target.Address.align;
       varID := M3ID.Add (t.qualName & "_INDIRECT_");
-    ELSIF OpenArrayType.Is (initRepType) THEN
+    ELSIF OpenArrayType.Is (t.type) AND OpenArrayType.Is (initRepType) THEN
+      (* Only a variable that is itself an open array is a dope.  A fixed
+         array whose initial value is an open array constant
+         (VAR a: ARRAY [0..2] OF TEXT := Names) has its own size: with a
+         dope's it overlapped the next variable. *)
       size  := Target.Address.size
                + OpenArrayType.OpenDepth(initRepType) * Target.Integer.size;
       align := MAX (Target.Address.align, Target.Integer.align);

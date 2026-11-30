@@ -291,9 +291,11 @@ PROCEDURE Compile (p: P): Stmt.Outcomes =
       ELSIF TInt.LE (TInt.Zero, step_val)
         AND TInt.LE (from_val, limit_val) THEN
         (* we know we'll execute the loop at least once. *)
-      ELSIF TInt.LE (step_val, TInt.Zero)
+      ELSIF TInt.LT (step_val, TInt.Zero)
         AND TInt.LE (limit_val, from_val) THEN
-        (* we know we'll execute the loop at least once. *)
+        (* we know we'll execute the loop at least once.  (Not for a zero
+           step, which counts upward: with FROM above TO the loop is not
+           entered, and this ran it once.) *)
       ELSE
         (* we won't execute the loop... *)
         CG.Jump (l_test);
@@ -456,12 +458,11 @@ PROCEDURE CompileMSIR (p: P) =
         MSIRBuilder.Abandon ("FOR step out of INTEGER range");
         RETURN;
       END;
-      IF stepI = 0 THEN
-        MSIRBuilder.Abandon ("zero FOR step");
-        RETURN;
-      END;
+      (* A zero step counts as upward, as Compile's test of it does
+         (TInt.LE (TInt.Zero, step_val)): the loop runs until it is left,
+         if FROM is at most TO.  The checker has warned. *)
       stepConst := MSIR.ConstInt (msirType, stepI);
-      alwaysPos := stepI > 0;
+      alwaysPos := stepI >= 0;
       alwaysNeg := stepI < 0;
     ELSE
       Expr.GetBounds (p.step, step_min, step_max);
@@ -504,14 +505,6 @@ PROCEDURE CompileMSIR (p: P) =
     END;
     MSIR.BuildStore (MSIRBuilder.CurrentBlock (), fromVal, counter);
 
-    (* Compile non-constant step once and spill to an alloca. *)
-    IF NOT isConst THEN
-      stepDyn := Expr.CompileMSIR (p.step);
-      IF stepDyn = NIL THEN RETURN END;
-      stepSlot := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", msirType);
-      MSIR.BuildStore (MSIRBuilder.CurrentBlock (), stepDyn, stepSlot);
-    END;
-
     (* Snapshot upper bound once before the loop — the body may modify the
        variable the limit expression reads, which would break termination.
        Widen compact subrange limit to msirType (INTEGER). *)
@@ -530,6 +523,15 @@ PROCEDURE CompileMSIR (p: P) =
     END;
     limitSlot := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", msirType);
     MSIR.BuildStore (MSIRBuilder.CurrentBlock (), limitVal, limitSlot);
+
+    (* Compile non-constant step once and spill to an alloca: after FROM and
+       TO, in the order of the statement and of Compile. *)
+    IF NOT isConst THEN
+      stepDyn := Expr.CompileMSIR (p.step);
+      IF stepDyn = NIL THEN RETURN END;
+      stepSlot := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", msirType);
+      MSIR.BuildStore (MSIRBuilder.CurrentBlock (), stepDyn, stepSlot);
+    END;
 
     (* Create blocks. *)
     headerBlk := MSIRBuilder.NewBlock ("for.header");

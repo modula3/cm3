@@ -11,7 +11,7 @@ MODULE Loophole;
 IMPORT CallExpr, Expr, ExprRep, Type, Procedure, LoopholeExpr;
 IMPORT CaptureAnalysis;
 IMPORT Int, Module, TypeExpr, Error;
-IMPORT MSIR;
+IMPORT MSIR, MSIRBitLoc;
 
 VAR Z: CallExpr.MethodList;
 
@@ -93,6 +93,11 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     RETURN Expr.CompileMSIR (ce.args[0]);
   END CompileMSIR;
 
+PROCEDURE BitLocMSIR (ce: CallExpr.T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+  BEGIN
+    RETURN Expr.BitLocMSIR (ce.args[0], loc);
+  END BitLocMSIR;
+
 PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN
     RETURN Expr.HeapLValueMSIR (ce.args[0], container);
@@ -127,6 +132,7 @@ PROCEDURE Initialize () =
                                  LoopholeExprAlign);
     CallExpr.SetMethodMSIR      (Z, CompileMSIR);
     CallExpr.SetMethodLValueMSIR(Z, LValueMSIR);
+    CallExpr.SetMethodBitLocMSIR(Z, BitLocMSIR);
     CallExpr.SetMethodCapture   (Z, Capture);
     Procedure.DefinePredefined ("LOOPHOLE", Z, TRUE);
   END Initialize;

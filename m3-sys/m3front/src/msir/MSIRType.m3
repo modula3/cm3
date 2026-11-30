@@ -447,7 +447,10 @@ PROCEDURE ByteArrayFallback(t: Type.T): MSIR.T =
   BEGIN
     EVAL Type.CheckInfo(t, tinfo);
     nb := (tinfo.size + Target.Byte - 1) DIV Target.Byte;
-    IF nb <= 0 THEN RETURN NIL END;
+    (* A type of no bits (ARRAY [1..0] OF BITS 4 FOR ..., or a record of
+       such) is [0 x i8]: a type like any other, with values, variables and
+       fields, as an empty array of byte-sized elements is [0 x T]. *)
+    IF nb < 0 THEN RETURN NIL END;
     VAR r := MSIR.TFixedArray(nb, MSIR.TI(Target.Byte));
     BEGIN
       MSIR.SetTypeAlign(r, tinfo.alignment);

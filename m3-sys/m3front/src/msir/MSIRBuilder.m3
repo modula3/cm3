@@ -25,7 +25,7 @@ CONST InitVarMap   = 64;   (* initial varMap size; it grows (B55) *)
 CONST InitProcMap   = 256;
 CONST InitShimMap   = 64;
 CONST InitGlobalMap = 256;
-CONST MaxNestDepth  = 16;  (* maximum nesting depth for nested procs *)
+CONST InitNestDepth = 16;  (* nested procedures' contexts, to begin with *)
 
 (* Each formal maps to a Param SSA value (elemType = NIL).
    Each local maps to an alloca ptr (elemType = the allocated type). *)
@@ -86,7 +86,7 @@ VAR
   blockSeq:         INTEGER    := 0;
 
   (* Saved contexts for nested proc compilation. *)
-  procContextStack: ARRAY [0..MaxNestDepth-1] OF ProcContext;
+  procContextStack := NEW (REF ARRAY OF ProcContext, InitNestDepth);
   procContextDepth: INTEGER := 0;
 
   varMap:  VarMapRef := NIL;      (* grows with GrowVarMap *)
@@ -113,6 +113,7 @@ VAR
   constArraySeq:  INTEGER := 0;
 
   memcpyProc: MSIR.Proc := NIL;  (* lazy C memcpy stub *)
+  memmoveProc: MSIR.Proc := NIL; (* lazy C memmove stub *)
   memcmpProc: MSIR.Proc := NIL;  (* lazy C memcmp stub *)
   memsetProc: MSIR.Proc := NIL;  (* lazy C memset stub *)
 
@@ -192,9 +193,7 @@ PROCEDURE BeginProc(name: TEXT;
     IF NOT MSIREmit.IsEnabled() THEN RETURN FALSE END;
     (* Push current state if we're already inside a proc (nested proc). *)
     IF curProc # NIL THEN
-      IF procContextDepth >= MaxNestDepth THEN
-        RETURN FALSE;
-      END;
+      GrowContextStack ();
       WITH ctx = procContextStack[procContextDepth] DO
         ctx.proc       := curProc;
         ctx.block      := curBlock;
@@ -1011,7 +1010,7 @@ PROCEDURE BeginHelperProc(p: MSIR.Proc;  entry: MSIR.Block) =
      flag, variable map), as BeginProc does for a nested procedure, and
      start the helper p with a fresh one; EndHelperProc restores it. *)
   BEGIN
-    <* ASSERT procContextDepth < MaxNestDepth *>
+    GrowContextStack ();
     WITH ctx = procContextStack[procContextDepth] DO
       ctx.proc       := curProc;
       ctx.block      := curBlock;
@@ -1171,10 +1170,7 @@ PROCEDURE GetOrCreateClosureShim(v: Value.T;  nested: MSIR.Proc;
 
     (* Save outer proc context. *)
     IF curProc # NIL THEN
-      IF procContextDepth >= MaxNestDepth THEN
-        Abandon("shim: nesting too deep");
-        RETURN NIL;
-      END;
+      GrowContextStack ();
       WITH ctx = procContextStack[procContextDepth] DO
         ctx.proc       := curProc;
         ctx.block      := curBlock;
@@ -1933,6 +1929,7 @@ PROCEDURE BeginModule() =
     procContextDepth := 0;
     constArraySeq    := 0;
     memcpyProc       := NIL;
+    memmoveProc      := NIL;
     blockMaps        := NIL;
     memcmpProc       := NIL;
     memsetProc       := NIL;
@@ -2057,6 +2054,25 @@ PROCEDURE EmitMemcpyDyn(dst, src, byteCount: MSIR.Value) =
     EVAL MSIR.BuildCall(CurrentBlock(), "", GetMemcpyProc(),
       ARRAY OF MSIR.Value{dst, src, byteCount});
   END EmitMemcpyDyn;
+
+PROCEDURE EmitMemmoveDyn(dst, src, byteCount: MSIR.Value) =
+  BEGIN
+    IF curBlock = NIL OR abandoned THEN RETURN END;
+    IF memmoveProc = NIL THEN
+      memmoveProc := MSIR.NewProc("memmove",
+        ARRAY OF MSIR.Param{
+          MSIR.Param{name := "dst",  type := MSIR.TPtr(MSIR.TVoid()),
+                     mode := MSIR.ParamMode.ByValue},
+          MSIR.Param{name := "src",  type := MSIR.TPtr(MSIR.TVoid()),
+                     mode := MSIR.ParamMode.ByValue},
+          MSIR.Param{name := "n",    type := MSIR.TI(Target.Integer.size),
+                     mode := MSIR.ParamMode.ByValue}
+        },
+        MSIR.TPtr(MSIR.TVoid()));
+    END;
+    EVAL MSIR.BuildCall(CurrentBlock(), "", memmoveProc,
+      ARRAY OF MSIR.Value{dst, src, byteCount});
+  END EmitMemmoveDyn;
 
 PROCEDURE GetMemcmpProc(): MSIR.Proc =
   BEGIN
@@ -2292,6 +2308,19 @@ PROCEDURE GlobalMapAddStruct(v: Variable.T;  g: MSIR.Global;  m: MSIR.Module;
     globalMap[globalMapN].varMSIRType := NIL;
     INC(globalMapN);
   END GlobalMapAddStruct;
+
+PROCEDURE GrowContextStack () =
+  (* Make room on procContextStack for one more context: procedures nest as
+     deep as the source nests them. *)
+  VAR n: REF ARRAY OF ProcContext;
+  BEGIN
+    IF procContextDepth >= NUMBER (procContextStack^) THEN
+      n := NEW (REF ARRAY OF ProcContext, 2 * NUMBER (procContextStack^));
+      SUBARRAY (n^, 0, procContextDepth)
+        := SUBARRAY (procContextStack^, 0, procContextDepth);
+      procContextStack := n;
+    END;
+  END GrowContextStack;
 
 PROCEDURE GrowVarMap () =
   (* Make room in varMap for one more entry (B55). *)

@@ -11,7 +11,7 @@ MODULE LoopholeExpr;
 IMPORT M3Buf, CG, Expr, ExprRep, Type, Error, OpenArrayType;
 IMPORT M3, M3ID, M3RT, Target, TargetMap, TInt, Fmt;
 IMPORT CaptureAnalysis;
-IMPORT MSIR, MSIRBuilder, MSIRType;
+IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType;
 FROM Target IMPORT FloatType;
 
 TYPE
@@ -61,6 +61,7 @@ TYPE
         captureLV    := CaptureLV;
         compileMSIR       := CompileMSIRWide;
         compileLValueMSIR := LValueMSIR;
+        bitLocMSIR        := BitLocMSIR;
       END;
 
 (*EXPORTED:*)
@@ -557,6 +558,23 @@ PROCEDURE CaptureLV (p: P;  ca: CaptureAnalysis.T) =
   END CaptureLV;
 
 (* MSIR: rvalue LOOPHOLE *)
+PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+(* bitLocMSIR: a LOOPHOLE of a designator that has no byte address (a
+   sub-byte field or element) is the same bits seen as p.tipe.  Without
+   this, a WITH alias or an assignment through the LOOPHOLE worked on a
+   copy, and the write was lost. *)
+  VAR info: Type.Info;
+  BEGIN
+    IF NOT Expr.BitLocMSIR (p.expr, loc) THEN RETURN FALSE END;
+    EVAL Type.CheckInfo (p.tipe, info);
+    IF info.size # loc.width THEN
+      MSIRBuilder.Abandon ("LOOPHOLE of a packed designator: size differs");
+      RETURN FALSE;
+    END;
+    loc.type := p.tipe;
+    RETURN TRUE;
+  END BitLocMSIR;
+
 PROCEDURE CompileMSIRWide (p: P): MSIR.Value =
   (* An ordinal LOOPHOLE yields its value at the destination's compute width
      (MSIRType.ComputeType), as every other ordinal expression does: the
@@ -583,6 +601,30 @@ PROCEDURE CompileMSIRWide (p: P): MSIR.Value =
     IF NOT MSIR.Equal (vt, st) THEN v := MSIR.RetypeValue (v, st) END;
     RETURN MSIRBuilder.CoerceToMSIR (blk, v, zt);
   END CompileMSIRWide;
+
+PROCEDURE StructBitsMSIR (p: P;  dstT: MSIR.T): MSIR.Value =
+(* p.expr is a structure and dstT a scalar type of its size: the
+   structure's bits as a dstT, loaded from where it is, or from a
+   temporary if it has no address. *)
+  VAR blk: MSIR.Block;  addr, v, slot: MSIR.Value;
+  BEGIN
+    IF dstT = NIL THEN RETURN NIL END;
+    IF Expr.IsDesignator (p.expr) THEN
+      addr := Expr.LValueMSIR (p.expr);
+      IF addr = NIL THEN RETURN NIL END;
+      (* the operand's checks or calls may have moved emission on *)
+      blk := MSIRBuilder.CurrentBlock ();
+      RETURN MSIR.BuildLoad (blk, "", dstT,
+                             MSIR.RetypeValue (addr, MSIR.TPtr (dstT)));
+    END;
+    v := Expr.CompileMSIR (p.expr);
+    IF v = NIL THEN RETURN NIL END;
+    blk  := MSIRBuilder.CurrentBlock ();
+    slot := MSIR.BuildAlloca (blk, "", MSIR.ValueType (v));
+    MSIR.BuildStore (blk, v, slot);
+    RETURN MSIR.BuildLoad (blk, "", dstT,
+                           MSIR.RetypeValue (slot, MSIR.TPtr (dstT)));
+  END StructBitsMSIR;
 
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
   VAR dstT := MSIRType.Translate (p.tipe);
@@ -624,6 +666,12 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
               END;
             END;
           END;
+        ELSIF Type.IsStructured (Expr.TypeOf (p.expr)) THEN
+          (* A structure seen as a scalar of its size (a one-word record as
+             an ADDRESS): CG holds both as addresses, so this is its Noop,
+             and it yields the structure's address.  The value is the
+             structure's bits. *)
+          RETURN StructBitsMSIR (p, dstT);
         ELSE
           VAR v := Expr.CompileMSIR (p.expr); BEGIN
             IF v = NIL THEN RETURN NIL END;
@@ -679,34 +727,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
           END;
         END;
     | Kind.S_to_V =>
-        (* Structure → scalar.  If the source expression is a designator
-           (local or global variable), take its address and load dstT from it.
-           Otherwise spill the struct value to a temporary alloca first. *)
-        (* blk is fetched after the operand is compiled: its checks or calls
-           may have moved emission to a new block. *)
-        IF Expr.IsDesignator (p.expr) THEN
-          VAR addr := Expr.LValueMSIR (p.expr); BEGIN
-            IF addr = NIL THEN RETURN NIL END;
-            blk := MSIRBuilder.CurrentBlock ();
-            (* Retype addr to ptr(dstT) so the load's pointee type matches
-               its result type (memory reinterpretation). *)
-            RETURN MSIR.BuildLoad (blk, "", dstT,
-                                   MSIR.RetypeValue (addr, MSIR.TPtr (dstT)));
-          END;
-        ELSE
-          VAR v := Expr.CompileMSIR (p.expr); BEGIN
-            IF v = NIL THEN RETURN NIL END;
-            blk := MSIRBuilder.CurrentBlock ();
-            VAR srcT := MSIR.ValueType (v);
-                slot := MSIR.BuildAlloca (blk, "", srcT);
-            BEGIN
-              MSIR.BuildStore (blk, v, slot);
-              VAR dstSlot := MSIR.RetypeValue (slot, MSIR.TPtr (dstT)); BEGIN
-                RETURN MSIR.BuildLoad (blk, "", dstT, dstSlot);
-              END;
-            END;
-          END;
-        END;
+        RETURN StructBitsMSIR (p, dstT);
     | Kind.V_to_V =>
         (* Different stk_types, same size: emit ptrtoint/inttoptr/bitcast. *)
         VAR v := Expr.CompileMSIR (p.expr); BEGIN
@@ -856,8 +877,22 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
                          MSIRBuilder.BuildPtrByteOff (blk, "", dopeA, shapeB));
         RETURN dopeA;
     | Kind.V_to_S =>
-        MSIRBuilder.Abandon ("LOOPHOLE lvalue: V_to_S has no lvalue");
-        RETURN NIL;
+        (* A value seen as a structure, to select from (LOOPHOLE (F (), R).a):
+           it has no address, so it goes in a temporary. *)
+        VAR dstT := MSIRType.Translate (p.tipe);  v, slot: MSIR.Value;
+        BEGIN
+          IF dstT = NIL THEN
+            MSIRBuilder.Abandon ("LOOPHOLE V_to_S: dest type not translatable in MSIR");
+            RETURN NIL;
+          END;
+          v := Expr.CompileMSIR (p.expr);
+          IF v = NIL THEN RETURN NIL END;
+          blk  := MSIRBuilder.CurrentBlock ();
+          slot := MSIR.BuildAlloca (blk, "", MSIR.ValueType (v));
+          MSIR.BuildStore (blk, v, slot);
+          container := NIL;
+          RETURN MSIR.RetypeValue (slot, MSIR.TPtr (dstT));
+        END;
     ELSE
         MSIRBuilder.Abandon ("LOOPHOLE lvalue: unhandled kind in MSIR");
         RETURN NIL;

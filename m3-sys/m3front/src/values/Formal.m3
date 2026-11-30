@@ -13,10 +13,9 @@ IMPORT KeywordExpr, OpenArrayType, RefType, CheckExpr, PackedType;
 IMPORT ArrayType, ArrayExpr, SetType, Host, NarrowExpr, NamedExpr, M3Buf, Tracer;
 IMPORT Module, Variable, Procedure, UserProc, Target, M3RT, RunTyme;
 IMPORT RTIO, RTParams;
-IMPORT MSIR, MSIRBuilder, MSIRType, MSIREmit, TInt, Fmt;
+IMPORT MSIR, MSIRBuilder, MSIRType, TInt;
 
 VAR debug := FALSE;
-VAR constDopeSeq := 0;  (* unique names for static const-actual dopes *)
 
 TYPE
   T = Value.T BRANDED OBJECT 
@@ -1542,6 +1541,19 @@ PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
 
 PROCEDURE EmitArgMSIR (formalValue: Value.T;  actual: Expr.T;
                        proc: Expr.T := NIL): MSIR.Value =
+  VAR v := ArgValueMSIR (formalValue, actual, proc);
+  BEGIN
+    (* No value, and no word of why: say so, or the call is dropped.  A
+       proper procedure's call has no type, so Expr.CompileMSIR does not
+       notice that it yielded nothing. *)
+    IF v = NIL AND MSIRBuilder.InProc () AND NOT MSIRBuilder.IsAbandoned () THEN
+      MSIRBuilder.Abandon ("no MSIR value for an actual parameter");
+    END;
+    RETURN v;
+  END EmitArgMSIR;
+
+PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
+                        proc: Expr.T): MSIR.Value =
   VAR form: T := formalValue;  pv: Value.T;
   BEGIN
     (* GenClosure's warning: a nested procedure passed by value or
@@ -1647,7 +1659,7 @@ PROCEDURE EmitArgMSIR (formalValue: Value.T;  actual: Expr.T;
       END;
       RETURN CoerceScalarArgMSIR (form, actual, actVal);
     END;
-  END EmitArgMSIR;
+  END ArgValueMSIR;
 
 PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
   (* VALUE open-array formal: caller-side copy.
@@ -1690,32 +1702,35 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
         (* The actual's MSIR lvalue is a flat fixed array (e.g., an array
            constructor ARRAY OF T{e1,...,en} whose M3 type appears open).
            Walk the MSIR type to get per-dimension lengths. *)
-        VAR dimSizes  : REF ARRAY OF INTEGER;
-            msirInner : MSIR.T;
+        VAR dimSizes := NEW (REF ARRAY OF INTEGER, formDepth);
         BEGIN
-          dimSizes  := NEW (REF ARRAY OF INTEGER, formDepth);
-          msirInner := lvalEltT;
+          eltPackBits := OpenArrayType.EltPack (formType);
+          IF NOT ArrayExpr.FlatSizesMSIR (lval, actual, 0, eltPackBits,
+                                          dimSizes^) THEN
+            RETURN NIL;
+          END;
           totalElts := 1;
           FOR k := 0 TO formDepth - 1 DO
-            IF MSIR.Kind (msirInner) # MSIR.TypeKind.FixedArray THEN
-              MSIRBuilder.Abandon ("VALUE open-array: MSIR fixed-array depth mismatch");
-              RETURN NIL;
-            END;
-            dimSizes[k] := VAL (MSIR.FixedArrayLen (msirInner), INTEGER);
-            totalElts   := totalElts * dimSizes[k];
-            msirInner   := MSIR.FixedArrayElt (msirInner);
+            totalElts := totalElts * dimSizes[k];
           END;
-          eltMsirT    := msirInner;
-          eltPackBits := OpenArrayType.EltPack (formType);
-          (* Do NOT clamp totalElts up to 1: an empty constructor (totalElts=0)
-             must copy 0 bytes and report dope length 0, not over-read a garbage
-             element.  The copy alloca below is always >= 1 element regardless. *)
-          IF totalElts < 0 THEN totalElts := 0 END;
-          totalBytes  := totalElts * (eltPackBits DIV Target.Char.size);
-          b     := MSIRBuilder.CurrentBlock ();
-          copyA := MSIR.BuildAlloca (b, "", eltMsirT);
-          IF totalElts > 1 THEN
-            MSIR.AllocaSetCount (copyA, totalElts)
+          (* An empty constructor copies no bytes and has length 0; the copy
+             has room for an element all the same.  Elements under a byte are
+             copied as the bytes that hold them. *)
+          totalBytes := (totalElts * eltPackBits + Target.Byte - 1)
+                          DIV Target.Byte;
+          b := MSIRBuilder.CurrentBlock ();
+          IF eltPackBits MOD Target.Byte = 0 THEN
+            eltMsirT := MSIRType.Translate (
+                          OpenArrayType.NonopenEltType (formType));
+          ELSE
+            eltMsirT := NIL;
+          END;
+          IF eltMsirT # NIL THEN
+            copyA := MSIR.BuildAlloca (b, "", eltMsirT);
+            IF totalElts > 1 THEN MSIR.AllocaSetCount (copyA, totalElts) END;
+          ELSE
+            copyA := MSIR.BuildAlloca (b, "", MSIR.TI (Target.Byte));
+            IF totalBytes > 1 THEN MSIR.AllocaSetCount (copyA, totalBytes) END;
           END;
           MSIRBuilder.EmitMemcpy (copyA, lval, totalBytes);
           IF eltPackBits MOD Target.Byte = 0 AND totalElts > 0
@@ -1915,95 +1930,14 @@ PROCEDURE GenOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
         IF lvalEltT = NIL OR MSIR.Kind (lvalEltT) # MSIR.TypeKind.FixedArray THEN
           RETURN lval;  (* genuine dope vector pointer, pass as-is *)
         END;
-        (* Open array constructor with flat MSIR layout: build dope vector.
-           The constructor (e.g. ARRAY OF T{e1,...}) has M3 open type giving
-           actDepth >= formDepth, but its MSIR lvalue is a flat [N x T] alloca.
-           Construct the {ptr, count} descriptor so the callee sees a valid dope. *)
-        VAR dimSizes  : REF ARRAY OF INTEGER;
-            msirInner : MSIR.T;
-            m3Inner   : Type.T;
-            eltPack   := OpenArrayType.EltPack (formType);
-        BEGIN
-          dimSizes  := NEW (REF ARRAY OF INTEGER, formDepth);
-          msirInner := lvalEltT;
-          m3Inner   := Expr.RepTypeOf (actual);
-          IF m3Inner = NIL THEN m3Inner := actType END;
-          FOR k := 0 TO formDepth - 1 DO
-            IF MSIR.Kind (msirInner) # MSIR.TypeKind.FixedArray THEN
-              MSIRBuilder.Abandon ("GenOpenArgMSIR: open-array constructor depth mismatch");
-              RETURN NIL;
-            END;
-            (* Dope sizes must be the M3 LOGICAL dimension counts, exactly as the
-               CG path builds them (Type.Number).  MSIR.FixedArrayLen is a BYTE
-               count for a packed (sub-byte) innermost dim — e.g. ARRAY OF BITS 4
-               => [N x i8] gives N bytes, not the 2N nibble elements — so a packed
-               open-TYPED const (whose M3 type is open, giving no Number) got a
-               dope with the wrong inner size and every read row-shifted (p269
-               OpenValue/FactoredOpenValue).  Prefer Type.Number from the M3 type;
-               when that is unavailable (open type) recover the packed count from
-               the byte length and the element pack. *)
-            VAR eltMsir := MSIR.FixedArrayElt (msirInner);
-                dimI    := VAL (MSIR.FixedArrayLen (msirInner), INTEGER);
-                ixT, etT: Type.T;  cntI: INTEGER;
-            BEGIN
-              IF m3Inner # NIL THEN m3Inner := Type.StripPacked (m3Inner) END;
-              IF m3Inner # NIL AND ArrayType.Split (m3Inner, ixT, etT)
-                 AND ixT # NIL AND TInt.ToInt (Type.Number (ixT), cntI) THEN
-                dimI    := cntI;
-                m3Inner := etT;
-              ELSE
-                m3Inner := NIL;  (* M3 type gone open — recover packed count below *)
-                IF eltPack > 0 AND eltPack < Target.Byte
-                   AND (MSIR.Kind (eltMsir) = MSIR.TypeKind.I8
-                        OR MSIR.Kind (eltMsir) = MSIR.TypeKind.W8) THEN
-                  dimI := dimI * Target.Byte DIV eltPack;
-                END;
-              END;
-              dimSizes[k] := dimI;
-              msirInner   := eltMsir;
-            END;
-          END;
-          flds := NEW (REF ARRAY OF MSIR.Field, 1 + formDepth);
-          flds[0] := MSIR.Field {name := "", type := ptrT};
-          FOR k := 0 TO formDepth - 1 DO
-            flds[1 + k] := MSIR.Field {name := "", type := intT};
-          END;
-          b     := MSIRBuilder.CurrentBlock ();
-          IF Expr.ConstValue (actual) # NIL AND NamedExpr.Is (actual) THEN
-            (* NAMED constant actual (an open-typed constant like
-               CONST OpenValue = ARRAY OF ... {...}): give the dope a STATIC
-               (module-lifetime) home rather than a per-call stack temp,
-               matching the C backend's static layout for constant open
-               values.  The data pointer and every dimension are constants,
-               so re-storing the same values on each use is idempotent
-               (recursion/thread safe).  p269's CheckConstOpenness counts
-               one more test for a non-stack dope (CheckDopeShape). *)
-            VAR m := MSIREmit.CurrentModule ();
-                g : MSIR.Global;
-            BEGIN
-              IF m # NIL THEN
-                g := MSIR.NewGlobal ("constdope_" & Fmt.Int (constDopeSeq),
-                                     MSIR.TStruct ("", flds^),
-                                     isTraced := FALSE);
-                INC (constDopeSeq);
-                MSIR.GlobalSetPrivate (g);
-                MSIR.ModuleAddGlobal (m, g);
-                dopeA := MSIR.GlobalValue (g);
-              ELSE
-                dopeA := MSIR.BuildAlloca (b, "", MSIR.TStruct ("", flds^));
-              END;
-            END;
-          ELSE
-            dopeA := MSIR.BuildAlloca (b, "", MSIR.TStruct ("", flds^));
-          END;
-          MSIR.BuildStore (b, lval, MSIRBuilder.BuildPtrByteOff (b, "", dopeA, 0));
-          FOR k := 0 TO formDepth - 1 DO
-            MSIR.BuildStore (b, MSIR.ConstInt (intT, dimSizes[k]),
-                             MSIRBuilder.BuildPtrByteOff (b, "", dopeA,
-                                                          szB + ipB * k));
-          END;
-          RETURN dopeA;
-        END;
+        (* A constructor or constant of open type laid out flat, with no
+           dope: build one.  A named constant's has a home in the module, as
+           the C back end lays out constant open values (p269's
+           CheckConstOpenness counts on a dope that is not on the stack). *)
+        RETURN ArrayExpr.DopeOverFlatMSIR (
+                 lval, actual, 0, formDepth, OpenArrayType.EltPack (formType),
+                 static := Expr.ConstValue (actual) # NIL
+                           AND NamedExpr.Is (actual));
       END;
     END;
     flds := NEW (REF ARRAY OF MSIR.Field, 1 + formDepth);

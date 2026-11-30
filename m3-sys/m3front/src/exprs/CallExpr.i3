@@ -12,7 +12,7 @@ INTERFACE CallExpr;
 (* NOTE: Notwithstanding its name, this interface handles only
          calls on builtin procedures.
 *)
-IMPORT CG, Expr, Type, Target, MSIR, CaptureAnalysis;
+IMPORT CG, Expr, Type, Target, MSIR, MSIRBitLoc, CaptureAnalysis;
 
 PROCEDURE New (proc: Expr.T;  args: Expr.List): Expr.T;
 
@@ -46,6 +46,7 @@ TYPE
   Capturer            = PROCEDURE (t: T;  ca: CaptureAnalysis.T);
   CompilerMSIR        = PROCEDURE (t: T): MSIR.Value;
   CompilerLValueMSIR  = PROCEDURE (t: T;  VAR container: MSIR.Value): MSIR.Value;
+  CompilerBitLocMSIR  = PROCEDURE (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
 
 PROCEDURE NewMethodList
   (minArgs      : INTEGER;
@@ -91,5 +92,8 @@ PROCEDURE BuiltinAlignDefault (t: T): Type.BitAlignT;
 PROCEDURE SetMethodCapture    (ml: MethodList;  s: Capturer);
 PROCEDURE SetMethodMSIR       (ml: MethodList;  c: CompilerMSIR);
 PROCEDURE SetMethodLValueMSIR (ml: MethodList;  c: CompilerLValueMSIR);
+PROCEDURE SetMethodBitLocMSIR (ml: MethodList;  c: CompilerBitLocMSIR);
+(* For a builtin that can be a designator with no byte address (LOOPHOLE of
+   a sub-byte field or element): its Expr.BitLocMSIR. *)
 
 END CallExpr.

@@ -262,7 +262,7 @@ PROCEDURE CompileMSIR (p: P) =
         (* Bind the alias variable to the lvalue address (dope vector pointer).
            For open-array constructors that cannot be materialized in MSIR
            (e.g. packed sub-byte arrays), abandon the procedure. *)
-        addr := Expr.HeapLValueMSIR (p.expr, container);
+        addr := ArrayExpr.OpenLValueMSIR (p.expr, container);
         IF addr = NIL THEN
           MSIRBuilder.Abandon ("WITH open array: no lvalue");  RETURN
         END;
