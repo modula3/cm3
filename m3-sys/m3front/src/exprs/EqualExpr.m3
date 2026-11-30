@@ -170,10 +170,9 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  x: M3.EqAssumption): BOOLEAN =
 PROCEDURE Prep (p: P) =
   VAR false: CG.Label;
   BEGIN
-    Expr.Prep (p.a);
-    Expr.Prep (p.b);
     IF (p.kind = Kind.Complex) THEN
-      (* use the branching code to compute a value *)
+      (* use the branching code to compute a value.  PrepBR preps the
+         operands: prepping them here too evaluated each twice. *)
       false := CG.Next_label (2);
       PrepBR (p, CG.No_label, false, CG.Maybe);
       Value.Load (Bool.True);
@@ -183,6 +182,9 @@ PROCEDURE Prep (p: P) =
       Value.Load (Bool.False);
       CG.Store_temp (p.tmp);
       CG.Set_label (false+1);
+    ELSE
+      Expr.Prep (p.a);
+      Expr.Prep (p.b);
     END;
   END Prep;
 
@@ -1042,6 +1044,30 @@ PROCEDURE EqualBitsMSIR (pA, pB: MSIR.Value;  bitOff: INTEGER;  t: Type.T;
     RETURN FALSE;
   END EqualBitsMSIR;
 
+(* The address v was loaded from, or NIL if v is not the result of a load. *)
+PROCEDURE LoadedFrom (v: MSIR.Value): MSIR.Value =
+  VAR i: MSIR.Insn;
+  BEGIN
+    IF MSIR.GetValueKind (v) # MSIR.ValueKind.InsnResult THEN RETURN NIL END;
+    i := MSIR.ValueDefInsn (v);
+    IF i = NIL OR MSIR.InsnOp (i) # MSIR.Op.Load THEN RETURN NIL END;
+    RETURN MSIR.InsnOperand (i, 0);
+  END LoadedFrom;
+
+(* An address holding the value v, already compiled: where it was loaded
+   from, or a temporary it is spilled to.  The operand is not compiled a
+   second time. *)
+PROCEDURE AddressOfValue (v: MSIR.Value): MSIR.Value =
+  VAR a := LoadedFrom (v);  b: MSIR.Block;
+  BEGIN
+    IF a = NIL THEN
+      b := MSIRBuilder.CurrentBlock ();
+      a := MSIR.BuildAlloca (b, "", MSIR.ValueType (v));
+      MSIR.BuildStore (b, v, a);
+    END;
+    RETURN a;
+  END AddressOfValue;
+
 PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
   VAR
     lv, rv:  MSIR.Value;
@@ -1078,7 +1104,14 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
         END;
         RETURN MSIR.BuildICmp (blk, "", pred, lv, rv);
       END;
-      (* Open-array equality: shape check then element-by-element loop. *)
+      (* Open-array equality: shape check then element-by-element loop.
+         Either side may be the open one (CompileTest takes any pair); the
+         other is then a fixed array of the same shape, or not equal. *)
+      IF taInfo.class = Type.Class.Array
+         AND OpenArrayType.Is (Type.Base (Expr.TypeOf (p.b))) THEN
+        ta := Type.Base (Expr.TypeOf (p.b));
+        EVAL Type.CheckInfo (ta, taInfo);
+      END;
       IF taInfo.class = Type.Class.OpenArray THEN
         VAR
           openRank   := OpenArrayType.OpenDepth (ta);
@@ -1155,13 +1188,21 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
 
             (* For OA sides with extra dims beyond MSIR rank, get the heap pointer
                so we can load dims directly from the dope. *)
+            (* The dope the value was loaded from: compiling the operand
+               again for its address would evaluate it twice. *)
             IF lvIsOA AND lvMsirRank < openRank THEN
-              heapLV := Expr.LValueMSIR (p.a);
-              blk := MSIRBuilder.CurrentBlock ();  (* refresh after LValueMSIR *)
+              heapLV := LoadedFrom (lv);
+              IF heapLV = NIL THEN
+                MSIRBuilder.Abandon ("open-array equality: lhs dope has no address");
+                RETURN NIL;
+              END;
             END;
             IF rvIsOA AND rvMsirRank < openRank THEN
-              heapRV := Expr.LValueMSIR (p.b);
-              blk := MSIRBuilder.CurrentBlock ();  (* refresh after LValueMSIR *)
+              heapRV := LoadedFrom (rv);
+              IF heapRV = NIL THEN
+                MSIRBuilder.Abandon ("open-array equality: rhs dope has no address");
+                RETURN NIL;
+              END;
             END;
 
             IF NOT lvIsOA THEN
@@ -1275,22 +1316,12 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
             IF lvIsOA THEN
               pA := MSIRBuilder.OpenArrayDataPtr (blk, lv);
             ELSE
-              pA := Expr.LValueMSIR (p.a);
-              IF pA = NIL THEN
-                MSIRBuilder.Abandon ("open-array equality: fixed-array lhs has no lvalue");
-                RETURN NIL;
-              END;
-              pA := MSIR.RetypeValue (pA, MSIR.TPtr (eltMsir));
+              pA := MSIR.RetypeValue (AddressOfValue (lv), MSIR.TPtr (eltMsir));
             END;
             IF rvIsOA THEN
               pB := MSIRBuilder.OpenArrayDataPtr (blk, rv);
             ELSE
-              pB := Expr.LValueMSIR (p.b);
-              IF pB = NIL THEN
-                MSIRBuilder.Abandon ("open-array equality: fixed-array rhs has no lvalue");
-                RETURN NIL;
-              END;
-              pB := MSIR.RetypeValue (pB, MSIR.TPtr (eltMsir));
+              pB := MSIR.RetypeValue (AddressOfValue (rv), MSIR.TPtr (eltMsir));
             END;
           END;
 
