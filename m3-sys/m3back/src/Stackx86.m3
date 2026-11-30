@@ -413,7 +413,7 @@ PROCEDURE find (t: T; stackp: CARDINAL;
           ELSIF i = 0 AND size = 2 AND in[1] # -1 THEN
             (* Not the register that already holds the high half: the loop
                keeps it for part 1 below, and the low half would then share
-               it (MSIRToM3CG's Grisu.RoundWeed on I386_NT, B68). *)
+               it, and the swap below would be given register -1. *)
             to[i] := pickreg(t, set - RegSet{in[1]}, hintaddr);
           ELSE
             to[i] := pickreg(t, set, hintaddr);

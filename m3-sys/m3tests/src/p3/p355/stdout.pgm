@@ -1,0 +1,16 @@
+NUMBER {x, x+1, x+2} = 3
+LAST {x, x+1, x+2} = 2
+FIRST {x, x+1, x+2} = 0
+NUMBER {x} = 1
+LAST {x} = 0
+NUMBER {9, x, 9, x, 9} = 5
+NUMBER of pairs = 3
+LAST of pairs = 2
+NUMBER of rows = 3
+LAST of rows = 2
+NUMBER C = 4
+LAST C = 3
+NUMBER r^ = 7
+LAST r^ = 6
+as an argument = 3
+NUMBER {F (), F ()} = 2

@@ -1119,9 +1119,25 @@ END packed_toPacked;
 
 PROCEDURE packed_define(type: Packed_t; self: T) =
 VAR x := self;
+    base := type.base_type;
+    text: TEXT;
 BEGIN
-    type.base_type.Define(self);
-    print(x, "typedef " & type.base_type.text & " " & type.text & ";\n");
+    base.Define(self);
+    text := base.text;
+    (* An integer packed into a size of its own (BITS 16 FOR [0..9]) takes
+       that size wherever it is a whole element or field: an array of it
+       is that many bits an element.  Its base's C type would make the
+       array's C type too small. *)
+    IF type.bit_size # base.bit_size
+        AND (type.bit_size = 8 OR type.bit_size = 16
+             OR type.bit_size = 32 OR type.bit_size = 64)
+        AND base.cgtype <= CGType.Int64 THEN
+        text := cgtypeToText[SignedAndBitsToCGType
+                  [base.cgtype = CGType.Int8 OR base.cgtype = CGType.Int16
+                   OR base.cgtype = CGType.Int32 OR base.cgtype = CGType.Int64]
+                  [type.bit_size]];
+    END;
+    print(x, "typedef " & text & " " & type.text & ";\n");
 END packed_define;
 
 PROCEDURE packed_canBeDefined(type: Packed_t; self: T): BOOLEAN =

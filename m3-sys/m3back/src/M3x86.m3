@@ -1430,8 +1430,8 @@ CONST PageBytes = 4096;
 PROCEDURE ProbeFrame (u: U) =
   (* A frame of a page or more must be committed a page at a time: Windows
      grows a thread's stack by touching its guard page, and the prologue's
-     single "sub esp, frame" skips past it, so the first push faults (a
-     large MSIR frame, p159).  As MSVC's __chkstk does, the prologue's
+     single "sub esp, frame" skips past it, so the first push faults
+     (m3tests p348).  As MSVC's __chkstk does, the prologue's
      6-byte "sub esp, imm32" becomes "jmp stub; nop", and the stub, after
      the procedure's code, touches each page on the way down:
          mov eax, frame
@@ -3090,7 +3090,7 @@ PROCEDURE inline_copy (u: U; n, size: INTEGER; forward: BOOLEAN) =
     IF size = 1 THEN
       (* a byte move needs a register with a byte form (EAX..EDX): with ESI
          or EDI the encoding names DH or BH, and the wrong byte is stored
-         (a packed open-array constructor, p277 through MSIR, B71) *)
+         (m3tests p349) *)
       movereg := u.vstack.freereg(RegistersForByteOperations, operandPart := 0);
     ELSE
       movereg := u.vstack.freereg(operandPart := 0);
