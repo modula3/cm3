@@ -15,15 +15,15 @@ TYPE
   N24 = BITS 24 FOR [-100 .. 100];
   N32 = BITS 32 FOR [-100 .. 100];
   U16 = BITS 16 FOR [0 .. 200];
-  R   = RECORD
+  R   = RECORD                     (* no field crosses a 32-bit word *)
           d: BITS 8 FOR [0 .. 255];
           a: N16;                  (* at byte 1 *)
-          c: N24;                  (* at byte 3 *)
           g: BITS 8 FOR [0 .. 255];
           u: BITS 8 FOR [0 .. 255];
+          c: N24;                  (* at byte 5 *)
           h: U16;                  (* at byte 8 *)
+          k: N16;                  (* at byte 10 *)
           e: BITS 8 FOR [0 .. 255];
-          k: N16;                  (* at byte 11 *)
           f: BITS 24 FOR [0 .. 255];
           b: N32;                  (* at byte 16 *)
         END;
