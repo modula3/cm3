@@ -57,7 +57,7 @@ jobs:
         cmake --install ../build
 
     - name: Fetch sources
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Build everything
       run: |
