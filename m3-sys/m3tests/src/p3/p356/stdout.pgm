@@ -1,0 +1,13 @@
+r^ = G (1): TRUE, 1 calls
+G (1) = r^: TRUE, 1 calls
+Rf ()^ = G (1): TRUE, 2 calls
+Rf ()^ = Rf ()^: TRUE, 2 calls
+G (1) = G (1): TRUE, 2 calls
+G (1) = G (2): FALSE, 2 calls
+G9 (1) = G9 (1): TRUE, 2 calls
+G9 (1) # G9 (1): FALSE, 2 calls
+GR (1) = GR (1): TRUE, 2 calls
+GR (1) # GR (2): TRUE, 2 calls
+GB (1) = GB (1): TRUE, 2 calls
+GB (1) = GB (2): FALSE, 2 calls
+as conditions: 3 true, 8 calls
