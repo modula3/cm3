@@ -1137,6 +1137,18 @@ BEGIN
                    OR base.cgtype = CGType.Int32 OR base.cgtype = CGType.Int64]
                   [type.bit_size]];
     END;
+    IF (base.isRecord() OR base.isArray())
+        AND type.bit_size > base.bit_size
+        AND (type.bit_size - base.bit_size) MOD 8 = 0 THEN
+        (* A structure packed into more bits than it has (BITS 64 FOR
+           RECORD a, b: CHAR END): the structure, then the rest.  As the
+           structure alone, a variable or a field of the type would be
+           declared smaller than it is. *)
+        print(x, "typedef struct{" & text & " _base;UINT8 _rest["
+                 & IntToDec((type.bit_size - base.bit_size) DIV 8) & "];} "
+                 & type.text & ";\n");
+        RETURN;
+    END;
     print(x, "typedef " & text & " " & type.text & ";\n");
 END packed_define;
 
@@ -1391,6 +1403,15 @@ BEGIN
                 int_type := 8;
             END;
             print(x, BitsToUInt[int_type] & " " & name & ":" & IntToDec(field.bit_size) & ";\n");
+        ELSIF field.type.isPacked() AND NOT field.type.isRecord()
+              AND NOT field.type.isArray()
+              AND field.bit_size # 8 AND field.bit_size # 16
+              AND field.bit_size # 32 AND field.bit_size # 64 THEN
+            (* An ordinal packed into three, five, six or seven bytes
+               (BITS 24 FOR CHAR).  C has no integer of the size, and the
+               packed type's C type is its base's, which would make the
+               struct smaller than the record.  The field is its bytes. *)
+            print(x, "UINT8 " & name & "[" & IntToDec(field.bit_size DIV 8) & "];\n");
         ELSE
             print(x, field.type.text & " " & name & ";\n");
         END;
@@ -1423,8 +1444,22 @@ BEGIN
         Err(x, "failed to declare record to correct size");
     END;
     print(x, "};");
+    SizeCheck(x, record.base_text, bit_size);
     endif(x);
 END record_define;
+
+(* Variables are declared with these struct types and accessed at the
+   offsets of their Modula-3 types.  A struct smaller than its type (a
+   member whose C type is narrower than the field) makes such an access run
+   past the variable.  Have the C compiler refuse it. *)
+PROCEDURE SizeCheck(x: T; base_text: TEXT; bit_size: INTEGER) =
+BEGIN
+    IF bit_size > 0 THEN
+        print(x, "typedef char " & base_text & "_size[sizeof(struct "
+                 & base_text & ")>=" & IntToDec((bit_size + 7) DIV 8)
+                 & "?1:-1];");
+    END;
+END SizeCheck;
 
 TYPE Subrange_t = Ordinal_t OBJECT
     min: Target.Int := TInt.Zero;
@@ -1553,10 +1588,23 @@ BEGIN
     ifndef(x, type.base_text, "//1"); (* ifdef so multiple files can be concatenated and compiled at once *)
 
     print(x, "/*fixedArray_define*/struct " & type.base_text & "{");
-    print(x, type.element_type.text);
-    print(x, " _elts[");
-    print(x, IntToDec(type.bit_size DIV type.element_type.bit_size));
+    IF type.element_type.isPacked() AND NOT type.element_type.isRecord()
+       AND NOT type.element_type.isArray()
+       AND type.element_type.bit_size # 8 AND type.element_type.bit_size # 16
+       AND type.element_type.bit_size # 32
+       AND type.element_type.bit_size # 64 THEN
+        (* Elements packed into a width C has no integer of (BITS 12 FOR
+           ..., BITS 24 FOR ...): so many of the base's C type are not the
+           array's size.  The array is its bytes. *)
+        print(x, "UINT8 _elts[");
+        print(x, IntToDec((type.bit_size + 7) DIV 8));
+    ELSE
+        print(x, type.element_type.text);
+        print(x, " _elts[");
+        print(x, IntToDec(type.bit_size DIV type.element_type.bit_size));
+    END;
     print(x, "];};");
+    SizeCheck(x, type.base_text, type.bit_size);
     endif(x);
 END fixedArray_define;
 

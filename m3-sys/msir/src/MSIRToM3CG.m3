@@ -275,7 +275,13 @@ PROCEDURE MType (t: MSIR.T): M3CG.MType =
     | 8 => RETURN M3CG.Type.Int8;
     | 16 => RETURN M3CG.Type.Int16;
     | 32 => RETURN M3CG.Type.Int32;
-    ELSE RETURN Int64;
+    ELSE
+      (* An odd width (the i24 of BITS 24 FOR ...), as a parameter, a
+         result or a temporary: the next width up.  Not 64 bits for one
+         of 32 or fewer, which on a 32-bit target is wider than the stack
+         type it is computed at (M3x86 asserts that it is not). *)
+      IF IntBits (t) < 32 THEN RETURN M3CG.Type.Int32 END;
+      RETURN Int64;
     END;
   END MType;
 

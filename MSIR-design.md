@@ -4178,6 +4178,34 @@ output of the 24 read against the language by hand.  Found and fixed:
   alone.  m3tests p384.  (It also lets MSIR compile `BITS 32 FOR REAL` at
   an odd byte, which the CG walk cannot.)
 
+- **B95. M3C's struct for a record with a field packed into three bytes
+  was too small.**  Found by MSVC on AMD64_NT, in CI on B89 to B94:
+  `error C4739: reference to variable exceeds its storage space`, in
+  `RTPacking.IsLazy`, whose local is `RECORD A: CHAR;  B: RECORD F: BITS 24
+  FOR CHAR END END`.  M3C gives a packed type its base's C type unless
+  its size is 8, 16, 32 or 64 bits (#1483), so `BITS 24 FOR CHAR` was a
+  `UCHAR` and the struct six bytes for eight.  MSIRToM3CG declares a local
+  with its source type's id only where its own size for the type is the
+  type's.  Before B90 it was not, for such a record, and the local was
+  declared as so many bytes; B90 made the sizes agree, the struct was
+  used, and the store that zeroes the local ran past it.  (Other C
+  compilers say nothing; the CG walk declares the same struct for such a
+  local, on master too.)  M3C now declares such a field, and an array of
+  elements of a width C has no integer for, as bytes, and a structure
+  packed into more bits than it has (`BITS 64 FOR RECORD a, b: CHAR END`)
+  as the structure and the rest.  After each struct it declares a type
+  whose array size is negative if the struct is smaller than the Modula-3
+  type, so every C compiler refuses what MSVC refused.  That check found
+  the over-packed structure at once, in the CG walk's build of m3core:
+  `WinUser.NMHDR` is `BITS (BITSIZE (ADDRESS) * 3 * 8) FOR RECORD ...`,
+  192 bytes for 24.  (The `* 8` is a slip in the binding, and makes every
+  record with an `NMHDR` in it wrong for Windows; left as it is.)
+- **B96. MSIRToM3CG's memory type for an odd width under 32 bits was
+  Int64**, for a parameter, a result or a temporary of the type.  Found
+  by the integrated back end on I386_NT in the same CI run (p381):
+  `M3x86` asserts that a memory type is no wider than the stack type it
+  is loaded at, which for an INTEGER there is 32 bits.  It is Int32.
+
 Left, and legal either way: `ABS (-0.0)` is -0.0 lowered to C (M3C's
 `x < 0 ? -x : x`) and 0.0 lowered to LLVM (`fabs`); an uninitialized
 local traced at its declaration prints what the stack holds.
@@ -4189,6 +4217,16 @@ pc; two are the pair left above.  The 25 probes only MSIR compiles have
 each been read: all are right.  Both checks are by hand (`probe6l.sh`
 and `score6l.sh` on the development machine, against an install whose
 runtime was built through MSIRToLLVM); neither is in CI.
+
+Two things in MSIRToLLVM are known to be loose and have not been seen to
+matter.  A load or store of a 16- or 32-bit field at an odd byte (B94)
+is written with LLVM's default alignment for the type, where `align 1`
+is the truth.  A small integer argument to an external C procedure
+carries no `signext` or `zeroext`; the value passed is in range of its
+type, checked, so its upper bits are in fact its extension.  Further
+probes of the word operations at every shift count, of integer
+arithmetic at the ends of the range, and of sets of 64 and 200 elements
+agree between the two lowerings.
 
 - **The CG walk's own bugs the probes found**, on master.  Fixed there:
   B77 (#1477), B76 (#1478), B80 (#1479); `NUMBER` and `LAST` of a
