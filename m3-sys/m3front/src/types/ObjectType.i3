@@ -33,6 +33,14 @@ PROCEDURE GetFieldsOffsetAndAlign (t: Type.T;  VAR offset, align: INTEGER);
    are visible, sets 'offset' to the bit offset of 't's fields,
    otherwise sets 'offset' to -1. *)
 
+PROCEDURE Detail (t: Type.T;  VAR super: Type.T;  VAR brand: TEXT;
+                  VAR traced: BOOLEAN;
+                  VAR fieldSize, fieldOffset, methodOffset: INTEGER): BOOLEAN;
+(* If t is an object type, return what Compiler passes CG.Declare_object:
+   its supertype, brand (NIL if unbranded), tracedness, the size of its own
+   fields and their offset (-1 if a supertype is opaque), and its methods'
+   offset. *)
+
 PROCEDURE FieldList (t: Type.T): Value.T;
 (* Returns the list of field Values defined directly in t (not inherited).
    Iterate with v.next; call Field.Split(v, info) for each entry. *)

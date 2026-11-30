@@ -31,7 +31,18 @@ PROCEDURE Unbound (m: MSIR.Module): TEXT;
    bound, or NIL if all are.  Each lowering checks this first, before
    Expand: a module with an unbound hook cannot be lowered. *)
 
-PROCEDURE Expand (m: MSIR.Module);
+TYPE Keep = PROCEDURE (i: MSIR.Insn): BOOLEAN;
+
+PROCEDURE Expand (m: MSIR.Module;  keep: Keep := NIL);
+(* keep, if not NIL, names the check ops (nil_check, subscript_check,
+   range_check) a lowering emits itself, as its target's own checks
+   (MSIRToM3CG's check_nil, check_index, check_range: B57); Expand leaves
+   them in place. *)
+
+PROCEDURE Extreme (c: MSIR.Value;  lo, unsigned: BOOLEAN;  w: INTEGER): BOOLEAN;
+(* Is constant c the extreme value (lo: least, else greatest) of a w-bit
+   integer, signed or unsigned?  A range_check's bound that is omits that
+   side of the check. *)
 (* Replace each check op in m (nil_check, range_check, subscript_check, shape_check, fault, narrow; istype, D33; new and openarray.new, D34; raise, D35; method, D36) by a compare and a branch to a
    fault block that calls RTHooks.ReportFault (module, line * 32 + code)
    and does not return; the rest of the check's block continues in a new

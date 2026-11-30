@@ -733,6 +733,7 @@ REVEAL DbgT = BRANDED "MSIR.DbgT" REF RECORD
   traced := FALSE;
   brand: TEXT := NIL;
   seq := 0;                      (* DbgSeq *)
+  obj: DbgObj := NIL;            (* an object type (DbgSetObject) *)
 END;
 
 VAR dbgSeq := 0;
@@ -755,6 +756,9 @@ PROCEDURE DbgSubrange (d: DbgT;  VAR lo, hi: Target.Int;  VAR domain: INTEGER): 
 
 PROCEDURE DbgSetRef (d: DbgT;  traced: BOOLEAN;  brand: TEXT) =
   BEGIN d.isRef := TRUE;  d.traced := traced;  d.brand := brand END DbgSetRef;
+
+PROCEDURE DbgSetObject (d: DbgT;  o: DbgObj) = BEGIN d.obj := o END DbgSetObject;
+PROCEDURE DbgObject (d: DbgT): DbgObj = BEGIN RETURN d.obj END DbgObject;
 
 PROCEDURE DbgRef (d: DbgT;  VAR traced: BOOLEAN;  VAR brand: TEXT): BOOLEAN =
   BEGIN

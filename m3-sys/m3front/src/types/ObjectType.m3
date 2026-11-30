@@ -1704,6 +1704,25 @@ PROCEDURE FieldList (t: Type.T): Value.T =
     RETURN Scope.ToList(p.fields);
   END FieldList;
 
+(*EXPORTED*)
+PROCEDURE Detail (t: Type.T;  VAR super: Type.T;  VAR brand: TEXT;
+                  VAR traced: BOOLEAN;
+                  VAR fieldSize, fieldOffset, methodOffset: INTEGER): BOOLEAN =
+  VAR info: Type.Info;  p: P;
+  BEGIN
+    t := Type.CheckInfo (Type.StripPacked (t), info);
+    IF info.class # Type.Class.Object THEN RETURN FALSE END;
+    p := t;
+    GetOffsets (p, use_magic := TRUE);
+    super := p.superType;
+    brand := Brand.ToText (p.brand);
+    traced := p.isTraced;
+    fieldSize := p.fieldSize;
+    fieldOffset := p.fieldOffset;
+    methodOffset := p.methodOffset;
+    RETURN TRUE;
+  END Detail;
+
 PROCEDURE Confirm (t: Type.T): P =
   VAR info: Type.Info;
   BEGIN

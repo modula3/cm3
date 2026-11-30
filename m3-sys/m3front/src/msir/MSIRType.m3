@@ -766,6 +766,14 @@ PROCEDURE DbgType(t: Type.T): MSIR.DbgT =
           ELSE
             d := MSIR.DbgPointer(Pick(name, ""), NIL);
           END;
+          (* before the fields, which may refer to this type *)
+          DbgRemember(t, d);
+          NoteUID(d, t);
+          AttachObject(d, u);
+          IF MSIR.DbgObject(d) # NIL AND MSIR.DbgObject(d).name = NIL THEN
+            MSIR.DbgObject(d).name := name;
+          END;
+          RETURN d;
         END;
     | Type.Class.Ref =>
         VAR target: Type.T;
@@ -821,6 +829,36 @@ PROCEDURE DbgType(t: Type.T): MSIR.DbgT =
     NoteUID(d, t);
     RETURN d;
   END DbgType;
+
+(* What M3CG's declare_object needs of the object type u (B73): set on d,
+   the debug type of a reference to it, for MSIRToM3CG. *)
+PROCEDURE AttachObject (d: MSIR.DbgT;  u: Type.T) =
+  VAR super: Type.T;  brand: TEXT;  traced: BOOLEAN;
+      fs, fo, mo, n := 0;  v: Value.T;  fi: Field.Info;  ti: Type.Info;
+      o: MSIR.DbgObj;
+  BEGIN
+    IF d = NIL OR MSIR.DbgObject(d) # NIL THEN RETURN END;
+    IF NOT ObjectType.Detail(u, super, brand, traced, fs, fo, mo) THEN RETURN END;
+    o := NEW(MSIR.DbgObj, brand := brand, traced := traced, fieldSize := fs,
+             fieldOffset := fo, methodOffset := mo);
+    MSIR.DbgSetObject(d, o);    (* before the fields: cycles *)
+    IF super # NIL THEN
+      o.superUID := Type.GlobalUID(super);
+      o.super := DbgType(super);
+    END;
+    v := ObjectType.FieldList(u);
+    WHILE v # NIL DO INC(n);  v := v.next END;
+    o.fields := NEW(REF ARRAY OF MSIR.DbgField, n);
+    v := ObjectType.FieldList(u);
+    FOR k := 0 TO n - 1 DO
+      Field.Split(v, fi);
+      EVAL Type.CheckInfo(fi.type, ti);
+      o.fields[k] := MSIR.DbgField{name := M3ID.ToText(fi.name),
+                                   type := DbgType(fi.type),
+                                   bitOffset := fi.offset, bitSize := ti.size};
+      v := v.next;
+    END;
+  END AttachObject;
 
 (* The UID of the type d describes, for the m3.uid annotation. *)
 PROCEDURE NoteUID (d: MSIR.DbgT;  t: Type.T) =

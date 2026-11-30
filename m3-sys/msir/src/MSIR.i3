@@ -258,6 +258,25 @@ PROCEDURE DbgSubrange (d: DbgT;  VAR lo, hi: Target.Int;  VAR domain: INTEGER): 
 PROCEDURE DbgSetRef (d: DbgT;  traced: BOOLEAN;  brand: TEXT);
 PROCEDURE DbgRef (d: DbgT;  VAR traced: BOOLEAN;  VAR brand: TEXT): BOOLEAN;
 
+(* An object type, as M3CG's declare_object describes it: its supertype
+   (NIL for ROOT or UNTRACED ROOT), brand and tracedness, and its own fields,
+   at bit offsets within its own field area of fieldSize bits, which starts
+   fieldOffset bits into the object (-1 if an opaque supertype hides it).
+   Set by the front end on the debug type of a reference to the object. *)
+TYPE DbgObj = REF RECORD
+  super       : DbgT := NIL;
+  superUID    : INTEGER := 0;
+  brand       : TEXT := NIL;
+  traced      := TRUE;
+  fieldSize   := 0;
+  fieldOffset := -1;
+  methodOffset := -1;
+  fields      : REF ARRAY OF DbgField := NIL;
+  name        : TEXT := NIL;     (* its qualified name, Module.T; NIL if none *)
+END;
+PROCEDURE DbgSetObject (d: DbgT;  o: DbgObj);
+PROCEDURE DbgObject (d: DbgT): DbgObj;    (* NIL: not an object type *)
+
 (* The variable an alloca holds: its debug type, and its parameter number
    (1-based) when it is a VALUE formal's copy, 0 for a local. *)
 PROCEDURE SetAllocaDbg (alloca: Value;  d: DbgT;  argNo: INTEGER := 0;

@@ -486,7 +486,7 @@ PROCEDURE NeedsSlot (p: MSIR.Proc): BOOLEAN =
     RETURN FALSE;
   END NeedsSlot;
 
-PROCEDURE ExpandProc (m: MSIR.Module;  p: MSIR.Proc) =
+PROCEDURE ExpandProc (m: MSIR.Module;  p: MSIR.Proc;  keep: Keep) =
   VAR
     k := 0;
   BEGIN
@@ -524,7 +524,8 @@ PROCEDURE ExpandProc (m: MSIR.Module;  p: MSIR.Proc) =
                 ELSIF MSIR.InsnOp (i) IN SET OF Op {Op.New, Op.OpenArrayNew} THEN
                   MSIR.InsnMakeCopy (i, Allocate (m, cur, i));
                   MSIR.BlockAppendInsn (cur, i);
-                ELSIF IsCheck (MSIR.InsnOp (i)) THEN
+                ELSIF IsCheck (MSIR.InsnOp (i))
+                      AND (keep = NIL OR NOT keep (i)) THEN
                   VAR fail  := FailCond (m, p, b, cur, i);
                       fault := NewBlk (p, b, "fault");
                       cont  := NewBlk (p, b, "cont");
@@ -559,10 +560,10 @@ PROCEDURE ExpandProc (m: MSIR.Module;  p: MSIR.Proc) =
     END;
   END ExpandProc;
 
-PROCEDURE Expand (m: MSIR.Module) =
+PROCEDURE Expand (m: MSIR.Module;  keep: Keep := NIL) =
   BEGIN
     FOR i := 0 TO MSIR.ModuleProcCount (m) - 1 DO
-      ExpandProc (m, MSIR.ModuleProc (m, i));
+      ExpandProc (m, MSIR.ModuleProc (m, i), keep);
     END;
   END Expand;
 

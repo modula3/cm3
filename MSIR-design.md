@@ -3494,6 +3494,14 @@ can fall back to it):
   directly (`check_nil`, `check_index`, `check_range`/`check_lo`/`check_hi`,
   `check_eq`, `abort`) would shrink the C and let the back ends treat them as
   checks.  Code quality only, like B54; not needed before 6b.
+  **Done (2026-11-30):** `MSIRRuntime.Expand` takes a `keep` predicate, and
+  MSIRToM3CG keeps the checks a back end can take as they are: every
+  `nil_check` (`check_nil`); a `subscript_check` of an index no wider than
+  a word (`check_index`); and a `range_check` of such a value against
+  constant bounds (`check_range`, or `check_lo`/`check_hi` when one bound
+  is the type's extreme; unsigned only at word width).  `shape_check`,
+  `fault` and the rest are still expanded.  m3middle's C shrinks by 7%
+  (24.6 MB to 23.0 MB).  `@M3nomsirchecks` expands everything, as before.
 - **B58. Calling conventions (found by the 6a CI run, 2026-11-29).**
   `ProcSetCallingConvention` was set by nothing and MSIRToM3CG passed
   `Target.DefaultCall` everywhere (A7), so on I386_NT every `<*WINAPI*>`
@@ -3704,6 +3712,22 @@ can fall back to it):
   binder's mode and the `setjmp` result compare with 0 (`IfZero`,
   `IfNonZero`); `if_true`/`if_false` remain only for BOOLEANs (`Select`,
   `CondBr`).
+
+- **B73. Object types in M3CG (2026-11-30).**  B52 left objects and
+  opaque types undeclared, so their variables were untyped in M3C's C.
+  M3C turns `declare_object` into a pointer to a struct of the object's
+  own fields (`T<uid>_fields`); it ignores `declare_method`, makes
+  `declare_opaque` an ADDRESS, ignores `reveal_opaque`, and ignores the
+  CG walk's typeid -1 record for a module's globals, so objects are the
+  only one of those that changes M3C's output.  **Done:** the front end
+  records on an object's debug type what the CG walk's
+  `ObjectType.Compiler` passes `declare_object` (`ObjectType.Detail`:
+  supertype, brand, tracedness, field size and offsets; `DbgSetObject`),
+  and MSIRToM3CG declares an object type whose supertype is ROOT, UNTRACED
+  ROOT or itself declared, and whose fields' types are, with its own
+  fields and no methods.  The structs and their UIDs match the CG walk's.
+  The globals record and opaque types are not rebuilt: M3C would not use
+  them (m3cc's -g debug information would).
 
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.

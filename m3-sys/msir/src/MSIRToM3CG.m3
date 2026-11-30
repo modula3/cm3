@@ -83,6 +83,7 @@ VAR
   inlineVal : MSIR.Value := NIL;  (* the deferred value being built *)
   noTrees   := FALSE;        (* @M3nomsirtrees *)
   noTypes   := FALSE;        (* @M3nomsirtypes: no type declarations (B52) *)
+  noChecks  := FALSE;        (* @M3nomsirchecks: expand every check (B57) *)
   trace     := FALSE;        (* @M3msircgtrace: name each procedure *)
   blocks    : TextRefTbl.T;   (* block label -> LabelRef, per procedure *)
   binder    : M3CG.Proc;
@@ -492,6 +493,7 @@ CONST
     Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IURem,
     Op.IAddOvf, Op.ISubOvf, Op.IMulOvf,
     Op.IAddOverflows, Op.ISubOverflows, Op.IMulOverflows,
+    Op.NilCheck, Op.SubscriptCheck, Op.RangeCheck,  (* kept: KeepCheck *)
     Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr, Op.IAShr, Op.IRotL, Op.IRotR,
     Op.Select,
     Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.FNeg, Op.FPAbs,
@@ -718,7 +720,7 @@ PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN =
     BEGIN
       IF u # NIL THEN Fail (w, "runtime hook not bound: " & u);  RETURN FALSE END;
     END;
-    MSIRRuntime.Expand (m);  (* D31-D36: the runtime ops become code *)
+    MSIRRuntime.Expand (m, KeepCheck);  (* D31-D36: the runtime ops become code *)
     Setup (m);
     IF MSIR.ModuleIncomplete (m) # NIL THEN
       Fail (w, "incomplete: " & MSIR.ModuleIncomplete (m));
@@ -1772,7 +1774,7 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
   VAR p: MSIR.Proc;  binderName: TEXT;  modeVar: M3CG.Var;
   BEGIN
     Int := Target.Integer.cg_type;  Wrd := Target.Word.cg_type;
-    MSIRRuntime.Expand (m);  (* D31-D36; idempotent after Lowerable *)
+    MSIRRuntime.Expand (m, KeepCheck);  (* D31-D36; idempotent after Lowerable *)
     Setup (m);
     cg := c;  (* M3CG.T's methods are revealed by M3CG_Ops *)
     procs := NEW (TextRefTbl.Default).init ();
@@ -1781,6 +1783,7 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
     curLine := -1;
     noTrees := RTParams.IsPresent ("nomsirtrees");
     noTypes := RTParams.IsPresent ("nomsirtypes");
+    noChecks := RTParams.IsPresent ("nomsirchecks");
     tinfos := NIL;
     trace := RTParams.IsPresent ("msircgtrace");
 
@@ -3313,6 +3316,17 @@ PROCEDURE Gather (d: MSIR.DbgT) =
     tlist.addhi (ti);
     uid := MSIR.DbgUID (d);
     IF IsBuiltin (uid) THEN ti.uid := Sign32 (uid);  RETURN END;
+    WITH o = MSIR.DbgObject (d) DO
+      IF o # NIL THEN
+        (* an object type (B73): its supertype and own fields *)
+        ti.ok := uid # 0 AND o.fields # NIL;
+        IF o.super # NIL THEN Gather (o.super) END;
+        IF o.fields # NIL THEN
+          FOR k := 0 TO LAST (o.fields^) DO Gather (o.fields[k].type) END;
+        END;
+        RETURN;
+      END;
+    END;
     CASE MSIR.DbgKindOf (d) OF
     | MSIR.DbgKind.Basic =>
         ti.ok := uid # 0 AND MSIR.DbgSubrange (d, lo, hi, dom)
@@ -3351,7 +3365,8 @@ PROCEDURE Gather (d: MSIR.DbgT) =
 PROCEDURE BitsOf (ti: TInfo): INTEGER =
   VAR d := ti.d;  e: TInfo;
   BEGIN
-    IF ti.uid = Sign32 (UID_ADDR) OR MSIR.DbgKindOf (d) = MSIR.DbgKind.Pointer THEN
+    IF ti.uid = Sign32 (UID_ADDR) OR MSIR.DbgKindOf (d) = MSIR.DbgKind.Pointer
+       OR MSIR.DbgObject (d) # NIL THEN
       RETURN Target.Address.size;
     END;
     CASE MSIR.DbgKindOf (d) OF
@@ -3376,7 +3391,24 @@ PROCEDURE Settle () =
       changed := FALSE;
       FOR k := 0 TO tlist.size () - 1 DO
         ti := tlist.get (k);  d := ti.d;
-        IF ti.ok AND ti.uid = 0 THEN
+        IF ti.ok AND ti.uid = 0 AND MSIR.DbgObject (d) # NIL THEN
+          WITH o = MSIR.DbgObject (d) DO
+            IF NOT IsBuiltin (o.superUID) THEN
+              (* the supertype: declarable, and the type its UID names *)
+              e := InfoOf (o.super);
+              IF e = NIL OR NOT e.ok OR MSIR.DbgObject (e.d) = NIL
+                 OR Sign32 (MSIR.DbgUID (e.d)) # Sign32 (o.superUID) THEN
+                ti.ok := FALSE;  changed := TRUE;
+              END;
+            END;
+            IF ti.ok THEN
+              FOR f := 0 TO LAST (o.fields^) DO
+                e := InfoOf (o.fields[f].type);
+                IF e = NIL OR NOT e.ok THEN ti.ok := FALSE;  changed := TRUE;  EXIT END;
+              END;
+            END;
+          END;
+        ELSIF ti.ok AND ti.uid = 0 THEN
           CASE MSIR.DbgKindOf (d) OF
           | MSIR.DbgKind.Struct =>
               FOR f := 0 TO MSIR.DbgFieldCount (d) - 1 DO
@@ -3428,6 +3460,9 @@ PROCEDURE TypenameOf (d: MSIR.DbgT): M3ID.T =
       RETURN M3ID.NoID;
     END;
     name := MSIR.DbgName (d);
+    IF MSIR.DbgObject (d) # NIL AND MSIR.DbgObject (d).name # NIL THEN
+      name := MSIR.DbgObject (d).name;
+    END;
     IF name = NIL THEN RETURN M3ID.NoID END;
     dot := Text.FindChar (name, '.');
     IF dot <= 0 THEN RETURN M3ID.NoID END;
@@ -3442,8 +3477,9 @@ PROCEDURE IsScalarDbg (d: MSIR.DbgT): BOOLEAN =
     WHILE d # NIL AND MSIR.DbgKindOf (d) = MSIR.DbgKind.Alias DO
       d := MSIR.DbgBase (d);
     END;
-    RETURN d # NIL AND MSIR.DbgKindOf (d) IN SET OF MSIR.DbgKind
-             {MSIR.DbgKind.Basic, MSIR.DbgKind.Enum, MSIR.DbgKind.Pointer};
+    RETURN d # NIL AND (MSIR.DbgKindOf (d) IN SET OF MSIR.DbgKind
+             {MSIR.DbgKind.Basic, MSIR.DbgKind.Enum, MSIR.DbgKind.Pointer}
+             OR MSIR.DbgObject (d) # NIL);
   END IsScalarDbg;
 
 PROCEDURE LocalTypename (d: MSIR.DbgT;  bytes: INTEGER): M3ID.T =
@@ -3466,6 +3502,34 @@ PROCEDURE IsIdent (t: TEXT): BOOLEAN =
     RETURN TRUE;
   END IsIdent;
 
+(* Declare the object type ti describes, as the CG walk's
+   ObjectType.Compiler does, with no methods: M3C makes the object a pointer
+   to a struct of its own fields (B73). *)
+PROCEDURE EmitObject (ti: TInfo) =
+  VAR o := MSIR.DbgObject (ti.d);  e: TInfo;  n := NUMBER (o.fields^);
+      ftid := NEW (REF ARRAY OF INTEGER, n);
+  BEGIN
+    ti.uid := Sign32 (MSIR.DbgUID (ti.d));   (* before the fields: cycles *)
+    IF NOT IsBuiltin (o.superUID) THEN EmitType (InfoOf (o.super)) END;
+    FOR f := 0 TO n - 1 DO
+      e := InfoOf (o.fields[f].type);
+      EmitType (e);
+      ftid[f] := e.uid;
+      IF o.fields[f].bitSize # BitsOf (e) THEN
+        ftid[f] := Synth ();
+        cg.declare_packed (ftid[f], o.fields[f].bitSize, e.uid);
+      END;
+    END;
+    cg.declare_object (ti.uid, Sign32 (o.superUID), o.brand, o.traced, n, 0,
+                       o.fieldSize, o.fieldOffset, o.methodOffset);
+    FOR f := 0 TO n - 1 DO
+      cg.declare_field (ID (o.fields[f].name), o.fields[f].bitOffset,
+                        o.fields[f].bitSize, ftid[f],
+                        TypenameOf (o.fields[f].type));
+    END;
+    DeclareName (ti.uid, o.name);
+  END EmitObject;
+
 (* Declare the type ti describes, and those it needs, once. *)
 PROCEDURE EmitType (ti: TInfo) =
   VAR d := ti.d;  e: TInfo;  lo, hi: Target.Int;  dom: INTEGER;
@@ -3486,6 +3550,7 @@ PROCEDURE EmitType (ti: TInfo) =
         EVAL declared.put (Fmt.Int (u), ti);
       END;
     END;
+    IF MSIR.DbgObject (d) # NIL THEN EmitObject (ti);  RETURN END;
     CASE MSIR.DbgKindOf (d) OF
     | MSIR.DbgKind.Basic =>
         ti.uid := Sign32 (MSIR.DbgUID (d));
@@ -4038,6 +4103,87 @@ PROCEDURE PassResult (res: MSIR.Value) =
     cg.pop_param (Addr);
   END PassResult;
 
+(*------------------------------------------------------ checks (B57) *)
+
+(* The checks MSIRRuntime.Expand leaves for M3CG's own check ops, which
+   every M3CG back end implements as the CG walk uses them: a NIL check, a
+   subscript check, and a range check with constant bounds on a value no
+   wider than a word.  The rest are expanded into a compare, a branch and a
+   ReportFault call. *)
+PROCEDURE KeepCheck (i: MSIR.Insn): BOOLEAN =
+  VAR t: MSIR.T;
+  BEGIN
+    IF noChecks THEN RETURN FALSE END;
+    CASE MSIR.InsnOp (i) OF
+    | Op.NilCheck => RETURN TRUE;
+    | Op.SubscriptCheck =>
+        t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
+        RETURN IsInt (t) AND IntBits (t) <= Target.Word.size;
+    | Op.RangeCheck =>
+        t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
+        (* an unsigned check only at a word: a narrower value is
+           sign-extended on the stack, which an unsigned compare at the
+           word's width would misjudge *)
+        RETURN IsInt (t) AND IntBits (t) <= Target.Word.size
+           AND (NOT MSIR.InsnCheckUnsigned (i) OR IntBits (t) = Target.Word.size)
+           AND IsConstInt (MSIR.InsnOperand (i, 1))
+           AND IsConstInt (MSIR.InsnOperand (i, 2));
+    ELSE RETURN FALSE;
+    END;
+  END KeepCheck;
+
+PROCEDURE IsConstInt (v: MSIR.Value): BOOLEAN =
+  BEGIN
+    RETURN MSIR.GetValueKind (v) = ValueKind.ConstInt;
+  END IsConstInt;
+
+(* A kept check, as the M3CG check op that leaves its operand on the stack,
+   then popped. *)
+PROCEDURE GenCheck (i: MSIR.Insn) =
+  VAR code := VAL (MSIR.InsnCheckCode (i), M3CG.RuntimeError);
+      v := MSIR.InsnOperand (i, 0);  t := MSIR.ValueType (v);
+  BEGIN
+    CASE MSIR.InsnOp (i) OF
+    | Op.NilCheck =>
+        Push (v);
+        cg.check_nil (code);
+        cg.pop (Addr);
+    | Op.SubscriptCheck =>
+        (* 0 <= idx < bound, compared unsigned: check_index *)
+        VAR z := StackZ (t);
+        BEGIN
+          Push (v);
+          Push (MSIR.InsnOperand (i, 1));
+          cg.check_index (z, code);
+          cg.pop (z);
+        END;
+    | Op.RangeCheck =>
+        VAR u := MSIR.InsnCheckUnsigned (i);
+            w := IntBits (t);
+            lo := MSIR.InsnOperand (i, 1);  hi := MSIR.InsnOperand (i, 2);
+            noLo := MSIRRuntime.Extreme (lo, TRUE, u, w);
+            noHi := MSIRRuntime.Extreme (hi, FALSE, u, w);
+            z := StackZ (t);  ct := z;
+        BEGIN
+          IF u THEN ct := StackW (t) END;  (* compared unsigned *)
+          Push (v);
+          IF ct # z THEN cg.loophole (z, ct) END;
+          IF noLo AND noHi THEN
+            (* nothing to check *)
+          ELSIF noLo THEN
+            cg.check_hi (ct, Canon_T (MSIR.GetTIntVal (hi), w), code);
+          ELSIF noHi THEN
+            cg.check_lo (ct, Canon_T (MSIR.GetTIntVal (lo), w), code);
+          ELSE
+            cg.check_range (ct, Canon_T (MSIR.GetTIntVal (lo), w),
+                            Canon_T (MSIR.GetTIntVal (hi), w), code);
+          END;
+          cg.pop (ct);
+        END;
+    ELSE <* ASSERT FALSE *>
+    END;
+  END GenCheck;
+
 (* A procedure's line, before its begin_procedure, as the CG walk gives
    it: the integrated back end's COFF writer takes a procedure's first line
    from the last line before it, and marks its symbol a function only if
@@ -4131,6 +4277,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
         cg.call_direct (allocaProc, Addr);
         Def (res);
 
+    | Op.NilCheck, Op.SubscriptCheck, Op.RangeCheck => GenCheck (i);
     | Op.Load =>
         IF IsAgg (rt) THEN
           cg.load_address (Loc0 (res).var, 0);
