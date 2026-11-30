@@ -45,6 +45,19 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
     ce.type := Card.T;
   END Check;
 
+(* The index type of the array e as it is represented: NIL if that is an
+   open array, whose length is in its dope.  An array constructor of an
+   open array type whose length is known is represented as a fixed array,
+   with no dope. *)
+PROCEDURE RepIndex (e: Expr.T): Type.T =
+  VAR index, element: Type.T;
+  BEGIN
+    IF ArrayType.Split (Expr.RepTypeOf (e), index, element) THEN
+      RETURN index;
+    END;
+    RETURN NIL;
+  END RepIndex;
+
 PROCEDURE Prep (ce: CallExpr.T) =
   VAR
     e := ce.args[0];
@@ -52,7 +65,10 @@ PROCEDURE Prep (ce: CallExpr.T) =
   BEGIN
     IF NOT TypeExpr.Split (e, t) THEN t := Expr.TypeOf (e) END;
     Type.Compile (t);
-    IF ArrayType.Split (t, index, element) THEN t := index END;
+    IF ArrayType.Split (t, index, element) THEN
+      t := index;
+      IF (t = NIL) THEN t := RepIndex (e) END;
+    END;
 
     IF (t = NIL) THEN (* open array *)
       Expr.Prep (e);
@@ -66,7 +82,10 @@ PROCEDURE Compile (ce: CallExpr.T) =
     min, max, tmp, num: Target.Int;
   BEGIN
     IF NOT TypeExpr.Split (e, t) THEN t := Expr.TypeOf (e) END;
-    IF ArrayType.Split (t, index, element) THEN t := index END;
+    IF ArrayType.Split (t, index, element) THEN
+      t := index;
+      IF (t = NIL) THEN t := RepIndex (e) END;
+    END;
 
     IF (t = NIL) THEN (* open array *)
       Expr.Compile (e);
