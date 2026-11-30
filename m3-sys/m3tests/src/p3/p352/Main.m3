@@ -72,9 +72,10 @@ PROCEDURE LoopholeStore (): INTEGER =
   BEGIN In ();  RETURN x END LoopholeStore;
 
 PROCEDURE LoopholeRead (): INTEGER =
-  VAR r: LONGREAL := 1.0d0;
+  TYPE Bits32 = BITS 32 FOR [0 .. 16_7FFFFFFF];
+  VAR r: REAL := 1.0;
   PROCEDURE In (): INTEGER =
-    BEGIN RETURN Word.RightShift (LOOPHOLE (r, Word.T), 52) END In;
+    BEGIN RETURN Word.RightShift (LOOPHOLE (r, Bits32), 23) END In;
   BEGIN RETURN In () END LoopholeRead;
 
 PROCEDURE ReadonlyActual (n: INTEGER): INTEGER =
