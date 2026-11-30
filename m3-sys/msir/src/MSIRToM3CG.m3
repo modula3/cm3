@@ -2312,6 +2312,24 @@ PROCEDURE Push (v: MSIR.Value) =
     END;
   END Push;
 
+(* The local an alloca's address v names, or NIL: a scalar is loaded and
+   stored through it with load and store, as the CG walk accesses its
+   variables, not load_address and load_indirect.  The integrated back
+   end mishandled a 64-bit value moved the indirect way (SimFP on
+   I386_NT, B67). *)
+PROCEDURE AllocaVar (v: MSIR.Value): M3CG.Var =
+  VAR d: MSIR.Insn;  r: REFANY;
+  BEGIN
+    IF v = NIL THEN RETURN NIL END;
+    d := MSIR.ValueDefInsn (v);
+    IF d = NIL OR MSIR.InsnOp (d) # Op.Alloca THEN RETURN NIL END;
+    IF NOT vals.get (MSIR.ValueName (v), r) THEN RETURN NIL END;
+    WITH l = NARROW (r, ValLoc) DO
+      IF l.kind # ValKind.AddrOf THEN RETURN NIL END;
+      RETURN l.var;
+    END;
+  END AllocaVar;
+
 (* Store the value on the stack as the result of insn i. *)
 PROCEDURE Def (v: MSIR.Value) =
   VAR l: ValLoc;
@@ -4050,8 +4068,15 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
           LoadOddInt (MSIR.InsnOperand (i, 0), rt);
           Def (res);
         ELSE
-          Push (MSIR.InsnOperand (i, 0));
-          cg.load_indirect (0, MType (rt), ZType (rt));
+          VAR local := AllocaVar (MSIR.InsnOperand (i, 0));
+          BEGIN
+            IF local # NIL THEN
+              cg.load (local, 0, MType (rt), ZType (rt));
+            ELSE
+              Push (MSIR.InsnOperand (i, 0));
+              cg.load_indirect (0, MType (rt), ZType (rt));
+            END;
+          END;
           Def (res);
         END;
     | Op.GcLoad =>
@@ -4068,9 +4093,17 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
           IF IsOddInt (vt) THEN
             StoreOddInt (val, vt, MSIR.InsnOperand (i, 1));
           ELSIF NOT IsAgg (vt) THEN
-            Push (MSIR.InsnOperand (i, 1));
-            Push (val);
-            cg.store_indirect (0, ZType (vt), MType (vt));
+            VAR local := AllocaVar (MSIR.InsnOperand (i, 1));
+            BEGIN
+              IF local # NIL THEN
+                Push (val);
+                cg.store (local, 0, ZType (vt), MType (vt));
+              ELSE
+                Push (MSIR.InsnOperand (i, 1));
+                Push (val);
+                cg.store_indirect (0, ZType (vt), MType (vt));
+              END;
+            END;
           ELSIF MSIR.GetValueKind (val) IN SET OF ValueKind {
                   ValueKind.ConstNil, ValueKind.ConstStruct,
                   ValueKind.ConstAggArray } THEN

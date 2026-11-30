@@ -3632,6 +3632,19 @@ can fall back to it):
   libm3, m3front and m3tk (1,674 units) finds no other negative operand
   where cm3cg reads an unsigned one.
 
+- **B67. 64-bit values moved through a local's address (2026-11-30,
+  I386_NT integrated).**  Six float tests (p040, p092, p173, p309, p334,
+  p337) failed Grisu's assertion.  A copy of Grisu in a test program,
+  bisected on the VM, pointed at SimFP and IEEE, where a LONGINT stored in
+  and read back from a local came back with one 32-bit half in both halves
+  (`123456789abcdef0` read as `1234567812345678`).  MSIRToM3CG accessed
+  allocas as `load_address v; load_indirect`/`store_indirect`, where the
+  CG walk uses `load v`/`store v`; the integrated back end mishandles the
+  64-bit indirect form from a local's address (latent: the CG walk never
+  emits it).  **Fixed:** a scalar load or store through an alloca's address
+  uses `load`/`store` on its local (`AllocaVar`), which is also better code
+  everywhere.  The M3x86 defect itself is still to be found.
+
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
 
