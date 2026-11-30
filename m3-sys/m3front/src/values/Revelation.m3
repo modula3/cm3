@@ -34,6 +34,7 @@ TYPE
            ident : T;
            local : BOOLEAN; (* as opposed to inherited *)
            used  : BOOLEAN;
+           declared : BOOLEAN := FALSE; (* link info generated, by Declare *)
            home  : Value.T; (* External.T that caused the import *)
          END;
 
@@ -520,21 +521,30 @@ PROCEDURE Reuse (s: Set) =
     InitIterator (s, iter);
     WHILE Iterate (iter) DO
       iter.cur.used := FALSE;
+      iter.cur.declared := FALSE;
     END;
   END Reuse;
 
 PROCEDURE Declare (s: Set;  VAR full_info, partial_info: INTEGER) =
-  VAR l: List;  n_full, n_partial := 0;  iter: Iterator;
+  VAR l: List;  n_full, n_partial := 0;  iter: Iterator;  more: BOOLEAN;
   BEGIN
     (* generate the link info for the revelations defined or used here
-       and count the exported revelations *)
-    InitIterator (s, iter);
-    WHILE Iterate (iter) DO
-      l := iter.cur;
-      IF (l.used) OR (l.local) THEN
-        DeclareRevelation (l.ident, l.local, n_full, n_partial);
+       and count the exported revelations.  Declaring one can use another
+       (compiling an object type looks up its supertype's revelation), so
+       repeat until a pass declares none: otherwise a revelation first used
+       here is recorded only if the iteration happens to reach it later. *)
+    REPEAT
+      more := FALSE;
+      InitIterator (s, iter);
+      WHILE Iterate (iter) DO
+        l := iter.cur;
+        IF ((l.used) OR (l.local)) AND NOT l.declared THEN
+          l.declared := TRUE;
+          more := TRUE;
+          DeclareRevelation (l.ident, l.local, n_full, n_partial);
+        END;
       END;
-    END;
+    UNTIL NOT more;
 
     full_info := -1;
     partial_info := -1;
