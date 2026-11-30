@@ -142,7 +142,14 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
       ELSE
         p.kind := Kind.V_to_A;
       END;
-    ELSIF (src_info.stk_type = dest_info.stk_type) THEN
+    ELSIF (src_info.stk_type = dest_info.stk_type)
+      AND (struct_in = struct_out) THEN
+      (* A structure and a scalar are never the same to the code generator,
+         whatever their stack types: a structure is on the stack as its
+         address, so with an address-like scalar (ADDRESS, a reference, a
+         procedure) both are Addr, and taking the one for the other gave a
+         record's address for its bits, and a pointer's target for its
+         bits. *)
       p.kind := Kind.Noop;
     ELSIF struct_out THEN
       IF desig_in THEN
