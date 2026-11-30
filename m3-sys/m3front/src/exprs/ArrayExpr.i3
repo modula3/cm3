@@ -39,8 +39,8 @@ PROCEDURE NoteUseTargetVar (expr: Expr.T);
 
 PROCEDURE ShapeCheckNeeded (expr: Expr.T): BOOLEAN;
 (* PRE: If expr is an array constructor, it is top-level and Checked. *)
-(* If expr is an array constructor, assigning expr will require CT or RT array
-   shape check. (Otherwise, ArrayExpr will take care of shape checks.) *)
+(* Assigning expr requires a RT array shape check by the assignment: expr
+   is not an array constructor that takes care of the shape checks itself. *)
 (* Will look through a ConsExpr. *)
 
 PROCEDURE Is (expr: Expr.T): BOOLEAN;

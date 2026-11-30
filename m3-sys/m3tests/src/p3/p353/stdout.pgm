@@ -1,0 +1,28 @@
+OkFixedOpen: no error
+OkOpenFixed: no error
+OkOpenOpen: no error
+OkNamed: no error
+OkSub: no error
+Ok2D: no error
+OkRow: no error
+OkFormal: no error
+OkReturn: no error
+FixedOpenLong: An open array had the wrong shape.
+FixedOpenShort: An open array had the wrong shape.
+OpenFixed: An open array had the wrong shape.
+OpenOpen: An open array had the wrong shape.
+OpenOpenShort: An open array had the wrong shape.
+NamedFixed: An open array had the wrong shape.
+NamedOpen: An open array had the wrong shape.
+Sub: An open array had the wrong shape.
+SubFixed: An open array had the wrong shape.
+Inner: An open array had the wrong shape.
+Outer: An open array had the wrong shape.
+Inner2: An open array had the wrong shape.
+OuterMF: An open array had the wrong shape.
+InnerMF: An open array had the wrong shape.
+Row: An open array had the wrong shape.
+RowOpen: An open array had the wrong shape.
+Formal: An open array had the wrong shape.
+FormalFixed: An open array had the wrong shape.
+Return: An open array had the wrong shape.
