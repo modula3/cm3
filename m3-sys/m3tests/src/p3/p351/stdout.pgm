@@ -1,0 +1,16 @@
+{a, r^} = 123456
+{r^, a} = 456123
+{a, r^, a} = 123456123
+{r^, a, r^} = 456123456
+{a, g[1]^, r^} = 123987456
+{a, V {7, 8, 9}} = 123789
+{a, SUBARRAY (q^, 1, 3)} = 123789
+{SUBARRAY (b, 0, 3), r^} = 123456
+{a2, r2^} = 456135
+{r2^, a2} = 135456
+{a2, rf^} = 456456
+{M {a, r^}, r2^} = 456135
+{a, q^}: An open array had the wrong shape.
+{q^, a}: An open array had the wrong shape.
+{b, r^}: An open array had the wrong shape.
+{r^, q^}: An open array had the wrong shape.
