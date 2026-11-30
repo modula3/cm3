@@ -3087,7 +3087,14 @@ PROCEDURE inline_copy (u: U; n, size: INTEGER; forward: BOOLEAN) =
       start := n - 1; end := 0; step := -1;
     END;
 
-    movereg := u.vstack.freereg(operandPart := 0);
+    IF size = 1 THEN
+      (* a byte move needs a register with a byte form (EAX..EDX): with ESI
+         or EDI the encoding names DH or BH, and the wrong byte is stored
+         (a packed open-array constructor, p277 through MSIR, B71) *)
+      movereg := u.vstack.freereg(RegistersForByteOperations, operandPart := 0);
+    ELSE
+      movereg := u.vstack.freereg(operandPart := 0);
+    END;
 
     WITH stop0 = u.vstack.op(u.vstack.pos(0, "inline_copy")),
          stop1 = u.vstack.op(u.vstack.pos(1, "inline_copy")) DO

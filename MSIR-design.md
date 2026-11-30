@@ -3683,6 +3683,15 @@ can fall back to it):
   to a stub after the procedure that probes each page and jumps back.
   MSIR's large set temporaries remain (code quality).
 
+- **B71. Byte copies through ESI or EDI in M3x86 (2026-11-30).**  p277's
+  packed open-array constructor came out with only its first byte copied.
+  `inline_copy` takes any free register for its moves; for a copy in
+  bytes (`copy 6 Word.8`, which MSIR emits for packed data and the CG walk
+  seldom does) ESI or EDI has no byte form, and the encoding names DH or
+  BH, so the wrong byte is stored.  **Fixed in M3x86** (latent on master):
+  a byte copy takes its register from `RegistersForByteOperations`, as
+  `compare` does.
+
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
 
