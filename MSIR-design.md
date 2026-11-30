@@ -3672,6 +3672,17 @@ can fall back to it):
   emitted as > and >= with the operands swapped, as the CG walk does.
   M3x86's dependence on operand placement remains (latent on master).
 
+- **B70. No stack probes in M3x86 (2026-11-30).**  p159 died with an
+  access violation at the first push of its main body, whose MSIR frame is
+  94 KB (fifteen 6 KB set temporaries; the CG walk works on the heap sets
+  in place).  Windows grows a thread's stack through its guard page, so a
+  frame of a page or more has to be touched a page at a time, as MSVC's
+  `__chkstk` does; M3x86's prologue was a single `sub esp, frame`.
+  **Fixed in M3x86** (latent on master, for any large local): for a frame
+  of 4 KB or more, `end_procedure` patches the prologue's `sub` into a jump
+  to a stub after the procedure that probes each page and jumps back.
+  MSIR's large set temporaries remain (code quality).
+
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
 

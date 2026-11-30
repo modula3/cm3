@@ -1,5 +1,7 @@
-# I386_NT, integrated x86 backend, through MSIRToM3CG: copied from I386_NT-integrated; never yet run this way, so the first CI run sets it.
-p137 p172 p185  # x87 floating point, as I386_LINUX-gcc
+# I386_NT, integrated x86 backend, through MSIRToM3CG (first run on the
+# Windows VM, 2026-11-30).  p137, p283 and p331, failures of the CG walk
+# here, pass: B61's M3x86 fixes.
+p172 p185  # x87 floating point, as I386_LINUX-gcc
 p217 p218 p219 p220 p221 p222 p223  # .M3SHIP tests: Windows installs pgm.exe and pgm.pdb; needs Windows expected files
 p227 p228 p229  # unexpected build output, probably cl warnings; unexamined
-p283 p329 p331  # unexamined
+p329  # unexamined
