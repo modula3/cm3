@@ -12,7 +12,7 @@ MODULE Main;
 IMPORT IO, Fmt;
 
 PROCEDURE Big (n: INTEGER): INTEGER =
-  VAR a: ARRAY [0 .. 99999] OF INTEGER;  (* 400 KB on a 32-bit target *)
+  VAR <*NOWARN*> a: ARRAY [0 .. 99999] OF INTEGER;  (* 400 KB on a 32-bit target *)
   BEGIN
     FOR i := FIRST (a) TO LAST (a) DO a[i] := i + n END;
     RETURN a[FIRST (a)] + a[LAST (a)];
