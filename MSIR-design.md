@@ -3661,6 +3661,17 @@ can fall back to it):
     skipped when a half is in no register.  m3core and libm3 cross-compile
     for I386_NT (mode 0, strict) again.
 
+- **B69. Float < and <= with a NaN on the integrated back end
+  (2026-11-30).**  After B67, p116b's `Unordered` and `Differs` gave TRUE
+  for a NaN.  M3x86 maps a float comparison to the unsigned flags, which
+  are right for an unordered operand only if the x87 compare reverses the
+  operands for < and <= and not for > and >=; whether it does depends on
+  where the operands are (on the FP stack or in memory).  The CG walk
+  emits `a < b` as `b > a` (`load b; load a; gt`), which M3x86 gets right
+  for its operands; MSIRToM3CG emitted `lt`.  **Fixed:** < and <= are
+  emitted as > and >= with the operands swapped, as the CG walk does.
+  M3x86's dependence on operand placement remains (latent on master).
+
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
 

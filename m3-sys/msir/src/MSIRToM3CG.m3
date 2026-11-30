@@ -4346,9 +4346,23 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
         END;
       END;
     | Op.FCmp =>
-        Binop (i);
-        cg.compare (RType (MSIR.ValueType (MSIR.InsnOperand (i, 0))), StackZ (rt),
-                    FCmpOp (MSIR.InsnFCmpPred (i)));
+        VAR pred := MSIR.InsnFCmpPred (i);
+            ft := RType (MSIR.ValueType (MSIR.InsnOperand (i, 0)));
+        BEGIN
+          IF pred IN SET OF MSIR.FCmpPred {MSIR.FCmpPred.OLt, MSIR.FCmpPred.OLe} THEN
+            (* a < b as b > a, as the CG walk emits it: the integrated back
+               end's x87 compare gives FALSE for a NaN only in that form
+               (p116b on I386_NT, B69) *)
+            Push (MSIR.InsnOperand (i, 1));  Push (MSIR.InsnOperand (i, 0));
+            IF pred = MSIR.FCmpPred.OLt
+              THEN cg.compare (ft, StackZ (rt), M3CG.CompareOp.GT);
+              ELSE cg.compare (ft, StackZ (rt), M3CG.CompareOp.GE);
+            END;
+          ELSE
+            Binop (i);
+            cg.compare (ft, StackZ (rt), FCmpOp (pred));
+          END;
+        END;
         Def (res);
 
     (* Set intrinsics (D19) on a multi-word set: the result is the address
