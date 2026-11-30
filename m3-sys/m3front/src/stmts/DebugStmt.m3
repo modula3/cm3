@@ -6,7 +6,7 @@ MODULE DebugStmt;
 IMPORT CG, Expr, Token, Scanner, Stmt, StmtRep, Error, M3RT;
 IMPORT Host, EnumExpr, Type, Bool, Target, TInt, ErrType;
 IMPORT Textt, Procedure, NarrowExpr, Module, AssignStmt, RunTyme;
-IMPORT MSIR, MSIRBuilder;
+IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
 
 TYPE
   P = Stmt.T OBJECT
@@ -18,6 +18,7 @@ TYPE
         compile     := Compile;
         compileMSIR := CompileMSIRStmt;
         outcomes    := GetOutcome;
+        capture     := Capture;
       END;
 
 PROCEDURE Parse (): Stmt.T =
@@ -277,6 +278,16 @@ PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
   BEGIN
     RETURN Stmt.Outcomes {Stmt.Outcome.FallThrough};
   END GetOutcome;
+
+PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
+(* The condition and the messages use variables as any statement does.
+   Without this a nested procedure that named an outer variable only in a
+   DEBUG pragma did not capture it, and referred to it by a name that
+   nothing defines (a link error). *)
+  BEGIN
+    Expr.Capture (p.cond, ca);
+    FOR i := 0 TO p.n_msgs - 1 DO Expr.Capture (p.msgs[i], ca) END;
+  END Capture;
 
 BEGIN
 END DebugStmt.

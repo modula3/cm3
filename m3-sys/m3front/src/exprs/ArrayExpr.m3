@@ -3339,6 +3339,14 @@ PROCEDURE ConstAggMSIR (p: T;  arrType: Type.T;  arrMsir: MSIR.T): MSIR.Value =
       elts[i] := ConstEltMSIR (ConstElt (p, i), eltMsir);
       IF elts[i] = NIL THEN RETURN NIL END;
     END;
+    IF nTotal > 0 AND MSIR.Kind (eltMsir) = MSIR.TypeKind.FixedArray
+       AND MSIR.Kind (MSIR.ValueType (elts[0])) = MSIR.TypeKind.Struct THEN
+      (* images that are structs of byte runs and pointers (see
+         ConstArrayMSIR): the constant has their type *)
+      RETURN MSIR.ConstAggArray (
+               MSIRBuilder.TFixedArrayI (nTotal, MSIR.ValueType (elts[0])),
+               elts^);
+    END;
     RETURN MSIR.ConstAggArray (arrMsir, elts^);
   END ConstAggMSIR;
 
@@ -3676,7 +3684,18 @@ PROCEDURE ConstArrayMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value =
       END;
     END;
     IF elts = NIL THEN RETURN NIL END;
-    v := MSIRBuilder.ConstArrayGlobal (eltMsir, elts^);
+    IF n > 0 AND MSIR.Kind (eltMsir) = MSIR.TypeKind.FixedArray
+       AND MSIR.Kind (MSIR.ValueType (elts[0])) = MSIR.TypeKind.Struct THEN
+      (* Records laid out as bits whose images are structs of byte runs and
+         pointers (RecordExpr.TryPackedRecordConstMSIR): the data has the
+         images' type; its address has the declared one, bytes, as every
+         reader expects. *)
+      v := MSIR.RetypeValue (
+             MSIRBuilder.ConstArrayGlobal (MSIR.ValueType (elts[0]), elts^),
+             MSIR.TPtr (MSIRBuilder.TFixedArrayI (n, eltMsir)));
+    ELSE
+      v := MSIRBuilder.ConstArrayGlobal (eltMsir, elts^);
+    END;
     IF constArrays = NIL THEN
       constArrays := NEW (REF ARRAY OF ConstArrayEntry, 16);
     ELSIF constArraysN = NUMBER (constArrays^) THEN

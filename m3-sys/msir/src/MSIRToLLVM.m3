@@ -731,9 +731,76 @@ PROCEDURE LLOpVal(wr: Wr.T;  v: MSIR.Value) =
   END LLOpVal;
 
 (* Emit "type val" — used as the first (type-carrying) operand. *)
+(* The type of the aggregate constant v as LLOpVal writes it.  That is v's
+   own type, except where a member is written with another type than its
+   place declares: the image of a record laid out as bits that holds
+   pointers is a struct of byte runs and pointers, where the place declares
+   bytes (RecordExpr.TryPackedRecordConstMSIR).  LLVM wants an initializer
+   and its type to agree member by member, so the type is built from the
+   members as written. *)
+PROCEDURE LLConstType(wr: Wr.T;  v: MSIR.Value) =
+  VAR t := MSIR.ValueType(v);  n: INTEGER;
+  BEGIN
+    CASE MSIR.GetValueKind(v) OF
+    | MSIR.ValueKind.ConstStruct =>
+        IF t = NIL OR MSIR.Kind(t) # MSIR.TypeKind.Struct THEN
+          LLType(wr, t);  RETURN;
+        END;
+        n := MSIR.GetConstStructFieldCount(v);
+        Wr.PutText(wr, "{ ");
+        FOR i := 0 TO n - 1 DO
+          IF i > 0 THEN Wr.PutText(wr, ", ") END;
+          IF i < MSIR.StructFieldCount(t) THEN
+            LLConstMemberType(wr, MSIR.StructField(t, i).type,
+                              MSIR.GetConstStructField(v, i));
+          ELSE
+            LLConstMemberType(wr, NIL, MSIR.GetConstStructField(v, i));
+          END;
+        END;
+        Wr.PutText(wr, " }");
+    | MSIR.ValueKind.ConstAggArray =>
+        IF t = NIL OR MSIR.Kind(t) # MSIR.TypeKind.FixedArray THEN
+          LLType(wr, t);  RETURN;
+        END;
+        Wr.PutText(wr, "[");
+        Wr.PutText(wr, Fmt.Int(MSIR.FixedArrayLen(t)));
+        Wr.PutText(wr, " x ");
+        IF MSIR.GetConstStructFieldCount(v) > 0 THEN
+          LLConstMemberType(wr, MSIR.FixedArrayElt(t),
+                            MSIR.GetConstStructField(v, 0));
+        ELSE
+          LLMemType(wr, MSIR.FixedArrayElt(t));
+        END;
+        Wr.PutText(wr, "]");
+    ELSE
+      LLType(wr, t);
+    END;
+  END LLConstType;
+
+(* The type of the member mv of an aggregate constant, whose place declares
+   type t (NIL if unknown), as LLOpVal writes mv. *)
+PROCEDURE LLConstMemberType(wr: Wr.T;  t: MSIR.T;  mv: MSIR.Value) =
+  BEGIN
+    IF t # NIL AND MSIR.Kind(t) = MSIR.TypeKind.IWide THEN
+      LLMemType(wr, t);  (* a wide set, written in its memory form *)
+    ELSIF mv # NIL AND MSIR.GetValueKind(mv) IN SET OF MSIR.ValueKind {
+            MSIR.ValueKind.ConstStruct, MSIR.ValueKind.ConstAggArray } THEN
+      LLConstType(wr, mv);
+    ELSIF t # NIL THEN
+      LLMemType(wr, t);
+    ELSE
+      LLType(wr, MSIR.ValueType(mv));
+    END;
+  END LLConstMemberType;
+
 PROCEDURE LLTypedVal(wr: Wr.T;  v: MSIR.Value) =
   BEGIN
-    LLType(wr, MSIR.ValueType(v));
+    IF v # NIL AND MSIR.GetValueKind(v) IN SET OF MSIR.ValueKind {
+         MSIR.ValueKind.ConstStruct, MSIR.ValueKind.ConstAggArray } THEN
+      LLConstType(wr, v);
+    ELSE
+      LLType(wr, MSIR.ValueType(v));
+    END;
     Wr.PutText(wr, " ");
     LLOpVal(wr, v);
   END LLTypedVal;
@@ -3845,7 +3912,15 @@ PROCEDURE EmitConstArrays(wr: Wr.T;  m: MSIR.Module) =
           Wr.PutText(wr, "@" & MSIR.ConstArrayName(ca)
                          & " = private constant [" & Fmt.Int(cnt) & " x ");
         END;
-        LLType(wr, MSIR.ConstArrayEltType(ca));
+        IF cnt > 0
+           AND MSIR.GetValueKind(MSIR.ConstArrayElt(ca, 0))
+                 IN SET OF MSIR.ValueKind { MSIR.ValueKind.ConstStruct,
+                                            MSIR.ValueKind.ConstAggArray } THEN
+          (* the elements' type as LLTypedVal writes it (see LLConstType) *)
+          LLConstType(wr, MSIR.ConstArrayElt(ca, 0));
+        ELSE
+          LLType(wr, MSIR.ConstArrayEltType(ca));
+        END;
         Wr.PutText(wr, "] [");
         IF cnt = 0 THEN
           Wr.PutText(wr, "]\n");

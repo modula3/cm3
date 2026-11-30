@@ -1340,6 +1340,13 @@ PROCEDURE InitConst (off: INTEGER;  v: MSIR.Value;  t: MSIR.T) =
         EVAL syms.get ("textlit_" & Fmt.Int (MSIR.GetTextLitUID (v)), r);
         InitPtr (off, NARROW (r, Loc).s, NARROW (r, Loc).off + Target.Address.bytes);
     | ValueKind.ConstStruct =>
+        (* A record laid out as bits is declared as bytes; its image, where
+           it has pointers, is a struct of byte runs and pointers
+           (RecordExpr.TryPackedRecordConstMSIR).  Take the layout from the
+           value. *)
+        IF MSIR.Kind (t) # MSIR.TypeKind.Struct THEN
+          t := MSIR.ValueType (v);
+        END;
         FOR i := 0 TO MSIR.GetConstStructFieldCount (v) - 1 DO
           VAR fld := MSIR.StructField (t, i);
           BEGIN
@@ -1350,7 +1357,11 @@ PROCEDURE InitConst (off: INTEGER;  v: MSIR.Value;  t: MSIR.T) =
     | ValueKind.ConstAggArray =>
         (* A wide SET constant is a word array whose slot type is IWide;
            take the array shape from the value itself. *)
-        IF MSIR.Kind (t) # MSIR.TypeKind.FixedArray THEN
+        IF MSIR.Kind (t) # MSIR.TypeKind.FixedArray
+           OR (MSIR.Kind (MSIR.ValueType (v)) = MSIR.TypeKind.FixedArray
+               AND MSIR.Kind (MSIR.FixedArrayElt (MSIR.ValueType (v)))
+                     = MSIR.TypeKind.Struct) THEN
+          (* ... as is an array of such images, declared as bytes *)
           t := MSIR.ValueType (v);
         END;
         VAR elt := MSIR.FixedArrayElt (t);  a: INTEGER;
@@ -2012,6 +2023,13 @@ PROCEDURE StoreConstAt (addr: MSIR.Value;  off: INTEGER;  v: MSIR.Value;
     CASE MSIR.GetValueKind (v) OF
     | ValueKind.ConstNil =>
     | ValueKind.ConstStruct =>
+        (* A record laid out as bits is declared as bytes; its image, where
+           it has pointers, is a struct of byte runs and pointers
+           (RecordExpr.TryPackedRecordConstMSIR).  Take the layout from the
+           value. *)
+        IF MSIR.Kind (t) # MSIR.TypeKind.Struct THEN
+          t := MSIR.ValueType (v);
+        END;
         FOR i := 0 TO MSIR.GetConstStructFieldCount (v) - 1 DO
           VAR fld := MSIR.StructField (t, i);
           BEGIN
@@ -2022,7 +2040,11 @@ PROCEDURE StoreConstAt (addr: MSIR.Value;  off: INTEGER;  v: MSIR.Value;
     | ValueKind.ConstAggArray =>
         (* A wide SET constant is a word array whose slot type is IWide;
            take the array shape from the value itself. *)
-        IF MSIR.Kind (t) # MSIR.TypeKind.FixedArray THEN
+        IF MSIR.Kind (t) # MSIR.TypeKind.FixedArray
+           OR (MSIR.Kind (MSIR.ValueType (v)) = MSIR.TypeKind.FixedArray
+               AND MSIR.Kind (MSIR.FixedArrayElt (MSIR.ValueType (v)))
+                     = MSIR.TypeKind.Struct) THEN
+          (* ... as is an array of such images, declared as bytes *)
           t := MSIR.ValueType (v);
         END;
         VAR elt := MSIR.FixedArrayElt (t);  a: INTEGER;
