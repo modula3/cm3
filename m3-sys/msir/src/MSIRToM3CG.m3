@@ -1613,7 +1613,7 @@ PROCEDURE GenLinkProcs () =
                       IF mname # NIL THEN
                         PushMethods (tp);
                         IF MSIR.TypeDescMethodInitBaseKnown (d, j) THEN
-                          cg.add_offset (MSIR.TypeDescMethodInitBase (d, j) + off);
+                          AddOffset (MSIR.TypeDescMethodInitBase (d, j) + off);
                         ELSE
                           (* + the declaring type's OTC_methodOffset *)
                           EVAL syms.get ("tl_obj_" & Fmt.Int (
@@ -1622,7 +1622,7 @@ PROCEDURE GenLinkProcs () =
                           cg.load_indirect (0, Addr, Addr);
                           cg.load_indirect (B (M3RT.OTC_methodOffset), Int, Int);
                           cg.index_address (Int, 1);
-                          cg.add_offset (off);
+                          AddOffset (off);
                         END;
                         cg.load_procedure (ProcByName (mname));
                         cg.store_indirect (0, Addr, Addr);
@@ -1635,7 +1635,7 @@ PROCEDURE GenLinkProcs () =
                     BEGIN
                       IF mname # NIL THEN
                         PushMethods (tp);
-                        cg.add_offset (j * ptr);
+                        AddOffset (j * ptr);
                         cg.load_procedure (ProcByName (mname));
                         cg.store_indirect (0, Addr, Addr);
                       END;
@@ -2031,7 +2031,7 @@ PROCEDURE StoreConstAt (addr: MSIR.Value;  off: INTEGER;  v: MSIR.Value;
         RETURN;  (* already zeroed *)
       END;
       Push (addr);
-      IF off # 0 THEN cg.add_offset (off) END;
+      IF off # 0 THEN AddOffset (off) END;
       Push (v);
       cg.store_indirect (0, ZType (t), MType (t));
     END;
@@ -3927,6 +3927,20 @@ PROCEDURE PassArgList (READONLY args: ARRAY OF Arg) =
     END;
   END PassArgList;
 
+(* s0.A := s0.A + n.  M3CG's add_offset takes an unsigned offset (cm3cg
+   reads it with get_uint and asserts it is not negative), so a negative
+   one, such as the -8 that reaches a heap object's header (TYPECODE), is
+   an index_address, as the CG walk would emit it. *)
+PROCEDURE AddOffset (n: INTEGER) =
+  BEGIN
+    IF n >= 0 THEN
+      cg.add_offset (n);
+    ELSE
+      PushInt (n, Int);
+      cg.index_address (Int, 1);
+    END;
+  END AddOffset;
+
 (* Pass the address of res's temp as the hidden result parameter. *)
 PROCEDURE PassResult (res: MSIR.Value) =
   BEGIN
@@ -4109,7 +4123,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
     | Op.PtrAdd =>
         Push (MSIR.InsnOperand (i, 0));
         IF MSIR.InsnExtractIdx (i) # 0 THEN
-          cg.add_offset (MSIR.InsnExtractIdx (i));
+          AddOffset (MSIR.InsnExtractIdx (i));
         END;
         Def (res);
     | Op.GepByte =>

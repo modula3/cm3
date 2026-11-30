@@ -3623,6 +3623,15 @@ can fall back to it):
   other call-making ops already were not (aggregates, or wider than a word
   on 32-bit targets).
 
+- **B66. A negative add_offset (2026-11-30, the new AMD64_LINUX gcc job).**
+  cm3cg reads `add_offset`'s operand as unsigned (`get_uint` asserts), and
+  MSIRToM3CG lowered a `PtrAdd` of -8 (a heap object's header, for
+  TYPECODE) to `add_offset -8`, which M3C and M3x86 accept: cm3cg failed on
+  libm3's BuiltinSpecials2.  **Fixed:** `AddOffset` emits a negative offset
+  as `index_address` by the constant.  A scan of the M3CG for m3core,
+  libm3, m3front and m3tk (1,674 units) finds no other negative operand
+  where cm3cg reads an unsigned one.
+
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
 
