@@ -1098,8 +1098,16 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
              This naturally yields 0 for empty ranges (lo > hi). *)
           VAR loV, hiV, ones, upper, lower, rng : MSIR.Value;
           BEGIN
+            (* Each bound must lie in the set's domain, whether or not the
+               range is empty, as GenElement checks it. *)
             loV := Expr.CompileMSIR (lo);  IF loV = NIL THEN RETURN NIL END;
+            loV := CheckExpr.EmitChecksMSIR (loV, lo, p.minT, p.maxT,
+                                             CG.RuntimeError.ValueOutOfRange);
+            IF loV = NIL THEN RETURN NIL END;
             hiV := Expr.CompileMSIR (hi);  IF hiV = NIL THEN RETURN NIL END;
+            hiV := CheckExpr.EmitChecksMSIR (hiV, hi, p.minT, p.maxT,
+                                             CG.RuntimeError.ValueOutOfRange);
+            IF hiV = NIL THEN RETURN NIL END;
             blk := MSIRBuilder.CurrentBlock ();
             IF MSIRBuilder.IsWideSet (ti) THEN
               (* set_range on the bounds' bit indices; empty if lo > hi *)

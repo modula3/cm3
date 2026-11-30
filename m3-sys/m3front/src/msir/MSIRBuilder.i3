@@ -379,6 +379,11 @@ PROCEDURE EmitShapeCheck(n, m: MSIR.Value;  errCode: INTEGER);
    current line.  Ends the current block. *)
 PROCEDURE EmitFault(errCode: INTEGER);
 
+(* As CG.If_closure followed by CG.Abort: fault with errCode, at the
+   current line, if the procedure value fn is a closure, that is, a nested
+   procedure.  NIL is not one. *)
+PROCEDURE EmitClosureFault(fn: MSIR.Value;  errCode: INTEGER);
+
 (* subscript_check idx, bound (D32): fault with errCode unless
    idx < bound, unsigned, at the current line. *)
 PROCEDURE EmitSubscriptCheck(idx, bound: MSIR.Value;  errCode: INTEGER);

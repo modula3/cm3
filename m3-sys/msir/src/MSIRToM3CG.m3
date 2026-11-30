@@ -4082,6 +4082,17 @@ PROCEDURE PassArgList (READONLY args: ARRAY OF Arg) =
     END;
   END PassArgList;
 
+(* s1.A := s1.A + s0.Int * size; pop.  An element of size zero (an empty
+   array or record) is at its array's address whatever the index, and
+   index_address takes no zero size. *)
+PROCEDURE IndexAddress (size: INTEGER) =
+  BEGIN
+    IF size = 0
+      THEN cg.pop (Int);
+      ELSE cg.index_address (Int, size);
+    END;
+  END IndexAddress;
+
 (* s0.A := s0.A + n.  M3CG's add_offset takes an unsigned offset (cm3cg
    reads it with get_uint and asserts it is not negative), so a negative
    one, such as the -8 that reaches a heap object's header (TYPECODE), is
@@ -4344,7 +4355,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
           IF IsPtr (t) THEN t := MSIR.EltType (t) END;
           Push (MSIR.InsnOperand (i, 0));
           PushAs (MSIR.InsnOperand (i, 1), Int);
-          cg.index_address (Int, Size (MSIR.FixedArrayElt (t), a));
+          IndexAddress (Size (MSIR.FixedArrayElt (t), a));
           Def (res);
         END;
     | Op.OpenArraySize =>
@@ -4369,7 +4380,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
             PushAs (MSIR.InsnOperand (i, 1 + k), Int);
             cg.add (Int);
           END;
-          cg.index_address (Int, Size (MSIR.OpenArrayElt (t), a));
+          IndexAddress (Size (MSIR.OpenArrayElt (t), a));
           Def (res);
         END;
     | Op.PtrAdd =>

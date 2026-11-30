@@ -10,7 +10,7 @@ MODULE ReturnStmt;
 
 IMPORT Expr, Error, Type, AssignStmt, Token, Scanner;
 IMPORT Variable, Marker, Stmt, StmtRep, ArrayExpr, Target, TInt;
-IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
+IMPORT MSIR, MSIRBuilder, CaptureAnalysis, ArrayType;
 
 TYPE
   P = Stmt.T OBJECT
@@ -84,6 +84,12 @@ PROCEDURE CompileMSIR (p: P) =
         IF rt # NIL THEN
           v := AssignStmt.EmitRTCheckMSIR (rt, p.expr, v);
           IF v = NIL THEN RETURN END;
+          IF ArrayType.Is (Type.Base (rt)) THEN
+            (* an open array returned as the fixed result: its shape, then
+               its elements (AssignStmt.DoEmit, in Marker.EmitReturn) *)
+            v := AssignStmt.FixedArrayValueMSIR (rt, p.expr, v);
+            IF v = NIL THEN RETURN END;
+          END;
         END;
       END;
       (* Coerce the return value to match the declared procedure result type when

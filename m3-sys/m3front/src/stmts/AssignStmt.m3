@@ -15,7 +15,7 @@ IMPORT M3ID, Value, NamedExpr, ArrayType, ConsExpr;
 IMPORT QualifyExpr, SetExpr, RecordExpr, ArrayExpr;
 IMPORT Variable, Procedure, OpenArrayType, RunTyme;
 IMPORT ProcExpr, ProcType, ObjectType, CallExpr, Host, Narrow;
-IMPORT MSIR, MSIRBitLoc, MSIRBuilder, CaptureAnalysis, M3RT;
+IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis, M3RT;
 
 TYPE P = Stmt.T OBJECT
         lhs     : Expr.T;
@@ -712,8 +712,10 @@ PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhsExpr: Expr.T;
             (* Assigning a statically nested procedure faults (2.3.1). *)
             MSIRBuilder.EmitFault (ORD (CG.RuntimeError.NarrowFailed));
         | RTCheckKind.Conditional =>
-            (* A procedure variable that might hold a nested procedure: the
-               runtime closure-marker test is not yet emitted. *)
+            (* A procedure variable that might hold a nested procedure:
+               fault if it does, as AssignOrRTCheckProcedure. *)
+            MSIRBuilder.EmitClosureFault (rhsVal,
+                                          ORD (CG.RuntimeError.NarrowFailed));
         | RTCheckKind.None => (* statically top-level: no check *)
         END;
     ELSE (* no check *)
@@ -911,6 +913,144 @@ PROCEDURE LoadedFrom (v: MSIR.Value): MSIR.Value =
     RETURN MSIR.InsnOperand (i, 0);
   END LoadedFrom;
 
+(* Dimension k (the outermost is 0) of the array value rhsVal, whose M3
+   type is open there.  From the dope where only that knows it; a constant
+   where rhsVal's MSIR type fixes it (the known shape of a constructor or a
+   constant).  NIL if it cannot be had: the last level of an array of
+   elements smaller than a byte, which MSIR holds as bytes, unless the
+   front end knows the length (k = 0, staticLen). *)
+PROCEDURE RhsDimMSIR (rhsVal: MSIR.Value;  k, depth, pack, staticLen: INTEGER)
+  : MSIR.Value =
+  VAR
+    t    := MSIR.ValueType (rhsVal);
+    intT := MSIR.TI (Target.Integer.size);
+    rank := 0;
+    wt   : MSIR.T;
+    from : MSIR.Value;
+    b    : MSIR.Block;
+  BEGIN
+    IF MSIR.Kind (t) = MSIR.TypeKind.OpenArray THEN
+      rank := MSIR.OpenArrayRank (t);
+      IF k < rank THEN
+        RETURN MSIR.BuildOpenArraySize (MSIRBuilder.CurrentBlock (), "",
+                                        rhsVal, k);
+      END;
+      wt := MSIR.OpenArrayElt (t);
+    ELSE
+      wt := t;
+    END;
+    FOR j := rank TO k DO
+      IF wt # NIL AND MSIR.Kind (wt) = MSIR.TypeKind.FixedArray THEN
+        IF j = k THEN
+          IF k = depth - 1 AND pack < Target.Byte THEN
+            IF k = 0 AND staticLen >= 0 THEN
+              RETURN MSIR.ConstInt (intT, staticLen);
+            END;
+            RETURN NIL;
+          END;
+          RETURN MSIR.ConstInt (intT, MSIR.FixedArrayLen (wt));
+        END;
+        wt := MSIR.FixedArrayElt (wt);
+      ELSE
+        (* beyond the MSIR type's rank: in the dope rhsVal was loaded from,
+           which holds every dimension *)
+        from := LoadedFrom (rhsVal);
+        IF from = NIL OR MSIR.Kind (t) # MSIR.TypeKind.OpenArray THEN
+          RETURN NIL;
+        END;
+        b := MSIRBuilder.CurrentBlock ();
+        RETURN MSIR.BuildLoad (b, "", intT,
+                 MSIRBuilder.BuildPtrByteOff (b, "", from,
+                   (M3RT.OA_sizes + k * Target.Integer.pack) DIV Target.Byte));
+      END;
+    END;
+    RETURN NIL;
+  END RhsDimMSIR;
+
+(* As GenOpenArrayRTShapeChecks.  At each array level, outermost first,
+   where the lhs or the rhs is open, their lengths must be equal
+   (IncompatibleArrayShape).  lhsPtr is the lhs's address, its dope if it is
+   open; rhsVal is the rhs's value. *)
+PROCEDURE EmitShapeChecksMSIR (lhsRepType: Type.T;  rhsExpr: Expr.T;
+                               lhsPtr, rhsVal: MSIR.Value) =
+  VAR
+    rhsRepType: Type.T;
+    lhsIndexType, rhsIndexType, lhsEltType, rhsEltType: Type.T;
+    depth := 0;  rhsDepth, pack, n: INTEGER;
+    intT := MSIR.TI (Target.Integer.size);
+    l, r: MSIR.Value;  b: MSIR.Block;
+    baseExpr := ConsExpr.Base (rhsExpr);
+  BEGIN
+    IF NOT Host.doNarrowChk THEN RETURN END;
+    IF baseExpr # NIL THEN rhsExpr := baseExpr END;
+    IF ArrayExpr.Is (rhsExpr) THEN
+      (* A constructor's representation is settled by the CG walk's use of
+         it (Represent); its own type says where it is open, and its MSIR
+         value has the lengths. *)
+      rhsRepType := Expr.TypeOf (rhsExpr);
+    ELSE
+      rhsRepType := Expr.RepTypeOf (rhsExpr);
+    END;
+    IF lhsRepType = NIL OR rhsRepType = NIL THEN RETURN END;
+    lhsRepType := Type.StripPacked (lhsRepType);
+    rhsRepType := Type.StripPacked (rhsRepType);
+    rhsDepth := OpenArrayType.OpenDepth (rhsRepType);
+    pack := Target.Byte;
+    IF rhsDepth > 0 THEN pack := OpenArrayType.EltPack (rhsRepType) END;
+    WHILE ArrayType.Split (lhsRepType, lhsIndexType, lhsEltType)
+          AND ArrayType.Split (rhsRepType, rhsIndexType, rhsEltType) DO
+      IF lhsIndexType # NIL AND rhsIndexType # NIL THEN
+        (* Both are fixed here and within: assignability made them equal. *)
+        RETURN;
+      END;
+      l := NIL;  r := NIL;
+      IF lhsIndexType = NIL THEN
+        IF lhsPtr = NIL THEN RETURN END;
+        b := MSIRBuilder.CurrentBlock ();
+        l := MSIR.BuildLoad (b, "", intT,
+               MSIRBuilder.BuildPtrByteOff (b, "", lhsPtr,
+                 (M3RT.OA_sizes + depth * Target.Integer.pack) DIV Target.Byte));
+      ELSIF TInt.ToInt (Type.Number (lhsIndexType), n) THEN
+        l := MSIR.ConstInt (intT, n);
+      END;
+      IF rhsIndexType = NIL THEN
+        r := RhsDimMSIR (rhsVal, depth, rhsDepth, pack,
+                         Expr.StaticLength (rhsExpr));
+      ELSIF TInt.ToInt (Type.Number (rhsIndexType), n) THEN
+        r := MSIR.ConstInt (intT, n);
+      END;
+      IF l # NIL AND r # NIL THEN
+        MSIRBuilder.EmitShapeCheck
+          (l, r, ORD (CG.RuntimeError.IncompatibleArrayShape));
+      END;
+      INC (depth);
+      lhsRepType := lhsEltType;
+      rhsRepType := rhsEltType;
+    END;
+  END EmitShapeChecksMSIR;
+
+PROCEDURE FixedArrayValueMSIR (tlhs: Type.T;  rhs: Expr.T;
+                               rhsVal: MSIR.Value): MSIR.Value =
+  VAR lt: MSIR.T;  b: MSIR.Block;  dPtr: MSIR.Value;
+  BEGIN
+    IF rhsVal = NIL THEN RETURN NIL END;
+    EmitShapeChecksMSIR (tlhs, rhs, NIL, rhsVal);
+    IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
+    IF MSIR.Kind (MSIR.ValueType (rhsVal)) # MSIR.TypeKind.OpenArray THEN
+      RETURN rhsVal;
+    END;
+    lt := MSIRType.Translate (tlhs);
+    IF lt = NIL OR MSIR.Kind (lt) # MSIR.TypeKind.FixedArray THEN
+      MSIRBuilder.Abandon ("open array to a fixed array: type not translatable");
+      RETURN NIL;
+    END;
+    (* The dope's data pointer addresses the elements, row-major, as a fixed
+       array of the same shape lays them out. *)
+    b := MSIRBuilder.CurrentBlock ();
+    dPtr := MSIRBuilder.OpenArrayDataPtr (b, rhsVal);
+    RETURN MSIRBuilder.LoadCopied (MSIR.RetypeValue (dPtr, MSIR.TPtr (lt)), lt);
+  END FixedArrayValueMSIR;
+
 PROCEDURE CompileMSIR (p: P) =
   VAR
     lhsPtr    : MSIR.Value;
@@ -955,6 +1095,9 @@ PROCEDURE CompileMSIR (p: P) =
     (* The checks Compile's DoEmit makes for this lhs type. *)
     rhsVal := EmitRTCheckMSIR (Expr.TypeOf (p.lhs), p.rhs, rhsVal);
     IF rhsVal = NIL THEN RETURN END;
+    (* An array with an open side: the shapes, before anything is copied. *)
+    EmitShapeChecksMSIR (Expr.RepTypeOf (p.lhs), p.rhs, lhsPtr, rhsVal);
+    IF MSIRBuilder.IsAbandoned () THEN RETURN END;
     (* Coerce nil constant to match the slot's element type for untraced pointer stores.
        NIL compiles as gc_ref void but untraced pointer slots have type ptr T. *)
     IF MSIR.GetValueKind (rhsVal) = MSIR.ValueKind.ConstNil THEN

@@ -503,6 +503,9 @@ PROCEDURE CompileMSIR (p: P) =
         Error.Warn (1, "unreachable ELSE in TYPECASE");
       END;
       Stmt.CompileMSIR (p.elseBody);
+    ELSIF (NOT foundForSure) AND (Host.doTCaseChk) THEN
+      (* no case holds the value's type, as Compile *)
+      MSIRBuilder.EmitFault (ORD (CG.RuntimeError.UnhandledTypecase));
     END;
     IF NOT MSIRBuilder.CurrentBlockTerminated () THEN
       MSIR.BuildBr (MSIRBuilder.CurrentBlock (), merge,

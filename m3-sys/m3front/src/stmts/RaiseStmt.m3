@@ -11,7 +11,7 @@ MODULE RaiseStmt;
 IMPORT M3ID, Expr, Token, Scanner, Stmt, StmtRep, Error, ESet;
 IMPORT Value, Type, Scope, Exceptionz, AssignStmt;
 IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
-IMPORT RefType;
+IMPORT RefType, ArrayType, OpenArrayType;
 FROM M3 IMPORT QID;
 
 TYPE
@@ -141,12 +141,24 @@ PROCEDURE CompileMSIR (p: P) =
               MSIR.SetExcDescBoxCell(desc, cell);
             END;
           END;
-          argVal := Expr.LValueMSIR(p.arg);
+          IF ArrayType.Is(Type.Base(argType))
+             AND OpenArrayType.Is(Type.StripPacked(Expr.TypeOf(p.arg))) THEN
+            (* An open array for the fixed array the exception takes: its
+               value, shape-checked, not its dope (Exceptionz.EmitRaise ->
+               AssignStmt.DoEmit). *)
+            argVal := NIL;
+          ELSE
+            argVal := Expr.LValueMSIR(p.arg);
+          END;
           IF argVal = NIL THEN
             (* not a designator: spill the value *)
             VAR v := Expr.CompileMSIR(p.arg);  b: MSIR.Block;
             BEGIN
               IF v = NIL THEN RETURN END;
+              IF ArrayType.Is(Type.Base(argType)) THEN
+                v := AssignStmt.FixedArrayValueMSIR(argType, p.arg, v);
+                IF v = NIL THEN RETURN END;
+              END;
               b := MSIRBuilder.CurrentBlock();
               argVal := MSIR.BuildAlloca(b, "", MSIR.ValueType(v));
               MSIR.BuildStore(b, v, argVal);

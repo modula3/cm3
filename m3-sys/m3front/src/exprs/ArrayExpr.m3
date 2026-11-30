@@ -666,15 +666,18 @@ PROCEDURE ConstSubscript
 (* EXPORTED: *) 
 PROCEDURE ShapeCheckNeeded (expr: Expr.T): BOOLEAN =
 (* PRE: If expr is an array constructor, it is top-level and Checked. *)
-(* If expr is an array constructor, assigning expr will require CT or RT array
-   shape check. (Otherwise, ArrayExpr will take care of shape checks.) *)
+(* Assigning expr requires a RT array shape check by the assignment.  That
+   is so unless expr is an array constructor that takes care of the shape
+   checks itself: any other array (a designator, a call, a named constant)
+   has the shape it has, and nothing else compares it with the assigned
+   variable's. *)
 (* Will look through a ConsExpr. *)
   VAR top: T;
   BEGIN
     top := ArrayConstrExpr (expr);
-    IF top = NIL THEN RETURN FALSE END;
+    IF top = NIL THEN RETURN TRUE END;
     <* ASSERT NOT top.isNested *>
-    IF top.isNamedConst THEN RETURN FALSE END;
+    IF top.isNamedConst THEN RETURN TRUE END;
     <* ASSERT top.state >= StateTyp.Representing *>
       (* ^So targetType is final. *)
     IF top.targetType = NIL THEN RETURN TRUE END;
@@ -2652,16 +2655,27 @@ PROCEDURE StaticEltsOfMSIR (p: T;  arg: Expr.T;  src: MSIR.Value;
       top := p.top;  depth, want: INTEGER;  b: MSIR.Block;  n: MSIR.Value;
       lenT := ceT;
   BEGIN
-    (* A constructor builds its own storage, of the shape it is given. *)
-    IF ArrayConstrExpr (arg) # NIL THEN RETURN src END;
     IF vt # NIL AND MSIR.Kind (vt) = MSIR.TypeKind.Ptr
        AND MSIR.EltType (vt) # NIL
        AND MSIR.Kind (MSIR.EltType (vt)) = MSIR.TypeKind.FixedArray THEN
       RETURN src;
     END;
-    argT := Expr.RepTypeOf (arg);
-    IF argT = NIL THEN argT := Expr.TypeOf (arg) END;
-    depth := OpenArrayType.OpenDepth (argT);
+    IF vt # NIL
+       AND (MSIR.Kind (vt) = MSIR.TypeKind.Ptr
+            OR MSIR.Kind (vt) = MSIR.TypeKind.GcRef)
+       AND MSIR.EltType (vt) # NIL
+       AND MSIR.Kind (MSIR.EltType (vt)) = MSIR.TypeKind.OpenArray THEN
+      (* a dope by its MSIR type: an open designator, or a nested
+         constructor built dynamically (DynOpenConstructorMSIR) *)
+      depth := MSIR.OpenArrayRank (MSIR.EltType (vt));
+    ELSIF ArrayConstrExpr (arg) # NIL THEN
+      (* a constructor that built concrete storage of the shape it has *)
+      RETURN src;
+    ELSE
+      argT := Expr.RepTypeOf (arg);
+      IF argT = NIL THEN argT := Expr.TypeOf (arg) END;
+      depth := OpenArrayType.OpenDepth (argT);
+    END;
     IF depth <= 0 THEN RETURN src END;
     IF top = NIL THEN top := p END;
     FOR k := 0 TO depth - 1 DO
@@ -2694,6 +2708,18 @@ PROCEDURE StaticEltsOfMSIR (p: T;  arg: Expr.T;  src: MSIR.Value;
              MSIRBuilder.BuildPtrByteOff (b, "", src,
                                           M3RT.OA_elt_ptr DIV Target.Byte));
   END StaticEltsOfMSIR;
+
+(* The constructor that p is, or is nested in, has a statically detected
+   runtime error: its use faults (CheckUseFailureMSIR), and the CG walk
+   compiles no element of it, so no check of one, nor that check's
+   warning. *)
+PROCEDURE StaticallyFails (p: T): BOOLEAN =
+  VAR top := p.top;
+  BEGIN
+    IF top = NIL THEN top := p END;
+    RETURN top.state >= StateTyp.Checked
+       AND AssignStmt.DoGenRTAbort (top.RTErrorCode);
+  END StaticallyFails;
 
 PROCEDURE LValueMSIR_MSIR (p: T;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
 (* Materialize the array constructor into a fresh alloca and return its address.
@@ -2851,7 +2877,7 @@ BEGIN
          every consumer — by-value call formals (Translate(Arr) = [N x i8]),
          record fields, array-element strides — is typed by the declared width.
          Padding bytes are zeroed below. *)
-      IF p.args = NIL OR nElts <= 0 THEN RETURN NIL END;
+      IF nElts < 0 THEN nElts := 0 END;
       VAR curB   := MSIRBuilder.CurrentBlock ();  (* must fetch before use *)
           totalBits := nElts * eltPack;
           denseBytes := (totalBits + Target.Byte - 1) DIV Target.Byte;
@@ -2871,12 +2897,23 @@ BEGIN
           MSIR.BuildStore (curB, MSIR.ConstInt (MSIR.TI (Target.Byte), 0),
                            MSIRBuilder.BuildPtrByteOff (curB, "", bAlloca, j));
         END;
-        (* Insert each element at its bit offset. *)
-        FOR i := 0 TO nElts - 1 DO
-          VAR eltIdx := MIN (i, LAST (p.args^));
-              ev     := Expr.CompileMSIR (p.args^[eltIdx]);
-          BEGIN
-            IF ev = NIL THEN RETURN NIL END;
+        (* Insert each element at its bit offset.  Each explicit element is
+           evaluated once and checked as an assignment to an element is
+           (AssignStmt.DoEmit in PrepRecurse); '..' repeats the last. *)
+        VAR ev: MSIR.Value := NIL;
+        BEGIN
+          FOR i := 0 TO nElts - 1 DO
+            IF p.args # NIL AND i <= LAST (p.args^) THEN
+              ev := Expr.CompileMSIR (p.args^[i]);
+              IF ev = NIL THEN RETURN NIL END;
+              IF NOT StaticallyFails (p) THEN
+                ev := AssignStmt.EmitRTCheckMSIR (innerT, p.args^[i], ev);
+              END;
+            END;
+            IF ev = NIL THEN
+              MSIRBuilder.Abandon ("ArrayExpr: packed constructor has no elements");
+              RETURN NIL;
+            END;
             MSIRBuilder.InsertBitField (bAlloca, i * eltPack, eltPack, ev);
           END;
         END;
@@ -2899,6 +2936,8 @@ BEGIN
   VAR isArrayElt := MSIR.Kind (eltT) = MSIR.TypeKind.FixedArray;
       eltBytes   := 0;
       fillVal    : MSIR.Value := NIL;  (* last explicit scalar element, for '..' *)
+      fillAddr   : MSIR.Value := NIL;  (* where the last explicit array element
+                                          was stored, for '..' *)
   BEGIN
     IF isArrayElt THEN
       VAR info: Type.Info;
@@ -2915,20 +2954,40 @@ BEGIN
         (* Copy the element array into its slot.  The element expression (a
            named constant array, a variable, or a nested constructor) has an
            lvalue; memcpy from it.  '..' repeat reuses the last explicit arg. *)
-        IF p.args = NIL OR eltBytes <= 0 THEN RETURN NIL END;
-        VAR src := Expr.LValueMSIR (p.args^[MIN (i, LAST (p.args^))]);
-        BEGIN
-          IF src = NIL THEN RETURN NIL END;
-          MSIRBuilder.EmitMemcpy (elemAddr, src, eltBytes);
-          (* The block read barrier on the element's copy where the front
-             end decides (#1388), as Compile's. *)
-          VAR arg := p.args^[MIN (i, LAST (p.args^))];
+        IF p.args = NIL THEN
+          MSIRBuilder.Abandon ("ArrayExpr: array elements but no arguments");
+          RETURN NIL;
+        END;
+        IF i <= LAST (p.args^) THEN
+          (* An explicit element: evaluated once.  An open array among
+             fixed ones is checked against the element's shape and its
+             elements, not its dope, copied (StaticEltsOfMSIR). *)
+          VAR arg := p.args^[i];
+              src := Expr.LValueMSIR (arg);
           BEGIN
-            IF NOT OpenArrayType.Is (Expr.TypeOf (arg))
-               AND Expr.CopyNeedsBarrier (arg) THEN
-              MSIRBuilder.EmitLoadBlock (elemAddr, Expr.TypeOf (arg));
+            IF src = NIL THEN
+              MSIRBuilder.Abandon ("ArrayExpr: array element has no lvalue");
+              RETURN NIL;
             END;
+            src := StaticEltsOfMSIR (p, arg, src, eltT);
+            IF src = NIL THEN RETURN NIL END;
+            b := MSIRBuilder.CurrentBlock ();
+            elemAddr := MSIR.BuildArrayElemAddr (b, "", alloca,
+                          MSIR.ConstInt (intT, i));
+            IF eltBytes > 0 THEN
+              MSIRBuilder.EmitMemcpy (elemAddr, src, eltBytes);
+              (* The block read barrier on the element's copy where the
+                 front end decides (#1388), as Compile's. *)
+              IF NOT OpenArrayType.Is (Expr.TypeOf (arg))
+                 AND Expr.CopyNeedsBarrier (arg) THEN
+                MSIRBuilder.EmitLoadBlock (elemAddr, Expr.TypeOf (arg));
+              END;
+            END;
+            fillAddr := elemAddr;
           END;
+        ELSIF eltBytes > 0 AND fillAddr # NIL THEN
+          (* '..': the last explicit element, as it was stored *)
+          MSIRBuilder.EmitMemcpy (elemAddr, fillAddr, eltBytes);
         END;
       ELSE
         IF p.args = NIL OR i > LAST (p.args^) THEN
@@ -2944,6 +3003,16 @@ BEGIN
         ELSE
           elemVal := Expr.CompileMSIR (p.args^[i]);
           IF elemVal = NIL THEN RETURN NIL END;
+          (* checked as an assignment to an element is (AssignStmt.DoEmit in
+             PrepRecurse): range, NARROW, nested procedure *)
+          IF NOT StaticallyFails (p) THEN
+            elemVal := AssignStmt.EmitRTCheckMSIR (innerT, p.args^[i], elemVal);
+            IF elemVal = NIL THEN RETURN NIL END;
+          END;
+          (* its slot, now: the check may have ended the block *)
+          b := MSIRBuilder.CurrentBlock ();
+          elemAddr := MSIR.BuildArrayElemAddr (b, "", alloca,
+                        MSIR.ConstInt (intT, i));
           (* Truncate/ZExt element value to match packed element width. *)
           b := MSIRBuilder.CurrentBlock ();
           VAR srcBits := MSIR.BitWidth (MSIR.ValueType (elemVal));

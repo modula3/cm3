@@ -14,7 +14,7 @@ IMPORT RefType, ObjectType, OpaqueType, KeywordExpr, Value;
 IMPORT Field, Method, Int, ProcType, AssignStmt, OpenArrayType;
 IMPORT Scope, RecordType, TypeExpr, Null, Revelation, Target;
 IMPORT ArrayExpr, M3ID, M3RT, RunTyme, ErrType;
-IMPORT MSIR, MSIRType, MSIRBuilder, PackedType;
+IMPORT MSIR, MSIRType, MSIRBuilder, PackedType, ArrayType;
 
 VAR Z: CallExpr.MethodList;
 
@@ -483,6 +483,21 @@ PROCEDURE NarrowFieldStoreMSIR (b: MSIR.Block;  valV: MSIR.Value;
     MSIR.BuildStore (b, valV, fieldAddr);
   END NarrowFieldStoreMSIR;
 
+(* The value of a field's initializer in NEW, checked as an assignment to
+   the field is (AssignStmt.DoEmit in GenRecord and GenObject): an ordinal's
+   range, a reference's NARROW, a nested procedure, an open array's shape. *)
+PROCEDURE FieldValueMSIR (fieldType: Type.T;  value: Expr.T): MSIR.Value =
+  VAR v := Expr.CompileMSIR (value);
+  BEGIN
+    IF v = NIL THEN RETURN NIL END;
+    v := AssignStmt.EmitRTCheckMSIR (fieldType, value, v);
+    IF v = NIL THEN RETURN NIL END;
+    IF ArrayType.Is (Type.Base (fieldType)) THEN
+      v := AssignStmt.FixedArrayValueMSIR (fieldType, value, v);
+    END;
+    RETURN v;
+  END FieldValueMSIR;
+
 PROCEDURE GenRefMSIR (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
   CONST PHook = ARRAY BOOLEAN OF MSIR.AllocKind { MSIR.AllocKind.UntracedRef,
                                                   MSIR.AllocKind.TracedRef };
@@ -524,7 +539,7 @@ PROCEDURE GenRefMSIR (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
               MSIRBuilder.Abandon ("NEW(REF record): unsupported field type");
               RETURN NIL;
             END;
-            valV := Expr.CompileMSIR (value);
+            valV := FieldValueMSIR (fieldInfo.type, value);
             IF valV = NIL THEN RETURN NIL END;
             b := MSIRBuilder.CurrentBlock ();
             VAR packedBase : Type.T;  packedSize : INTEGER;
@@ -620,7 +635,7 @@ PROCEDURE GenObjectMSIR (t: Type.T;  ce: CallExpr.T): MSIR.Value =
            AND ObjectType.LookUp (t, key, v, visible) THEN
           Field.Split (v, fieldInfo);
           ObjectType.GetFieldsOffsetAndAlign (visible, obj_offset, obj_align);
-          valV := Expr.CompileMSIR (value);
+          valV := FieldValueMSIR (fieldInfo.type, value);
           IF valV = NIL THEN RETURN NIL END;
           b := MSIRBuilder.CurrentBlock ();
           IF obj_offset >= 0 THEN

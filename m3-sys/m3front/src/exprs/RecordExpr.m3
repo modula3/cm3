@@ -13,7 +13,7 @@ MODULE RecordExpr;
 IMPORT M3, M3ID, CG, Error, Type, RecordType, Module, Target;
 IMPORT Value, Field, AssignStmt, M3Buf;
 IMPORT Expr, ExprRep, KeywordExpr, RangeExpr, ArrayExpr, CaptureAnalysis;
-IMPORT MSIR, MSIRBuilder, MSIRType, Text;
+IMPORT MSIR, MSIRBuilder, MSIRType, Text, ArrayType;
 
 TYPE
   Info = RECORD
@@ -672,9 +672,16 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
                   END;
                 END;
               ELSE
-                (* Scalar field: compile and insert directly. *)
+                (* Scalar field: compile and insert directly, checked as an
+                   assignment to the field is (AssignStmt.DoEmit in
+                   Compile). *)
                 fieldVal := Expr.CompileMSIR (info.expr);
                 IF fieldVal = NIL THEN RETURN NIL END;
+                IF NOT (p.checked AND AssignStmt.DoGenRTAbort (p.RTErrorCode)) THEN
+                  fieldVal := AssignStmt.EmitRTCheckMSIR (fieldInfo.type,
+                                                          info.expr, fieldVal);
+                  IF fieldVal = NIL THEN RETURN NIL END;
+                END;
                 b := MSIRBuilder.CurrentBlock ();
                 IF fti.size MOD Target.Byte # 0
                    OR fieldInfo.offset MOD Target.Byte # 0 THEN
@@ -737,6 +744,22 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
           END;
           fieldVal := Expr.CompileMSIR (info.expr);
           IF fieldVal = NIL THEN RETURN NIL END;
+          (* checked as an assignment to the field is (AssignStmt.DoEmit in
+             Compile): range, NARROW, nested procedure *)
+          IF NOT (p.checked AND AssignStmt.DoGenRTAbort (p.RTErrorCode)) THEN
+            (* (a statically detected error has faulted already:
+               CheckUseFailureMSIR) *)
+            fieldVal := AssignStmt.EmitRTCheckMSIR (fieldInfo.type, info.expr,
+                                                    fieldVal);
+            IF fieldVal = NIL THEN RETURN NIL END;
+          END;
+          IF ArrayType.Is (Type.Base (fieldInfo.type)) THEN
+            (* an open array for a fixed array field: its shape, then its
+               elements *)
+            fieldVal := AssignStmt.FixedArrayValueMSIR (fieldInfo.type,
+                                                        info.expr, fieldVal);
+            IF fieldVal = NIL THEN RETURN NIL END;
+          END;
           b := MSIRBuilder.CurrentBlock ();
           fieldPtr := MSIRBuilder.BuildPtrByteOff (b, "", slot, byteOff);
           fieldPtr := MSIR.RetypeValue (fieldPtr, MSIR.TPtr (ft));

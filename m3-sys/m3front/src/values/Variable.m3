@@ -15,7 +15,7 @@ IMPORT Scope, AssignStmt, Formal, M3RT, M3String;
 IMPORT Target, TInt, Token, Ident, Module, CallExpr;
 IMPORT Decl, Null, Int, LInt, Fmt, Procedure, Tracer;
 IMPORT Expr, IntegerExpr, ArrayExpr, TextExpr, NamedExpr;
-IMPORT Type, OpenArrayType, ErrType, TipeMap;
+IMPORT Type, OpenArrayType, ArrayType, ErrType, TipeMap;
 IMPORT RTIO, RTParams, MSIR, MSIRBuilder, MSIRType, MSIREmit;
 IMPORT Text, Scanner;
 FROM Scanner IMPORT GetToken, Match, cur;
@@ -1458,6 +1458,11 @@ PROCEDURE UserInitMSIR (t: T) =
 PROCEDURE StoreInitMSIR (t: T;  addr, initVal: MSIR.Value) =
   BEGIN
     IF initVal = NIL THEN RETURN END;
+    IF t.initExpr # NIL AND ArrayType.Is (Type.Base (t.type)) THEN
+      (* an open array for a fixed array variable: its shape, as the
+         assignment's (AssignStmt.DoEmit in UserInit) *)
+      AssignStmt.EmitShapeChecksMSIR (t.type, t.initExpr, NIL, initVal);
+    END;
     IF MSIR.Kind (MSIR.ValueType (addr)) = MSIR.TypeKind.GcSlot THEN
       MSIR.BuildGcStore (MSIRBuilder.CurrentBlock (), addr, initVal);
     ELSIF NOT MSIRBuilder.OpenArrayToFixedStore (addr, initVal, t.type) THEN

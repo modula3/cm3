@@ -56,6 +56,21 @@ PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhs: Expr.T;
    range, a reference's implicit NARROW, a nested procedure's assignability).
    Return the checked value, or NIL if the procedure was abandoned. *)
 
+PROCEDURE EmitShapeChecksMSIR (tlhs: Type.T;  rhs: Expr.T;
+                               lhsPtr, rhsVal: MSIR.Value);
+(* As the shape checks of an array assignment (GenOpenArrayRTShapeChecks):
+   rhsVal, the compiled array "rhs", is assigned to a location of rep type
+   'tlhs' at address lhsPtr.  At each level where either is open, fault
+   (IncompatibleArrayShape) unless the lengths are equal.  lhsPtr, the dope
+   of an open 'tlhs', may be NIL if 'tlhs' is not open. *)
+
+PROCEDURE FixedArrayValueMSIR (tlhs: Type.T;  rhs: Expr.T;
+                               rhsVal: MSIR.Value): MSIR.Value;
+(* rhsVal, the compiled array "rhs", as a value of the fixed array type
+   'tlhs' it is assigned to: its shape is checked (EmitShapeChecksMSIR) and,
+   if it is an open array, its elements are loaded.  NIL if the procedure
+   was abandoned. *)
+
 PROCEDURE DoGenRTAbort (Code: CG.RuntimeError): BOOLEAN;
 (* Does Code create runtime errors? *)
 

@@ -652,9 +652,14 @@ PROCEDURE CompileMSIR (p: P) =
       END;
     END;
 
-    (* else block *)
+    (* else block: the ELSE body, or the fault for a value no label
+       covers, as Compile *)
     MSIRBuilder.SetCurrentBlock (elseBlk);
-    IF p.hasElse THEN Stmt.CompileMSIR (p.elseBody) END;
+    IF p.hasElse THEN
+      Stmt.CompileMSIR (p.elseBody);
+    ELSIF (NOT p.complete) AND (Host.doCaseChk) THEN
+      MSIRBuilder.EmitFault (ORD (CG.RuntimeError.UnhandledCase));
+    END;
     IF MSIRBuilder.InProc () AND NOT MSIRBuilder.CurrentBlockTerminated () THEN
       MSIR.BuildBr (MSIRBuilder.CurrentBlock (), mergeBlk, ARRAY OF MSIR.Value{});
     END;

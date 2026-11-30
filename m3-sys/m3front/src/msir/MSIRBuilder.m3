@@ -1535,6 +1535,36 @@ PROCEDURE EmitFault(errCode: INTEGER) =
     MSIR.BuildFault(CurrentBlock(), errCode, line);
   END EmitFault;
 
+PROCEDURE EmitClosureFault(fn: MSIR.Value;  errCode: INTEGER) =
+  VAR intT := MSIR.TI(Target.Integer.size);
+      b: MSIR.Block;  test, fail, ok: MSIR.Block;
+      isNil, marker, isClosure: MSIR.Value;
+      k: MSIR.TypeKind;
+  BEGIN
+    IF NOT InProc() OR fn = NIL THEN RETURN END;
+    k := MSIR.Kind(MSIR.ValueType(fn));
+    IF k # MSIR.TypeKind.Ptr AND k # MSIR.TypeKind.GcRef THEN RETURN END;
+    IF MSIR.GetValueKind(fn) = MSIR.ValueKind.ConstNil THEN RETURN END;
+    test := NewBlock("clchk.test");
+    fail := NewBlock("clchk.fail");
+    ok   := NewBlock("clchk.ok");
+    b := CurrentBlock();
+    isNil := MSIR.BuildICmp(b, "", MSIR.CmpPred.Eq, fn,
+                            MSIR.ConstNil(MSIR.ValueType(fn)));
+    MSIR.BuildCondBr(b, isNil, ok, ARRAY OF MSIR.Value{},
+                     test, ARRAY OF MSIR.Value{});
+    SetCurrentBlock(test);
+    (* the marker, as EmitClosureCall reads it *)
+    marker := MSIR.BuildLoad(test, "", intT, fn);
+    isClosure := MSIR.BuildICmp(test, "", MSIR.CmpPred.Eq, marker,
+                                MSIR.ConstInt(intT, M3RT.CL_marker_value));
+    MSIR.BuildCondBr(test, isClosure, fail, ARRAY OF MSIR.Value{},
+                     ok, ARRAY OF MSIR.Value{});
+    SetCurrentBlock(fail);
+    EmitFault(errCode);
+    SetCurrentBlock(ok);
+  END EmitClosureFault;
+
 PROCEDURE EmitSubscriptCheck(idx, bound: MSIR.Value;  errCode: INTEGER) =
   VAR f: TEXT;  line: INTEGER;
   BEGIN
