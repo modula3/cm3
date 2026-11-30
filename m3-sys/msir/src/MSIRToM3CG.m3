@@ -1930,7 +1930,7 @@ PROCEDURE GenBinder (modeVar: M3CG.Var) =
     IF body # NIL THEN
       done := cg.next_label ();
       cg.load (modeVar, 0, Int, Int);
-      cg.if_false (Int, done, M3CG.Maybe);
+      IfZero (Int, done, M3CG.Maybe);
       q := ProcFor (body);
       cg.start_call_direct (q, 0, M3CG.Type.Void);
       cg.call_direct (q, M3CG.Type.Void);
@@ -2765,7 +2765,7 @@ PROCEDURE LinkFrame (e: EHScope) =
       END;
     END;
     cg.call_direct (setjmpProc, Int);
-    cg.if_true (Int, e.pad, M3CG.Never);
+    IfNonZero (Int, e.pad, M3CG.Never);
   END LinkFrame;
 
 (* Leaving scope 'from' for scope 'stop' (NIL: the procedure): unlink the
@@ -3893,6 +3893,24 @@ PROCEDURE HookCall (h: MSIR.RtHook;  arg: MSIR.Value) =
     cg.call_direct (q, M3CG.Type.Void);
   END HookCall;
 
+(* Jump if the integer on the stack is zero (IfZero) or not (IfNonZero).
+   M3CG's if_true and if_false are for BOOLEANs: cm3cg converts the value
+   to a one-bit boolean, testing only its low bit, so a header bit test
+   (RH_gray, RH_dirty) or a setjmp result through them was wrong on the gcc
+   backend: the read barrier never ran (B72).  These compare with 0, as the
+   CG walk does a value that is not a BOOLEAN. *)
+PROCEDURE IfZero (t: M3CG.IType;  l: M3CG.Label;  f: M3CG.Frequency) =
+  BEGIN
+    PushInt (0, t);
+    cg.if_compare (t, M3CG.CompareOp.EQ, l, f);
+  END IfZero;
+
+PROCEDURE IfNonZero (t: M3CG.IType;  l: M3CG.Label;  f: M3CG.Frequency) =
+  BEGIN
+    PushInt (0, t);
+    cg.if_compare (t, M3CG.CompareOp.NE, l, f);
+  END IfNonZero;
+
 (* Push the RefHeader word of the heap object v. *)
 PROCEDURE PushHeader (v: MSIR.Value) =
   BEGIN
@@ -3907,7 +3925,7 @@ PROCEDURE WriteBarrier (container: MSIR.Value) =
     PushHeader (container);
     PushInt (Word.Shift (1, M3RT.RH_dirty_offset));
     cg.and (Int);
-    cg.if_true (Int, skip, M3CG.Likely);
+    IfNonZero (Int, skip, M3CG.Likely);
     HookCall (MSIR.RtHook.CheckStoreTraced, container);
     cg.set_label (skip);
   END WriteBarrier;
@@ -3940,11 +3958,11 @@ PROCEDURE ReadBarrier (v: MSIR.Value) =
     cg.loophole (Addr, Int);
     PushInt (1);
     cg.and (Int);
-    cg.if_true (Int, skip, M3CG.Never);
+    IfNonZero (Int, skip, M3CG.Never);
     PushHeader (v);
     PushInt (Word.Shift (1, M3RT.RH_gray_offset));
     cg.and (Int);
-    cg.if_false (Int, skip, M3CG.Likely);
+    IfZero (Int, skip, M3CG.Likely);
     HookCall (MSIR.RtHook.CheckLoadTracedRef, v);
     cg.set_label (skip);
   END ReadBarrier;

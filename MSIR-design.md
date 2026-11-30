@@ -3692,6 +3692,19 @@ can fall back to it):
   a byte copy takes its register from `RegistersForByteOperations`, as
   `compare` does.
 
+- **B72. if_true and if_false on non-BOOLEANs (2026-11-30, the gcc job).**
+  The compiler built through MSIR and m3cc aborted compiling tcp on the
+  collector's `NOT Gray (h)` in `CheckStoreTraced`, from `M3ID.Add`.
+  m3cc converts `if_true`/`if_false`'s operand to a one-bit boolean,
+  testing only its low bit; MSIRToM3CG tested the read barrier's gray bit
+  (`and 16_400000; if_false`) and the write barrier's dirty bit that way, so
+  the read barrier never ran and a gray object reached the write barrier.
+  M3C and M3x86 test the whole value.  The CG walk passes `if_true` and
+  `if_false` only BOOLEANs.  **Fixed:** the barriers' bit tests, the
+  binder's mode and the `setjmp` result compare with 0 (`IfZero`,
+  `IfNonZero`); `if_true`/`if_false` remain only for BOOLEANs (`Select`,
+  `CondBr`).
+
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
 
