@@ -1953,6 +1953,16 @@ PROCEDURE GenOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
          dope, then append the static counts from the inner fixed type. *)
       VAR dopeAddr := Expr.LValueMSIR (actual); BEGIN
         IF dopeAddr = NIL THEN RETURN NIL END;
+        IF ArrayExpr.IsFlatMSIR (dopeAddr) THEN
+          (* A constructor or constant of open type laid out flat, with no
+             dope to read (ARRAY OF A3 {a, b} for ARRAY OF ARRAY OF
+             INTEGER): all the sizes are in its layout. *)
+          RETURN ArrayExpr.DopeOverFlatMSIR (
+                   dopeAddr, actual, 0, formDepth,
+                   OpenArrayType.EltPack (formType),
+                   static := Expr.ConstValue (actual) # NIL
+                             AND NamedExpr.Is (actual));
+        END;
         b := MSIRBuilder.CurrentBlock ();
         dataPtr := MSIR.BuildLoad (b, "", ptrT,
                      MSIRBuilder.BuildPtrByteOff (b, "", dopeAddr, 0));

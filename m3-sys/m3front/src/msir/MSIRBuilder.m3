@@ -15,7 +15,7 @@ IMPORT MSIR, MSIRType, MSIREmit, MSIRBitLoc;
 IMPORT M3ID, Type, Value, Formal, Variable, Scope, ProcType, Fmt, Target, Text, Word;
 IMPORT Error;
 IMPORT RunTyme, Procedure, M3FP, CaptureAnalysis, M3RT;
-IMPORT PackedType, TInt;
+IMPORT TInt;
 IMPORT Scanner;
 IMPORT RefType, Exceptionz, Host, M3CG, Expr, TipeMap, OpenArrayType;
 
@@ -2162,8 +2162,9 @@ PROCEDURE CoerceToMSIR(blk: MSIR.Block;  v: MSIR.Value;  rt: MSIR.T): MSIR.Value
   BEGIN
     IF vb <= 0 OR rb <= 0 OR vb = rb THEN RETURN v END;
     IF vb < rb THEN
-      IF MSIR.Kind (MSIR.ValueType (v)) >= MSIR.TypeKind.I8 AND
-         MSIR.Kind (MSIR.ValueType (v)) <= MSIR.TypeKind.I64
+      (* ... and SExt for a signed odd width (MSIR.TIS: the i24 of
+         BITS 24 FOR [-5 .. 5]) *)
+      IF MSIR.IsSignedInt (MSIR.ValueType (v))
         THEN RETURN MSIR.BuildSExt (blk, "", v, rt);
         ELSE RETURN MSIR.BuildZExt (blk, "", v, rt);
       END;
@@ -2577,12 +2578,11 @@ PROCEDURE ExtractBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
       END;
       VAR
         packedBase : Type.T;
-        packedSize : INTEGER;
         naturalT   : MSIR.T;
         lo, hi     : Target.Int;
         doSExt     : BOOLEAN;
       BEGIN
-        PackedType.Split (rawFieldType, packedSize, packedBase);
+        packedBase := Type.StripPacked (rawFieldType);  (* need not be packed itself *)
         (* Widen the extracted bitfield to the ZType (machine width) so a
            bitfield read is a uniform-width value like every other ordinal read
            (e.g. RealFloat.Logb's `LOOPHOLE(x,Rep.T).exponent - 127`). *)
@@ -2841,11 +2841,11 @@ PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
                              MSIR.ConstInt (wideT, maskV));
           BEGIN
             (* Widen/narrow to natural element type *)
-            VAR packedBase: Type.T;  packedSize: INTEGER;
+            VAR packedBase: Type.T;
                 naturalT: MSIR.T;  lo, hi: Target.Int;  doSExt: BOOLEAN;
                 dstBits: INTEGER;
             BEGIN
-              PackedType.Split (rawEltType, packedSize, packedBase);
+              packedBase := Type.StripPacked (rawEltType);  (* need not be packed itself *)
               naturalT := MSIRType.ComputeType (packedBase);  (* ZType: widen packed elt read to machine width *)
               IF naturalT = NIL THEN naturalT := intT END;
               doSExt := Type.GetBounds (packedBase, lo, hi) AND TInt.LT (lo, TInt.Zero);
@@ -2903,12 +2903,11 @@ PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
                            MSIR.ConstInt (i8T, maskVal));
           VAR
             packedBase : Type.T;
-            packedSize : INTEGER;
             naturalT   : MSIR.T;
             lo, hi     : Target.Int;
             doSExt     : BOOLEAN;
           BEGIN
-            PackedType.Split (rawEltType, packedSize, packedBase);
+            packedBase := Type.StripPacked (rawEltType);  (* need not be packed itself *)
             naturalT := MSIRType.ComputeType (packedBase);  (* ZType: widen packed elt read to machine width *)
             IF naturalT = NIL THEN naturalT := MSIR.TI (Target.Integer.size) END;
             doSExt := Type.GetBounds (packedBase, lo, hi) AND TInt.LT (lo, TInt.Zero);

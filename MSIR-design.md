@@ -4040,7 +4040,9 @@ The audit's two lists, as they stand (2026-12-01).
   both lowerings lay a constant out by its own type where the declared
   one is bytes; m3tests p373).
   **Open:** A field of an element of a bit-packed array; ADR of a packed
-  element.  Equality of long packed arrays, of open
+  element.  A store to an element, at an index that is not a constant, of
+  an array held at a bit offset in a record (B92).  Equality of long
+  packed arrays, of open
   arrays of packed elements, and of values of size zero.  SUBARRAY of an
   array of elements under a byte.  The atomic operations on ADDRESS.
   A constructor of an open array of open arrays of elements under a byte
@@ -4061,11 +4063,14 @@ reference is master with the audit's open PRs applied (`master-ref.sh`,
 `score3.sh`), not `@M3nomsircg`: on `msir-6b` the CG walk itself fails
 three of them that master passes (a raised imported exception, on
 AMD64_LINUX).  Against that reference (master `e8b1a5a40f` with #1490 to
-#1493), at this commit: 198 the same.  Of the other 71, MSIR fails to
+#1493), after B89 to B94: 196 the same.  Of the other 73, MSIR fails to
 build 15 (B82: all are fields, elements and equalities of bit-packed
 arrays and records, an array stored through a LOOPHOLE of a reference,
-and the constructors of B85); master fails to build 24 that MSIR builds;
-23 fail both ways with different messages; 9 differ in output.  Of those
+and the constructors of B85); master fails to build 25 that MSIR builds;
+24 fail both ways with different messages; 9 differ in output.  (Before
+B92 it was 198: two probes of a field of a record held at a bit offset
+crashed both compilers alike, in `PackedType.Split`, and counted as the
+same.  MSIR now compiles one and refuses the other's VAR actual.)  Of those
 9: master is wrong in three (LOOPHOLE between signed and unsigned
 subranges of one size; LOOPHOLE of a record to ADDRESS (#1494); two
 closures of one nested procedure, passed in one activation, compare
@@ -4090,6 +4095,101 @@ unsigned, so the C was right; MSIRToLLVM writes the predicate it is given,
 so on the LLVM path `hi + 32 < hi` was FALSE whatever the arithmetic.
 p377 found it there.  The predicates for addresses are now the unsigned
 ones.
+
+**The probes on the LLVM path, and the probes only MSIR compiles.**  Two
+sets of results had no reference.  The scoreboard builds through
+MSIRToM3CG and M3C, so MSIRToLLVM had never seen the probes; and of the
+24 probes master fails to build, MSIR's output was compared with nothing.
+Both were looked at on 2026-12-01: each probe built both ways and
+compared (MSIR to C against MSIR to LLVM, on ARM64_DARWIN), and the
+output of the 24 read against the language by hand.  Found and fixed:
+
+- **B88. Address comparison on the LLVM path** (the paragraph above).
+- **B89. An exception that no handler of a TRY EXCEPT matches (LLVM).**
+  The landing pad is a catch of `_M3Exc`, which every Modula-3 exception
+  is, so the unwinder's search takes the first frame with a TRY EXCEPT
+  for the handler's frame.  With no handler matching and no enclosing pad
+  in the frame, MSIREH resumed, and `_Unwind_Resume` from the handler's
+  frame lands in the same pad again, for ever.  An exception passing
+  through a procedure whose TRY EXCEPT handles others hung the program;
+  so did an unhandled one, with no report.  The pad re-raises through the
+  runtime (`ResumeRaiseEx`), as FINALLY and LOCK do.  No m3test had an
+  exception pass through such a frame.  m3tests p378.
+- **B90. Integers of three, five, six and seven bytes** (`BITS 24 FOR
+  ...` as a field at a byte, or a variable).  MSIR types the storage
+  `i24`, of kind IWide.  Three faults.  (a) A signed value loaded was
+  widened by zero, in both lowerings: -2 read 16777214.  The kind says
+  nothing of sign.  `MSIR.TIS` marks an odd width signed
+  (`IsSignedInt`), `MSIRType.Translate` uses it for a signed ordinal, and
+  `MSIRBuilder.CoerceToMSIR` widens by it.  (b) MSIRToLLVM gave a struct
+  member of the type the form of a wide set, `[1 x i64]`, so LLVM's
+  struct was not the record.  Fields are read in place by byte offset and
+  were right; a load or store of the whole record (by value, an
+  assignment) moved the wrong bytes.  The member is `[n x i8]`, and a
+  load or store of the value is aligned 1.  (c) MSIRToM3CG sized the type
+  in a struct as LLVM sizes the integer (four bytes for `i24`) and
+  initialized a constant of it as a word: a constant record tripped M3C's
+  `offset >= self.current_offset`, or overwrote what follows it (a crash
+  in `RTLinker` at startup).  It is its bytes (`Size`, `InitConst`,
+  `StoreConstAt`).  m3tests p380, p381.  The CG walk is right for
+  `BITS 24 FOR [-8388608 .. 8388607]` and wrong for `BITS 24 FOR
+  [-100 .. 100]`, where -3 reads 253 in a variable and 16776957 through a
+  READONLY formal.
+- **B91. An array constructor of elements a byte or more wide that are
+  addressed by bit** (`BITS 12 FOR [0 .. 4095]`, five to a word).
+  `ArrayExpr` took its packed path for elements under a byte only, and
+  stored these as whole bytes: `A12 {n, 7, ..}` read back 4000 127 1792.
+  The test is `ArrayType.EltsAreBitAddressed`.  m3tests p379.  The CG walk
+  cannot compile such a constructor (`unaligned word-straddling
+  store_indirect`).
+- **B92. A store into an array held at a bit offset in a record**
+  (`a: BITS 24 FOR ARRAY [0 .. 2] OF CHAR` after a field of four bits;
+  `y.a[2] := 'd'`).  The array has no address, `SubscriptExpr.LValueMSIR`
+  copies it to a temporary to index it, and the store went to the copy.
+  Two changes.  At a constant index the element has a bit location, the
+  array's plus the element's offset (`BitLocElemMSIR`), as a field of a
+  packed record in a packed record has: assignment, INC, WITH and the
+  fields of an element that is a record work.  At any other index the
+  copy is still made, to read from, and is marked (`MSIR.MarkCopy`); the
+  verifier rejects a store, a `gc.store` or a block store to an address
+  derived from a marked temporary.  A write that would be lost is then a
+  compile error (B82) by whatever route it comes.  The bit-field readers
+  took the type of what they read to be packed (`PackedType.Split`),
+  which an element of such an array is not.  m3tests p382.
+- **B93. A flat constructor read as a dope.**  Where the actual has fewer
+  open dimensions than the formal (`ARRAY OF A3 {a, b}` for `ARRAY OF
+  ARRAY OF INTEGER`), `Formal.GenOpenArgMSIR` read the address of the
+  elements and the open sizes from the actual's dope, and the constructor
+  has none (B84): the first element was taken for the address.  A crash.
+  `ArrayExpr.DopeOverFlatMSIR` builds the dope.  m3tests p383.  The CG
+  walk cannot compile these calls.
+
+- **B94. A record of whole bytes whose fields are not where their own
+  alignment would put them** (`BITS 16 FOR ...` at an odd byte, `BITS 32
+  FOR ...` at byte 1).  `MSIRType.TranslateRecord` gave the record a
+  struct type, with padding stated up to each field's offset, and each
+  lowering lays a struct out for itself: a 16-bit member goes to an even
+  byte, so the struct was not the record.  Fields are read in place by
+  byte offset and were right.  A constant of the record tripped M3C's
+  `offset >= self.current_offset`; lowered to LLVM, a constant or a copy
+  of the whole record had its fields in the wrong bytes.  The translation
+  now lays the struct out as the lowerings will (`NaturalSize`) and, if
+  that is not M3's layout, gives the record as bytes, as it does one with
+  a field under a byte.  The CG walk is right here, so this was MSIR's
+  alone.  m3tests p384.  (It also lets MSIR compile `BITS 32 FOR REAL` at
+  an odd byte, which the CG walk cannot.)
+
+Left, and legal either way: `ABS (-0.0)` is -0.0 lowered to C (M3C's
+`x < 0 ? -x : x`) and 0.0 lowered to LLVM (`fabs`); an uninitialized
+local traced at its declaration prints what the stack holds.
+
+After these the two lowerings agree on 261 of the 269 probes.  Of the
+other 8, three are the atomic operations, which neither supports and each
+refuses in its own words; two print addresses and one a crash report's
+pc; two are the pair left above.  The 25 probes only MSIR compiles have
+each been read: all are right.  Both checks are by hand (`probe6l.sh`
+and `score6l.sh` on the development machine, against an install whose
+runtime was built through MSIRToLLVM); neither is in CI.
 
 - **The CG walk's own bugs the probes found**, on master.  Fixed there:
   B77 (#1477), B76 (#1478), B80 (#1479); `NUMBER` and `LAST` of a
@@ -4116,9 +4216,13 @@ ones.
   diagnostic); a store through a LOOPHOLE of a packed field to a signed
   type spills into the next field; LOOPHOLE between signed and unsigned
   subranges of one size; the constant
-  `-0.0` is +0.0 (in both walks); several compiler assertions (`SUBARRAY`
+  `-0.0` is +0.0 (in both walks); a signed range packed into more bytes
+  than it needs (`BITS 24 FOR [-100 .. 100]`) read without its sign (B90);
+  several compiler assertions (`SUBARRAY`
   of a call or of a constructor, a field of a nested packed record, an
-  open array of zero-size elements, `ArrayExpr.m3:838`).  Each to be
+  open array of zero-size elements, `ArrayExpr.m3:838`, a constructor of
+  elements of twelve bits (B91), an open constructor of fixed arrays
+  passed to a formal with more open dimensions (B93)).  Each to be
   reproduced on master and given its own PR.
 
 A structural note for step 8.  B79 and B80 have one cause: the CG walk

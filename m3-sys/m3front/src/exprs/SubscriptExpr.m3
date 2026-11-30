@@ -764,6 +764,11 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
           VAR tmp := MSIR.BuildAlloca (blk, "", arrT2);
           BEGIN
             MSIR.BuildStore (blk, arrVal, tmp);
+            (* A designator with no address (an array packed at a bit
+               offset in a record): the temporary is a copy to read from,
+               and a store to an element of it would be lost.  The
+               verifier rejects one. *)
+            IF Expr.IsDesignator (p.a) THEN MSIR.MarkCopy (tmp) END;
             arrAddr := tmp;
           END;
         END;
@@ -965,6 +970,34 @@ PROCEDURE BitLocElemMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
         RETURN FALSE;
       END;
       EVAL Type.CheckInfo (p.taBase, info);
+    ELSIF p.lhsOpenDepth = 0 THEN
+      (* An element of an array that is itself held at a bit offset (a
+         field BITS 24 FOR ARRAY [0..2] OF CHAR after one of four bits).
+         At a constant index its location is the array's plus the
+         element's offset.  At any other index there is no location: a
+         read is from a copy of the array (LValueMSIR), and a store is an
+         error. *)
+      VAR k: INTEGER;  aLoc: MSIRBitLoc.T;  n: INTEGER;  iT, eT: Type.T;
+      BEGIN
+        eltPack := ArrayType.EltPack (p.taBase);
+        IF NOT StaticSs (p, k)
+           OR eltPack <= 0 OR eltPack > Target.Integer.size
+           OR NOT ArrayType.Split (p.taBase, iT, eT) OR iT = NIL
+           OR NOT TInt.ToInt (Type.Number (iT), n) OR k < 0 OR k >= n THEN
+          RETURN FALSE;
+        END;
+        IF NOT Expr.BitLocMSIR (p.a, aLoc) THEN RETURN FALSE END;
+        IF aLoc.idx # NIL THEN
+          MSIRBuilder.Abandon ("element of an array that is an element of a "
+                               & "bit-packed array");
+          RETURN FALSE;
+        END;
+        loc := aLoc;
+        INC (loc.bitOff, k * eltPack);
+        loc.width := eltPack;
+        loc.type  := p.type;
+        RETURN TRUE;
+      END;
     ELSE
       RETURN FALSE;
     END;

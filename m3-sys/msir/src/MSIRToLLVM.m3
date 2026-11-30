@@ -333,17 +333,30 @@ PROCEDURE LLSymbol(p: MSIR.Proc): TEXT =
    largest integer type (16 bytes on AArch64 and x86-64), which moves the
    field and grows the struct, so LLVM's layout disagrees with the byte
    offsets everything else uses (p342).  Values stay iN: loads and stores
-   name their type and alignment. *)
-PROCEDURE WideWords(t: MSIR.T): INTEGER =
+   name their type and alignment.
+
+   An integer of three, five, six or seven bytes (a field BITS 24 FOR ...)
+   is likewise an array, of its bytes, at any byte: as an iN LLVM rounds
+   its size up to a power of two and aligns it so. *)
+PROCEDURE WideUnit(t: MSIR.T): INTEGER =
   BEGIN
-    RETURN (MSIR.BitWidth(t) + Target.Integer.size - 1) DIV Target.Integer.size;
+    IF MSIR.BitWidth(t) <= Target.Integer.size
+      THEN RETURN 8;
+      ELSE RETURN Target.Integer.size;
+    END;
+  END WideUnit;
+
+PROCEDURE WideWords(t: MSIR.T): INTEGER =
+  VAR u := WideUnit(t);
+  BEGIN
+    RETURN (MSIR.BitWidth(t) + u - 1) DIV u;
   END WideWords;
 
 PROCEDURE LLMemType(wr: Wr.T;  t: MSIR.T) =
   BEGIN
     IF t # NIL AND MSIR.Kind(t) = MSIR.TypeKind.IWide THEN
       Wr.PutText(wr, "[" & Fmt.Int(WideWords(t)) & " x i"
-                     & Fmt.Int(Target.Integer.size) & "]");
+                     & Fmt.Int(WideUnit(t)) & "]");
     ELSE
       LLType(wr, t);
     END;
@@ -353,7 +366,7 @@ PROCEDURE LLMemType(wr: Wr.T;  t: MSIR.T) =
    form, least significant word first; v is a ConstInt or its words (a
    ConstAggArray). *)
 PROCEDURE LLWideMem(wr: Wr.T;  t: MSIR.T;  v: MSIR.Value) =
-  VAR n := WideWords(t);  ws := Target.Integer.size;
+  VAR n := WideWords(t);  ws := WideUnit(t);
       it := "i" & Fmt.Int(ws);  w: Target.Int;  x: INTEGER;
   BEGIN
     LLMemType(wr, t);
@@ -370,13 +383,18 @@ PROCEDURE LLWideMem(wr: Wr.T;  t: MSIR.T;  v: MSIR.Value) =
       ELSE
         EVAL TWord.Extract(MSIR.GetTIntVal(v), k * ws, ws, w);
       END;
-      (* the word's bits, as a signed iW literal *)
+      (* the word's bits, as a signed iW literal; a byte's, as they are *)
       VAR lo, hi: Target.Int;  ok: BOOLEAN;
       BEGIN
-        EVAL TWord.Extract(w, 0, ws - 1, lo);
-        EVAL TWord.Extract(w, ws - 1, 1, hi);
-        ok := TInt.ToInt(lo, x);  <* ASSERT ok *>
-        IF NOT TInt.EQ(hi, TInt.Zero) THEN x := x + FIRST(INTEGER) END;
+        IF ws < Target.Integer.size THEN
+          EVAL TWord.Extract(w, 0, ws, lo);
+          ok := TInt.ToInt(lo, x);  <* ASSERT ok *>
+        ELSE
+          EVAL TWord.Extract(w, 0, ws - 1, lo);
+          EVAL TWord.Extract(w, ws - 1, 1, hi);
+          ok := TInt.ToInt(lo, x);  <* ASSERT ok *>
+          IF NOT TInt.EQ(hi, TInt.Zero) THEN x := x + FIRST(INTEGER) END;
+        END;
         Wr.PutText(wr, Fmt.Int(x));
       END;
     END;
@@ -492,7 +510,10 @@ PROCEDURE NaturalAlign(t: MSIR.T): INTEGER =
 PROCEDURE LLAlign(wr: Wr.T;  t: MSIR.T) =
   BEGIN
     IF t # NIL AND MSIR.Kind(t) = MSIR.TypeKind.IWide THEN
-      Wr.PutText(wr, ", align " & Fmt.Int(Target.Word.align DIV 8));
+      IF MSIR.BitWidth(t) <= Target.Integer.size
+        THEN Wr.PutText(wr, ", align 1");
+        ELSE Wr.PutText(wr, ", align " & Fmt.Int(Target.Word.align DIV 8));
+      END;
     END;
   END LLAlign;
 

@@ -15,6 +15,7 @@ PROCEDURE Type(wr: Wr.T;  t: MSIR.T) =
     | MSIR.TypeKind.I32  => Wr.PutText(wr, "i32");
     | MSIR.TypeKind.I64  => Wr.PutText(wr, "i64");
     | MSIR.TypeKind.IWide =>
+        IF MSIR.IsSignedInt(t) THEN Wr.PutText(wr, "s") END;  (* TIS *)
         Wr.PutText(wr, "i");
         Wr.PutText(wr, Fmt.Int(MSIR.BitWidth(t)));
     | MSIR.TypeKind.W8   => Wr.PutText(wr, "word8");

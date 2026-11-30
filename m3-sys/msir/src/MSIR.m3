@@ -9,6 +9,7 @@ IMPORT RefSeq, Fmt, Text, Target, TFloat, M3RT, TextIntTbl, TInt;
 REVEAL T = BRANDED "MSIR.T" REF RECORD
   kind:       TypeKind;
   bits:       INTEGER     := 0;        (* scalar widths *)
+  signedOdd:  BOOLEAN     := FALSE;    (* IWide of 64 bits or fewer: signed (TIS) *)
   elt:        T           := NIL;      (* Ptr / GcRef / GcSlot / OpenArray *)
   structName: TEXT        := NIL;
   fields:     REF ARRAY OF Field := NIL;
@@ -47,6 +48,20 @@ PROCEDURE TI(bits: INTEGER): T =
     t.bits := bits;
     RETURN t;
   END TI;
+
+PROCEDURE TIS(bits: INTEGER): T =
+  VAR t := TI(bits);
+  BEGIN
+    IF t.kind = TypeKind.IWide AND bits <= 64 THEN t.signedOdd := TRUE END;
+    RETURN t;
+  END TIS;
+
+PROCEDURE IsSignedInt(t: T): BOOLEAN =
+  BEGIN
+    RETURN t # NIL
+       AND ((TypeKind.I8 <= t.kind AND t.kind <= TypeKind.I64)
+            OR (t.kind = TypeKind.IWide AND t.signedOdd));
+  END IsSignedInt;
 
 PROCEDURE TWideSet(bits: INTEGER): T =
   VAR t := NEW(T);
@@ -495,6 +510,7 @@ PROCEDURE IntValFits(v: Value): BOOLEAN = BEGIN RETURN v.intFits END IntValFits;
 
 REVEAL Insn = BRANDED "MSIR.Insn" REF RECORD
   op:        Op;
+  isCopy:    BOOLEAN := FALSE;   (* Alloca: MarkCopy *)
   block:     Block := NIL;
   result:    Value := NIL;
   operands:  REF ARRAY OF Value := NIL;
@@ -565,6 +581,15 @@ PROCEDURE InsnTargetType(i: Insn): T = BEGIN RETURN i.targetType END InsnTargetT
 PROCEDURE InsnSelector(i: Insn): TEXT = BEGIN RETURN i.selector END InsnSelector;
 PROCEDURE InsnExtractIdx(i: Insn): INTEGER = BEGIN RETURN i.extractIdx END InsnExtractIdx;
 PROCEDURE InsnIsCleanup(i: Insn): BOOLEAN = BEGIN RETURN i.isCleanup END InsnIsCleanup;
+
+PROCEDURE MarkCopy(alloca: Value) =
+  BEGIN
+    IF alloca # NIL AND alloca.insn # NIL AND alloca.insn.op = Op.Alloca THEN
+      alloca.insn.isCopy := TRUE;
+    END;
+  END MarkCopy;
+
+PROCEDURE InsnIsCopy(i: Insn): BOOLEAN = BEGIN RETURN i.isCopy END InsnIsCopy;
 PROCEDURE InsnMemOrder(i: Insn): MemOrder = BEGIN RETURN i.memOrder END InsnMemOrder;
 PROCEDURE InsnMemOrder2(i: Insn): MemOrder = BEGIN RETURN i.memOrder2 END InsnMemOrder2;
 PROCEDURE InsnAtomicOp(i: Insn): AtomicRMWOp = BEGIN RETURN i.atomicOp END InsnAtomicOp;

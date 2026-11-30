@@ -128,8 +128,8 @@ PROCEDURE IsInt (t: MSIR.T): BOOLEAN =
 
 (* An integer narrower than a word whose width is not 8, 16 or 32 (e.g. the
    i11 of a packed field); MSIR gives it kind IWide.  It is a word on the
-   M3CG stack and takes LLVM's size in a struct, but has no memory type,
-   so it is not loaded or stored directly. *)
+   M3CG stack and its bytes in memory (Size), but has no memory type, so
+   it is not loaded or stored directly. *)
 PROCEDURE IsOddInt (t: MSIR.T): BOOLEAN =
   (* Wider than a word, an IWide is a multi-word set (IsWideSet); on a
      32-bit target that includes i33..i63, so an odd-width packed LONGINT
@@ -361,10 +361,11 @@ PROCEDURE Size (t: MSIR.T;  VAR align: INTEGER): INTEGER =
     END;
     IF IsWideSet (t) THEN align := Target.Word.bytes;  RETURN SetBytes (t) END;
     IF IsOddInt (t) THEN
-      (* LLVM's allocation size: the next power-of-two number of bytes *)
+      (* its bytes, at any byte: where M3 lays out a field BITS 24 FOR ...,
+         and what LoadOddInt and StoreOddInt access (MSIRToLLVM gives a
+         struct member of the type as [n x i8]) *)
       align := 1;
-      WHILE align * 8 < IntBits (t) DO align := align * 2 END;
-      RETURN align;
+      RETURN OddIntBytes (t);
     END;
     IF IsInt (t) THEN
       IF IntBits (t) = 64 THEN
@@ -1327,6 +1328,15 @@ PROCEDURE InitConst (off: INTEGER;  v: MSIR.Value;  t: MSIR.T) =
              AddressExpr.GenLiteral gives them to CG.Init_int; M3C has no
              literal of type Addr) *)
           InitIntT (off, MSIR.GetTIntVal (v), Int);
+        ELSIF IsOddInt (t) THEN
+          (* no memory type: its bytes, as LoadOddInt reads them *)
+          VAR n := OddIntBytes (t);  b: Target.Int;
+          BEGIN
+            FOR k := 0 TO n - 1 DO
+              EVAL TWord.Extract (MSIR.GetTIntVal (v), OddIntShift (k, n), 8, b);
+              InitIntT (off + k, b, M3CG.Type.Word8);
+            END;
+          END;
         ELSE
           InitIntT (off, Canon_T (MSIR.GetTIntVal (v), IntBits (t)), MType (t));
         END;
@@ -2057,6 +2067,23 @@ PROCEDURE StoreConstAt (addr: MSIR.Value;  off: INTEGER;  v: MSIR.Value;
     ELSE
       IF IsZeroConst (v) THEN
         RETURN;  (* already zeroed *)
+      END;
+      IF IsOddInt (t) THEN
+        (* no memory type: its bytes, as StoreOddInt writes them *)
+        VAR n := OddIntBytes (t);
+        BEGIN
+          FOR k := 0 TO n - 1 DO
+            Push (addr);
+            IF off # 0 THEN AddOffset (off) END;
+            Push (v);
+            IF OddIntShift (k, n) # 0 THEN
+              PushInt (OddIntShift (k, n));
+              cg.shift_right (StackW (t));
+            END;
+            cg.store_indirect (k, StackZ (t), M3CG.Type.Word8);
+          END;
+        END;
+        RETURN;
       END;
       Push (addr);
       IF off # 0 THEN AddOffset (off) END;

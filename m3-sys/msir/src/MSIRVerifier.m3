@@ -1,6 +1,6 @@
 MODULE MSIRVerifier;
 
-IMPORT MSIR, RefSeq, Fmt, Target;
+IMPORT MSIR, RefSeq, Fmt, Target, Text;
 
 TYPE Ctx = REF RECORD
   errors: RefSeq.T;        (* of TEXT *)
@@ -175,6 +175,7 @@ PROCEDURE CheckGcStore(c: Ctx;  i: MSIR.Insn) =
     IF MSIR.Kind(slotT) # MSIR.TypeKind.GcSlot THEN
       Err(c, "gc.store second operand must be gc_slot");
     END;
+    IF InCopy(MSIR.InsnOperand(i, 1)) THEN Err(c, CopyMsg) END;
     IF n = 3 THEN
       contT := MSIR.ValueType(MSIR.InsnOperand(i, 2));
       IF MSIR.Kind(contT) # MSIR.TypeKind.GcRef AND
@@ -199,6 +200,16 @@ PROCEDURE CheckCall(c: Ctx;  i: MSIR.Insn) =
            & "': arg count " & Fmt.Int(nArgs)
            & " does not match procedure parameter count "
            & Fmt.Int(nParams));
+    END;
+    (* the block stores *)
+    IF nArgs >= 1 AND InCopy(MSIR.InsnOperand(i, 0)) THEN
+      VAR n := MSIR.ProcName(callee);
+      BEGIN
+        IF n # NIL AND (Text.Equal(n, "memcpy") OR Text.Equal(n, "memmove")
+                        OR Text.Equal(n, "memset")) THEN
+          Err(c, CopyMsg);
+        END;
+      END;
     END;
   END CheckCall;
 
@@ -258,10 +269,39 @@ PROCEDURE CheckLoad(c: Ctx;  i: MSIR.Insn) =
     END;
   END CheckLoad;
 
+(* TRUE if addr is an address within a temporary that MSIR.MarkCopy marked
+   as a copy of a designator with no address: a store there is lost.  The
+   temporary's own address is not such an address: the store that fills it
+   goes there. *)
+PROCEDURE InCopy(addr: MSIR.Value): BOOLEAN =
+  VAR v := addr;  i: MSIR.Insn;  derived := FALSE;
+  BEGIN
+    LOOP
+      IF v = NIL OR MSIR.GetValueKind(v) # MSIR.ValueKind.InsnResult THEN
+        RETURN FALSE;
+      END;
+      i := MSIR.ValueDefInsn(v);
+      IF i = NIL THEN RETURN FALSE END;
+      CASE MSIR.InsnOp(i) OF
+      | MSIR.Op.Alloca => RETURN derived AND MSIR.InsnIsCopy(i);
+      | MSIR.Op.PtrAdd, MSIR.Op.GepByte, MSIR.Op.ArrayElemAddr,
+        MSIR.Op.Convert =>
+          IF MSIR.InsnOperandCount(i) < 1 THEN RETURN FALSE END;
+          v := MSIR.InsnOperand(i, 0);
+          derived := TRUE;
+      ELSE RETURN FALSE;
+      END;
+    END;
+  END InCopy;
+
+CONST CopyMsg = "store into a copy of a designator that has no address "
+              & "(an element or field of an array or record held at a bit offset)";
+
 PROCEDURE CheckStore(c: Ctx;  i: MSIR.Insn) =
   VAR valT, addrT: MSIR.T;
   BEGIN
     IF MSIR.InsnOperandCount(i) # 2 THEN Err(c, "store expects 2 operands"); RETURN END;
+    IF InCopy(MSIR.InsnOperand(i, 1)) THEN Err(c, CopyMsg) END;
     valT  := MSIR.ValueType(MSIR.InsnOperand(i, 0));
     addrT := MSIR.ValueType(MSIR.InsnOperand(i, 1));
     IF MSIR.Kind(addrT) # MSIR.TypeKind.Ptr AND

@@ -228,12 +228,12 @@ PROCEDURE ExceptPad (s: MSIR.Scope) =
       ToHandler (yes, h, fi.act);
       b := no;
     END;
-    (* No handler matched: re-raise to the enclosing landing pad in this
-       frame (resume would skip it), or resume to the caller. *)
-    VAR u := Unwind (MSIR.ScopeParent (s));
-    BEGIN
-      IF u # NIL THEN Reraise (b, fi.act, u) ELSE MSIR.BuildResume (b, lp) END;
-    END;
+    (* No handler matched: re-raise, to the enclosing landing pad in this
+       frame or, with none, to the caller.  Not resume: the pad is a catch
+       of _M3Exc, which every Modula-3 exception is, so the search phase
+       chose this frame as the handler's, and _Unwind_Resume from the
+       handler's frame lands in this pad again, for ever. *)
+    Reraise (b, fi.act, Unwind (MSIR.ScopeParent (s)));
   END ExceptPad;
 
 (* Branch from b to handler h's code with the exception's argument, read

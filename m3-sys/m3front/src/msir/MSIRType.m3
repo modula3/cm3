@@ -102,7 +102,8 @@ PROCEDURE Translate(t: Type.T): MSIR.T =
           IF sz <= 32   THEN RETURN MSIR.TW(32) END;
           RETURN MSIR.TW(64);
         END;
-        RETURN MSIR.TI(sz);
+        (* signed, in whatever width (BITS 24 FOR [-5 .. 5]) *)
+        RETURN MSIR.TIS(sz);
       END;
     END;
     IF base = Bool.T  THEN RETURN MSIR.TI1() END;  (* BOOLEAN: I1, not W1 — no W1 kind exists *)
@@ -315,6 +316,61 @@ PROCEDURE TranslateEnum(t: Type.T;  name: TEXT;  bits: INTEGER): MSIR.T =
     RETURN result;
   END TranslateEnum;
 
+(* The bytes and the alignment (in bytes) a lowering gives a member of type
+   t when it lays a struct out for itself: LLVM's rules for MSIRToLLVM's
+   types, which MSIRToM3CG.Size follows.  -1 if t has no such size. *)
+PROCEDURE NaturalSize(t: MSIR.T;  VAR align: INTEGER): INTEGER =
+  VAR bits, sz, a, end: INTEGER;
+  BEGIN
+    align := 1;
+    IF t = NIL THEN RETURN -1 END;
+    bits := MSIR.BitWidth(t);
+    CASE MSIR.Kind(t) OF
+    | MSIR.TypeKind.I1 => RETURN 1;
+    | MSIR.TypeKind.I8, MSIR.TypeKind.I16, MSIR.TypeKind.I32,
+      MSIR.TypeKind.W8, MSIR.TypeKind.W16, MSIR.TypeKind.W32,
+      MSIR.TypeKind.Enum =>
+        align := MAX(1, bits DIV Target.Byte);
+        RETURN align;
+    | MSIR.TypeKind.I64, MSIR.TypeKind.W64 =>
+        align := Target.Longint.align DIV Target.Byte;
+        RETURN 8;
+    | MSIR.TypeKind.IWide =>
+        IF bits <= 64 AND bits <= Target.Word.size THEN
+          RETURN (bits + Target.Byte - 1) DIV Target.Byte;  (* its bytes *)
+        END;
+        align := Target.Word.align DIV Target.Byte;  (* a set of words *)
+        RETURN (bits + Target.Word.size - 1) DIV Target.Word.size
+                 * (Target.Word.size DIV Target.Byte);
+    | MSIR.TypeKind.F32 => align := 4;  RETURN 4;
+    | MSIR.TypeKind.F64 =>
+        align := Target.Longreal.align DIV Target.Byte;
+        RETURN 8;
+    | MSIR.TypeKind.F128 => align := 16;  RETURN 16;
+    | MSIR.TypeKind.Ptr, MSIR.TypeKind.GcRef, MSIR.TypeKind.GcSlot,
+      MSIR.TypeKind.Object =>
+        align := Target.Address.align DIV Target.Byte;
+        RETURN Target.Address.size DIV Target.Byte;
+    | MSIR.TypeKind.FixedArray =>
+        sz := NaturalSize(MSIR.FixedArrayElt(t), align);
+        IF sz < 0 THEN RETURN -1 END;
+        align := MAX(align, MSIR.TypeAlign(t) DIV Target.Byte);
+        RETURN sz * MSIR.FixedArrayLen(t);
+    | MSIR.TypeKind.Struct =>
+        end := 0;
+        FOR i := 0 TO MSIR.StructFieldCount(t) - 1 DO
+          sz := NaturalSize(MSIR.StructField(t, i).type, a);
+          IF sz < 0 THEN RETURN -1 END;
+          align := MAX(align, a);
+          end := (end + a - 1) DIV a * a + sz;
+        END;
+        align := MAX(align, MSIR.TypeAlign(t) DIV Target.Byte);
+        RETURN (end + align - 1) DIV align * align;
+    ELSE
+      RETURN -1;
+    END;
+  END NaturalSize;
+
 PROCEDURE TranslateRecord(t: Type.T;  name: TEXT): MSIR.T =
   VAR
     fields: Value.T;
@@ -377,7 +433,10 @@ PROCEDURE TranslateRecord(t: Type.T;  name: TEXT): MSIR.T =
              GC metadata that must not be erased. *)
           IF fti.size > 0 AND MSIR.BitWidth(ft) > 0
                           AND fti.size # MSIR.BitWidth(ft) THEN
-            ft := MSIR.TI(fti.size);
+            IF MSIR.IsSignedInt(ft)
+              THEN ft := MSIR.TIS(fti.size);
+              ELSE ft := MSIR.TI(fti.size);
+            END;
           END;
           msirFields[nOut].name   := M3ID.ToText(finfo.name);
           IF msirFields[nOut].name = NIL THEN msirFields[nOut].name := "" END;
@@ -389,6 +448,19 @@ PROCEDURE TranslateRecord(t: Type.T;  name: TEXT): MSIR.T =
         v := v.next;
       END;
       Pad(rti.size);
+      (* The lowerings lay a struct out for themselves, each member at its
+         own alignment.  Where that does not put every field where M3 has
+         it (BITS 32 FOR ... at an odd byte, in a record of whole bytes),
+         the record is bytes, as one with a field under a byte is. *)
+      VAR pos := 0;  sz, a: INTEGER;
+      BEGIN
+        FOR k := 0 TO nOut - 1 DO
+          sz := NaturalSize(msirFields[k].type, a);
+          IF sz < 0 OR pos MOD a # 0 THEN RETURN ByteArrayFallback(t) END;
+          INC(pos, sz);
+        END;
+        IF pos * Target.Byte # rti.size THEN RETURN ByteArrayFallback(t) END;
+      END;
       VAR result := MSIR.TStruct(name, SUBARRAY(msirFields^, 0, nOut));
       BEGIN
         MSIR.SetTypeUID(result, Type.GlobalUID(t));

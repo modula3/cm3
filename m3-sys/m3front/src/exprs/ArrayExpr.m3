@@ -2873,8 +2873,12 @@ BEGIN
        eltPack but has nested-array elements (eltBits < 0); those are built by
        the per-element memcpy loop below, each inner row packed by its own
        recursive LValueMSIR_MSIR (p277 OArrsInOArr). *)
-    IF eltPack > 0 AND eltPack < Target.Byte AND eltBits > 0 THEN
-      (* Sub-byte elements: build using InsertBitField on a ByteArrayFallback.
+    IF eltPack > 0 AND eltBits > 0
+       AND (eltPack < Target.Byte OR ArrayType.EltsAreBitAddressed (baseType)) THEN
+      (* Bit-addressed elements, under a byte or not a multiple of the
+         array's alignment (BITS 12 FOR ..., five to a word): the array is
+         bytes (ByteArrayFallback) and each element goes in at its bit
+         offset.  Build using InsertBitField.
          Size the byte array by the type's DECLARED storage (CheckInfo.size, the
          same source CG's Declare_temp sizing derives from), not the dense
          nElts*eltPack bit count: the declared size can be padded larger (p277:

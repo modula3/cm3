@@ -85,6 +85,14 @@ TYPE Field  = RECORD name: TEXT;  type: T;  offset: INTEGER := 0  END;
 PROCEDURE TVoid(): T;
 PROCEDURE TI1(): T;
 PROCEDURE TI(bits: INTEGER): T;       (* bits in {8,16,32,64} or any multiple of 8 > 64 (IWide) *)
+PROCEDURE TIS(bits: INTEGER): T;
+(* TI(bits), for a signed value.  Of a width that is not 8, 16, 32 or 64 and
+   no more than 64 (the i24 of BITS 24 FOR [-5 .. 5]) the kind is IWide,
+   which says nothing of sign; TIS marks the type signed (IsSignedInt), so
+   that a value of it is widened by sign.  TI's own such type is widened by
+   zero. *)
+PROCEDURE IsSignedInt(t: T): BOOLEAN;
+(* I8 .. I64, or an odd width made by TIS *)
 PROCEDURE TWideSet(bits: INTEGER): T;
 (* A set wider than the target's word, as an integer of kind IWide even
    where bits is 64 (a 32-bit target), so that it is never taken for a
@@ -877,6 +885,13 @@ PROCEDURE InsnTargetType(i: Insn): T;        (* Alloca, New, Narrow, Istype, Ato
 PROCEDURE InsnSelector(i: Insn): TEXT;       (* method: the method's name *)
 PROCEDURE InsnExtractIdx(i: Insn): INTEGER;  (* ExtractValue: field index *)
 PROCEDURE InsnIsCleanup(i: Insn): BOOLEAN;   (* LandingPad: TRUE=cleanup, FALSE=catch *)
+
+PROCEDURE MarkCopy(alloca: Value);
+(* alloca (a BuildAlloca result) holds a copy of the value of a designator
+   that has no address (an array packed at a bit offset in a record), made
+   to read from.  A store to an address derived from it would be lost, so
+   the verifier rejects one.  Mark it after the store that fills it. *)
+PROCEDURE InsnIsCopy(i: Insn): BOOLEAN;      (* Alloca: marked by MarkCopy *)
 PROCEDURE InsnMemOrder(i: Insn): MemOrder;   (* Atomic ops *)
 PROCEDURE InsnMemOrder2(i: Insn): MemOrder;  (* AtomicCmpXchg failure ordering *)
 PROCEDURE InsnAtomicOp(i: Insn): AtomicRMWOp; (* AtomicRMW op code *)
