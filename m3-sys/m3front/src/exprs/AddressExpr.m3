@@ -38,6 +38,7 @@ TYPE
         genLiteral   := GenLiteral;
         note_write   := ExprRep.NotWritable;
         compileMSIR  := CompileMSIR;
+        genLiteralMSIR := GenLiteralMSIR;
       END;
 
 PROCEDURE New (READONLY value: Target.Int): Expr.T =
@@ -156,11 +157,32 @@ PROCEDURE Compile (p: P; <*UNUSED*> StaticOnly: BOOLEAN) =
     IF (val # 0) THEN CG.Add_offset (Target.Byte * val) END;
   END Compile;
 
+PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
+(* The static image of an address constant: NIL, or the address's bits as
+   an integer of a pointer's size (MSIR has no pointer constant but NIL;
+   a static image is laid out by its offsets, where the integer is the
+   pointer). *)
+  BEGIN
+    IF TInt.EQ (p.value, TInt.Zero) THEN
+      RETURN MSIR.ConstNil (MSIR.TPtr (MSIR.TVoid ()));
+    END;
+    RETURN MSIR.ConstIntT (MSIR.TI (Target.Address.size), p.value);
+  END GenLiteralMSIR;
+
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
   BEGIN
     IF NOT TInt.EQ (p.value, TInt.Zero) THEN
-      MSIRBuilder.Abandon ("non-NIL address constant not supported in MSIR v0");
-      RETURN NIL;
+      (* An address other than NIL (NIL + 8, a folded ADDRESS expression):
+         its bits as a pointer.  MSIR has no constant for one, so this needs
+         a block to convert in; a global's static image has none. *)
+      IF NOT MSIRBuilder.InProc () OR MSIRBuilder.CurrentBlock () = NIL THEN
+        MSIRBuilder.Abandon ("an address constant other than NIL in a static initializer");
+        RETURN NIL;
+      END;
+      RETURN MSIR.BuildConvert (
+               MSIRBuilder.CurrentBlock (), "",
+               MSIR.ConstIntT (MSIR.TI (Target.Address.size), p.value),
+               MSIR.TPtr (MSIR.TVoid ()));
     END;
     (* NIL always compiles as ptr void null. Call sites coerce to gc_ref void
        when storing to traced slots (AssignStmt, ReturnStmt, EqualExpr). *)

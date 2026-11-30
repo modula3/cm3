@@ -3986,6 +3986,14 @@ The audit's two lists, as they stand (2026-12-01).
   module-level variable initialized from one is initialized.  An actual
   with no MSIR value is an error, not a call that disappears
   (`Formal.EmitArgMSIR`).  m3tests p360, p363.
+  A constant record with an ADDRESS field other than NIL had NIL there:
+  `RecordExpr.TryCompileConstMSIR` took a pointer field with no image for
+  a null one.  It does so now only for a value that is zero, and an
+  address constant has an image (`AddressExpr.GenLiteralMSIR`: its bits as
+  a word, which MSIRToM3CG lays out as CG's `Init_int` does).  A global
+  with a constant initializer that has no image was left zero, with no
+  diagnostic (the CG walk's `ConstInit` takes it as done); it is an error
+  now (`Variable.DeclareGlobalMSIR`).  m3tests p367.
   **Kept (Tony, 2026-12-01):** `<*DEBUG cond, msgs*>` evaluates the
   messages only when the condition holds; the CG walk evaluated them
   first, whatever the condition.
@@ -4000,10 +4008,15 @@ The audit's two lists, as they stand (2026-12-01).
   twenty sites); a procedure nested 17 deep
   (`MSIRBuilder.GrowContextStack`); `FOR ... BY 0`; INC of and assignment
   to a LOOPHOLE of a packed designator; LOOPHOLE of a value to a
-  structure, as a designator.
-  **Open:** LOOPHOLE to an open array, as a value.  A field of an element
-  of a bit-packed array; ADR of a packed element.  An ADDRESS constant
-  other than NIL.  A DEBUG pragma in a nested procedure that uses outer
+  structure, as a designator; LOOPHOLE to an open array, as a value; an
+  ADDRESS constant other than NIL (`NIL + 8`), in code and in a static
+  image.
+  A field under a byte of an object whose supertype is opaque: the
+  fields' offset is known only at run time, and
+  `QualifyExpr.BitLocMSIR` refused it; the field's place is now the type
+  cell's data offset, in bytes, and then its own bits (m3tests p368).
+  **Open:** A field of an element of a bit-packed array; ADR of a packed
+  element.  A DEBUG pragma in a nested procedure that uses outer
   variables (a link error).  Equality of long packed arrays, of open
   arrays of packed elements, and of values of size zero.  SUBARRAY of an
   array of elements under a byte.  The atomic operations on ADDRESS.  A
@@ -4026,17 +4039,20 @@ on magpie and run on every change (`score.sh`, about 12 seconds).  The
 reference is master with the audit's open PRs applied (`master-ref.sh`,
 `score3.sh`), not `@M3nomsircg`: on `msir-6b` the CG walk itself fails
 three of them that master passes (a raised imported exception, on
-AMD64_LINUX).  Against that reference, at this commit: 187 the same.  Of
-the other 82, MSIR fails to build 21 (B82); master fails to build 22
-that MSIR builds; 25 fail both ways with different messages; 14 differ in
-output.  Of those 14: master is wrong in seven (a global of fixed array
+AMD64_LINUX).  Against that reference, at this commit: 188 the same.  Of
+the other 81, MSIR fails to build 19 (B82); master fails to build 22
+that MSIR builds; 25 fail both ways with different messages; 15 differ in
+output.  Of those 15: master is wrong in seven (a global of fixed array
 type initialized from an open constant, three; a subscript of an open
 constructor; an open constructor compared with an open array; LOOPHOLE
 between signed and unsigned subranges of one size; LOOPHOLE of a record
 to ADDRESS), two print addresses, two are the floats left above, one is
 DEBUG, one is the order of evaluation of two actuals (legal either way),
-and one is ADDRESS arithmetic that wraps (gcc's answer for undefined
-C).
+and two are ADDRESS arithmetic that wraps: `hi + 32 < hi`, with `hi`
+near the top of the address space, is TRUE from master and FALSE from
+MSIR under gcc (the same under clang).  The C that MSIRToM3CG's stream
+gives M3C compares the pointers as pointers, and gcc takes a pointer sum
+not to wrap.  To look at: ADDRESS arithmetic is modular in Modula-3.
 
 - **The CG walk's own bugs the probes found**, on master.  Fixed there:
   B77 (#1477), B76 (#1478), B80 (#1479).  PRs open: `NUMBER` and `LAST`

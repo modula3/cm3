@@ -29,6 +29,7 @@ IMPORT KeywordExpr, RangeExpr, NamedExpr, OpenArrayType, Module;
 IMPORT IntegerExpr, EnumExpr, ConsExpr, SubrangeType, Target, TInt, Int, M3Buf;
 IMPORT AssignStmt, RefType, M3RT, Procedure, RunTyme, ErrType;
 IMPORT MSIR, MSIRBuilder, MSIRType, MSIREmit, RecordExpr, SetExpr, Value;
+IMPORT AddressExpr;
 
 (* Monitor sequencing of operations: *)
 TYPE StateTyp
@@ -3186,7 +3187,7 @@ PROCEDURE ConstEltMSIR (elt: Expr.T;  eltMsir: MSIR.T): MSIR.Value =
    constructors give a ConstStruct, scalars come from Expr.CompileMSIR.
    NIL (after Abandon) for a value that cannot appear in a global constant
    initializer. *)
-  VAR ae: T;  cv, v: MSIR.Value;  folded: Expr.T;
+  VAR ae: T;  cv, v: MSIR.Value;  folded: Expr.T;  addr: Target.Int;
   BEGIN
     (* Resolve named CONST references (NamedExpr wrapping an ArrayExpr) so that
        nested arrays like b = {c, c, ...} where c is a CONST are inlined as
@@ -3224,6 +3225,12 @@ PROCEDURE ConstEltMSIR (elt: Expr.T;  eltMsir: MSIR.T): MSIR.Value =
         MSIRBuilder.Abandon ("ConstArray: record element has no constant image");
         RETURN NIL;
       END;
+    END;
+    IF AddressExpr.Split (Expr.ConstValue (elt), addr) THEN
+      (* an address constant: its static image (other than NIL it has no
+         value without a block to convert in) *)
+      cv := Expr.ConstLiteralMSIR (elt, eltMsir);
+      IF cv # NIL THEN RETURN cv END;
     END;
     IF SetExpr.Is (Expr.ConstValue (elt)) THEN
       (* A constant set, as data: CompileMSIR builds a multi-word set from

@@ -1323,7 +1323,10 @@ PROCEDURE InitConst (off: INTEGER;  v: MSIR.Value;  t: MSIR.T) =
                       WideWord (MSIR.GetTIntVal (v), k), Int);
           END;
         ELSIF IsPtr (t) THEN
-          InitIntT (off, MSIR.GetTIntVal (v), Addr);
+          (* an address constant other than NIL: its bits, as a word (as
+             AddressExpr.GenLiteral gives them to CG.Init_int; M3C has no
+             literal of type Addr) *)
+          InitIntT (off, MSIR.GetTIntVal (v), Int);
         ELSE
           InitIntT (off, Canon_T (MSIR.GetTIntVal (v), IntBits (t)), MType (t));
         END;

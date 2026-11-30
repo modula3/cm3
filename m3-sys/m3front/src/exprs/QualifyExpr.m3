@@ -788,6 +788,26 @@ PROCEDURE NoteWrites (p: P) =
     END;
   END NoteWrites;
 
+PROCEDURE ObjDataBaseMSIR (p: P;  obj: MSIR.Value): MSIR.Value =
+(* The address of the fields p.holder adds to its supertype, in the object
+   obj, where their offset is not static (an opaque supertype): the object
+   plus the type cell's OTC_dataOffset, loaded at run time.  The offset may
+   be large, so NIL is checked for first, as Compile does. *)
+  VAR b: MSIR.Block;  tcPtr, offSlot, dynOff: MSIR.Value;
+      intT := MSIR.TI (Target.Integer.size);
+  BEGIN
+    IF Host.doNilChk THEN
+      MSIRBuilder.EmitNilCheck (obj, ORD (CG.RuntimeError.BadMemoryReference));
+    END;
+    b       := MSIRBuilder.CurrentBlock ();
+    tcPtr   := MSIRBuilder.TypeLinkValueForObject (p.holder);
+    offSlot := MSIRBuilder.BuildPtrByteOff (b, "", tcPtr,
+                                            M3RT.OTC_dataOffset DIV Target.Byte);
+    dynOff  := MSIR.BuildLoad (b, "", intT,
+                               MSIR.RetypeValue (offSlot, MSIR.TPtr (intT)));
+    RETURN MSIR.BuildGepByte (b, "", obj, dynOff);
+  END ObjDataBaseMSIR;
+
 PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
   VAR
     fieldInfo: Field.Info;
@@ -879,11 +899,9 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
            from the type cell's OTC_dataOffset field. *)
         Field.Split (p.rhsValue, fieldInfo);
         ObjectType.GetFieldsOffsetAndAlign (p.holder, objOff, objAlign);
-        IF fieldInfo.offset MOD Target.Byte # 0 THEN
-          MSIRBuilder.Abandon ("sub-byte object field offset not supported in MSIR");
-          RETURN NIL;
-        END;
-        (* Sub-byte object field: no byte address (Expr.BitLocMSIR). *)
+        (* A field that starts off a byte, or is not whole bytes, has no
+           byte address (Expr.BitLocMSIR locates it). *)
+        IF fieldInfo.offset MOD Target.Byte # 0 THEN RETURN NIL END;
         VAR fti0: Type.Info; BEGIN
           EVAL Type.CheckInfo (fieldInfo.type, fti0);
           IF fti0.size MOD Target.Byte # 0 THEN RETURN NIL END;
@@ -905,22 +923,10 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
             (* Non-static: load dataOffset from the runtime type cell (OTC_dataOffset),
                then GepByte(objBase, dataOffset) + fieldByteOff.  The offset
                may be large, so check for NIL first, as Compile does. *)
-            IF Host.doNilChk THEN
-              MSIRBuilder.EmitNilCheck (baseAddr,
-                                        ORD (CG.RuntimeError.BadMemoryReference));
-            END;
-            VAR b        := MSIRBuilder.CurrentBlock();
-                tcPtr    := MSIRBuilder.TypeLinkValueForObject(p.holder);
-                otcByte  := M3RT.OTC_dataOffset DIV Target.Byte;
-                offSlot  := MSIRBuilder.BuildPtrByteOff(b, "", tcPtr, otcByte);
-                i64T     := MSIR.TI(Target.Integer.size);
-                dynOff   := MSIR.BuildLoad(b, "", i64T,
-                              MSIR.RetypeValue(offSlot, MSIR.TPtr(i64T)));
-                fieldByte := fieldInfo.offset DIV Target.Byte;
-                dynBase  := MSIR.BuildGepByte(b, "", baseAddr, dynOff);
-            BEGIN
-              slotAddr := MSIRBuilder.BuildPtrByteOff(b, "", dynBase, fieldByte);
-            END;
+            slotAddr := MSIRBuilder.BuildPtrByteOff (
+                          MSIRBuilder.CurrentBlock (), "",
+                          ObjDataBaseMSIR (p, baseAddr),
+                          fieldInfo.offset DIV Target.Byte);
           END;
           (* Retype: GcRef fields → GcSlot (write barrier); others → TPtr(ft) for
              type-preserving access (e.g. array field subscript needs FixedArray type).
@@ -1088,8 +1094,24 @@ PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
         VAR objOff, objAlign : INTEGER;
         BEGIN
           ObjectType.GetFieldsOffsetAndAlign (p.holder, objOff, objAlign);
-          IF objOff < 0 THEN RETURN FALSE END;
           EVAL Type.CheckInfo (fieldInfo.type, fti);
+          IF objOff < 0 THEN
+            (* The fields' offset is not static (an opaque supertype); it is
+               a whole number of bytes, so the field has a byte address
+               unless its own offset or size is under a byte. *)
+            IF fti.size MOD Target.Byte = 0
+               AND fieldInfo.offset MOD Target.Byte = 0 THEN
+              RETURN FALSE;
+            END;
+            loc := MSIRBitLoc.T {};
+            loc.base := Expr.CompileMSIR (p.lhsExpr);
+            IF loc.base = NIL THEN RETURN FALSE END;
+            loc.base   := ObjDataBaseMSIR (p, loc.base);
+            loc.bitOff := fieldInfo.offset;
+            loc.width  := fti.size;
+            loc.type   := fieldInfo.type;
+            RETURN TRUE;
+          END;
           IF fti.size MOD Target.Byte = 0
              AND (objOff + fieldInfo.offset) MOD Target.Byte = 0 THEN
             RETURN FALSE;

@@ -887,9 +887,12 @@ PROCEDURE TryCompileConstMSIR(e: Expr.T; VAR v: MSIR.Value): BOOLEAN =
           (* A pointer/reference field whose constant value we cannot otherwise
              represent (e.g. an ADDRESS field defaulting to NIL, like InfoMap.map)
              is a null pointer — safe to zero-initialize. *)
-          IF MSIR.Kind(ft) = MSIR.TypeKind.Ptr
-             OR MSIR.Kind(ft) = MSIR.TypeKind.GcRef
-             OR MSIR.Kind(ft) = MSIR.TypeKind.GcSlot THEN
+          IF (MSIR.Kind(ft) = MSIR.TypeKind.Ptr
+              OR MSIR.Kind(ft) = MSIR.TypeKind.GcRef
+              OR MSIR.Kind(ft) = MSIR.TypeKind.GcSlot)
+             AND Expr.IsZeroes (p.map^[k - 1].expr) THEN
+            (* only a value that is NIL: any other with no image leaves the
+               record with none, rather than a NIL that is not its value *)
             fields[i] := MSIR.ConstZero(ft);
           ELSE
             RETURN FALSE;

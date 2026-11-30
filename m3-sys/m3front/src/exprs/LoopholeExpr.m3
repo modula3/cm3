@@ -783,8 +783,14 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
           END;
         END;
     | Kind.D_to_A, Kind.S_to_A, Kind.V_to_A =>
-        MSIRBuilder.Abandon ("LOOPHOLE to open-array not yet in MSIR");
-        RETURN NIL;
+        (* As an open array value: the dope LValueMSIR builds over the
+           operand's storage. *)
+        VAR cont: MSIR.Value;  dope := LValueMSIR (p, cont);
+        BEGIN
+          IF dope = NIL THEN RETURN NIL END;
+          RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "",
+                                 MSIR.EltType (MSIR.ValueType (dope)), dope);
+        END;
     ELSE
         MSIRBuilder.Abandon ("LOOPHOLE: unhandled kind in MSIR");
         RETURN NIL;
