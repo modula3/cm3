@@ -1874,6 +1874,32 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        walk kept as a fallback (`@M3msircgstrict` makes a fallback fatal),
        and 6b deletes the CG walk once B52–B56 from the *CG coverage audit
        (2026-11-29)* are closed.
+
+       6b runs in stages, each built and tested on its own (m3tests on
+       C, integrated and gcc; the self-build; CI), so a regression points at
+       one stage:
+       - *6b.1, the walk off.*  Under MSIR → M3CG the front end's M3CG
+         stream goes to `M3CG_DoNothing`, as in MSIRObj mode (whose
+         rehearsal, 2026-11-29, showed MSIR takes nothing from the walk),
+         instead of being recorded for a fallback.  A unit MSIRToM3CG
+         cannot lower, an abandoned procedure and a module the verifier
+         rejects are errors (`MSIREmit.Authoritative`), and
+         `@M3msircgstrict` and `@M3msircgskip` go.  `@M3nomsircg`, the
+         walk without MSIR, stays until 6b.2 as the reference.
+       - *6b.2, the per-node CG methods.*  `@M3nomsircg` goes, and with it
+         `compile`, `prep*`, `compileLV`, `compileBR` and their callers,
+         directory by directory, then the CG-only initialization listed
+         above (`LangInit`, `UserInit`, `ForceInit`, `Scope.InitValues`,
+         `initPending`, `cgInitDone`/`DoneAtDeclaration`).
+       - *6b.3, the module-level CG work* (O17 (C)): global data segments,
+         typecell declarations in the types' `compile` methods, revelation
+         and coverage tables, `ProcBody`'s procedure information,
+         `GenGlobalMap`, the CG half of `GenLinkerInfo`.  The link notes
+         (O17 (B)) stay, made by backend-neutral code; `Value.Declare`
+         keeps the version stamp and loses the CG import.
+       - *6b.4, the front end without M3CG.*  `M3Front` no longer takes an
+         `M3CG.T`, `misc/CG.m3` goes, and the driver hands each unit's MSIR
+         module to MSIRToM3CG or MSIRToLLVM.
     7. Rename the MSIR procedures and methods to the generic names the
        CG path frees: `compileMSIR` → `compile`, `InitTypecellMSIR` →
        `InitTypecell`, `Type.InitValueMSIR` → `Type.InitValue`, and so

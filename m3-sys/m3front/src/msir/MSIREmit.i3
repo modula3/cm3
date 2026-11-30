@@ -68,6 +68,12 @@ PROCEDURE EndUnit();
    LLVM IR for it, since MSIRToLLVM rewrites a module's EH scopes in place. *)
 PROCEDURE SetDriverLowers(on: BOOLEAN);
 
+(* MSIR is the unit's only code: in the MSIR modes, or when the driver
+   lowers it (D25 step 6b), where the CG walk goes to M3CG_DoNothing.  The
+   CG walk's own initialization is then skipped, and an abandoned procedure
+   or a module the verifier rejects is an error, not a fallback. *)
+PROCEDURE Authoritative(): BOOLEAN;
+
 (* The module of the unit EndUnit last finished, if it passed the verifier;
    else NIL.  Clears it, so each unit's module is taken at most once.  Used
    by the cm3 driver to lower the unit through MSIR -> M3CG (D25). *)

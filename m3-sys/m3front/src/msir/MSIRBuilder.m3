@@ -925,7 +925,7 @@ PROCEDURE Abandon(reason: TEXT) =
          with the root reason rather than silently emitting a broken module.
          In parallel emission (@M3m3front-msir, backend = C) the C output is
          authoritative, so abandons stay informational. *)
-      IF Target.BackendMode IN Target.BackendMSIRSet THEN
+      IF MSIREmit.Authoritative () THEN
         Error.Msg ("MSIR cannot compile " & pname & ": " & reason);
       END;
       (* The module now holds an `unreachable` stub for this procedure (see

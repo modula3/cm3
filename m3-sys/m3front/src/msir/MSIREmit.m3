@@ -80,6 +80,11 @@ VAR driverLowers := FALSE;
 PROCEDURE SetDriverLowers(on: BOOLEAN) =
   BEGIN driverLowers := on END SetDriverLowers;
 
+PROCEDURE Authoritative(): BOOLEAN =
+  BEGIN
+    RETURN driverLowers OR (Target.BackendMode IN Target.BackendMSIRSet);
+  END Authoritative;
+
 PROCEDURE LastModule(): MSIR.Module =
   VAR m := lastModule;
   BEGIN
@@ -180,7 +185,7 @@ PROCEDURE EndUnit() =
          rather than silently shipping broken modules.  In parallel emission
          (@M3m3front-msir, backend = C) the C output is authoritative, so verify
          errors stay informational. *)
-      IF Target.BackendMode IN Target.BackendMSIRSet THEN
+      IF Authoritative() THEN
         Error.Msg ("MSIR verification failed for " & MSIR.ModuleName(curModule)
                    & " (" & Fmt.Int(NUMBER(errs^)) & " error(s); first: "
                    & errs[0] & ")");

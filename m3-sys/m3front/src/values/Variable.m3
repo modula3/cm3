@@ -410,8 +410,9 @@ PROCEDURE DeclareGlobalMSIR (t: T;  weak: BOOLEAN := FALSE) =
        msirInitDone so ConstInit/UserInit emit nothing further.
        Skip zero initializers: the info-struct blob is already zero (BSS).
        The ctor is recorded in BOTH backend modes (the C-authoritative
-       @M3m3front-msir diagnostic path also lowers + runs the .ll).  Only in
-       AUTHORITATIVE MSIRObj mode do we mark initDone/msirInitDone — there the
+       @M3m3front-msir diagnostic path also lowers + runs the .ll).  Only where
+       MSIR is authoritative (MSIREmit.Authoritative: the MSIR modes, and
+       MSIR -> M3CG) do we mark initDone/msirInitDone — there the
        ctor is the sole initializer, so ConstInit's CG GenLiteral and UserInit's
        module-body store must both be suppressed; in diagnostic mode CG still
        owns the real static init and must run. *)
@@ -420,7 +421,7 @@ PROCEDURE DeclareGlobalMSIR (t: T;  weak: BOOLEAN := FALSE) =
       BEGIN
         IF cv # NIL THEN
           MSIR.ModuleAddGlobalInit (m, byteOff, cv);
-          IF Target.BackendMode IN Target.BackendMSIRSet THEN
+          IF MSIREmit.Authoritative () THEN
             t.initDone := TRUE;
             t.msirInitDone := TRUE;
           END;
@@ -1579,14 +1580,14 @@ PROCEDURE UserInit (t: T) =
         t.initPending := FALSE;
         ArrayExpr.NoteUseTargetVar (t.initExpr);
         AssignStmt.PrepForEmit (t.type, t.initExpr, initializing := TRUE);
-        (* CG init emission.  Skipped in MSIRObj/MSIRAsm modes (BackendMSIRSet),
-           where M3CG output is discarded and the MSIR emission below is
-           authoritative.  Beyond being wasteful, the CG DoEmit here trips
+        (* CG init emission.  Skipped where MSIR is authoritative (the MSIR
+           modes, and MSIR -> M3CG), where M3CG output is discarded and the
+           MSIR emission below is the code.  Beyond being wasteful, the CG DoEmit here trips
            front-end invariants that only hold for a full CG build — e.g. an
            imported structured constant initializer (VAR e := I.b) reaches
            ArrayExpr.InnerCompile -> Module.LoadGlobalAddr(foreignUnit,
            is_const:=TRUE), whose <*ASSERT NOT is_const*> then fires (p205). *)
-        IF NOT (Target.BackendMode IN Target.BackendMSIRSet) THEN
+        IF NOT MSIREmit.Authoritative () THEN
           LoadLValue (t);
           AssignStmt.DoEmit (t.type, t.initExpr, t.cg_align, initializing := TRUE);
         END;

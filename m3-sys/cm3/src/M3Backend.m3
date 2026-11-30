@@ -11,7 +11,7 @@ IMPORT Text, Thread, Wr;
 IMPORT M3C;
 IMPORT LLGen; (* Could be a dummy.  See the m3makefile. *) 
 IMPORT M3CG, Msg, Utils, NTObjFile, M3x86, M3ObjFile;
-IMPORT M3CG_BinWr, M3CG_Ops, M3CG_Tee, M3CG_Wr, M3CG_MultiPass, M3ID;
+IMPORT M3CG_BinWr, M3CG_Ops, M3CG_Tee, M3CG_Wr, M3CG_DoNothing, M3ID;
 IMPORT MSIR, MSIREmit, MSIRToM3CG, RTParams, Stdio, FileWr, OSError;
 IMPORT Target; 
 
@@ -23,15 +23,15 @@ VAR
   log_wr   : Wr.T        := NIL;
   log_name : TEXT        := NIL;
 VAR
-  (* MSIR -> M3CG (D25), enabled by @M3msircg together with @M3m3front-msir:
-     the front end's M3CG stream is recorded, and Close either lowers the
-     unit's MSIR module into the C backend or replays the recording
-     (per-module fallback).  @M3msircgverbose reports each unit's outcome
-     on stderr; @M3msircgverbose=FILE appends it to FILE instead, which
-     leaves stderr, and so a test's expected output, as without it. *)
-  msir_rec : M3CG_MultiPass.T := NIL;
+  (* MSIR -> M3CG (D25), the default: the front end compiles each unit to
+     MSIR only, its CG walk discarded into M3CG_DoNothing, and Close lowers
+     the unit's MSIR module into the backend.  There is no fallback: a unit
+     MSIR cannot lower is a fatal error.  @M3msircgverbose reports each
+     unit's outcome on stderr; @M3msircgverbose=FILE appends it to FILE
+     instead, which leaves stderr, and so a test's expected output, as
+     without it. *)
+  msir_on  := FALSE;
   msir_c   : M3CG.T           := NIL;
-  msir_c_is_c := FALSE;  (* msir_c is the C backend *)
   (* @M3m3cgtext: also write the stream the C backend sees, as text, to
      <target>.m3cg. *)
   text_wr  : Wr.T        := NIL;
@@ -115,42 +115,19 @@ PROCEDURE Open (library (* or program *): TEXT;
     END;
 
     IF fromFront AND MSIREmit.LowersM3CG () THEN
-      (* MSIR -> M3CG (D25): record the CG walk's stream; Close lowers the
-         unit's MSIR module into the backend, or replays the recording
-         (per-unit fallback).  The text dump is written in Close:
-         M3CG_Tee's labels come from next_label, which a replay does not
-         call. *)
+      (* MSIR -> M3CG (D25): the front end's CG walk goes nowhere; Close
+         lowers the unit's MSIR module into the backend, and writes the
+         text dump. *)
       msir_c := cg;
-      msir_c_is_c := (backend_mode = Target.M3BackendMode_t.C);
+      msir_on := TRUE;
       MSIREmit.SetDriverLowers (TRUE);
-      msir_rec := NEW (M3CG_MultiPass.T).Init ();
-      cg := msir_rec;
+      cg := M3CG_DoNothing.New ();
     ELSIF text_wr # NIL THEN
       cg := M3CG_Tee.New (cg, M3CG_Wr.New (text_wr));
     END;
     IF tee THEN RETURN TeeBinWr (cg, f_ir_name) END;
     RETURN cg;
   END Open;
-
-(* @M3msircgskip=A,B,...: never lower units A, B, ... (to find which
-   lowered unit breaks a program). *)
-PROCEDURE Skipped (unit: TEXT): BOOLEAN =
-  VAR list := RTParams.Value ("msircgskip");
-  BEGIN
-    IF list = NIL THEN RETURN FALSE END;
-    list := "," & list & ",";
-    RETURN Text.FindChar (list, ',') >= 0
-       AND TextUtils_Find (list, "," & unit & ",");
-  END Skipped;
-
-PROCEDURE TextUtils_Find (t, sub: TEXT): BOOLEAN =
-  VAR n := Text.Length (t);  k := Text.Length (sub);
-  BEGIN
-    FOR i := 0 TO n - k DO
-      IF Text.Equal (Text.Sub (t, i, k), sub) THEN RETURN TRUE END;
-    END;
-    RETURN FALSE;
-  END TextUtils_Find;
 
 (* Where @M3msircgverbose reports: NIL without it, stderr, or the file
    @M3msircgverbose=FILE names, opened to append. *)
@@ -175,41 +152,25 @@ PROCEDURE obj_or (m: MSIR.Module): TEXT =
 
 (* EXPORTED: *)
 PROCEDURE Close (<*UNUSED*> cg: M3CG.T) =
-  VAR m: MSIR.Module;  index: INTEGER;  why: Wr.T := NIL;
+  VAR m: MSIR.Module;  why: Wr.T := NIL;
   BEGIN
-    IF msir_rec # NIL THEN
+    IF msir_on THEN
       m := MSIREmit.LastModule ();
       why := VerboseWr ();
-      IF m # NIL AND Skipped (MSIR.ModuleName (m)) THEN m := NIL END;
-      IF why = NIL AND RTParams.IsPresent ("msircgstrict") THEN
-        why := Stdio.stderr;
+      IF m = NIL OR NOT MSIRToM3CG.Lowerable (m, why) THEN
+        IF why = NIL AND m # NIL THEN
+          EVAL MSIRToM3CG.Lowerable (m, Stdio.stderr);  (* say why *)
+        END;
+        Msg.FatalError (NIL, "MSIR -> M3CG: unit not lowered: ", obj_or (m));
       END;
-      IF m # NIL AND MSIRToM3CG.Lowerable (m, why) THEN
-        IF text_wr # NIL THEN
-          (* The text first, by a lowering of its own: it is complete even
-             if the backend then fails, and needs no tee's label map. *)
-          MSIRToM3CG.Lower (m, M3CG_Wr.New (text_wr));
-          TRY Wr.Flush (text_wr) EXCEPT Wr.Failure, Thread.Alerted => END;
-        END;
-        MSIRToM3CG.Lower (m, msir_c);
-      ELSE
-        IF RTParams.IsPresent ("msircgstrict")
-           AND NOT (m # NIL AND Skipped (MSIR.ModuleName (m))) THEN
-          (* @M3msircgstrict: every unit must be lowered from MSIR. *)
-          Msg.FatalError (NIL, "MSIR -> M3CG: unit not lowered: ", obj_or (m));
-        END;
-        (* A replay does not call next_label, but a backend that allocates
-           labels itself (the integrated backend reserves a table entry per
-           label) must know of the recorded ones first. *)
-        IF NOT msir_c_is_c THEN
-          EVAL msir_c.next_label (msir_rec.labels ());
-        END;
-        msir_rec.Replay (msir_c, index);
-        IF text_wr # NIL THEN
-          msir_rec.Replay (M3CG_Wr.New (text_wr), index);
-        END;
+      IF text_wr # NIL THEN
+        (* The text first, by a lowering of its own: it is complete even
+           if the backend then fails, and needs no tee's label map. *)
+        MSIRToM3CG.Lower (m, M3CG_Wr.New (text_wr));
+        TRY Wr.Flush (text_wr) EXCEPT Wr.Failure, Thread.Alerted => END;
       END;
-      msir_rec := NIL;
+      MSIRToM3CG.Lower (m, msir_c);
+      msir_on := FALSE;
       msir_c := NIL;
       IF why # NIL AND why # Stdio.stderr THEN
         TRY Wr.Close (why) EXCEPT Wr.Failure, Thread.Alerted => END;
