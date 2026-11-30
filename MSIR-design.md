@@ -4076,21 +4076,18 @@ on magpie and run on every change (`score.sh`, about 12 seconds).  The
 reference is master with the audit's open PRs applied (`master-ref.sh`,
 `score3.sh`), not `@M3nomsircg`: on `msir-6b` the CG walk itself fails
 three of them that master passes (a raised imported exception, on
-AMD64_LINUX).  Against that reference (master `e8b1a5a40f` with #1490 to
-#1493), after B89 to B94: 196 the same.  Of the other 73, MSIR fails to
-build 15 (B82: all are fields, elements and equalities of bit-packed
-arrays and records, an array stored through a LOOPHOLE of a reference,
-and the constructors of B85); master fails to build 25 that MSIR builds;
-24 fail both ways with different messages; 9 differ in output.  (Before
-B92 it was 198: two probes of a field of a record held at a bit offset
-crashed both compilers alike, in `PackedType.Split`, and counted as the
-same.  MSIR now compiles one and refuses the other's VAR actual.)  Of those
-9: master is wrong in three (LOOPHOLE between signed and unsigned
-subranges of one size; LOOPHOLE of a record to ADDRESS (#1494); two
-closures of one nested procedure, passed in one activation, compare
-unequal (#1495)), two print addresses, two are the floats left above, one
-is DEBUG, and one is the order of evaluation of two actuals (legal either
-way).
+AMD64_LINUX).  Against master itself, now that #1490 to #1495 are merged
+there and here (master `f8615b9a29`): 198 the same.  Of the other 71,
+MSIR fails to build 15 (B82: all are fields, elements and equalities of
+bit-packed arrays and records, an array stored through a LOOPHOLE of a
+reference, and the constructors of B85); master fails to build 25 that
+MSIR builds; 24 fail both ways with different messages; 7 differ in
+output.  Of those 7: master is wrong in one (LOOPHOLE between signed and
+unsigned subranges of one size), two print addresses, two are the floats
+left above, one is DEBUG, and one is the order of evaluation of two
+actuals (legal either way).  (Two that differed until the merge no
+longer do: LOOPHOLE of a record to ADDRESS, #1494, and closure equality,
+#1495 and the change to MSIR's closures above.)
 
 ADDRESS arithmetic is modulo the word, and was not under gcc: `hi + 32 <
 hi`, with `hi` near the top of the address space, was FALSE.  The MSIR
@@ -4280,7 +4277,8 @@ agree between the two lowerings.
   open array of zero-size elements, `ArrayExpr.m3:838`, a constructor of
   elements of twelve bits (B91), an open constructor of fixed arrays
   passed to a formal with more open dimensions (B93)).  Each to be
-  reproduced on master and given its own PR.
+  reproduced on master and given its own PR.  #1490 to #1495 were merged
+  on 2026-12-01 and are merged here.
 
 A structural note for step 8.  B79 and B80 have one cause: the CG walk
 has one procedure that stores a value of a type at a location
