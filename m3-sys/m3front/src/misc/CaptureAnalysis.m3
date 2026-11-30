@@ -4,7 +4,7 @@
 
 MODULE CaptureAnalysis;
 
-IMPORT Variable;
+IMPORT Type, Variable;
 
 CONST InitSize = 8;
 
@@ -20,7 +20,13 @@ PROCEDURE New (): T =
   END New;
 
 PROCEDURE Note (ca: T;  v: Variable.T;  written: BOOLEAN) =
+  VAR t: Type.T;  global, indirect, lhs: BOOLEAN;
   BEGIN
+    (* A module global is reached directly, never captured: captured by
+       value it would be a stale copy (B64), and it would hide the global's
+       address from LookupVarAddr. *)
+    Variable.Split (v, t, global, indirect, lhs);
+    IF global THEN RETURN END;
     FOR i := 0 TO ca.n - 1 DO
       IF ca.cap[i].var = v THEN
         IF written THEN ca.cap[i].written := TRUE END;

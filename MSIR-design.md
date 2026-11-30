@@ -3598,6 +3598,19 @@ can fall back to it):
   applies the target's order, and the result goes by `ResultBeforeArgs`.
   The C and gcc back ends are unchanged (both left to right).
 
+- **B64. Module globals captured by nested procedures (2026-11-30, found
+  by the full-tree build).**  The full tree (232 packages, 7,185 units)
+  lowered every unit but one: juno-2's `JunoAssemble`, where a nested
+  procedure's `INC (loc, 2)` (a module global) hit "cannot store to
+  by-value formal".  `Scope.LookUp` marks a global up_level when a
+  procedure uses it, and `NamedExpr` and `VarExpr` noted every up_level
+  variable as a capture; the transitive paths already skipped globals.  A
+  global read but not written in a nested procedure was passed to it as a
+  value: a stale copy if anything changed the global meanwhile, silently
+  (p347: 101 for 111).  **Fixed:** `CaptureAnalysis.Note` ignores module
+  globals, which every procedure reaches directly.  The abandon message
+  now names the variable.
+
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
 

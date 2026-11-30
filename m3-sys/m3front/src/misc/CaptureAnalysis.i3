@@ -22,6 +22,9 @@ TYPE
 PROCEDURE New (): T;
 
 PROCEDURE Note (ca: T;  v: Variable.T;  written: BOOLEAN);
+(* Record that the procedure uses v from an enclosing procedure (written
+   if it assigns it).  A module-scope variable is ignored: every procedure
+   reaches it directly, and Scope.LookUp marks it up_level all the same. *)
 (* Record that the nested proc captures v.
    If written=TRUE the variable must be a by-pointer param in the lambda-
    lifted signature.  Multiple calls for the same v are OR-ed: once marked

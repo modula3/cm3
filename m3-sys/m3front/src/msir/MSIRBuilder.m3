@@ -630,7 +630,8 @@ PROCEDURE LookupVarAddr(v: Variable.T): MSIR.Value =
           RETURN NIL;
         END;
         IF varMap[i].storageType = NIL THEN
-          Abandon("cannot store to by-value formal in MSIR v0");
+          Abandon("cannot store to by-value formal in MSIR v0: "
+                  & Value.GlobalName (v, dots := TRUE, with_module := FALSE));
           RETURN NIL;
         END;
         RETURN varMap[i].val;   (* alloca ptr (typed as ptr(storageType)) *)
