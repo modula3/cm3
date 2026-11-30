@@ -410,6 +410,11 @@ PROCEDURE find (t: T; stackp: CARDINAL;
             t.parent.proc_reguse[EBX] := TRUE;
           ELSIF i = 1 AND done[0] = FALSE THEN
             to[i] := pickreg(t, set - RegSet{to[0]}, hintaddr);
+          ELSIF i = 0 AND size = 2 AND in[1] # -1 THEN
+            (* Not the register that already holds the high half: the loop
+               keeps it for part 1 below, and the low half would then share
+               it, and the swap below would be given register -1. *)
+            to[i] := pickreg(t, set - RegSet{in[1]}, hintaddr);
           ELSE
             to[i] := pickreg(t, set, hintaddr);
           END;
@@ -469,7 +474,9 @@ PROCEDURE find (t: T; stackp: CARDINAL;
       IF size = 2 THEN
         VAR do_loads := FALSE;
         BEGIN
-          IF NOT done[0] AND NOT done[1] AND in[0] = to[1] AND in[1] = to[0] THEN
+          IF in[0] = -1 OR in[1] = -1 THEN
+            (* a half is in no register: there is nothing to swap *)
+          ELSIF NOT done[0] AND NOT done[1] AND in[0] = to[1] AND in[1] = to[0] THEN
             do_loads := TRUE;
             done[0] := TRUE;
             done[1] := TRUE;

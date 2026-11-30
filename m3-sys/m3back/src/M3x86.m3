@@ -1425,6 +1425,57 @@ PROCEDURE begin_procedure (u: U;  p: Proc) =
     begin_block(u);
   END begin_procedure;
 
+CONST PageBytes = 4096;
+
+PROCEDURE ProbeFrame (u: U) =
+  (* A frame of a page or more must be committed a page at a time: Windows
+     grows a thread's stack by touching its guard page, and the prologue's
+     single "sub esp, frame" skips past it, so the first push faults
+     (m3tests p348).  As MSVC's __chkstk does, the prologue's
+     6-byte "sub esp, imm32" becomes "jmp stub; nop", and the stub, after
+     the procedure's code, touches each page on the way down:
+         mov eax, frame
+       L: cmp eax, 4096
+         jb D
+         sub esp, 4096
+         or dword ptr [esp], 0
+         sub eax, 4096
+         jmp L
+       D: sub esp, eax
+         jmp back           ; to the byte after the prologue's imm32
+     EAX is free here: the static link arrives in ECX. *)
+  CONST JMP = 16_E9;  NOP = 16_90;
+  VAR sub := u.procframe_ptr - 2;     (* the "81 EC imm32" *)
+      back := u.procframe_ptr + 4;
+      stub := u.obj.cursor(Seg.Text);
+  BEGIN
+    u.obj.append(Seg.Text, 16_B8, 1);                  (* mov eax, imm32 *)
+    u.obj.append(Seg.Text, u.current_proc.framesize, 4);
+    u.obj.append(Seg.Text, 16_3D, 1);                  (* L: cmp eax, 4096 *)
+    u.obj.append(Seg.Text, PageBytes, 4);
+    u.obj.append(Seg.Text, 16_72, 1);                  (* jb D *)
+    u.obj.append(Seg.Text, 17, 1);
+    u.obj.append(Seg.Text, 16_81, 1);                  (* sub esp, 4096 *)
+    u.obj.append(Seg.Text, 16_EC, 1);
+    u.obj.append(Seg.Text, PageBytes, 4);
+    u.obj.append(Seg.Text, 16_83, 1);                  (* or [esp], 0 *)
+    u.obj.append(Seg.Text, 16_0C, 1);
+    u.obj.append(Seg.Text, 16_24, 1);
+    u.obj.append(Seg.Text, 0, 1);
+    u.obj.append(Seg.Text, 16_2D, 1);                  (* sub eax, 4096 *)
+    u.obj.append(Seg.Text, PageBytes, 4);
+    u.obj.append(Seg.Text, 16_EB, 1);                  (* jmp L *)
+    u.obj.append(Seg.Text, 16_E8, 1);                  (*   -24 *)
+    u.obj.append(Seg.Text, 16_2B, 1);                  (* D: sub esp, eax *)
+    u.obj.append(Seg.Text, 16_E0, 1);
+    u.obj.append(Seg.Text, JMP, 1);                    (* jmp back *)
+    u.obj.append(Seg.Text, back - (u.obj.cursor(Seg.Text) + 4), 4);
+
+    u.obj.patch(Seg.Text, sub, JMP, 1);                (* jmp stub *)
+    u.obj.patch(Seg.Text, sub + 1, stub - (sub + 5), 4);
+    u.obj.patch(Seg.Text, sub + 5, NOP, 1);
+  END ProbeFrame;
+
 PROCEDURE end_procedure (u: U;  p: Proc) =
   VAR realproc := NARROW(p, x86Proc);
   BEGIN
@@ -1442,7 +1493,11 @@ PROCEDURE end_procedure (u: U;  p: Proc) =
     u.current_proc.framesize := Word.And(u.current_proc.framesize + 3,
                                          16_FFFFFFFC);
 
-    u.obj.patch(Seg.Text, u.procframe_ptr, u.current_proc.framesize, 4);
+    IF u.current_proc.framesize >= PageBytes THEN
+      ProbeFrame(u);
+    ELSE
+      u.obj.patch(Seg.Text, u.procframe_ptr, u.current_proc.framesize, 4);
+    END;
 
     u.in_proc := FALSE;
 
@@ -3034,7 +3089,14 @@ PROCEDURE inline_copy (u: U; n, size: INTEGER; forward: BOOLEAN) =
       start := n - 1; end := 0; step := -1;
     END;
 
-    movereg := u.vstack.freereg(operandPart := 0);
+    IF size = 1 THEN
+      (* a byte move needs a register with a byte form (EAX..EDX): with ESI
+         or EDI the encoding names DH or BH, and the wrong byte is stored
+         (m3tests p349) *)
+      movereg := u.vstack.freereg(RegistersForByteOperations, operandPart := 0);
+    ELSE
+      movereg := u.vstack.freereg(operandPart := 0);
+    END;
 
     WITH stop0 = u.vstack.op(u.vstack.pos(0, "inline_copy")),
          stop1 = u.vstack.op(u.vstack.pos(1, "inline_copy")) DO
