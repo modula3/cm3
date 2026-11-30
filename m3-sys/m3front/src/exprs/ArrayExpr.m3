@@ -2195,7 +2195,7 @@ PROCEDURE Compile (top: T; StaticOnly: BOOLEAN) =
 
 (* Externally dispatched-to: *)
 PROCEDURE GenLiteral
-  (top: T; globalOffset: INTEGER; <*UNUSED*>type: Type.T;
+  (top: T; globalOffset: INTEGER; type: Type.T;
    inConstArea: BOOLEAN) =
 (* PRE: top.depth = 0 *)
   VAR allocSize : INTEGER;
@@ -2223,8 +2223,16 @@ PROCEDURE GenLiteral
       top.containingUnit := Module.Current ();
       top.globalOffset := globalOffset;
       IF top.repOpenDepth <= 0
+         OR (type # NIL AND NOT OpenArrayType.Is (Type.StripPacked (type)))
       THEN (* No dope.  globalOffset leads to space in a static area that our
-              caller has allocated for the array elements. *)
+              caller has allocated for the array elements.
+              This is so too when top is represented as an open array but
+              the literal is wanted as the fixed array 'type': the value of
+              a named constant, ARRAY OF T {...}, initializing a variable of
+              a fixed array type.  The constant is represented once, with
+              dope, for its own declaration; here only its elements go into
+              the variable.  (A dope went there, over the variable's first
+              elements.) *)
         top.globalEltsOffset := globalOffset;
       ELSE (* globalOffset leads to space in a static area that our
               caller has allocated for the dope only.

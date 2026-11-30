@@ -13,7 +13,7 @@ IMPORT Bool, Int, Reel, LReel, EReel, SetExpr, Variable;
 IMPORT IntegerExpr, ReelExpr, EnumExpr, AddressExpr, UserProc;
 IMPORT ProcExpr, ProcType, TextExpr, Error, M3WString;
 IMPORT RecordType, ArrayType, Field, Value, M3String, Textt;
-IMPORT NamedExpr, QualifyExpr, OpenArrayType, Target, TInt;
+IMPORT NamedExpr, QualifyExpr, OpenArrayType, Target, TInt, ArrayExpr;
 IMPORT MSIR, MSIRBuilder, MSIRType, M3RT;
 
 CONST
@@ -82,6 +82,12 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
       OR NOT (Type.IsAssignable (ta, tb) OR Type.IsAssignable (tb, ta)) THEN
       p.type := Expr.BadOperands (OpName[p.op], ta, tb);
     END;
+    (* An array constructor of an open array type is compared as an open
+       array, through its dope.  Left to itself it is represented as a fixed
+       array with no dope (its shape is static), and the comparison took
+       its first elements for one. *)
+    IF OpenArrayType.Is (ta) THEN ArrayExpr.NoteTargetType (p.a, ta) END;
+    IF OpenArrayType.Is (tb) THEN ArrayExpr.NoteTargetType (p.b, tb) END;
     p.kind := Classify (ta, tb);
     IF (p.kind = Kind.SimpleScalar) AND ((ta = Textt.T) OR (tb = Textt.T)) THEN
       IF TextExpr.Split8 (p.a, str) OR TextExpr.Split32 (p.a, wstr)
@@ -400,7 +406,10 @@ PROCEDURE CompileProcs (p: P;  true, false: CG.Label;  freq: CG.Frequency) =
            CG.If_closure (t1, CG.No_label, no_closure, CG.Maybe);
            (* A is a closure... *)
 
-           CG.If_closure (t2, nope, CG.No_label, CG.Always - freq);
+           CG.If_closure (t2, CG.No_label, nope, freq);
+           (* ^and B is not: unequal.  (The two labels were the other way
+              round, so two closures were always unequal, and a closure
+              was compared field by field with a procedure's code.) *)
 
            (* both A and B are closures *)
            CG.Push (t1);
@@ -413,6 +422,12 @@ PROCEDURE CompileProcs (p: P;  true, false: CG.Label;  freq: CG.Frequency) =
            CG.Push (t2);
            CG.Closure_frame ();
            CG.If_compare (CG.Type.Addr, CG.Cmp.NE, nope, CG.Always - freq);
+           (* ... of one procedure in one frame: equal.  (This fell into the
+              test below, which takes B, a closure, for unequal.) *)
+           IF (true = CG.No_label)
+             THEN CG.Jump (skip);
+             ELSE CG.Jump (true);
+           END;
 
            (* A is not a closure *)
            CG.Set_label (no_closure);

@@ -293,9 +293,10 @@ PROCEDURE Compile (p: P): Stmt.Outcomes =
         (* we know we'll execute the loop at least once. *)
       ELSIF TInt.LT (step_val, TInt.Zero)
         AND TInt.LE (limit_val, from_val) THEN
-        (* we know we'll execute the loop at least once.  (Not for a zero
-           step, which counts upward: with FROM above TO the loop is not
-           entered, and this ran it once.) *)
+        (* we know we'll execute the loop at least once. *)
+        (* Not for a step of zero: the loop test below takes zero for a
+           step that is not negative, "index <= limit", so with FROM above
+           TO the body is not executed. *)
       ELSE
         (* we won't execute the loop... *)
         CG.Jump (l_test);

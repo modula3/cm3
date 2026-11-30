@@ -1,0 +1,15 @@
+designator as record: TRUE
+designator as array: TRUE
+value as record: TRUE
+value as array: TRUE
+assigned record: TRUE
+assigned record from value: TRUE
+record as address: TRUE
+not its address: TRUE
+array as address: TRUE
+record value as address: TRUE
+wrapped pointer: TRUE
+wrapped pointer target: TRUE
+record as reference: TRUE
+record as record: TRUE
+address as integer: TRUE
