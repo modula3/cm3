@@ -4083,6 +4083,14 @@ the address's bits plus the offset as integers
 (`MSIRBuilder.BuildAddrAdd`); the sums that address fields and elements
 stay pointer sums.  m3tests p377.
 
+Addresses are ordered as unsigned words, and the MSIR did not say so:
+`CompareExpr` gave `<`, `<=`, `>`, `>=` of two addresses the signed
+predicates.  MSIRToM3CG compares pointers as M3CG's `Addr`, which is
+unsigned, so the C was right; MSIRToLLVM writes the predicate it is given,
+so on the LLVM path `hi + 32 < hi` was FALSE whatever the arithmetic.
+p377 found it there.  The predicates for addresses are now the unsigned
+ones.
+
 - **The CG walk's own bugs the probes found**, on master.  Fixed there:
   B77 (#1477), B76 (#1478), B80 (#1479); `NUMBER` and `LAST` of a
   non-constant open constructor (#1481); equality evaluating an operand

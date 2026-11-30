@@ -279,11 +279,21 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
       RETURN MSIR.BuildFCmp (MSIRBuilder.CurrentBlock (), "", fpred, lv, rv);
     ELSIF (p.class = cINT) OR (p.class = cLINT)
        OR (p.class = cADDR) OR (p.class = cENUM) THEN
-      CASE p.op OF
-      | Op.GT => pred := MSIR.CmpPred.Sgt;
-      | Op.GE => pred := MSIR.CmpPred.Sge;
-      | Op.LT => pred := MSIR.CmpPred.Slt;
-      | Op.LE => pred := MSIR.CmpPred.Sle;
+      IF p.class = cADDR THEN
+        (* addresses are ordered as unsigned words *)
+        CASE p.op OF
+        | Op.GT => pred := MSIR.CmpPred.Ugt;
+        | Op.GE => pred := MSIR.CmpPred.Uge;
+        | Op.LT => pred := MSIR.CmpPred.Ult;
+        | Op.LE => pred := MSIR.CmpPred.Ule;
+        END;
+      ELSE
+        CASE p.op OF
+        | Op.GT => pred := MSIR.CmpPred.Sgt;
+        | Op.GE => pred := MSIR.CmpPred.Sge;
+        | Op.LT => pred := MSIR.CmpPred.Slt;
+        | Op.LE => pred := MSIR.CmpPred.Sle;
+        END;
       END;
       lv := Expr.CompileMSIR (p.a);  IF lv = NIL THEN RETURN NIL END;
       rv := Expr.CompileMSIR (p.b);  IF rv = NIL THEN RETURN NIL END;
