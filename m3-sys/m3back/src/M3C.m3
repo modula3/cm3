@@ -1426,11 +1426,13 @@ BEGIN
                 int_type := 8;
             END;
             print(x, BitsToUInt[int_type] & " " & name & ":" & IntToDec(field.bit_size) & ";\n");
-        ELSIF CBitSize(field.type) # field.bit_size THEN
+        ELSIF field.bit_size > 0 AND CBitSize(field.type) # field.bit_size THEN
             (* A field of a packed type whose C type is not the field's
                size: BITS 24 FOR CHAR is a UCHAR, there being no C integer
                of three bytes.  As that the struct would be smaller than
-               the record.  The field is its bytes. *)
+               the record.  The field is its bytes.  (Not a field of no
+               size, such as an empty record: it stays a member of its
+               type, there being no array of no bytes.) *)
             print(x, "UINT8 " & name & "[" & IntToDec(field.bit_size DIV 8) & "];\n");
         ELSE
             print(x, field.type.text & " " & name & ";\n");
