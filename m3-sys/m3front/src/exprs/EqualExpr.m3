@@ -400,7 +400,10 @@ PROCEDURE CompileProcs (p: P;  true, false: CG.Label;  freq: CG.Frequency) =
            CG.If_closure (t1, CG.No_label, no_closure, CG.Maybe);
            (* A is a closure... *)
 
-           CG.If_closure (t2, nope, CG.No_label, CG.Always - freq);
+           CG.If_closure (t2, CG.No_label, nope, freq);
+           (* ^and B is not: unequal.  (The two labels were the other way
+              round, so two closures were always unequal, and a closure
+              was compared field by field with a procedure's code.) *)
 
            (* both A and B are closures *)
            CG.Push (t1);
@@ -413,6 +416,12 @@ PROCEDURE CompileProcs (p: P;  true, false: CG.Label;  freq: CG.Frequency) =
            CG.Push (t2);
            CG.Closure_frame ();
            CG.If_compare (CG.Type.Addr, CG.Cmp.NE, nope, CG.Always - freq);
+           (* ... of one procedure in one frame: equal.  (This fell into the
+              test below, which takes B, a closure, for unequal.) *)
+           IF (true = CG.No_label)
+             THEN CG.Jump (skip);
+             ELSE CG.Jump (true);
+           END;
 
            (* A is not a closure *)
            CG.Set_label (no_closure);

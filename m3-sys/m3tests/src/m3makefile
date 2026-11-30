@@ -613,6 +613,7 @@ p_test ("p3", "p340", "LONGINT comparisons whose high words are equal compare th
 p_test ("p3", "p341", "every unit records the object layouts it uses through link information")
 p_test ("p3", "p358", "a nested array constructor that ends in .. and is not the first element")
 p_test ("p3", "p343", "equality of arrays of packed elements not on byte boundaries")
+p_test ("p3", "p376", "equality of procedure values that may be closures")
 p_test ("p3", "p357", "arrays of integers packed into more bits than they need")
 p_test ("p3", "p348", "procedures with frames of a page or more")
 p_test ("p3", "p356", "an equality of records or arrays evaluates each operand once")
