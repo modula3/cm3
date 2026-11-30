@@ -2083,7 +2083,11 @@ PROCEDURE PrepRecurse
 
 	    (* Gen code for ARRAY[dotSsVal] := ARRAY[argCt-1] *)
 	    WITH constrLevelInfo = top.levels^[depth] DO
-	      GenPushLHSEltsAddr (top, bitOffset := 0, eltAlign := eltAlign);
+	      GenPushLHSEltsAddr
+	        (top, selfFlatOffset,
+	         CG.GCD (top.topEltsAlign, selfFlatOffset MOD Target.Word.size));
+	      (* ^The elements of this constructor, which lie selfFlatOffset
+	         into those of top when it is nested. *)
 	      CG.Push (dotSsVal);
 	      ArrayType.GenIndex (constrLevelInfo.repType); (* Addr to store to. *)
 	      GenPushLHSEltsAddr (top, argFlatOffset, eltAlign);
