@@ -1,0 +1,6 @@
+"../Main.m3", line 17: warning: zero 'by' value in FOR loop
+"../Main.m3", line 19: warning: zero 'by' value in FOR loop
+"../Main.m3", line 23: warning: zero 'by' value in FOR loop
+"../Main.m3", line 27: warning: zero 'by' value in FOR loop
+"../Main.m3", line 31: warning: FOR loop body is unreachable (empty range)
+5 warnings encountered
