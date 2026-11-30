@@ -1916,6 +1916,11 @@ PROCEDURE PrepRecurse
                 (* Copy in the arg value. *)
                 GenPushLHSEltsAddr (top, argFlatOffset, eltAlign);
                 CG.Push (argAddrVal);
+                IF argOpenDepth > 0 THEN
+                  (* argAddrVal is the address of arg's dope: its elements. *)
+                  CG.Boost_addr_alignment (Target.Address.align);
+                  CG.Open_elt_ptr (eltAlign);
+                END;
                 <* ASSERT argLevelInfo.staticLen >= 0 *>
                 CG.Copy (constrEltPack, overlap := FALSE);
                 IF Expr.CopyNeedsBarrier (wArgExpr) THEN
@@ -2633,6 +2638,63 @@ PROCEDURE DynOpenConstructorMSIR (p: T;  innerT: Type.T;
     END;
   END DynOpenConstructorMSIR;
 
+(* An argument of constructor p whose shape an earlier argument fixed, as
+   PrepRecurse's "made static by context from constructor": the address of
+   arg's elements, of MSIR type ceT.  src is arg's lvalue.  Where arg is an
+   open array (a constant one is a fixed array to MSIR, and is src itself),
+   src is its dope: check each open dimension against the constructor's
+   static length at that level, then take the elements' address. *)
+PROCEDURE StaticEltsOfMSIR (p: T;  arg: Expr.T;  src: MSIR.Value;
+                            ceT: MSIR.T): MSIR.Value =
+  VAR vt := MSIR.ValueType (src);
+      argT: Type.T;
+      intT := MSIR.TI (Target.Integer.size);
+      top := p.top;  depth, want: INTEGER;  b: MSIR.Block;  n: MSIR.Value;
+      lenT := ceT;
+  BEGIN
+    (* A constructor builds its own storage, of the shape it is given. *)
+    IF ArrayConstrExpr (arg) # NIL THEN RETURN src END;
+    IF vt # NIL AND MSIR.Kind (vt) = MSIR.TypeKind.Ptr
+       AND MSIR.EltType (vt) # NIL
+       AND MSIR.Kind (MSIR.EltType (vt)) = MSIR.TypeKind.FixedArray THEN
+      RETURN src;
+    END;
+    argT := Expr.RepTypeOf (arg);
+    IF argT = NIL THEN argT := Expr.TypeOf (arg) END;
+    depth := OpenArrayType.OpenDepth (argT);
+    IF depth <= 0 THEN RETURN src END;
+    IF top = NIL THEN top := p END;
+    FOR k := 0 TO depth - 1 DO
+      (* The constructor's static length here, as PrepRecurse reads it; the
+         element type's own if the levels are not there. *)
+      want := -1;
+      IF top.levels # NIL AND p.depth + 1 + k <= LAST (top.levels^) THEN
+        want := top.levels^ [p.depth + 1 + k].staticLen;
+      END;
+      IF want < 0 AND lenT # NIL
+         AND MSIR.Kind (lenT) = MSIR.TypeKind.FixedArray THEN
+        want := MSIR.FixedArrayLen (lenT);
+      END;
+      IF want < 0 THEN
+        MSIRBuilder.Abandon ("open constructor: open element of unknown length");
+        RETURN NIL;
+      END;
+      b := MSIRBuilder.CurrentBlock ();
+      n := MSIR.BuildLoad (b, "", intT,
+             MSIRBuilder.BuildPtrByteOff (b, "", src,
+               (M3RT.OA_sizes + k * Target.Integer.pack) DIV Target.Byte));
+      MSIRBuilder.EmitShapeCheck (n, MSIR.ConstInt (intT, want),
+                                  ORD (CG.RuntimeError.IncompatibleArrayShape));
+      IF lenT # NIL AND MSIR.Kind (lenT) = MSIR.TypeKind.FixedArray THEN
+        lenT := MSIR.EltType (lenT);
+      END;
+    END;
+    b := MSIRBuilder.CurrentBlock ();
+    RETURN MSIR.BuildLoad (b, "", MSIR.TPtr (ceT),
+             MSIRBuilder.BuildPtrByteOff (b, "", src,
+                                          M3RT.OA_elt_ptr DIV Target.Byte));
+  END StaticEltsOfMSIR;
+
 PROCEDURE LValueMSIR_MSIR (p: T;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
 (* Materialize the array constructor into a fresh alloca and return its address.
    Handles 1-D and multi-D constructors where each element is a simple expression
@@ -2706,6 +2768,10 @@ BEGIN
                 BEGIN
                   IF i = 0 THEN src := e0
                   ELSE src := Expr.LValueMSIR (p.args^[MIN (i, LAST (p.args^))]);
+                  END;
+                  IF src # NIL AND i > 0 THEN
+                    src := StaticEltsOfMSIR (p, p.args^[MIN (i, LAST (p.args^))],
+                                             src, ceT);
                   END;
                   IF src = NIL THEN
                     MSIRBuilder.Abandon
