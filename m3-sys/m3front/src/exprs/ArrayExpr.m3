@@ -660,15 +660,18 @@ PROCEDURE ConstSubscript
 (* EXPORTED: *) 
 PROCEDURE ShapeCheckNeeded (expr: Expr.T): BOOLEAN =
 (* PRE: If expr is an array constructor, it is top-level and Checked. *)
-(* If expr is an array constructor, assigning expr will require CT or RT array
-   shape check. (Otherwise, ArrayExpr will take care of shape checks.) *)
+(* Assigning expr requires a RT array shape check by the assignment.  That
+   is so unless expr is an array constructor that takes care of the shape
+   checks itself: any other array (a designator, a call, a named constant)
+   has the shape it has, and nothing else compares it with the assigned
+   variable's. *)
 (* Will look through a ConsExpr. *)
   VAR top: T;
   BEGIN
     top := ArrayConstrExpr (expr);
-    IF top = NIL THEN RETURN FALSE END;
+    IF top = NIL THEN RETURN TRUE END;
     <* ASSERT NOT top.isNested *>
-    IF top.isNamedConst THEN RETURN FALSE END;
+    IF top.isNamedConst THEN RETURN TRUE END;
     <* ASSERT top.state >= StateTyp.Representing *>
       (* ^So targetType is final. *)
     IF top.targetType = NIL THEN RETURN TRUE END;
