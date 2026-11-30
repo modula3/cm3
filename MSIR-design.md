@@ -3755,6 +3755,93 @@ can fall back to it):
   The globals record and opaque types are not rebuilt: M3C would not use
   them (m3cc's -g debug information would).
 
+- **B74. Diagnostics only the CG walk made (found by 6b.1, 2026-11-30).**
+  Some warnings, and one fault, come from the CG walk's code generation
+  rather than from type checking.  While the walk ran (6a), it reported
+  them and the MSIR walk's warnings were muted; with the walk off (6b.1)
+  they were lost.  Every `Error.*` call outside type checking and the MSIR
+  procedures was listed and probed with and without the walk.  Lost:
+  "function may not return a value" (`Procedure.GenBody`), "result of
+  NUMBER too large" (`Number.Compile`; MSIR abandoned the unit instead),
+  SUBARRAY's three bounds warnings for a fixed array (`Subarray.PrepLV`)
+  and "passing nested procedure to external procedure"
+  (`Formal.GenClosure`).  And a function that fell off its end faulted
+  with UnhandledException (MSIR's `unreachable`) instead of
+  NoReturnValue.  **Fixed:** `Procedure.EndBodyMSIR` (both `GenBody` and
+  `GenBodyMSIR`) warns, and faults with NoReturnValue under
+  `Host.doReturnChk`, where the body falls through by its statements'
+  outcomes.  The CG walk went by what `Stmt.Compile` returned, and the
+  static outcomes (`Stmt.GetOutcome`, all the MSIR walk has) differed from
+  it in one statement: `<*ASSERT FALSE*>`, whose `Compile` returns no
+  outcome and whose `GetOutcome` said FallThrough.  All 216 differences
+  logged over nine packages and m3tests come from that, so MSIR also lost
+  "unreachable statement" after one, and warned that p269's generics,
+  which end a function with one, might not return.  `AssertStmt.Check`
+  now records a constant-FALSE condition and `GetOutcome` agrees with
+  `Compile`; `NumberMSIR` warns and checks
+  LAST(INTEGER) against 0, as `Compile`; `Subarray.WarnRangeMSIR`;
+  `Formal.EmitArgMSIR` takes the callee, as `EmitArg`, and warns.  The
+  others are the same both ways or caught by type checking first.  m3tests
+  p350 (its expected output from the CG walk; `<*ASSERT FALSE*>` too).
+
+**Review of 6b.1 (2026-11-30).**  Tony asked for a review of `c12c4502ee`
+before 6b.2.  It asked what removing the fallback could break without a
+test noticing, and checked each against a build with the CG walk
+(`@M3nomsircg`): link information (`.m3x`, per unit, for m3core, libm3,
+m3middle and m3front), the driver's paths after an error, and give-up
+sites that legal source reaches.  Sound: procedure bodies are skipped
+under `M3CG_DoNothing`, global initializers reach the back end as static
+data, and the three *Known Limitations* below (NEW with keyword
+arguments, `<*TRACE*>`, open arrays by value at partial depth) compile
+and run the same both ways, so that list is stale.  Found: B75 to B77.
+Not yet done: the whole tree built both ways, with the compilers' output
+and the link information compared (the `Error.*` audit behind B74 was by
+reading, and skipped procedures named `*Check*`).
+
+- **B75. An error at code generation ended the build (6b.1).**
+  `Builder` closes the back end whether or not the front end compiled
+  the unit.  6b.1's `M3Backend.Close` then found no module to lower and
+  called `Msg.FatalError`: `cm3` exited at once, with later units not
+  compiled and the unit's output neither closed nor removed.  **Fixed:**
+  `Close` takes `ok`; after a front-end error it lowers nothing and says
+  nothing more.  Also, the side IR file (`sideIRName`, for back ends that
+  keep one) was a tee of the front end's stream, now empty of bodies; it
+  is a tee of the lowered stream.  The C back end writes none, so that
+  part is untested here.
+
+- **B76. A revelation's link record depended on visiting order (latent on
+  master).**  `Revelation.Declare` writes a record for each revelation
+  that is local or marked used, in one pass over the set.  But declaring
+  one can mark another: compiling an object type looks up its
+  supertype's revelation (`ObjectType.GetOffsets` → `NoteMagicUse` →
+  `Confirm` → `Revelation.LookUp`).  A revelation first used that way was
+  recorded only if the pass had not yet gone by it.  m3core's
+  `TextLiteral` (`T = TEXT BRANDED OBJECT ...`) uses `TextClass`'s
+  revelation of `TEXT` only so: the CG walk's build visits `TextLiteral`'s
+  own revelation first and records it, MSIR's visits `TextClass`'s first
+  and did not (in MSIRObj mode too, before 6b), so the linker no longer
+  checked it.  One unit of about 1,200 compared.  **Fixed:** `Declare`
+  repeats until a pass declares nothing new (`List.declared`).
+
+- **B77. An open-array constructor mixing fixed and open elements (a
+  miscompile on master).**  With `a: ARRAY [0..2] OF INTEGER` and `r: REF
+  ARRAY OF INTEGER`, `ARRAY OF ARRAY OF INTEGER {a, r^}` has a fixed
+  element, which gives the constructor's inner dimension a static length,
+  and an open one, to be checked against it and copied in.  The CG walk
+  (`ArrayExpr.PrepRecurse`, "made static by context from constructor")
+  checked the open element's shape and then copied from the address of
+  its dope vector, not of its elements: wrong values, silently, in either
+  order, on master too (`d68009f48d`, I386_LINUX).  MSIR copied through
+  the dope's address as well, as a typed load its verifier rejected (`load
+  result type does not match pointer element type`) when the fixed
+  element came first; under 6a such a unit fell back to the miscompiling
+  walk.  **Fixed:** the CG walk takes `Open_elt_ptr`; MSIR's
+  `StaticEltsOfMSIR` makes the same shape checks against the
+  constructor's static lengths and loads the elements' address.  m3tests
+  p351: 12 constructors and 4 shape errors, the same both ways.  Found by
+  the fifth probe of legal source outside the tree, so the give-up sites
+  need a wider probe before `@M3nomsircg` goes.
+
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
 
