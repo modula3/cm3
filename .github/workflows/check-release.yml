@@ -68,7 +68,7 @@ jobs:
     - run: |
         mkdir ../build
         curl -fLO "${CM3RELEASE}/${CM3DIST}"
-        7z x -o.. "${CM3DIST}"
+        tar xf "${CM3DIST}" -C ..
         cd ../build
         ../cm3/scripts/concierge.py install --prefix ../install
       shell: msys2 {0}
