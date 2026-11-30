@@ -261,6 +261,13 @@ PROCEDURE EmitMethodCall(name: TEXT;  obj: MSIR.Value;  midx: INTEGER;
    path loads CL_frame (env) and CL_proc (shim) and calls shim(env, args…).
    Otherwise calls fn(args…) directly.  The result comes back by value.
    Used by indirect-call sites where CouldBeClosure is true. *)
+PROCEDURE ProcIdentity(v: MSIR.Value;  VAR code, frame: MSIR.Value);
+(* What a procedure value is compared by.  For a closure, code is the
+   procedure's (its shim) and frame the address that stands for the
+   activation the closure is of (slot 0 of its environment); for any other
+   value, code is the value and frame NIL.  Two procedure values are equal
+   if both are.  v may be NIL at run time, and is then its own code. *)
+
 PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
                            READONLY args: ARRAY OF MSIR.Value;
                            cc := MSIR.CallingConvention.M3): MSIR.Value;

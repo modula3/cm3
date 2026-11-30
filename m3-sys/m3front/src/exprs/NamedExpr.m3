@@ -486,6 +486,11 @@ PROCEDURE NoteCapture (p: P;  ca: CaptureAnalysis.T;  written: BOOLEAN) =
            through LookupVar/LookupVarAddr via globalMap without lambda-lifting.
            Adding them as value captures would shadow globalMap lookups and break
            LookupVarAddr for callers that need write addresses (VAR params). *)
+        (* ... and, to build its closure, the hidden variable of the scope
+           the procedure is declared in (Procedure.FrameVar), by address. *)
+        VAR fv := Procedure.FrameVar (p.value); BEGIN
+          IF fv # NIL THEN CaptureAnalysis.Note (ca, fv, TRUE) END;
+        END;
         VAR procCaps := Procedure.Captures (p.value); BEGIN
           IF procCaps # NIL THEN
             FOR k := 0 TO NUMBER (procCaps^) - 1 DO

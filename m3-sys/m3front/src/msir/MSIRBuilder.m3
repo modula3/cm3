@@ -1209,7 +1209,8 @@ PROCEDURE GetOrCreateClosureShim(v: Value.T;  nested: MSIR.Proc;
       BEGIN
         Variable.Split(v_k, vt, vg, vi, vlhs);
         mt   := MSIRType.Translate(vt);
-        slot := MSIR.BuildPtrAdd(CurrentBlock(), "", envP, k * AP);
+        (* slot 0 is the frame variable's address (BuildClosureValue) *)
+        slot := MSIR.BuildPtrAdd(CurrentBlock(), "", envP, (k + 1) * AP);
         ptr  := MSIR.BuildLoad(CurrentBlock(), "", ptrT, slot);
         IF CapturedBitLoc(v_k, bfStat) THEN
           capArgs[k] := ptr;   (* the alias's view slot (B50) *)
@@ -1296,9 +1297,29 @@ PROCEDURE BuildClosureValue(v: Value.T; procType: Type.T;
 
     b := CurrentBlock();
 
-    (* Allocate env: nCaps consecutive ptr slots (at least 1 byte). *)
+    (* The environment: the address of the frame variable of the scope the
+       procedure is declared in (Procedure.FrameVar), which stands for the
+       activation the closure is of, then a slot for each capture.  Two
+       closures of one procedure are equal if they are of one activation
+       (EqualExpr reads slot 0); the capture slots say nothing of that, a
+       scalar captured by value being in a temporary of its own at each
+       place a closure is built. *)
+    envAlloca := MSIR.BuildAlloca(b, "", TFixedArrayI(nCaps + 1, ptrT));
+    VAR fv := Procedure.FrameVar(v);  tok: MSIR.Value := NIL;
+    BEGIN
+      IF fv # NIL THEN
+        tok := LookupVarAddr(fv);
+        IF tok = NIL THEN
+          Abandon("BuildClosureValue: the frame variable of the procedure's "
+                  & "scope is not in reach");
+          RETURN NIL;
+        END;
+      ELSE
+        tok := MSIR.ConstNil(ptrT);
+      END;
+      MSIR.BuildStore(b, tok, MSIR.BuildPtrAdd(b, "", envAlloca, 0));
+    END;
     IF nCaps > 0 THEN
-      envAlloca := MSIR.BuildAlloca(b, "", TFixedArrayI(nCaps, ptrT));
       FOR k := 0 TO nCaps - 1 DO
         VAR capVar  := caps[k].var;
             vt      : Type.T;  vg, vi, vlhs: BOOLEAN;
@@ -1336,21 +1357,10 @@ PROCEDURE BuildClosureValue(v: Value.T; procType: Type.T;
               RETURN NIL;
             END;
           END;
-          MSIR.BuildStore(b, capAddr, MSIR.BuildPtrAdd(b, "", envAlloca, k * AP));
+          MSIR.BuildStore(b, capAddr,
+                          MSIR.BuildPtrAdd(b, "", envAlloca, (k + 1) * AP));
         END;
       END;
-    ELSE
-      (* No captures (or captures not accessible in current scope): build a
-         closure struct with a null (NIL ptr) env.  This ensures:
-           - EmitClosureCall reads CL_marker=-1 → takes the closure path →
-             calls shim(null_env, formals); the shim for non-capturing procs
-             ignores env and calls lambda(formals). ✓
-           - EqualExpr normalises both sides via the CL_marker check, extracting
-             the shim pointer → icmp eq @shim, @shim → TRUE. ✓
-         Using a plain alloca for the dummy env (as before) would cause each
-         reference to create a new struct at a different address so icmp eq
-         on the addresses would always be FALSE — hence we must normalise. *)
-      envAlloca := MSIR.ConstNil(ptrT);
     END;
 
     (* Allocate closure struct as [clSize x i8]. *)
@@ -1371,6 +1381,66 @@ PROCEDURE BuildClosureValue(v: Value.T; procType: Type.T;
 
     RETURN clAlloca;
   END BuildClosureValue;
+
+PROCEDURE ProcIdentity(v: MSIR.Value;  VAR code, frame: MSIR.Value) =
+  VAR
+    ptrT  := MSIR.TPtr(MSIR.TVoid());
+    intT  := MSIR.TI(Target.Integer.size);
+    IP    := Target.Integer.bytes;
+    AP    := Target.Address.bytes;
+    none  := ARRAY [0 .. -1] OF MSIR.Value {};
+    b     : MSIR.Block;
+    codeSlot, frameSlot, frameAt, shim, env, tag: MSIR.Value;
+    chk, cl, join: MSIR.Block;
+  BEGIN
+    IF NOT MSIR.Equal(MSIR.ValueType(v), ptrT) THEN
+      v := MSIR.RetypeValue(v, ptrT);
+    END;
+    IF MSIR.GetValueKind(v) = MSIR.ValueKind.ConstProc THEN
+      (* a procedure that is not nested, named: no closure *)
+      code := v;  frame := MSIR.ConstNil(ptrT);
+      RETURN;
+    END;
+    (* The two results are merged through slots: block parameters are not
+       lowered to phis. *)
+    b := CurrentBlock();
+    codeSlot  := MSIR.BuildAlloca(b, "", ptrT);
+    frameSlot := MSIR.BuildAlloca(b, "", ptrT);
+    frameAt   := MSIR.BuildPtrAdd(b, "", frameSlot, 0);  (* as ptr void *)
+    MSIR.BuildStore(b, v, MSIR.BuildPtrAdd(b, "", codeSlot, 0));
+    MSIR.BuildStore(b, MSIR.ConstNil(ptrT), frameAt);
+    chk  := NewBlock("pid.chk");
+    cl   := NewBlock("pid.closure");
+    join := NewBlock("pid.join");
+    MSIR.BuildCondBr(b, MSIR.BuildICmp(b, "", MSIR.CmpPred.Eq, v,
+                                       MSIR.ConstNil(ptrT)),
+                     join, none, chk, none);
+    (* Not NIL: a closure if its first word is the marker (as a call
+       tells, EmitClosureCall). *)
+    SetCurrentBlock(chk);
+    b := CurrentBlock();
+    tag := MSIR.BuildLoad(b, "", intT, v);
+    MSIR.BuildCondBr(b, MSIR.BuildICmp(b, "", MSIR.CmpPred.Eq, tag,
+                          MSIR.ConstInt(intT, M3RT.CL_marker_value)),
+                     cl, none, join, none);
+    SetCurrentBlock(cl);
+    b := CurrentBlock();
+    shim := MSIR.BuildLoad(b, "", ptrT, MSIR.BuildPtrAdd(b, "", v, IP));
+    env  := MSIR.BuildLoad(b, "", ptrT, MSIR.BuildPtrAdd(b, "", v, IP + AP));
+    MSIR.BuildStore(b, shim, MSIR.BuildPtrAdd(b, "", codeSlot, 0));
+    (* Slot 0 of the environment (BuildClosureValue).  An environment that
+       is NIL (a closure from a unit compiled before environments held
+       this) reads as NIL: frameSlot holds NIL here. *)
+    env := MSIR.BuildSelect(b, "",
+             MSIR.BuildICmp(b, "", MSIR.CmpPred.Eq, env, MSIR.ConstNil(ptrT)),
+             frameAt, env);
+    MSIR.BuildStore(b, MSIR.BuildLoad(b, "", ptrT, env), frameAt);
+    MSIR.BuildBr(b, join, none);
+    SetCurrentBlock(join);
+    b := CurrentBlock();
+    code  := MSIR.BuildLoad(b, "", ptrT, MSIR.BuildPtrAdd(b, "", codeSlot, 0));
+    frame := MSIR.BuildLoad(b, "", ptrT, frameAt);
+  END ProcIdentity;
 
 PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
                            READONLY args: ARRAY OF MSIR.Value;

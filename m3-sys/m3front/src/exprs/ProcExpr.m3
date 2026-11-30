@@ -134,7 +134,11 @@ PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
      (B35: caltech-other/magic MagCell.FlatMapAll.Recurse). *)
   VAR caps := Procedure.Captures (p.proc);
       t: Type.T;  global, indirect, lhs: BOOLEAN;
+      fv := Procedure.FrameVar (p.proc);
   BEGIN
+    (* ... and the hidden variable of the scope the procedure is declared
+       in, whose address the closure holds (Procedure.FrameVar) *)
+    IF fv # NIL THEN CaptureAnalysis.Note (ca, fv, TRUE) END;
     IF caps = NIL THEN RETURN END;
     FOR k := 0 TO NUMBER (caps^) - 1 DO
       Variable.Split (caps[k].var, t, global, indirect, lhs);

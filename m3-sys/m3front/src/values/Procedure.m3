@@ -13,7 +13,7 @@ IMPORT M3, M3ID, CG, Value, ValueRep, Type, Scope, Error, Host;
 IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage, M3RT;
 IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal, Jmpbufs;
-IMPORT Module;
+IMPORT Module, Int;
 IMPORT MSIRBuilder, CaptureAnalysis;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
@@ -45,6 +45,9 @@ REVEAL
         jmpbufs      : Jmpbufs.Proc;
         captures     : REF ARRAY OF CaptureAnalysis.Capture := NIL;
         (* ^MSIR: a nested procedure's capture list (SetCaptures). *)
+        frameVar     : Variable.T := NIL;
+        (* ^MSIR: for a procedure declared in another, the hidden variable
+           of the scope it is declared in (FrameVar). *)
       OVERRIDES
         typeCheck   := Check;
         set_globals := ValueRep.NoInit;
@@ -107,6 +110,42 @@ PROCEDURE Reset () =
     cg_procs := NIL;
   END Reset;
 
+(* A scope in which a procedure is declared, other than a module's, has a
+   hidden variable.  Its address stands for the activation the scope is in:
+   MSIR puts it first in the environment of a closure of such a procedure,
+   so that two closures of one procedure can be told to be of one
+   activation or of two (EqualExpr), as the CG walk tells by the frame
+   pointer in its closures.  Being a variable, it reaches a procedure that
+   builds such a closure from elsewhere as any variable it uses from an
+   enclosing procedure does, as a capture. *)
+VAR frameID := M3ID.NoID;
+
+PROCEDURE FrameVarOf (s: Scope.T): Variable.T =
+  VAR fv: Variable.T;
+  BEGIN
+    IF frameID = M3ID.NoID THEN frameID := M3ID.Add ("_frame") END;
+    TYPECASE Scope.LookUp (s, frameID, strict := TRUE) OF
+    | NULL =>
+    | Variable.T (v) => RETURN v;
+    ELSE
+    END;
+    fv := Variable.New (frameID, used := TRUE);
+    Variable.BindType (fv, Int.T, indirect := FALSE, readonly := FALSE,
+                       open_array_ok := FALSE, needs_init := FALSE);
+    Scope.Insert (fv);
+    RETURN fv;
+  END FrameVarOf;
+
+(* EXPORTED *)
+PROCEDURE FrameVar (v: Value.T): Variable.T =
+  BEGIN
+    TYPECASE v OF
+    | NULL  => RETURN NIL;
+    | T (p) => RETURN p.frameVar;
+    ELSE       RETURN NIL;
+    END;
+  END FrameVar;
+
 PROCEDURE ParseDecl (READONLY att: Decl.Attributes;
                      headerOnly: BOOLEAN := FALSE) =
   TYPE TK = Token.T;
@@ -140,6 +179,9 @@ PROCEDURE ParseDecl (READONLY att: Decl.Attributes;
     END;
 
     Scope.Insert (t);
+    IF NOT Scope.OuterMost (Scope.Top ()) THEN
+      t.frameVar := FrameVarOf (Scope.Top ());
+    END;
     IF (cur.token = TK.tEQUAL) THEN
       t.body := NEW (Body, self := t);
       ProcBody.Push (t.body);

@@ -4002,17 +4002,31 @@ The audit's two lists, as they stand (2026-12-01).
   compared as bits, so 0.0 differs from -0.0 and a NaN equals itself (the
   CG walk compares such a record field by field, a solid one as bits
   too).  MIN and MAX of floats differ from the CG walk's for 0.0 against
-  -0.0 and for a NaN; the language does not say which.  Two closures are
-  equal to MSIR if they are of one nested procedure (`EqualExpr` compares
-  the code), to the CG walk if they are also of one frame: the same nested
-  procedure, passed from two live activations of its parent, compares
-  equal here.  A closure's environment is built afresh where the closure
-  is, so it has no identity to compare.  A way to make it exact: capture
-  by reference every variable of a procedure that is used as a value, so
-  that an environment is the addresses of its variables wherever it is
-  built; record its length in it; and compare two closures of one
-  procedure by their environments' contents.  Master's test of this is
-  p376 (#1495); its last line will differ here until then.
+  -0.0 and for a NaN; the language does not say which.
+  **Closure equality (fixed).**  Two closures were equal to MSIR if they
+  were of one nested procedure (`EqualExpr` compared the code), to the CG
+  walk if they are also of one frame, so the same nested procedure passed
+  from two live activations of its parent compared equal.  A closure's
+  environment is built afresh where the closure is, so it had no identity
+  to compare.  Now a scope in which a procedure is declared, other than a
+  module's, has a hidden variable (`Procedure.FrameVar`, made when the
+  nested procedure's declaration is parsed), and every closure's
+  environment begins with its address: `{address of the frame variable,
+  capture 0, ...}`.  The shim reads the captures from the second slot.
+  The address stands for the activation, as the CG walk's frame pointer
+  does, whether or not the procedure captures anything of it.  A procedure
+  that uses a nested procedure as a value from outside the scope it is
+  declared in captures the variable by reference, as it does any variable
+  it uses from an enclosing procedure (`NamedExpr.NoteCapture`,
+  `ProcExpr.Capture`), so the address reaches wherever such a closure is
+  built; a procedure that only calls it captures nothing more
+  (`UserProc.Capture`).  `MSIRBuilder.ProcIdentity` gives a procedure
+  value's code and that address (NIL if it is no closure), and two values
+  are equal if both are.  Calls are as before.  A direct call of a nested
+  procedure has no new parameter.  Master's test is p376 (#1495), which
+  passes; m3tests p387 has the cases it lacks (a procedure that captures
+  nothing, closures built in a sibling and deeper, two levels, inner
+  blocks).
 - **B82. Give-ups that legal source reaches.**  Each is a compile error
   now, none silent.  **Fixed:** a type of size zero with packed elements
   (`MSIRType.ByteArrayFallback` gives `[0 x i8]`; it was the root of about

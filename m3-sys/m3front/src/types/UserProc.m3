@@ -508,7 +508,13 @@ PROCEDURE Capture (ce: CallExpr.T;  ca: CaptureAnalysis.T) =
     (* a method call's formals, as Check finds them *)
     IF procType = NIL THEN procType := QualifyExpr.MethodType (ce.proc) END;
     procType := Type.Base (procType);
-    Expr.Capture(ce.proc, ca);
+    (* A procedure named as the callee is called directly, and its captures
+       are added below.  Anything else is a value: a variable, a method, or
+       a nested procedure whose closure this procedure builds. *)
+    VAR lit: Value.T;
+    BEGIN
+      IF NOT IsProcedureLiteral (ce.proc, lit) THEN Expr.Capture (ce.proc, ca) END;
+    END;
     formal := ProcType.Formals(procType);
     FOR i := 0 TO LAST(ce.args^) DO
       IF formal # NIL THEN
