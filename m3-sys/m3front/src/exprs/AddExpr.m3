@@ -195,8 +195,8 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
         END;
         RETURN MSIR.BuildIOr (blk, "", a, b);
     | Class.cADDR =>
-        (* ADDRESS + INTEGER: advance pointer by b bytes *)
-        RETURN MSIR.BuildGepByte (blk, "", a, b);
+        (* ADDRESS + INTEGER: modulo the word (MSIRBuilder.BuildAddrAdd) *)
+        RETURN MSIRBuilder.BuildAddrAdd (blk, a, b);
     ELSE
       MSIRBuilder.Abandon ("unsupported '+' class");
       RETURN NIL;

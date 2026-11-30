@@ -4002,7 +4002,17 @@ The audit's two lists, as they stand (2026-12-01).
   compared as bits, so 0.0 differs from -0.0 and a NaN equals itself (the
   CG walk compares such a record field by field, a solid one as bits
   too).  MIN and MAX of floats differ from the CG walk's for 0.0 against
-  -0.0 and for a NaN; the language does not say which.
+  -0.0 and for a NaN; the language does not say which.  Two closures are
+  equal to MSIR if they are of one nested procedure (`EqualExpr` compares
+  the code), to the CG walk if they are also of one frame: the same nested
+  procedure, passed from two live activations of its parent, compares
+  equal here.  A closure's environment is built afresh where the closure
+  is, so it has no identity to compare.  A way to make it exact: capture
+  by reference every variable of a procedure that is used as a value, so
+  that an environment is the addresses of its variables wherever it is
+  built; record its length in it; and compare two closures of one
+  procedure by their environments' contents.  Master's test of this is
+  p376 (#1495); its last line will differ here until then.
 - **B82. Give-ups that legal source reaches.**  Each is a compile error
   now, none silent.  **Fixed:** a type of size zero with packed elements
   (`MSIRType.ByteArrayFallback` gives `[0 x i8]`; it was the root of about
@@ -4016,13 +4026,23 @@ The audit's two lists, as they stand (2026-12-01).
   fields' offset is known only at run time, and
   `QualifyExpr.BitLocMSIR` refused it; the field's place is now the type
   cell's data offset, in bytes, and then its own bits (m3tests p368).
+  A DEBUG pragma in a nested procedure that names outer variables: the
+  pragma took no part in capture analysis, so the procedure referred to
+  them by names nothing defines, a link error (`DebugStmt.Capture`;
+  m3tests p372).
+  A constant of a record laid out as bits (it has BITS fields) that
+  holds an address (a TEXT, a procedure), alone or as the element of a
+  constant array: the record is bytes to MSIR, and a byte cannot hold an
+  address the linker fills in.  The constant's image is now a struct of
+  the same layout, the bytes around each pointer and the pointers, every
+  field of a pointer type having its slot whatever its value, so all
+  constants of one type agree (`RecordExpr.TryPackedRecordConstMSIR`;
+  both lowerings lay a constant out by its own type where the declared
+  one is bytes; m3tests p373).
   **Open:** A field of an element of a bit-packed array; ADR of a packed
-  element.  A DEBUG pragma in a nested procedure that uses outer
-  variables (a link error).  Equality of long packed arrays, of open
+  element.  Equality of long packed arrays, of open
   arrays of packed elements, and of values of size zero.  SUBARRAY of an
-  array of elements under a byte.  The atomic operations on ADDRESS.  A
-  packed record with a TEXT or procedure field as the element of a
-  constant array (the record's image is bytes, and an address is not).
+  array of elements under a byte.  The atomic operations on ADDRESS.
   A constructor of an open array of open arrays of elements under a byte
   whose rows do not fill their bytes, where a dope is needed (B85).
 - **B83. Imports only the CG walk records** (the full tree): `RTHooks.
@@ -4040,43 +4060,58 @@ on magpie and run on every change (`score.sh`, about 12 seconds).  The
 reference is master with the audit's open PRs applied (`master-ref.sh`,
 `score3.sh`), not `@M3nomsircg`: on `msir-6b` the CG walk itself fails
 three of them that master passes (a raised imported exception, on
-AMD64_LINUX).  Against that reference, at this commit: 188 the same.  Of
-the other 81, MSIR fails to build 19 (B82); master fails to build 22
-that MSIR builds; 25 fail both ways with different messages; 15 differ in
-output.  Of those 15: master is wrong in seven (a global of fixed array
-type initialized from an open constant, three; a subscript of an open
-constructor; an open constructor compared with an open array; LOOPHOLE
-between signed and unsigned subranges of one size; LOOPHOLE of a record
-to ADDRESS), two print addresses, two are the floats left above, one is
-DEBUG, one is the order of evaluation of two actuals (legal either way),
-and two are ADDRESS arithmetic that wraps: `hi + 32 < hi`, with `hi`
-near the top of the address space, is TRUE from master and FALSE from
-MSIR under gcc (the same under clang).  The C that MSIRToM3CG's stream
-gives M3C compares the pointers as pointers, and gcc takes a pointer sum
-not to wrap.  To look at: ADDRESS arithmetic is modular in Modula-3.
+AMD64_LINUX).  Against that reference (master `e8b1a5a40f` with #1490 to
+#1493), at this commit: 198 the same.  Of the other 71, MSIR fails to
+build 15 (B82: all are fields, elements and equalities of bit-packed
+arrays and records, an array stored through a LOOPHOLE of a reference,
+and the constructors of B85); master fails to build 24 that MSIR builds;
+23 fail both ways with different messages; 9 differ in output.  Of those
+9: master is wrong in three (LOOPHOLE between signed and unsigned
+subranges of one size; LOOPHOLE of a record to ADDRESS (#1494); two
+closures of one nested procedure, passed in one activation, compare
+unequal (#1495)), two print addresses, two are the floats left above, one
+is DEBUG, and one is the order of evaluation of two actuals (legal either
+way).
+
+ADDRESS arithmetic is modulo the word, and was not under gcc: `hi + 32 <
+hi`, with `hi` near the top of the address space, was FALSE.  The MSIR
+walk made `ADDRESS + INTEGER` a pointer sum (`gep.byte`), which reaches
+M3C as one C expression with the comparison, and gcc takes a pointer sum
+not to wrap.  (The CG walk's C stores the sum in a temporary first, which
+gcc does not see through.)  `+`, `-`, INC and DEC of an ADDRESS are now
+the address's bits plus the offset as integers
+(`MSIRBuilder.BuildAddrAdd`); the sums that address fields and elements
+stay pointer sums.  m3tests p377.
 
 - **The CG walk's own bugs the probes found**, on master.  Fixed there:
-  B77 (#1477), B76 (#1478), B80 (#1479).  PRs open: `NUMBER` and `LAST`
-  of a non-constant open constructor (#1481); equality evaluating an
-  operand twice (#1482); M3C's width of a packed integer type (#1483);
-  `..` in a nested constructor (#1484).  Fixed here in shared code, a PR
-  to come: a global of fixed array type whose initial value is an open
-  array constant was allocated a dope's space
-  (`Variable.AllocGlobalVarSpace` went by the initial value's type), so
-  it overlapped the next global; MSIR's static image of it then tripped
-  M3C's `offset >= self.current_offset`, and the CG walk's program
-  crashed.  No PR yet: a subscript of an open constructor
-  (`SubscriptExpr` goes by `TypeOf`); an open constructor compared with
-  an open array; a fixed array of rows of elements under a byte passed as
-  an open array of open arrays (the rows are padded, the formal expects
-  them side by side: wrong values, no diagnostic); a store through a
-  LOOPHOLE of a packed field to a signed type spills into the next field;
-  LOOPHOLE of a record to a scalar; LOOPHOLE between signed and unsigned
-  subranges of one size; FOR with a constant zero step and FROM above TO
-  runs once; several compiler assertions (`SUBARRAY` of a call or of a
-  constructor, a field of a nested packed record, an open array of
-  zero-size elements, `ArrayExpr.m3:838`).  Each to be reproduced on
-  master and given its own PR.
+  B77 (#1477), B76 (#1478), B80 (#1479); `NUMBER` and `LAST` of a
+  non-constant open constructor (#1481); equality evaluating an operand
+  twice (#1482); M3C's width of a packed integer type (#1483); `..` in a
+  nested constructor (#1484).  All are merged here.  PRs open: a global of
+  fixed array type whose initial value is an open array constant was
+  allocated a dope's space and initialized with a dope
+  (`Variable.AllocGlobalVarSpace` and `ArrayExpr.GenLiteral` went by the
+  constant's representation, not the variable's type), so it overlapped
+  the next global (#1490; the allocation is fixed here too, and MSIR's
+  static image of it then no longer trips M3C's `offset >=
+  self.current_offset`); FOR with a constant zero step and FROM above TO
+  ran once (#1491); a subscript of an open constructor (#1492) and an open
+  constructor compared with an open array (#1493), both because the
+  constructor was not told it is wanted as an open array
+  (`ArrayExpr.NoteTargetType`); LOOPHOLE between a structure and an
+  address-like scalar of its size, taken for a no-op because both are
+  addresses on CG's stack (#1494); two procedure values that are both
+  closures always compared unequal, the test of the second having its
+  targets the wrong way round (#1495).  No PR yet: a fixed array of rows of
+  elements under a byte passed as an open array of open arrays (the rows
+  are padded, the formal expects them side by side: wrong values, no
+  diagnostic); a store through a LOOPHOLE of a packed field to a signed
+  type spills into the next field; LOOPHOLE between signed and unsigned
+  subranges of one size; the constant
+  `-0.0` is +0.0 (in both walks); several compiler assertions (`SUBARRAY`
+  of a call or of a constructor, a field of a nested packed record, an
+  open array of zero-size elements, `ArrayExpr.m3:838`).  Each to be
+  reproduced on master and given its own PR.
 
 A structural note for step 8.  B79 and B80 have one cause: the CG walk
 has one procedure that stores a value of a type at a location

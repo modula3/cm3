@@ -2179,6 +2179,14 @@ PROCEDURE ConstInt(t: MSIR.T;  READONLY v: Target.Int): MSIR.Value =
 PROCEDURE BuildPtrByteOff(b: MSIR.Block;  name: TEXT;  base: MSIR.Value;  off: INTEGER): MSIR.Value =
   BEGIN RETURN MSIR.BuildPtrAdd(b, name, base, off) END BuildPtrByteOff;
 
+PROCEDURE BuildAddrAdd (b: MSIR.Block;  a, n: MSIR.Value): MSIR.Value =
+  VAR intT := MSIR.TI (Target.Integer.size);
+      bits := MSIR.BuildConvert (b, "", a, intT);
+      sum  := MSIR.BuildIAdd (b, "", bits, CoerceToMSIR (b, n, intT));
+  BEGIN
+    RETURN MSIR.BuildConvert (b, "", sum, MSIR.ValueType (a));
+  END BuildAddrAdd;
+
 PROCEDURE TFixedArrayI(len: INTEGER;  elt: MSIR.T): MSIR.T =
   BEGIN RETURN MSIR.TFixedArray(len, elt) END TFixedArrayI;
 

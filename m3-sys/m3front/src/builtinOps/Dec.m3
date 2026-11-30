@@ -184,7 +184,7 @@ PROCEDURE UpdateMSIR (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
         IF dec THEN
           delta := MSIR.BuildISub (blk, "", MSIR.ConstInt (intT, 0), delta);
         END;
-        updated := MSIR.BuildGepByte (blk, "", old, delta);
+        updated := MSIRBuilder.BuildAddrAdd (blk, old, delta);
       END;
     ELSE
       updated := Arith (ce, old, dec);

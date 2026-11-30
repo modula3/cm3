@@ -229,11 +229,12 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
         END;
     | Class.cADDR =>
         IF p.type = Addr.T THEN
-          (* ADDRESS - INTEGER: negate the offset, GEP by -b bytes *)
+          (* ADDRESS - INTEGER: the address plus the offset negated, modulo
+             the word (MSIRBuilder.BuildAddrAdd) *)
           VAR iT  := MSIR.ValueType (b);
               neg := MSIR.BuildISub (blk, "", MSIR.ConstInt(iT, 0), b);
           BEGIN
-            RETURN MSIR.BuildGepByte (blk, "", a, neg);
+            RETURN MSIRBuilder.BuildAddrAdd (blk, a, neg);
           END;
         ELSE
           (* ADDRESS - ADDRESS: ptrtoint both, subtract → byte count *)

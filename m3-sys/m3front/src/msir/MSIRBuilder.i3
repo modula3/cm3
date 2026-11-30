@@ -480,6 +480,11 @@ PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
 (* Front-end INTEGER helpers — avoid LONGINT in m3front source files. *)
 PROCEDURE ConstInt       (t: MSIR.T;  READONLY v: Target.Int): MSIR.Value;
 PROCEDURE BuildPtrByteOff(b: MSIR.Block;  name: TEXT;  base: MSIR.Value;  off: INTEGER): MSIR.Value;
+
+PROCEDURE BuildAddrAdd (b: MSIR.Block;  a, n: MSIR.Value): MSIR.Value;
+(* ADDRESS + n as Modula-3 defines it: the address's bits plus n, modulo
+   the word.  Not a pointer sum (GepByte): C and LLVM take a pointer sum
+   not to wrap, and gcc folds "a + n < a" to FALSE on that ground. *)
 PROCEDURE TFixedArrayI   (len: INTEGER;  elt: MSIR.T): MSIR.T;
 
 (* Reset the global map.  Call once at the start of each new module
