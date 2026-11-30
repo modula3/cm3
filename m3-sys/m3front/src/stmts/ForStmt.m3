@@ -288,9 +288,12 @@ PROCEDURE Compile (p: P): Stmt.Outcomes =
       ELSIF TInt.LE (TInt.Zero, step_val)
         AND TInt.LE (from_val, limit_val) THEN
         (* we know we'll execute the loop at least once. *)
-      ELSIF TInt.LE (step_val, TInt.Zero)
+      ELSIF TInt.LT (step_val, TInt.Zero)
         AND TInt.LE (limit_val, from_val) THEN
         (* we know we'll execute the loop at least once. *)
+        (* Not for a step of zero: the loop test below takes zero for a
+           step that is not negative, "index <= limit", so with FROM above
+           TO the body is not executed. *)
       ELSE
         (* we won't execute the loop... *)
         CG.Jump (l_test);
