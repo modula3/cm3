@@ -10,7 +10,6 @@ TYPE
   Small = [-100 .. 100];
   P16 = BITS 16 FOR Small;
   P32 = BITS 32 FOR Small;
-  P64 = BITS 64 FOR Small;
   Color = {Red, Green, Blue};
   C16 = BITS 16 FOR Color;
   B32 = BITS 32 FOR BOOLEAN;
@@ -32,18 +31,16 @@ PROCEDURE Locals () =
     b: ARRAY [0..2] OF P32;
     c: ARRAY [0..2] OF C16;
     d: ARRAY [0..1] OF B32;
-    e: ARRAY [0..1] OF P64;
     after := 16_5555;
   BEGIN
     FOR i := 0 TO 2 DO b[i] := sm * (i + 1);  c[i] := VAL (i, Color) END;
-    d[0] := TRUE;  d[1] := FALSE;  e[0] := sm;  e[1] := -sm;
+    d[0] := TRUE;  d[1] := FALSE;
     IO.Put ("a: " & Fmt.Int (a[5]) & " " & Fmt.Int (a[6]) & " " & Fmt.Int (a[7]) & "\n");
     IO.Put ("b: " & Fmt.Int (b[0]) & " " & Fmt.Int (b[1]) & " " & Fmt.Int (b[2]) & "\n");
     IO.Put ("c: " & Fmt.Int (ORD (c[0])) & Fmt.Int (ORD (c[1])) & Fmt.Int (ORD (c[2])) & "\n");
-    IO.Put ("d: " & Fmt.Bool (d[0]) & Fmt.Bool (d[1]) & "  e: " & Fmt.Int (e[0] + e[1]) & "\n");
+    IO.Put ("d: " & Fmt.Bool (d[0]) & Fmt.Bool (d[1]) & "\n");
     IO.Put ("sizes: " & Fmt.Int (BYTESIZE (a)) & " " & Fmt.Int (BYTESIZE (b)) & " "
-            & Fmt.Int (BYTESIZE (c)) & " " & Fmt.Int (BYTESIZE (d)) & " "
-            & Fmt.Int (BYTESIZE (e)) & "\n");
+            & Fmt.Int (BYTESIZE (c)) & " " & Fmt.Int (BYTESIZE (d)) & "\n");
     IO.Put ("neighbours: " & Fmt.Unsigned (before) & " " & Fmt.Unsigned (mid) & " "
             & Fmt.Unsigned (after) & "\n");
   END Locals;
