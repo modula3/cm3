@@ -4133,8 +4133,7 @@ output of the 24 read against the language by hand.  Found and fixed:
   in `RTLinker` at startup).  It is its bytes (`Size`, `InitConst`,
   `StoreConstAt`).  m3tests p380, p381.  The CG walk is right for
   `BITS 24 FOR [-8388608 .. 8388607]` and wrong for `BITS 24 FOR
-  [-100 .. 100]`, where -3 reads 253 in a variable and 16776957 through a
-  READONLY formal.
+  [-100 .. 100]` outside a record (below, under the CG walk's own bugs).
 - **B91. An array constructor of elements a byte or more wide that are
   addressed by bit** (`BITS 12 FOR [0 .. 4095]`, five to a word).
   `ArrayExpr` took its packed path for elements under a byte only, and
@@ -4216,8 +4215,14 @@ runtime was built through MSIRToLLVM); neither is in CI.
   diagnostic); a store through a LOOPHOLE of a packed field to a signed
   type spills into the next field; LOOPHOLE between signed and unsigned
   subranges of one size; the constant
-  `-0.0` is +0.0 (in both walks); a signed range packed into more bytes
-  than it needs (`BITS 24 FOR [-100 .. 100]`) read without its sign (B90);
+  `-0.0` is +0.0 (in both walks); an ordinal packed into more bits than it
+  needs, outside a record or array (`VAR a: BITS 16 FOR [-100 .. 100]`;
+  `a := -3` reads 253), as a variable, a formal, a referent or a WITH
+  alias: an assignment stores it by the designator's representation type,
+  which for a variable is the type less its packing (eight bits), and
+  `Variable.Load` loads it at the packed size (sixteen).  A field is
+  right.  It is so in d5.12.1 too.  MSIR holds such a value at the packed
+  width throughout (m3tests p385 here);
   several compiler assertions (`SUBARRAY`
   of a call or of a constructor, a field of a nested packed record, an
   open array of zero-size elements, `ArrayExpr.m3:838`, a constructor of
