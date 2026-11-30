@@ -1,0 +1,4 @@
+# AMD64_LINUX through MSIRToM3CG and the gcc backend (m3cc).
+# Starts as AMD64_LINUX-gcc (the CG walk through m3cc).
+p313  # unexamined, as on AMD64_LINUX-gcc
+p331  # signed packed element at a run-time subscript: M3C fixed in #1405, m3cc not
