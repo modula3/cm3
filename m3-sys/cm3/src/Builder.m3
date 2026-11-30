@@ -2066,7 +2066,7 @@ PROCEDURE RunM3Front (s: State;  u: M3Unit.T;  object: TEXT;
     END;
 
     (* dump the generated code *)
-    IF (s.m3env.cg # NIL) THEN M3Backend.Close (s.m3env.cg); END;
+    IF (s.m3env.cg # NIL) THEN M3Backend.Close (s.m3env.cg, ok); END;
 
     (* flush and close the files *)
     Utils.CloseReader (input, UnitPath (u));

@@ -22,6 +22,8 @@ PROCEDURE Open (library (* or program *): TEXT;
    instead (D25 step 6a); otherwise (the generated main program) the
    caller's M3CG goes straight to the backend. *)
 
-PROCEDURE Close (cg: M3CG.T);
+PROCEDURE Close (cg: M3CG.T;  ok := TRUE);
+(* ok: the front end compiled the unit without error.  If not, there is
+   nothing to lower, and nothing more to report. *)
 
 END M3Backend.

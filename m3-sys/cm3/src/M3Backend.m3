@@ -118,10 +118,13 @@ PROCEDURE Open (library (* or program *): TEXT;
       (* MSIR -> M3CG (D25): the front end's CG walk goes nowhere; Close
          lowers the unit's MSIR module into the backend, and writes the
          text dump. *)
+      (* The side IR file (-keep) is of the lowered stream, as the backend
+         sees it. *)
+      IF tee THEN cg := TeeBinWr (cg, f_ir_name) END;
       msir_c := cg;
       msir_on := TRUE;
       MSIREmit.SetDriverLowers (TRUE);
-      cg := M3CG_DoNothing.New ();
+      RETURN M3CG_DoNothing.New ();
     ELSIF text_wr # NIL THEN
       cg := M3CG_Tee.New (cg, M3CG_Wr.New (text_wr));
     END;
@@ -151,10 +154,16 @@ PROCEDURE obj_or (m: MSIR.Module): TEXT =
   END obj_or;
 
 (* EXPORTED: *)
-PROCEDURE Close (<*UNUSED*> cg: M3CG.T) =
+PROCEDURE Close (<*UNUSED*> cg: M3CG.T;  ok := TRUE) =
   VAR m: MSIR.Module;  why: Wr.T := NIL;
   BEGIN
-    IF msir_on THEN
+    IF msir_on AND NOT ok THEN
+      (* The front end has reported the unit's errors; the driver discards
+         the output. *)
+      EVAL MSIREmit.LastModule ();
+      msir_on := FALSE;
+      msir_c := NIL;
+    ELSIF msir_on THEN
       m := MSIREmit.LastModule ();
       why := VerboseWr ();
       IF m = NIL OR NOT MSIRToM3CG.Lowerable (m, why) THEN
