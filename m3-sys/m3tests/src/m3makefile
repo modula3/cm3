@@ -611,6 +611,7 @@ p_test ("p3", "p339", "FIRST DIV -1 wraps around and FIRST MOD -1 is 0, with no 
 p_test ("p3", "p337", "FLOOR, CEILING, ROUND, TRUNC to LONGINT and FLOAT of LONGINT, beyond 32 bits")
 p_test ("p3", "p340", "LONGINT comparisons whose high words are equal compare the low words unsigned")
 p_test ("p3", "p341", "every unit records the object layouts it uses through link information")
+p_test ("p3", "p358", "a nested array constructor that ends in .. and is not the first element")
 p_test ("p3", "p343", "equality of arrays of packed elements not on byte boundaries")
 p_test ("p3", "p348", "procedures with frames of a page or more")
 p_test ("p3", "p349", "copies of values whose size is not a multiple of 4 bytes")
