@@ -58,6 +58,7 @@ TYPE
         note_write   := NoteWrites;
         exprAlign    := LoopholeExprAlign;
         capture      := Capture;
+        captureLV    := CaptureLV;
         compileMSIR       := CompileMSIRWide;
         compileLValueMSIR := LValueMSIR;
       END;
@@ -547,6 +548,13 @@ PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN
     Expr.Capture (p.expr, ca);
   END Capture;
+
+(* LOOPHOLE of a designator is a designator: a store through it stores
+   into its operand. *)
+PROCEDURE CaptureLV (p: P;  ca: CaptureAnalysis.T) =
+  BEGIN
+    Expr.CaptureLV (p.expr, ca);
+  END CaptureLV;
 
 (* MSIR: rvalue LOOPHOLE *)
 PROCEDURE CompileMSIRWide (p: P): MSIR.Value =

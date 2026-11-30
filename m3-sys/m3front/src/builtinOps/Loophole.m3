@@ -9,6 +9,7 @@
 MODULE Loophole;
 
 IMPORT CallExpr, Expr, ExprRep, Type, Procedure, LoopholeExpr;
+IMPORT CaptureAnalysis;
 IMPORT Int, Module, TypeExpr, Error;
 IMPORT MSIR;
 
@@ -97,6 +98,14 @@ PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
     RETURN Expr.HeapLValueMSIR (ce.args[0], container);
   END LValueMSIR;
 
+(* LOOPHOLE reinterprets its operand where it lies, and as a designator is
+   stored through: a nested procedure needs an up-level operand itself, not
+   a copy of its value. *)
+PROCEDURE Capture (ce: CallExpr.T;  ca: CaptureAnalysis.T) =
+  BEGIN
+    Expr.CaptureLV (ce.args[0], ca);
+  END Capture;
+
 PROCEDURE Initialize () =
   BEGIN
     Z := CallExpr.NewMethodList (2, 2, TRUE, FALSE, TRUE, NIL,
@@ -118,6 +127,7 @@ PROCEDURE Initialize () =
                                  LoopholeExprAlign);
     CallExpr.SetMethodMSIR      (Z, CompileMSIR);
     CallExpr.SetMethodLValueMSIR(Z, LValueMSIR);
+    CallExpr.SetMethodCapture   (Z, Capture);
     Procedure.DefinePredefined ("LOOPHOLE", Z, TRUE);
   END Initialize;
 

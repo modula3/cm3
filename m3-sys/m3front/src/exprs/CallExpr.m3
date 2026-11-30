@@ -232,9 +232,17 @@ PROCEDURE NotWritable (<*UNUSED*> t: T)=
   END NotWritable;
 
 PROCEDURE CaptureDefault (ce: T;  ca: CaptureAnalysis.T) =
-  (* Default: every argument of an unspecialised builtin is a read. *)
+  (* Default, for a builtin with no capture handler of its own.  It may
+     store through an argument or take its address (the atomic operations
+     do), so an argument that is a designator is captured as one; any other
+     is a read. *)
   BEGIN
-    FOR i := 0 TO LAST(ce.args^) DO Expr.Capture(ce.args[i], ca) END;
+    FOR i := 0 TO LAST(ce.args^) DO
+      IF ce.args[i] # NIL AND Expr.IsDesignator (ce.args[i])
+        THEN Expr.CaptureLV (ce.args[i], ca);
+        ELSE Expr.Capture (ce.args[i], ca);
+      END;
+    END;
   END CaptureDefault;
 
 (***********************************************************************)

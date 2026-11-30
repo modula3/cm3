@@ -501,10 +501,13 @@ PROCEDURE LValueMSIR (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSI
 PROCEDURE Capture (ce: CallExpr.T;  ca: CaptureAnalysis.T) =
   (* Capture proc and call arguments using formal parameter modes. *)
   VAR
-    procType := Type.Base (Expr.TypeOf (ce.proc));
+    procType := Expr.TypeOf (ce.proc);
     formal   : Value.T;
     finfo    : Formal.Info;
   BEGIN
+    (* a method call's formals, as Check finds them *)
+    IF procType = NIL THEN procType := QualifyExpr.MethodType (ce.proc) END;
+    procType := Type.Base (procType);
     Expr.Capture(ce.proc, ca);
     formal := ProcType.Formals(procType);
     FOR i := 0 TO LAST(ce.args^) DO

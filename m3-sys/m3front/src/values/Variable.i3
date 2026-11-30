@@ -58,6 +58,16 @@ PROCEDURE HasClosure (t: T): BOOLEAN;
 
 PROCEDURE NeedsAddress (t: T);
 
+PROCEDURE NoteUpLevelWrite (t: T);
+(* A procedure nested in the one that declares t assigns t. *)
+
+PROCEDURE CaptureByRef (t: T): BOOLEAN;
+(* A nested procedure that uses t must reach t itself, never a copy of its
+   value.  That is so if t's address is needed (ADR, a VAR or READONLY
+   actual, a WITH alias, LOOPHOLE as a designator: the type checker's
+   NeedsAddress), or if some nested procedure assigns t: then t can change
+   while another nested procedure, or a closure of one, holds the copy. *)
+
 PROCEDURE CopyOpenArray (tipe: Type.T;  ref: Type.T);
 (* PRE: Pointer to array dope is on TOS. *)
 (* POST: TOS replaced by pointer to dope of copy. *) 

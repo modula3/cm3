@@ -14,7 +14,9 @@ IMPORT Variable;
 TYPE
   Capture = RECORD
     var     : Variable.T;
-    written : BOOLEAN;  (* TRUE => nested proc assigns through this var *)
+    written : BOOLEAN;  (* TRUE => captured by reference: this procedure
+                           assigns it, or as GetCaptures returns it, the
+                           variable is one that Variable.CaptureByRef *)
   END;
 
   T <: REFANY;

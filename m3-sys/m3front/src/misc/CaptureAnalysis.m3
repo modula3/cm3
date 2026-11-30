@@ -27,6 +27,7 @@ PROCEDURE Note (ca: T;  v: Variable.T;  written: BOOLEAN) =
        address from LookupVarAddr. *)
     Variable.Split (v, t, global, indirect, lhs);
     IF global THEN RETURN END;
+    IF written THEN Variable.NoteUpLevelWrite (v) END;
     FOR i := 0 TO ca.n - 1 DO
       IF ca.cap[i].var = v THEN
         IF written THEN ca.cap[i].written := TRUE END;
@@ -46,6 +47,14 @@ PROCEDURE Note (ca: T;  v: Variable.T;  written: BOOLEAN) =
 PROCEDURE GetCaptures (ca: T): REF ARRAY OF Capture =
   VAR result := NEW (REF ARRAY OF Capture, ca.n); BEGIN
     SUBARRAY (result^, 0, ca.n) := SUBARRAY (ca.cap^, 0, ca.n);
+    (* By value only if nothing can change the variable behind the copy
+       (Variable.CaptureByRef).  That is a fact about the variable, so every
+       procedure that captures it gets the same answer. *)
+    FOR i := 0 TO LAST (result^) DO
+      IF Variable.CaptureByRef (result[i].var) THEN
+        result[i].written := TRUE;
+      END;
+    END;
     RETURN result
   END GetCaptures;
 

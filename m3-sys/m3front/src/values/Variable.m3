@@ -61,6 +61,7 @@ REVEAL
         bit_var     : CG.Var    := NIL;  (* indirect: holds dynamic bits, or NIL *)
         open_ok     : M3.Flag   := FALSE;
         need_addr   : M3.Flag   := FALSE;
+        up_written  : M3.Flag   := FALSE; (* a nested procedure assigns it *)
         no_type     : M3.Flag   := FALSE; (* Type not explicitly coded. *)
         global      : M3.Flag   := FALSE; (* Declared in outermost scope. *)
         initDone    : M3.Flag   := FALSE;
@@ -271,6 +272,19 @@ PROCEDURE NeedsAddress (t: T) =
     IF (t = NIL) THEN RETURN END;
     t.need_addr := TRUE;
   END NeedsAddress;
+
+(* EXPORTED *)
+PROCEDURE NoteUpLevelWrite (t: T) =
+  BEGIN
+    IF (t = NIL) THEN RETURN END;
+    t.up_written := TRUE;
+  END NoteUpLevelWrite;
+
+(* EXPORTED *)
+PROCEDURE CaptureByRef (t: T): BOOLEAN =
+  BEGIN
+    RETURN (t # NIL) AND (t.need_addr OR t.up_written);
+  END CaptureByRef;
 
 (* EXPORTED *)
 PROCEDURE IsFormal (t: T): BOOLEAN =
