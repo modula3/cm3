@@ -613,6 +613,7 @@ p_test ("p3", "p340", "LONGINT comparisons whose high words are equal compare th
 p_test ("p3", "p341", "every unit records the object layouts it uses through link information")
 p_test ("p3", "p343", "equality of arrays of packed elements not on byte boundaries")
 p_test ("p3", "p348", "procedures with frames of a page or more")
+p_test ("p3", "p356", "an equality of records or arrays evaluates each operand once")
 p_test ("p3", "p349", "copies of values whose size is not a multiple of 4 bytes")
 p_test ("p3", "p351", "array constructor mixing fixed and open array elements")
 p_test ("p3", "p323", "RAISE of a record argument inside a TRY with no other call")

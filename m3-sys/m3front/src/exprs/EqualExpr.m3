@@ -170,10 +170,9 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  x: M3.EqAssumption): BOOLEAN =
 PROCEDURE Prep (p: P) =
   VAR false: CG.Label;
   BEGIN
-    Expr.Prep (p.a);
-    Expr.Prep (p.b);
     IF (p.kind = Kind.Complex) THEN
-      (* use the branching code to compute a value *)
+      (* use the branching code to compute a value.  PrepBR preps the
+         operands: prepping them here too evaluated each twice. *)
       false := CG.Next_label (2);
       PrepBR (p, CG.No_label, false, CG.Maybe);
       Value.Load (Bool.True);
@@ -183,6 +182,9 @@ PROCEDURE Prep (p: P) =
       Value.Load (Bool.False);
       CG.Store_temp (p.tmp);
       CG.Set_label (false+1);
+    ELSE
+      Expr.Prep (p.a);
+      Expr.Prep (p.b);
     END;
   END Prep;
 
