@@ -3762,12 +3762,66 @@ PROCEDURE OverflowFlag (i: MSIR.Insn) =
       IF z # Int THEN cg.loophole (Int, z) END;
     END Widen;
 
+  PROCEDURE Save (u: M3CG.Type): M3CG.Var =
+    (* pop the stack into a new temp of type u *)
+    VAR bytes := TargetMap.CG_Bytes[u];
+        v := cg.declare_temp (bytes, bytes, u, FALSE);
+    BEGIN
+      cg.store (v, 0, u, u);
+      RETURN v;
+    END Save;
+
+  PROCEDURE Get (v: M3CG.Var;  u: M3CG.Type) =
+    BEGIN
+      cg.load (v, 0, u, u);
+    END Get;
+
+  PROCEDURE Wide () =
+    (* As below, but values wider than a word (LONGINT on a 32-bit target)
+       go through temps, so that at most two are on the stack at once: the
+       integrated back end keeps each in a register pair, and the deep
+       chains below exhaust its registers and break its bookkeeping
+       (p338 on I386_NT, B68).  The CG walk keeps them in temps too. *)
+    VAR r, x, d, p, tr: M3CG.Var;
+    BEGIN
+      CASE MSIR.InsnOp (i) OF
+      | Op.IAddOverflows =>
+          Push (a);  Push (b);  cg.add (z);  r := Save (z);
+          Push (a);  Get (r, z);  cg.xor (z);  x := Save (z);
+          Push (b);  Get (r, z);  cg.xor (z);  Get (x, z);  cg.and (z);
+          PushIntT (TInt.Zero, z);  cg.compare (z, Int, M3CG.CompareOp.LT);
+          cg.free_temp (r);  cg.free_temp (x);
+      | Op.ISubOverflows =>
+          Push (a);  Push (b);  cg.subtract (z);  r := Save (z);
+          Push (a);  Push (b);  cg.xor (z);  x := Save (z);
+          Push (a);  Get (r, z);  cg.xor (z);  Get (x, z);  cg.and (z);
+          PushIntT (TInt.Zero, z);  cg.compare (z, Int, M3CG.CompareOp.LT);
+          cg.free_temp (r);  cg.free_temp (x);
+      | Op.IMulOverflows =>
+          PushProduct ();  p := Save (z);
+          PushTrivial ();  tr := Save (Int);
+          Push (a);  Get (tr, Int);  Widen ();  PushIntT (TInt.One, z);
+          cg.subtract (z);  cg.and (z);
+          Get (tr, Int);  Widen ();  cg.or (z);  d := Save (z);
+          Get (p, z);  Get (d, z);
+          cg.div (z, M3CG.Sign.Unknown, M3CG.Sign.Unknown);
+          Push (b);  cg.compare (z, Int, M3CG.CompareOp.NE);
+          Get (tr, Int);  PushIntT (TInt.One, Int);  cg.xor (Int);
+          cg.and (Int);
+          PushEq (a, TInt.MOne);  PushEq (b, first);  cg.and (Int);
+          cg.or (Int);
+          cg.free_temp (p);  cg.free_temp (tr);  cg.free_temp (d);
+      ELSE <* ASSERT FALSE *>
+      END;
+    END Wide;
+
   BEGIN
     <* ASSERT IntBits (t) = StackBits (t) *>
     IF z = Target.Integer.cg_type
       THEN first := Target.Integer.min;
       ELSE first := Target.Longint.min;
     END;
+    IF IntBits (t) > Target.Word.size THEN Wide ();  RETURN END;
     CASE MSIR.InsnOp (i) OF
     | Op.IAddOverflows =>
         (* ((a XOR r) AND (b XOR r)) < 0, r = a + b *)

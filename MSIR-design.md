@@ -3645,6 +3645,22 @@ can fall back to it):
   uses `load`/`store` on its local (`AllocaVar`), which is also better code
   everywhere.  The M3x86 defect itself is still to be found.
 
+- **B68. 64-bit register pairs in the integrated back end (2026-11-30).**
+  Two failures with LONGINT on I386_NT integrated:
+  - `-OverflowChk` (p338): `OverflowFlag` built each check as one deep
+    chain of 64-bit values on the M3CG stack, up to four at once, which
+    exhausted M3x86's registers and broke its bookkeeping (`Stackx86.swap`
+    asserted).  **Fixed:** for values wider than a word the checks go
+    through temps, at most two on the stack at once, as the CG walk's do.
+  - After B67, compiling Grisu.RoundWeed crashed in `Stackx86.swapreg`.
+    `find`, loading a 64-bit operand whose high half was still cached in a
+    register and whose low half was not, could choose that same register
+    for the low half, then tried to swap the halves with a register
+    number of -1.  **Fixed in M3x86** (latent on master): the low half's
+    register excludes the one holding the high half, and the swap is
+    skipped when a half is in no register.  m3core and libm3 cross-compile
+    for I386_NT (mode 0, strict) again.
+
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
 
