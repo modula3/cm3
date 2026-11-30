@@ -630,6 +630,7 @@ p_test ("p3", "p342", "record and array constants with a SET field wider than a 
 p_test ("p3", "p343", "equality of arrays of packed elements not on byte boundaries")
 p_test ("p3", "p344", "a procedure with 600 locals")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
+p_test ("p3", "p346", "NEW of an opaque object with a field initializer, offset known at run time")
 p_test ("p3", "p323", "RAISE of a record argument inside a TRY with no other call")
 p_test ("p3", "p318", "Loads of traced references from each kind of storage during an incremental collection")
 p_test ("p3", "p317", "LOOPHOLE of a record value to a scalar after a check")

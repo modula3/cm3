@@ -3570,6 +3570,20 @@ can fall back to it):
   `StartLine` emits the procedure's line (1 for a binder or link
   procedure) before `begin_procedure`.
 
+- **B62. NEW of an object whose fields start at a run-time offset
+  (2026-11-30, found by the full-tree build).**  `GenObjectMSIR` handled a
+  field initializer whose object's field offset is known only at run time
+  (an opaque supertype whose size "magic" cannot find) by using offset 0:
+  the comment said "will be wrong for dynamic inheritance", and it neither
+  abandoned nor loaded the offset.  m3tk's `M3CId.NewId`
+  (`NEW (T, atom := atom_g)`, `T` revealed as a subtype of the opaque
+  `M3CHash.Id`) wrote `atom` over the hash table's private fields, so
+  stubgen built through MSIR could not parse `List.ig` and the m3-ui build
+  stopped at zeus.  **Fixed:** load `dataOffset` from the typecell, as
+  `GenObject` does and as MSIR's field access already did.  m3tests p346
+  (B compiled before A, so magic cannot find A's size).  stubgen built
+  wholly through MSIR now writes the same stubs as the CG walk's.
+
 None of the other inventory items, Abandon sites or probes showed CG coverage
 that MSIR lacks.
 

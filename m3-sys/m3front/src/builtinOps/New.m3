@@ -603,6 +603,7 @@ PROCEDURE GenObjectMSIR (t: Type.T;  ce: CallExpr.T): MSIR.Value =
       fieldInfo : Field.Info;
       obj_offset, obj_align: INTEGER;
       objVal    : MSIR.Value;
+      base      : MSIR.Value;   (* where visible's fields start *)
       valV      : MSIR.Value;
       b         : MSIR.Block;
       fieldAddr : MSIR.Value;
@@ -619,22 +620,33 @@ PROCEDURE GenObjectMSIR (t: Type.T;  ce: CallExpr.T): MSIR.Value =
            AND ObjectType.LookUp (t, key, v, visible) THEN
           Field.Split (v, fieldInfo);
           ObjectType.GetFieldsOffsetAndAlign (visible, obj_offset, obj_align);
-          IF obj_offset >= 0 THEN
-            fieldBitOff := fieldInfo.offset + obj_offset;
-          ELSE
-            (* Runtime object offset — abandon and fall back to zero offset
-               (conservative; will be wrong for dynamic inheritance). *)
-            fieldBitOff := fieldInfo.offset;
-          END;
           valV := Expr.CompileMSIR (value);
           IF valV = NIL THEN RETURN NIL END;
           b := MSIRBuilder.CurrentBlock ();
+          IF obj_offset >= 0 THEN
+            base := objVal;
+            fieldBitOff := fieldInfo.offset + obj_offset;
+          ELSE
+            (* The fields of visible start at an offset known only at run
+               time (an opaque supertype): its typecell's dataOffset, as
+               GenObject's Type.LoadInfo (visible, M3RT.OTC_dataOffset). *)
+            VAR tcPtr  := MSIRBuilder.TypeLinkValueForObject (visible);
+                i64T   := MSIR.TI (Target.Integer.size);
+                offSlot := MSIRBuilder.BuildPtrByteOff (
+                             b, "", tcPtr, M3RT.OTC_dataOffset DIV Target.Byte);
+                dynOff := MSIR.BuildLoad (b, "", i64T,
+                            MSIR.RetypeValue (offSlot, MSIR.TPtr (i64T)));
+            BEGIN
+              base := MSIR.BuildGepByte (b, "", objVal, dynOff);
+            END;
+            fieldBitOff := fieldInfo.offset;
+          END;
           IF PackedType.Is (fieldInfo.type) THEN
             PackedType.Split (fieldInfo.type, packedSize, packedBase);
-            fieldAddr := MSIRBuilder.BuildPtrByteOff (b, "", objVal, 0);
+            fieldAddr := MSIRBuilder.BuildPtrByteOff (b, "", base, 0);
             MSIRBuilder.InsertBitField (fieldAddr, fieldBitOff, packedSize, valV);
           ELSE
-            fieldAddr := MSIRBuilder.BuildPtrByteOff (b, "", objVal, fieldBitOff DIV 8);
+            fieldAddr := MSIRBuilder.BuildPtrByteOff (b, "", base, fieldBitOff DIV 8);
             NarrowFieldStoreMSIR (b, valV, fieldAddr, fieldInfo.type);
           END;
         END;
