@@ -1910,6 +1910,11 @@ PROCEDURE PrepRecurse
                 (* Copy in the arg value. *)
                 GenPushLHSEltsAddr (top, argFlatOffset, eltAlign);
                 CG.Push (argAddrVal);
+                IF argOpenDepth > 0 THEN
+                  (* argAddrVal is the address of arg's dope: its elements. *)
+                  CG.Boost_addr_alignment (Target.Address.align);
+                  CG.Open_elt_ptr (eltAlign);
+                END;
                 <* ASSERT argLevelInfo.staticLen >= 0 *>
                 CG.Copy (constrEltPack, overlap := FALSE);
                 IF Expr.CopyNeedsBarrier (wArgExpr) THEN
