@@ -374,7 +374,7 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
         VAR fv := ProcType.Formals(procType); BEGIN
           FOR i := 0 TO n - 1 DO
             <* ASSERT fv # NIL *>
-            argVal := Formal.EmitArgMSIR(fv, p.args[i]);
+            argVal := Formal.EmitArgMSIR(fv, p.args[i], p.proc);
             fv := fv.next;
             IF argVal = NIL THEN RETURN NIL END;
             iArgVals[i] := argVal;
@@ -397,7 +397,7 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
     BEGIN
       FOR i := 0 TO n - 1 DO
         <* ASSERT fv # NIL *>
-        argVal := Formal.EmitArgMSIR(fv, p.args[i]);
+        argVal := Formal.EmitArgMSIR(fv, p.args[i], p.proc);
         fv := fv.next;
         IF argVal = NIL THEN RETURN NIL END;
         argVals[i] := argVal;
@@ -459,7 +459,7 @@ PROCEDURE LValueMSIR (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSI
     BEGIN
       FOR i := 0 TO n - 1 DO
         <* ASSERT fv # NIL *>
-        argVal := Formal.EmitArgMSIR(fv, p.args[i]);
+        argVal := Formal.EmitArgMSIR(fv, p.args[i], p.proc);
         fv := fv.next;
         IF argVal = NIL THEN RETURN NIL END;
         argVals[i] := argVal;

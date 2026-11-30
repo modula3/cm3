@@ -18,6 +18,7 @@ TYPE
   P = Stmt.T OBJECT
         cond : Expr.T;
         msg  : Expr.T;
+        constFalse : BOOLEAN := FALSE;  (* cond is the constant FALSE; set by Check *)
       OVERRIDES
         check       := Check;
         compile     := Compile;
@@ -60,13 +61,16 @@ PROCEDURE Parse (): Stmt.T =
   END Parse;
 
 PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
-  VAR t: Type.T;
+  VAR t: Type.T;  v: Expr.T;  i: Target.Int;  u: Type.T;
   BEGIN
     Expr.TypeCheck (p.cond, cs);
     t := Type.Base (Expr.TypeOf (p.cond));
     IF (t # Bool.T) AND (t # ErrType.T) THEN
       Error.Msg ("ASSERT condition must be a BOOLEAN");
     END;
+    v := Expr.ConstValue (p.cond);
+    p.constFalse := (v # NIL) AND EnumExpr.Split (v, i, u)
+                    AND TInt.EQ (i, TInt.Zero);
     IF (p.msg # NIL) THEN
       Expr.TypeCheck (p.msg, cs);
       t := Type.Base (Expr.TypeOf (p.msg));
@@ -149,8 +153,11 @@ PROCEDURE Crash (p: P) =
     Procedure.EmitCall (proc);
   END Crash;
 
-PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
+PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
   BEGIN
+    (* As Compile returns: ASSERT (FALSE) does not fall through.  Known
+       once the statement is checked; until then, as before. *)
+    IF Host.doAsserts AND p.constFalse THEN RETURN Stmt.Outcomes {} END;
     RETURN Stmt.Outcomes {Stmt.Outcome.FallThrough};
   END GetOutcome;
 

@@ -154,16 +154,21 @@ PROCEDURE NumberMSIR (ce: CallExpr.T): MSIR.Value =
     END;
     IF TInt.LT (max, min) THEN
       RETURN MSIR.ConstInt (mt, 0);
-    ELSIF TInt.Subtract (max, min, tmp) AND TInt.Add (tmp, TInt.One, num) THEN
-      VAR n: INTEGER;
-      BEGIN
-        IF NOT TInt.ToInt (num, n) THEN
-          MSIRBuilder.Abandon ("NUMBER: result too large");  RETURN NIL
-        END;
-        RETURN MSIR.ConstInt (mt, n);
-      END;
+    ELSIF TInt.Subtract (max, min, tmp)
+      AND TInt.Add (tmp, TInt.One, num)
+      AND NOT TInt.LT (Target.Integer.max, num) THEN
+      RETURN MSIR.ConstIntT (mt, num);
     ELSE
-      MSIRBuilder.Abandon ("NUMBER: result too large");  RETURN NIL
+      (* As Compile: LAST(INTEGER), checked against an upper bound of 0, so
+         it faults if executed. *)
+      Error.Warn (2, "result of NUMBER too large");
+      VAR v := MSIR.ConstIntT (mt, Target.Integer.max);
+      BEGIN
+        MSIRBuilder.EmitRangeCheck (v, MSIR.ConstIntT (mt, Target.Integer.min),
+                                    MSIR.ConstInt (mt, 0), unsigned := FALSE,
+                                    errCode := ORD (CG.RuntimeError.ValueOutOfRange));
+        RETURN v;
+      END;
     END;
   END NumberMSIR;
 

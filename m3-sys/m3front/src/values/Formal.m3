@@ -1540,9 +1540,16 @@ PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
     RETURN slot;
   END StructRoArgMSIR;
 
-PROCEDURE EmitArgMSIR (formalValue: Value.T;  actual: Expr.T): MSIR.Value =
-  VAR form: T := formalValue;
+PROCEDURE EmitArgMSIR (formalValue: Value.T;  actual: Expr.T;
+                       proc: Expr.T := NIL): MSIR.Value =
+  VAR form: T := formalValue;  pv: Value.T;
   BEGIN
+    (* GenClosure's warning: a nested procedure passed by value or
+       READONLY to an external procedure. *)
+    IF form.mode # Mode.mVAR AND NOT form.hasError AND proc # NIL
+       AND RequiresClosure (actual, pv) AND IsExternalProcedure (proc) THEN
+      Error.Warn (1, "passing nested procedure to external procedure");
+    END;
     IF form.mode = Mode.mVAR THEN
       IF form.openArray THEN RETURN GenOpenArgMSIR (form, actual) END;
       VAR cont : MSIR.Value;

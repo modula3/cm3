@@ -1,0 +1,9 @@
+"../Main.m3", line 15: warning: function may not return a value (F)
+"../Main.m3", line 21: warning: function may not return a value (G)
+"../Main.m3", line 39: warning: unreachable statement
+"../Main.m3", line 44: warning: result of NUMBER too large
+"../Main.m3", line 54: warning: SUBARRAY start+length out of range (2.6.3).
+"../Main.m3", line 59: warning: SUBARRAY length out of range
+"../Main.m3", line 64: warning: SUBARRAY initial index out of range
+"../Main.m3", line 75: warning: passing nested procedure to external procedure
+8 warnings encountered

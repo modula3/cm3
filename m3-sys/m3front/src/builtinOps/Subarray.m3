@@ -472,7 +472,29 @@ PROCEDURE CompileLV (ce: CallExpr.T; <*UNUSED*> traced: BOOLEAN) =
     ce.tmp := NIL;
   END CompileLV;
 
-PROCEDURE CheckRangeMSIR (base: Expr.T;  array: Type.T;
+(* PrepLV's warnings for a fixed array of n_elts elements: a constant
+   start or length, or both, that must fault. *)
+PROCEDURE WarnRangeMSIR (READONLY n_elts: Target.Int;  start, len: Expr.T) =
+  VAR i_start, i_len: INTEGER;  x_start, x_len, max: Target.Int;
+      cStart := GetCard (start, i_start, x_start);
+      cLen := GetCard (len, i_len, x_len);
+  BEGIN
+    IF cStart AND cLen THEN
+      IF TInt.Add (x_start, x_len, max) AND TInt.LT (n_elts, max) THEN
+        Error.Warn (2, "SUBARRAY start+length out of range (2.6.3).");
+      END;
+    ELSIF cLen THEN
+      IF TInt.Subtract (n_elts, x_len, max) AND TInt.LT (max, TInt.Zero) THEN
+        Error.Warn (2, "SUBARRAY length out of range");
+      END;
+    ELSIF cStart THEN
+      IF TInt.Subtract (n_elts, x_start, max) AND TInt.LT (max, TInt.Zero) THEN
+        Error.Warn (2, "SUBARRAY initial index out of range");
+      END;
+    END;
+  END WarnRangeMSIR;
+
+PROCEDURE CheckRangeMSIR (base, start, len: Expr.T;  array: Type.T;
                           dopeAddr, startVal, lenVal: MSIR.Value) =
   (* As PrepLV: with Host.doRangeChk, fault (ValueOutOfRange) when
      start + len exceeds the length of the source's first dimension.  Check
@@ -492,6 +514,7 @@ PROCEDURE CheckRangeMSIR (base: Expr.T;  array: Type.T;
                                              M3RT.OA_sizes DIV Target.Byte));
     ELSIF OpenArrayType.OpenDepth (array) = 0 THEN
       EVAL ArrayType.Split (array, index, element);
+      WarnRangeMSIR (Type.Number (index), start, len);
       IF NOT TInt.ToInt (Type.Number (index), i_n) THEN RETURN END;
       nVal := MSIR.ConstInt (intT, i_n);
     ELSE
@@ -563,7 +586,7 @@ PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
       basePtr := MSIR.BuildLoad (blk, "", ptrT,
                    MSIRBuilder.BuildPtrByteOff (blk, "", dopeAddr, 0));
     END;
-    CheckRangeMSIR (base, array, dopeAddr, startVal, lenVal);
+    CheckRangeMSIR (base, ce.args[1], ce.args[2], array, dopeAddr, startVal, lenVal);
     blk := MSIRBuilder.CurrentBlock ();
 
     (* Byte offset = start * stride.

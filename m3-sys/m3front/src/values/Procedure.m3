@@ -762,6 +762,25 @@ PROCEDURE LangInitMSIR (p: T) =
     END;
   END LangInitMSIR;
 
+(* The end of p's body, as GenBody's CG walk: for a function whose body
+   falls through, the warning and the NoReturnValue fault.  The CG walk
+   knows from what Stmt.Compile returns; here from the statements'
+   outcomes, which agree with it.  Nothing if the code's end is closed. *)
+PROCEDURE EndBodyMSIR (p: T) =
+  BEGIN
+    IF ProcType.Result (p.signature) = NIL OR NOT MSIRBuilder.InProc ()
+       OR MSIRBuilder.CurrentBlockTerminated ()
+       OR NOT (Stmt.Outcome.FallThrough IN Stmt.GetOutcome (p.block)) THEN
+      RETURN;
+    END;
+    Error.WarnID (1, p.name, "function may not return a value");
+    IF Host.doReturnChk THEN
+      Scanner.offset := p.end_origin;
+      MSIRBuilder.GenLocation ();
+      MSIRBuilder.EmitFault (ORD (CG.RuntimeError.NoReturnValue));
+    END;
+  END EndBodyMSIR;
+
 PROCEDURE GenBodyMSIR (p: T) =
   VAR ca: CaptureAnalysis.T;  outerTraces: Tracer.Saved;
   BEGIN
@@ -829,6 +848,7 @@ PROCEDURE GenBodyMSIR (p: T) =
       EXCEPT ELSE
         MSIRBuilder.Abandon ("uncaught exception in procedure body MSIR compilation");
       END;
+      EndBodyMSIR (p);
     FINALLY
       Marker.Pop ();
       IF p.cg_proc # NIL THEN Error.UnmuteWarnings () END;
@@ -978,6 +998,7 @@ PROCEDURE GenBody (p: T) =
         EXCEPT ELSE
           MSIRBuilder.Abandon ("uncaught exception in procedure body MSIR compilation");
         END;
+        EndBodyMSIR (p);
       END;
     FINALLY
       Marker.Pop ();
