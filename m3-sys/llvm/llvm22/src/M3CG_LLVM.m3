@@ -3456,7 +3456,9 @@ PROCEDURE CompareVal (a, b: LLVM.ValueRef; op: CompareOp; t: Type):
     ELSE
       CASE op OF
       | CompareOp.EQ => topr := LLVM.RealPredicate.LLVMRealOEQ;
-      | CompareOp.NE => topr := LLVM.RealPredicate.LLVMRealONE;
+      | CompareOp.NE => topr := LLVM.RealPredicate.LLVMRealUNE;
+        (* ^unordered or not equal: x # y is NOT (x = y), and is TRUE
+           when either is a NaN.  It was ONE, FALSE for a NaN. *)
       | CompareOp.GT => topr := LLVM.RealPredicate.LLVMRealOGT;
       | CompareOp.GE => topr := LLVM.RealPredicate.LLVMRealOGE;
       | CompareOp.LT => topr := LLVM.RealPredicate.LLVMRealOLT;
