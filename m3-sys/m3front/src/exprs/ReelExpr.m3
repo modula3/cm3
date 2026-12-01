@@ -9,7 +9,7 @@
 MODULE ReelExpr;
 
 IMPORT M3, CG, Expr, ExprRep, Type, Target, TInt, TFloat;
-IMPORT M3Buf, Reel, LReel, EReel, IntegerExpr;
+IMPORT M3Buf, Reel, LReel, EReel, IntegerExpr, LongFloat;
 
 TYPE
   P = Expr.T OBJECT
@@ -146,16 +146,14 @@ PROCEDURE Max (a, b: Expr.T;  VAR c: Expr.T): BOOLEAN =
   END Max;
 
 PROCEDURE Negate (a: Expr.T;  VAR c: Expr.T): BOOLEAN =
-  VAR x, zero, res: Target.Float;
+  VAR x: Target.Float;
   BEGIN
     IF NOT Split (a, x) THEN RETURN FALSE END;
-    CASE TFloat.Prec (x) OF
-    | Target.Precision.Short    => zero := TFloat.ZeroR;
-    | Target.Precision.Long     => zero := TFloat.ZeroL;
-    | Target.Precision.Extended => zero := TFloat.ZeroX;
-    END;
-    IF NOT TFloat.Subtract (zero, x, res) THEN RETURN FALSE END;
-    c := New (res);
+    (* The value with its sign changed, which is not zero less the value:
+       0.0 - 0.0 is 0.0, so the constant -0.0 was 0.0, where the same
+       expression of a variable is -0.0. *)
+    x.fraction := -x.fraction;
+    c := New (x);
     RETURN TRUE;
   END Negate;
 
@@ -268,10 +266,13 @@ PROCEDURE Split (e: Expr.T;  VAR x: Target.Float): BOOLEAN =
   END Split;
 
 PROCEDURE IsZeroes (p: P;  <*UNUSED*> lhs: BOOLEAN): BOOLEAN =
+  (* Whether the value is all zero bits, so that storage already zero
+     holds it.  0.0 is; -0.0 is equal to it and is not. *)
   BEGIN
-    RETURN TFloat.EQ (TFloat.ZeroR, p.val)
-        OR TFloat.EQ (TFloat.ZeroL, p.val)
-        OR TFloat.EQ (TFloat.ZeroX, p.val);
+    RETURN (TFloat.EQ (TFloat.ZeroR, p.val)
+         OR TFloat.EQ (TFloat.ZeroL, p.val)
+         OR TFloat.EQ (TFloat.ZeroX, p.val))
+       AND LongFloat.Sign (FLOAT (p.val.fraction, LONGREAL)) = 0;
   END IsZeroes;
 
 PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
