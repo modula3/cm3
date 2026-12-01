@@ -9,7 +9,7 @@
 MODULE ReelExpr;
 
 IMPORT M3, CG, Expr, ExprRep, Type, Target, TInt, TFloat;
-IMPORT M3Buf, Reel, LReel, EReel, IntegerExpr, LongFloat;
+IMPORT M3Buf, Reel, LReel, EReel, IntegerExpr;
 
 TYPE
   P = Expr.T OBJECT
@@ -56,9 +56,7 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  <*UNUSED*> x: M3.EqAssumption): BOOLEAN =
   BEGIN
     TYPECASE e OF
     | NULL => RETURN FALSE;
-    | P(b) => RETURN TFloat.EQ (a.val, b.val)
-                 AND LongFloat.Sign (FLOAT (a.val.fraction, LONGREAL))
-                   = LongFloat.Sign (FLOAT (b.val.fraction, LONGREAL));
+    | P(b) => RETURN TFloat.Identical (a.val, b.val);
               (* ^the same constant, which 0.0 and -0.0 are not, though
                  they are equal: a default of the one and of the other are
                  two types, as their fingerprints are (GenFPLiteral). *)
@@ -274,10 +272,9 @@ PROCEDURE IsZeroes (p: P;  <*UNUSED*> lhs: BOOLEAN): BOOLEAN =
   (* Whether the value is all zero bits, so that storage already zero
      holds it.  0.0 is; -0.0 is equal to it and is not. *)
   BEGIN
-    RETURN (TFloat.EQ (TFloat.ZeroR, p.val)
-         OR TFloat.EQ (TFloat.ZeroL, p.val)
-         OR TFloat.EQ (TFloat.ZeroX, p.val))
-       AND LongFloat.Sign (FLOAT (p.val.fraction, LONGREAL)) = 0;
+    RETURN TFloat.Identical (TFloat.ZeroR, p.val)
+        OR TFloat.Identical (TFloat.ZeroL, p.val)
+        OR TFloat.Identical (TFloat.ZeroX, p.val);
   END IsZeroes;
 
 PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
