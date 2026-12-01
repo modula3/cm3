@@ -1043,6 +1043,47 @@ PROCEDURE EqualRangeMSIR (pA, pB, dyn: MSIR.Value;  bitOff, bits: INTEGER;
     Raw (bits - done);
   END EqualRangeMSIR;
 
+PROCEDURE EqualFloatMSIR (pA, pB, dyn: MSIR.Value;  bitOff, bits: INTEGER;
+                          t: Type.T;  failBlk: MSIR.Block): BOOLEAN =
+  (* A floating-point component of type t, which occupies bits bits at bit
+     offset bitOff from pA and pB (from bit dyn + bitOff if dyn is not NIL).
+     It is compared as a number, as CompileTest's scalar compare does: 0.0
+     equals -0.0, and a NaN equals nothing, itself included.  So nothing
+     that holds one is solid (Type.Info.isSolid). *)
+  VAR fT := MSIRType.Translate (t);  a, b: MSIR.Value;
+      intT := MSIR.TI (Target.Integer.size);
+  PROCEDURE Get (p: MSIR.Value): MSIR.Value =
+    VAR blk := MSIRBuilder.CurrentBlock ();  wb: INTEGER;
+    BEGIN
+      IF dyn = NIL AND bitOff MOD Target.Byte = 0 THEN
+        RETURN MSIR.BuildLoad (blk, "", fT,
+                 MSIRBuilder.BuildPtrByteOff (blk, "", p,
+                                              bitOff DIV Target.Byte));
+      ELSIF dyn = NIL THEN
+        RETURN MSIRBuilder.BitsAsFloat (
+                 MSIRBuilder.ExtractRawBits (p, bitOff, bits, wb), fT);
+      ELSE
+        RETURN MSIRBuilder.BitsAsFloat (
+                 MSIRBuilder.ExtractRawAt (p,
+                   MSIR.BuildIAdd (blk, "", dyn, MSIR.ConstInt (intT, bitOff)),
+                   bits), fT);
+      END;
+    END Get;
+  BEGIN
+    IF fT = NIL OR NOT MSIR.IsFloat (MSIR.Kind (fT))
+       OR MSIR.BitWidth (fT) # bits
+       OR (bits > 64 AND (dyn # NIL OR bitOff MOD Target.Byte # 0)) THEN
+      MSIRBuilder.Abandon ("equality: a floating-point component packed "
+                           & "into another size, or of more than 64 bits "
+                           & "and not at a byte");
+      RETURN FALSE;
+    END;
+    a := Get (pA);  b := Get (pB);
+    FailIfMSIR (MSIR.BuildFCmp (MSIRBuilder.CurrentBlock (), "",
+                                MSIR.FCmpPred.UNe, a, b), failBlk);
+    RETURN TRUE;
+  END EqualFloatMSIR;
+
 PROCEDURE EqualBitsMSIR (pA, pB, dyn: MSIR.Value;  bitOff: INTEGER;  t: Type.T;
                          failBlk: MSIR.Block): BOOLEAN =
   (* EqualBlockMSIR for the values of type t at bit offset bitOff from pA and
@@ -1064,6 +1105,11 @@ PROCEDURE EqualBitsMSIR (pA, pB, dyn: MSIR.Value;  bitOff: INTEGER;  t: Type.T;
       RETURN TRUE;
     END;
     t := Type.StripPacked (t);
+    EVAL Type.CheckInfo (t, eltInfo);
+    IF eltInfo.class = Type.Class.Real OR eltInfo.class = Type.Class.Longreal
+       OR eltInfo.class = Type.Class.Extended THEN
+      RETURN EqualFloatMSIR (pA, pB, dyn, bitOff, info.size, t, failBlk);
+    END;
     IF RecordType.Split (t, v) THEN
       VAR field: Field.Info;
       BEGIN

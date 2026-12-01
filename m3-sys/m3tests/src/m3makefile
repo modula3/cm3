@@ -638,6 +638,7 @@ p_test ("p3", "p352", "nested procedures and the variables of the procedures aro
 p_test ("p3", "p353", "array assignment compares the shapes of open arrays")
 p_test ("p3", "p354", "run-time checks on constructor elements, NEW, sets, CASE and TYPECASE")
 p_test ("p3", "p356", "an equality of records or arrays evaluates each operand once")
+p_test ("p3", "p402", "equality of records and arrays that hold floating-point values")
 p_test ("p3", "p359", "equality of a fixed array with an open array, either way round")
 p_test ("p3", "p360", "FOR order and zero step, overlapping copies, deep nesting, empty packed arrays")
 p_test ("p3", "p361", "open array constants and constructors laid out with no dope")

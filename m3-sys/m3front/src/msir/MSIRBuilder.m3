@@ -2662,6 +2662,13 @@ PROCEDURE BitsToValue (extracted: MSIR.Value;  wordBits, bitWidth: INTEGER;
         doSExt     : BOOLEAN;
       BEGIN
         packedBase := Type.StripPacked (rawFieldType);  (* need not be packed itself *)
+        naturalT := MSIRType.Translate (packedBase);
+        IF naturalT # NIL AND MSIR.IsFloat (MSIR.Kind (naturalT))
+           AND MSIR.BitWidth (naturalT) = bitWidth THEN
+          (* a REAL or a LONGREAL at a bit position: the bits are its
+             representation, not an integer to convert *)
+          RETURN BitsAsFloat (extracted, naturalT);
+        END;
         (* Widen the extracted bitfield to the ZType (machine width) so a
            bitfield read is a uniform-width value like every other ordinal read
            (e.g. RealFloat.Logb's `LOOPHOLE(x,Rep.T).exponent - 127`). *)
@@ -2951,9 +2958,36 @@ PROCEDURE InsertWide (base, pos: MSIR.Value;  bitOff, width: INTEGER;
 (* An aggregate to be stored in bitWidth bits (a small record or array
    value stored into a misaligned field, p280) as an integer of its bytes;
    any other value as it is. *)
+PROCEDURE FloatAsBits (f: MSIR.Value): MSIR.Value =
+  VAR fT := MSIR.ValueType (f);  slot := MSIR.BuildAlloca (curBlock, "", fT);
+      iT := MSIR.TI (MSIR.BitWidth (fT));
+  BEGIN
+    MSIR.BuildStore (curBlock, f, slot);
+    RETURN MSIR.BuildLoad (curBlock, "", iT,
+                           MSIR.RetypeValue (slot, MSIR.TPtr (iT)));
+  END FloatAsBits;
+
+PROCEDURE BitsAsFloat (bits: MSIR.Value;  fT: MSIR.T): MSIR.Value =
+  VAR w := MSIR.BitWidth (fT);  iT := MSIR.TI (w);
+      have := MSIR.BitWidth (MSIR.ValueType (bits));  slot: MSIR.Value;
+  BEGIN
+    IF have > w THEN bits := MSIR.BuildTrunc (curBlock, "", bits, iT);
+    ELSIF have < w THEN bits := MSIR.BuildZExt (curBlock, "", bits, iT);
+    END;
+    slot := MSIR.BuildAlloca (curBlock, "", iT);
+    MSIR.BuildStore (curBlock, bits, slot);
+    RETURN MSIR.BuildLoad (curBlock, "", fT,
+                           MSIR.RetypeValue (slot, MSIR.TPtr (fT)));
+  END BitsAsFloat;
+
 PROCEDURE RhsBits (rhs: MSIR.Value;  bitWidth: INTEGER): MSIR.Value =
   VAR b := curBlock;  rhsK := MSIR.Kind (MSIR.ValueType (rhs));
   BEGIN
+    IF MSIR.IsFloat (rhsK) THEN
+      (* a REAL or a LONGREAL stored at a bit position: its representation,
+         not its value converted to an integer *)
+      RETURN FloatAsBits (rhs);
+    END;
     IF rhsK = MSIR.TypeKind.Struct OR rhsK = MSIR.TypeKind.FixedArray THEN
       VAR aggT := MSIR.ValueType (rhs);
           nB   := (bitWidth + 7) DIV 8;

@@ -349,6 +349,13 @@ PROCEDURE InsertBitFieldDyn  (base: MSIR.Value;  eltPack: INTEGER;
 
 (* Read or write the designator at loc (static or packed-array element).
    InsertBitLoc abandons for a read-only location. *)
+(* The representation of a floating-point value, as an integer of its
+   width; and the floating-point value of type fT that the low bits of an
+   integer represent.  (Through a temporary: MSIR has no cast between
+   them.) *)
+PROCEDURE FloatAsBits (f: MSIR.Value): MSIR.Value;
+PROCEDURE BitsAsFloat (bits: MSIR.Value;  fT: MSIR.T): MSIR.Value;
+
 PROCEDURE ExtractBitLoc (READONLY loc: MSIRBitLoc.T): MSIR.Value;
 PROCEDURE InsertBitLoc  (READONLY loc: MSIRBitLoc.T;  rhs: MSIR.Value);
 

@@ -3998,11 +3998,31 @@ The audit's two lists, as they stand (2026-12-01).
   **Kept (Tony, 2026-12-01):** `<*DEBUG cond, msgs*>` evaluates the
   messages only when the condition holds; the CG walk evaluated them
   first, whatever the condition.
-  **Left:** REAL and LONGREAL fields of a record that is not solid are
-  compared as bits, so 0.0 differs from -0.0 and a NaN equals itself (the
-  CG walk compares such a record field by field, a solid one as bits
-  too).  MIN and MAX of floats differ from the CG walk's for 0.0 against
-  -0.0 and for a NaN; the language does not say which.
+  **Floats in records and arrays (fixed in both walks; Tony,
+  2026-12-02).**  A record or an array that holds a REAL, a LONGREAL or
+  an EXTENDED is compared field by field, the float as a number: 0.0
+  equals -0.0, and a NaN equals nothing, itself included (2.6.11).  The
+  CG walk did so only where the type has padding and compared one without
+  as bits, as SRC 3.6 did; MSIR compared both as bits.  The three types
+  are no longer solid (`Type.Info.isSolid`, of which `EqualExpr` is the
+  only reader on master; master #1515), and MSIR compares a
+  floating-point component with `fcmp` (`EqualExpr.EqualFloatMSIR`).
+  m3tests p402.
+  **A REAL packed at a bit offset** (`r: BITS 32 FOR REAL` after a field
+  of three bits) was stored and read through a conversion of its value:
+  1.5 read back as 1.  Its bits are now stored and read
+  (`MSIRBuilder.FloatAsBits`, `BitsAsFloat`, from `RhsBits` and
+  `BitsToValue`).  Master cannot compile such a field (an internal error
+  of CG), so nothing compared the two.  Audit probe `A-flt02`.
+  **Kept: MIN and MAX of floats (Tony, 2026-12-02).**  MIN (x, y) is x if
+  x <= y and y otherwise; MAX is x if x >= y and y otherwise; on every
+  back end, since the comparison and the choice are lowered as written.
+  So of 0.0 and -0.0 it is the first operand, and with a NaN the second.
+  The language does not say.  The CG walk has no one answer to match:
+  `CG.Min` and `CG.Max` let the operands be swapped, and with M3C's
+  `a < b ? a : b` the result for a tie or a NaN is the second operand
+  when both are variables and something else when one is computed
+  (MIN (z, -z) and MIN (-z, z) are both -0.0 there).
   **Closure equality (fixed).**  Two closures were equal to MSIR if they
   were of one nested procedure (`EqualExpr` compared the code), to the CG
   walk if they are also of one frame, so the same nested procedure passed
@@ -4063,7 +4083,9 @@ The audit's two lists, as they stand (2026-12-01).
   arrays of elements under a byte whose rows do not fill their bytes
   (B102).
   **Open:** SUBARRAY of an array of elements under a byte (master's
-  compiler fails an assertion on it).  The atomic operations on ADDRESS.
+  compiler fails an assertion on it).  (The atomic operations on ADDRESS
+  were listed here.  No program can reach them: see "The atomic
+  interfaces" below.)
 - **B83. Imports only the CG walk records** (the full tree): `RTHooks.
   CheckStoreTraced` in kyacclib's `Sym`; `AllocateOpenArray` in m3tk's
   `M3DepGenFinder` and http's `HTTP`; `Word.And` and four more in m3tk's
@@ -4389,11 +4411,35 @@ All fifteen now compile, and give master's output where master is right.
   (`SubscriptExpr`, `ArrayExpr`'s open constructor).  The division is in
   code both walks share, `RefType.OpenArraySizes`, which sizes the
   typecell of a `REF ARRAY OF`: elements of no size are no bytes there.
-  m3tests p398.  The other nine that fail both ways: the five atomic
-  operations on ADDRESS (master does not link them either), SUBARRAY of
-  an array of elements under a byte (an assertion in master's compiler),
-  and three of sub-byte and float fields at bit offsets on which master
-  has an internal error or a failed assertion.
+  m3tests p398.  The other nine that fail both ways: five that use the
+  atomic interfaces (next), SUBARRAY of an array of elements under a byte
+  (an assertion in master's compiler), and three of sub-byte and float
+  fields at bit offsets on which master has an internal error or a failed
+  assertion.
+
+- **The atomic interfaces: not built, and to follow up (Tony,
+  2026-12-02).**  `AtomicInteger`, `AtomicAddress`, `AtomicRefany` and
+  the rest are instances of `m3core/src/atomic/Atomic.ig`, and m3core
+  does not build them: its m3makefile has had `include_dir ("atomic")`
+  commented out since 2010-09-25 (`05dd431bc9`, "Disable building of
+  atomic until I fix the compiler front-end").  A program that imports
+  one compiles and does not link ("missing export: AtomicAddress.T"), on
+  master and here.  So the five audit probes that use them fail both
+  ways, and what MSIR refuses in them no program can reach: they do not
+  count against deleting the CG walk.  What there is, for whoever takes
+  it up:
+  the front end's built-in operations (`m3front/src/builtinAtomic`:
+  Load, Store, Swap, CompareSwap, Fence, IsLockFree, FetchInc, FetchDec,
+  FetchOr, FetchAnd, FetchXor); M3CG's `load_ordered`, `store_ordered`,
+  `exchange`, `compare_exchange`, `fence` and `fetch_and_op`, which M3x86
+  implements and M3C has in some form, neither exercised by any test;
+  MSIR's `atomic.*` operations, which MSIRToLLVM lowers and MSIRToM3CG
+  does not ("fallback: op atomic.store"); and in the MSIR walk FetchOr,
+  FetchAnd and FetchXor on ADDRESS are refused.  To do: build the
+  package and see what the front end makes of `Atomic.mg` today; lower
+  the operations in MSIRToM3CG; the three on ADDRESS; the probes as
+  m3tests (`A-atomic01` to `04`, `A-cap01`); and LONGINT atomics on
+  32-bit targets, which the package's m3makefile doubts.
 
 Left as on master.  A fixed array whose rows are padded (a variable
 `ARRAY [0 .. 1] OF ARRAY [0 .. 2] OF BITS 4 FOR ...`, or the referent
