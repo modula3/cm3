@@ -4079,18 +4079,20 @@ on magpie and run on every change (`score.sh`, about 12 seconds).  The
 reference is master with the audit's open PRs applied (`master-ref.sh`,
 `score3.sh`), not `@M3nomsircg`: on `msir-6b` the CG walk itself fails
 three of them that master passes (a raised imported exception, on
-AMD64_LINUX).  Against master itself (master `033dbf1e1e`, with #1490
-to #1502, all merged here): 213 the same.  Of the other 56, MSIR fails
+AMD64_LINUX).  Against master itself (master `60e4ce2146`, with #1490
+to #1511, all merged here): 225 the same.  Of the other 44, MSIR fails
 to build none (it was 15, B82's open list, until B97 to B102); master
-fails to build 28 that MSIR builds; 20 fail both ways with different
-messages; 8 differ in output.  Of those 8: master is wrong in two
-(LOOPHOLE between signed and unsigned subranges of one size; and
-equality of two open arrays of elements under a byte, which is TRUE
-whatever they hold), two print addresses, two are the floats left above,
-one is DEBUG, and one is the order of evaluation of two actuals (legal
-either way).  (Two that differed until an earlier merge no longer do:
-LOOPHOLE of a record to ADDRESS, #1494, and closure equality, #1495 and
-the change to MSIR's closures above.)  Three of the 28 are new with B97:
+fails to build 28 that MSIR builds; 9 fail both ways with different
+messages (20 until B104 and #1511: eleven were values of no size, and
+are now right both ways); 7 differ in output.  Of those 7: master is
+wrong in one (LOOPHOLE between signed and unsigned subranges of one
+size), two print addresses, two are the floats left above, one is DEBUG,
+and one is the order of evaluation of two actuals (legal either way).
+(Three that differed until an earlier merge no longer do: LOOPHOLE of a
+record to ADDRESS, #1494; closure equality, #1495 and the change to
+MSIR's closures above; and equality of two open arrays of elements under
+a byte, which was TRUE on master whatever they held, #1509.)  Three of
+the 28 are new with B97:
 each fails on master with an internal error of CG ("non-byte-aligned
 offset", "UnalignedType"), and MSIR's output has been read against the
 source and is right (a field of an element of four bits at a variable
@@ -4114,6 +4116,15 @@ bits holding -7, read 25.  Each showed as a probe where master's result
 changed and MSIR's did not.  Repaired by #1502 and #1501 (m3tests p397
 and p396), which also made locals, formals passed by value and
 exception arguments of such types right under the C back end.
+
+It also catches a merge that does not build.  Master's #1511 compares
+`p.op` with `CG.Cmp.EQ` in `EqualExpr.CompileSolidUnrolled`; here the
+operator is the module's own `Op`, and the merge of 2026-12-02 took the
+line without a textual conflict.  The front end did not compile on
+magpie, the probes ran with the compiler of the run before, and twelve
+came back as probes MSIR fails to build.  (The local check had gone on
+past the failed rebuild in the same way: its result would have been the
+old compiler's.)
 
 ADDRESS arithmetic is modulo the word, and was not under gcc: `hi + 32 <
 hi`, with `hi` near the top of the address space, was FALSE.  The MSIR
