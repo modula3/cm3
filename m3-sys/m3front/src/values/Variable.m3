@@ -1081,13 +1081,26 @@ PROCEDURE AllocGlobalVarSpace (t: T) =
     t.allocated := TRUE;
   END AllocGlobalVarSpace;
 
+PROCEDURE DeclType (t: T): Type.T =
+(* The type t is declared to the back end with: the type it is represented
+   as, which Check takes its size and memory type from.  For a scalar that
+   is its type less any BITS FOR, unless t is an alias of a packed field
+   or element; a structure is its own type.  (Declared with the packed
+   type, a local BITS 16 FOR [-100 .. 100] was to the C back end a
+   variable of sixteen bits that the code stored and loaded as eight.) *)
+  BEGIN
+    IF t.packed_rep OR Type.IsStructured (t.type) THEN RETURN t.type END;
+    RETURN RepTypeOf (t);
+  END DeclType;
+
 (* Externally dispatched-to *)
 PROCEDURE Declare (t: T): BOOLEAN =
   VAR
     size       := t.size;
     align      := t.align;
-    typeUID    := Type.GlobalUID (t.type);
-    mtype      := Type.CGType (t.type, in_memory := TRUE);
+    declType   := DeclType (t);
+    typeUID    := Type.GlobalUID (declType);
+    mtype      := Type.CGType (declType, in_memory := TRUE);
     is_struct  := Type.IsStructured (t.type);
     externName :TEXT := NIL;
     externM3ID := M3ID.NoID;
@@ -1095,6 +1108,7 @@ PROCEDURE Declare (t: T): BOOLEAN =
     indirect_text := " ";
   BEGIN
     Type.Compile (t.type);
+    Type.Compile (declType);
 
     t.cg_var  := NIL;
     t.bss_var := NIL;
@@ -1174,7 +1188,7 @@ PROCEDURE Declare (t: T): BOOLEAN =
       ELSE
         (* simple parameter *)
         (** align := FindAlignment (align, size); **)
-        Type.Typename (TypeOf (t), typename);
+        Type.Typename (declType, typename);
       END;
 
       IF debug THEN
