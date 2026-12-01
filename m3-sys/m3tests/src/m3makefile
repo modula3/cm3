@@ -622,6 +622,7 @@ p_test ("p3", "p349", "copies of values whose size is not a multiple of 4 bytes"
 p_test ("p3", "p355", "NUMBER and LAST of an array constructor of an open array type")
 p_test ("p3", "p370", "subscripts of an array constructor of an open array type")
 p_test ("p3", "p351", "array constructor mixing fixed and open array elements")
+p_test ("p3", "p403", "LOOPHOLE between integer types of one size, with and without negative values")
 p_test ("p3", "p353", "array assignment compares the shapes of open arrays")
 p_test ("p3", "p323", "RAISE of a record argument inside a TRY with no other call")
 p_test ("p3", "p369", "FOR with a step of zero and FROM above TO does not execute its body")
