@@ -121,6 +121,13 @@ PROCEDURE CheckStaticRTErrExec
       | Type.Class.Record =>
         RecordExpr.CheckStaticRTErrEval (rhsExpr, (*OUT*)Code, (*OUT*)Msg);
       | Type.Class.Array, Type.Class.OpenArray =>
+        IF ArrayType.LayoutsDiffer (tlhs, trhs) THEN
+          (* The copy is of the bits as they stand, and would put the
+             elements of every row after the first in the wrong places. *)
+          Error.Msg ("CM3 restriction: an array whose rows of "
+                     & "non-byte-aligned elements are padded cannot be "
+                     & "assigned to or from an open array of them (2.3.1).");
+        END;
         ArrayExpr.CheckStaticRTErrEval (rhsExpr, (*OUT*)Code, (*OUT*)Msg);
         ArrayExpr.CheckStaticRTErrAssign
           (tlhs, rhsExpr, (*OUT*)Code, (*OUT*)Msg);
