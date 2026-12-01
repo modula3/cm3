@@ -56,7 +56,12 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  <*UNUSED*> x: M3.EqAssumption): BOOLEAN =
   BEGIN
     TYPECASE e OF
     | NULL => RETURN FALSE;
-    | P(b) => RETURN TFloat.EQ (a.val, b.val);
+    | P(b) => RETURN TFloat.EQ (a.val, b.val)
+                 AND LongFloat.Sign (FLOAT (a.val.fraction, LONGREAL))
+                   = LongFloat.Sign (FLOAT (b.val.fraction, LONGREAL));
+              (* ^the same constant, which 0.0 and -0.0 are not, though
+                 they are equal: a default of the one and of the other are
+                 two types, as their fingerprints are (GenFPLiteral). *)
     ELSE      RETURN FALSE;
     END;
   END EqCheck;
