@@ -603,6 +603,7 @@ p_test ("p3", "p324", "ROUND of constants breaks ties to even, whatever compiler
 p_test ("p3", "p328", "a failed runtime check in a TRY body with no call is caught")
 p_test ("p3", "p329", "Word.Extract and Word.Insert of the full word width")
 p_test ("p3", "p330", "NARROW (x, NULL) checks that x is NIL")
+p_test ("p3", "p408", "a floating-point # is TRUE for a NaN")
 p_test ("p3", "p331", "signed packed array elements at a run-time subscript")
 p_test ("p3", "p334", "a record with packed fields keeps a larger field alignment (EXTENDED)")
 p_test ("p3", "p335", "variables of a record type are aligned as the front end laid it out")
