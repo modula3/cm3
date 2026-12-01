@@ -7,12 +7,19 @@ MODULE Grisu;
  * NT386 fails to compile, C fails at runtime
  *)
 <*NOWARN*>
-PROCEDURE FastDtoa(v : LONGREAL;
-                   mode : FastDtoaMode;
-                   requestedDigits : INTEGER;
-                   VAR buffer : DigitArr;
-                   VAR length : CARDINAL;
-                   VAR decimalPoint : INTEGER) : BOOLEAN =
+PROCEDURE FastDtoa(
+    <* UNUSED *>
+    v : LONGREAL;
+    <* UNUSED *>
+    mode : FastDtoaMode;
+    <* UNUSED *>
+    requestedDigits : INTEGER;
+    <* UNUSED *>
+    VAR buffer : DigitArr;
+    <* UNUSED *>
+    VAR length : CARDINAL;
+    <* UNUSED *>
+    VAR decimalPoint : INTEGER) : BOOLEAN =
   BEGIN
     RETURN FALSE;
   END FastDtoa;
