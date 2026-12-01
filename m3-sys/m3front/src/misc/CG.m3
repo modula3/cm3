@@ -3541,6 +3541,14 @@ PROCEDURE Index_bytes (size: INTEGER) =
   VAR index: Val; 
   BEGIN
     <* ASSERT size MOD Target.Byte = 0 *>
+    IF size = 0 THEN
+      (* Elements of no size (an array of RECORD END, say): every one of
+         them is at the array's address.  The index has been computed and
+         checked; a step of no bytes is not something to ask of a back end
+         (M3C asserts and M3x86 reports an error). *)
+      Discard (Target.Integer.cg_type);
+      RETURN;
+    END;
     WITH addr = stack [SCheck (2, "Index_bytes")] DO
       <* ASSERT addr.type = Type.Addr *> 
       old_align := addr.old_align;

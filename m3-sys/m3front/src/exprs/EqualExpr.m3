@@ -243,6 +243,15 @@ PROCEDURE CompileSolidUnrolled (p: P) =
       END;
     END;
 
+    IF n_chunks = 0 THEN
+      (* values of no size (an array of no elements, RECORD END): there is
+         nothing to differ, and nothing was compared *)
+      IF (p.op = CG.Cmp.EQ)
+        THEN Value.Load (Bool.True);
+        ELSE Value.Load (Bool.False);
+      END;
+    END;
+
     CG.Free (xa);
     CG.Free (xb);
   END CompileSolidUnrolled;
