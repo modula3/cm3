@@ -1051,15 +1051,22 @@ PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
         EVAL Type.CheckInfo (fieldInfo.type, fti);
         IF Expr.BitLocMSIR (p.lhsExpr, inner) THEN
           (* The record is itself a bit field: offset into its location. *)
+          (* A traced reference is never at a bit location: BITS FOR is
+             refused for a type that holds one (PackedType.Check), and
+             nothing else is laid out off its bytes.  Only an unsafe
+             LOOPHOLE of packed storage to such a type gets here, and the
+             barriers a reference needs cannot be had from its bits. *)
+          IF fti.isTraced THEN
+            MSIRBuilder.Abandon ("a traced reference at a bit location");
+            RETURN FALSE;
+          END;
           (* If it is an element of a packed array, its index stays in
-             units of the element.  A field there that is not just bits
-             (a reference, which has barriers; a float) has no place in
-             such an element that the language allows. *)
+             units of the element.  A float or an address there is not
+             read and written as bits. *)
           IF inner.idx # NIL
-             AND (fti.isTraced
-                  OR NOT (Type.IsOrdinal (fieldInfo.type)
-                          OR Type.IsStructured (fieldInfo.type))) THEN
-            MSIRBuilder.Abandon ("a reference or a float in an element of a "
+             AND NOT (Type.IsOrdinal (fieldInfo.type)
+                      OR Type.IsStructured (fieldInfo.type)) THEN
+            MSIRBuilder.Abandon ("a float or an address in an element of a "
                                  & "bit-packed array");
             RETURN FALSE;
           END;

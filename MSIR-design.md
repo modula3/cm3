@@ -4319,6 +4319,30 @@ All fifteen now compile, and give master's output where master is right.
   module did not assemble (lowered to LLVM).  A row is typed as the
   bytes that hold it (`ArrayExpr.ConcreteConstAggType`).  m3tests p394.
 
+- **B103. No traced reference at a bit location.**  B97's subscripts
+  would have reached an element of whole bytes that holds a traced
+  reference through its array's bit location, and so as bits, with no
+  barrier.  That was caught before it was committed: such an element is
+  taken from the array's value, as before.  Looking for how a reference
+  could be at a bit location at all found two that already were.  The
+  field `r` of `BITS 68 FOR RECORD r: REF INTEGER;  n: BITS 4 FOR
+  [0 .. 15] END` was stored and loaded a byte at a time, with no write
+  barrier and no read barrier (on master M3C fails on the declaration).
+  And a field `BITS 64 FOR REF INTEGER`, laid out as a `REF INTEGER`
+  is, had no read barrier in either walk: `Expr.LoadNeedsBarrier` asks
+  for the class Ref, Object or Opaque, and a packed reference's class
+  is Packed.  The front end now refuses `BITS FOR` of a type that is or
+  contains a traced reference (#1500, a CM3 restriction as 2.2.5
+  provides for; m3tests e043; p031 and p280 packed one, each at its own
+  size, and no longer do).  A reference then is always a whole value of
+  a reference type: an aligned word that its variable's type says is a
+  reference, and in MSIR a `gc_ref`, never some of the bits of
+  something else; which an exact account of the references in a frame
+  will need too.  The MSIR walk says so where it could be otherwise: a
+  field that holds a traced reference, reached through a bit location,
+  is a compile error (`QualifyExpr.BitLocMSIR`).  Only an unsafe
+  LOOPHOLE of packed storage to such a type can reach it.
+
 Left as on master.  A fixed array whose rows are padded (a variable
 `ARRAY [0 .. 1] OF ARRAY [0 .. 2] OF BITS 4 FOR ...`, or the referent
 of a `REF ARRAY OF` such rows) passed to a formal with more open

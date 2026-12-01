@@ -980,9 +980,11 @@ PROCEDURE BitLocElemMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
       BEGIN
         IF NOT ArrayType.EltsAreBitAddressed (p.taBase) THEN
           (* Elements of whole bytes.  One that is not just bits (a
-             reference, which has barriers; a float) is not read and
-             written as bits: it is taken from the array's value, as
-             before. *)
+             float, an address) is not read and written as bits: it is
+             taken from the array's value, as before.  So is one that
+             holds a traced reference, though its array cannot be at a
+             bit location: BITS FOR is refused for a type that holds one
+             (PackedType.Check). *)
           EVAL Type.CheckInfo (p.type, eInfo);
           IF eInfo.isTraced
              OR NOT (Type.IsOrdinal (p.type) OR Type.IsStructured (p.type)) THEN
