@@ -1136,8 +1136,44 @@ BEGIN
                    OR base.cgtype = CGType.Int32 OR base.cgtype = CGType.Int64]
                   [type.bit_size]];
     END;
+    IF (base.isRecord() OR base.isArray())
+        AND type.bit_size > base.bit_size
+        AND (type.bit_size - base.bit_size) MOD 8 = 0 THEN
+        (* A structure packed into more bits than it has (BITS 64 FOR
+           RECORD a, b: CHAR END): the structure, then the rest.  As the
+           structure alone, a variable or a field of the type would be
+           declared smaller than it is. *)
+        print(x, "typedef struct{" & text & " _base;UINT8 _rest["
+                 & IntToDec((type.bit_size - base.bit_size) DIV 8) & "];} "
+                 & type.text & ";\n");
+        RETURN;
+    END;
     print(x, "typedef " & text & " " & type.text & ";\n");
 END packed_define;
+
+(* The size in bits of the C type that Define gives 'type', where that is
+   not type.bit_size: a packed type is its base's C type unless
+   packed_define makes it one of its own size. *)
+PROCEDURE CBitSize(type: Type_t): INTEGER =
+VAR packed: Packed_t;  base: Type_t;
+BEGIN
+    IF NOT type.isPacked() THEN RETURN type.bit_size END;
+    packed := type.toPacked();
+    base := packed.base_type;
+    IF base = NIL THEN RETURN type.bit_size END;
+    IF base.isRecord() OR base.isArray() THEN
+        IF type.bit_size > base.bit_size
+            AND (type.bit_size - base.bit_size) MOD 8 = 0 THEN
+            RETURN type.bit_size;
+        END;
+    ELSIF type.bit_size # base.bit_size
+        AND (type.bit_size = 8 OR type.bit_size = 16
+             OR type.bit_size = 32 OR type.bit_size = 64)
+        AND base.cgtype <= CGType.Int64 THEN
+        RETURN type.bit_size;
+    END;
+    RETURN CBitSize(base);
+END CBitSize;
 
 PROCEDURE packed_canBeDefined(type: Packed_t; self: T): BOOLEAN =
 BEGIN
@@ -1390,6 +1426,14 @@ BEGIN
                 int_type := 8;
             END;
             print(x, BitsToUInt[int_type] & " " & name & ":" & IntToDec(field.bit_size) & ";\n");
+        ELSIF field.bit_size > 0 AND CBitSize(field.type) # field.bit_size THEN
+            (* A field of a packed type whose C type is not the field's
+               size: BITS 24 FOR CHAR is a UCHAR, there being no C integer
+               of three bytes.  As that the struct would be smaller than
+               the record.  The field is its bytes.  (Not a field of no
+               size, such as an empty record: it stays a member of its
+               type, there being no array of no bytes.) *)
+            print(x, "UINT8 " & name & "[" & IntToDec(field.bit_size DIV 8) & "];\n");
         ELSE
             print(x, field.type.text & " " & name & ";\n");
         END;
@@ -1422,8 +1466,22 @@ BEGIN
         Err(x, "failed to declare record to correct size");
     END;
     print(x, "};");
+    SizeCheck(x, record.base_text, bit_size);
     endif(x);
 END record_define;
+
+(* Variables are declared with these struct types and accessed at the
+   offsets of their Modula-3 types.  A struct smaller than its type (a
+   member whose C type is narrower than the field) makes such an access run
+   past the variable.  Have the C compiler refuse it. *)
+PROCEDURE SizeCheck(x: T; base_text: TEXT; bit_size: INTEGER) =
+BEGIN
+    IF bit_size > 0 THEN
+        print(x, "typedef char " & base_text & "_size[sizeof(struct "
+                 & base_text & ")>=" & IntToDec((bit_size + 7) DIV 8)
+                 & "?1:-1];");
+    END;
+END SizeCheck;
 
 TYPE Subrange_t = Ordinal_t OBJECT
     min: Target.Int := TInt.Zero;
@@ -1552,10 +1610,20 @@ BEGIN
     ifndef(x, type.base_text, "//1"); (* ifdef so multiple files can be concatenated and compiled at once *)
 
     print(x, "/*fixedArray_define*/struct " & type.base_text & "{");
-    print(x, type.element_type.text);
-    print(x, " _elts[");
-    print(x, IntToDec(type.bit_size DIV type.element_type.bit_size));
+    IF CBitSize(type.element_type) # type.element_type.bit_size
+       OR type.element_type.bit_size MOD 8 # 0 THEN
+        (* Elements of a width their C type does not have (BITS 12 FOR
+           ..., BITS 24 FOR ...): so many of that C type are not the
+           array's size.  The array is its bytes. *)
+        print(x, "UINT8 _elts[");
+        print(x, IntToDec((type.bit_size + 7) DIV 8));
+    ELSE
+        print(x, type.element_type.text);
+        print(x, " _elts[");
+        print(x, IntToDec(type.bit_size DIV type.element_type.bit_size));
+    END;
     print(x, "];};");
+    SizeCheck(x, type.base_text, type.bit_size);
     endif(x);
 END fixedArray_define;
 
