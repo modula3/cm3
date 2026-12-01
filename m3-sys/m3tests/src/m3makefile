@@ -667,6 +667,7 @@ p_test ("p3", "p394", "open arrays of elements under a byte from constructors an
 p_test ("p3", "p395", "ADR, initial values, LOOPHOLE and INC of packed designators")
 p_test ("p3", "p398", "values of no size, and open arrays of elements of no size")
 p_test ("p3", "p366", "a fixed array variable whose initial value is an open array constant")
+p_test ("p3", "p400", "equality of open arrays of elements under a byte")
 p_test ("p3", "p370", "subscripts of an array constructor of an open array type")
 p_test ("p3", "p371", "equality of an array constructor of an open array type")
 p_test ("p3", "p375", "LOOPHOLE between a structure and an address-like scalar of its size")

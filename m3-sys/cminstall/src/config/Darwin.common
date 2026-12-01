@@ -212,8 +212,7 @@ proc configure_x11() is
     end
   end
   SYSTEM_LIBS{"X11"} = flags
-  SYSTEM_LIBS{"OPENGL"} = [ "-Wl,-dylib_file," & LIBGL_DYLIB & ":" & LIBGL_DYLIB,
-                            "-L/opt/X11/lib", "-lGLU", "-lGL", "-lXext" ]
+  SYSTEM_LIBS{"OPENGL"} = [ "-L/opt/X11/lib", "-lGLU", "-lGL" ]
 end
 
 proc configure_system_libs() is
