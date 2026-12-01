@@ -125,6 +125,11 @@ PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
       RETURN;
     END;
     Expr.Compile (p.a, StaticOnly);
+    (* A scalar referent is represented as its type less any BITS FOR
+       (RepTypeOf): NEW allocates that and an assignment stores that, so
+       that is what is loaded.  With BITS 16 FOR [-100 .. 100] eight bits
+       were stored and sixteen loaded. *)
+    IF NOT Type.IsStructured (t) THEN t := Type.StripPacked (t) END;
     EVAL Type.CheckInfo (t, info);
     CG.ForceStacked ();
     (* ^'cause alignment applies to the referent, not the pointer*)

@@ -36,6 +36,16 @@ PROCEDURE Compile (ce: CallExpr.T) =
     cg_type: CG.Type;
   BEGIN
     tlhs := Type.CheckInfo (tlhs, info);
+    (* The value is loaded and stored as the designator is represented, as
+       an assignment to it stores it: for a variable or a referent of a
+       packed type that is the type less its BITS FOR (Expr.RepTypeOf),
+       not the packed size. *)
+    VAR rep := Expr.RepTypeOf (lhs);
+    BEGIN
+      IF rep # NIL AND NOT Type.IsStructured (rep) THEN
+        EVAL Type.CheckInfo (rep, info);
+      END;
+    END;
     IF Type.IsSubtype (tlhs, LInt.T)
       THEN tlhs := LInt.T; cg_type := Target.Longint.cg_type;
       ELSE tlhs := Int.T;  cg_type := Target.Integer.cg_type;
