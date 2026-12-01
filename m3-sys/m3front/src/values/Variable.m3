@@ -761,6 +761,14 @@ PROCEDURE Check (t: T;  VAR cs: Value.CheckState) =
       THEN t.repType := Type.Check (t.repType);
       ELSE t.repType := Type.Check (Type.StripPacked (type));
     END;
+    IF NOT t.packed_rep AND NOT Type.IsStructured (type) THEN
+      (* A scalar outside a record or array is represented as its type less
+         any BITS FOR (RepTypeOf), and that is how an assignment stores it.
+         So its size and its memory type are that type's, not the packed
+         type's: with BITS 16 FOR [-100 .. 100] a variable was stored as
+         eight bits and loaded as sixteen. *)
+      EVAL Type.CheckInfo (t.repType, info);
+    END;
     t.size     := info.size;
     t.align    := info.alignment;
     t.mem_type := info.mem_type;
@@ -878,10 +886,9 @@ PROCEDURE Load (t: T) =
         CG.Load_addr_of (t.cg_var, t.offset, CG.GCD(t.cg_align, t.offset));
       END;
     ELSE (* simple scalar *)
-      IF t.packed_rep  (* a WITH alias of a packed field or element *)
-        THEN EVAL Type.CheckInfo (RepTypeOf (t), type_info);
-        ELSE EVAL Type.CheckInfo (t.type, type_info);
-      END;
+      (* by its representation: a WITH alias of a packed field or element
+         keeps the packing, any other scalar is the type less it (Check) *)
+      EVAL Type.CheckInfo (RepTypeOf (t), type_info);
       IF (t.bss_var # NIL) THEN
         CG.Load
           (t.bss_var, 0, t.size, t.cg_align, type_info.alignment, t.stk_type);

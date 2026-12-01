@@ -1152,6 +1152,30 @@ BEGIN
     print(x, "typedef " & text & " " & type.text & ";\n");
 END packed_define;
 
+(* The size in bits of the C type that Define gives 'type', where that is
+   not type.bit_size: a packed type is its base's C type unless
+   packed_define makes it one of its own size. *)
+PROCEDURE CBitSize(type: Type_t): INTEGER =
+VAR packed: Packed_t;  base: Type_t;
+BEGIN
+    IF NOT type.isPacked() THEN RETURN type.bit_size END;
+    packed := type.toPacked();
+    base := packed.base_type;
+    IF base = NIL THEN RETURN type.bit_size END;
+    IF base.isRecord() OR base.isArray() THEN
+        IF type.bit_size > base.bit_size
+            AND (type.bit_size - base.bit_size) MOD 8 = 0 THEN
+            RETURN type.bit_size;
+        END;
+    ELSIF type.bit_size # base.bit_size
+        AND (type.bit_size = 8 OR type.bit_size = 16
+             OR type.bit_size = 32 OR type.bit_size = 64)
+        AND base.cgtype <= CGType.Int64 THEN
+        RETURN type.bit_size;
+    END;
+    RETURN CBitSize(base);
+END CBitSize;
+
 PROCEDURE packed_canBeDefined(type: Packed_t; self: T): BOOLEAN =
 BEGIN
     RETURN ResolveType(self, type.base_typeid, type.base_type)
@@ -1403,14 +1427,13 @@ BEGIN
                 int_type := 8;
             END;
             print(x, BitsToUInt[int_type] & " " & name & ":" & IntToDec(field.bit_size) & ";\n");
-        ELSIF field.type.isPacked() AND NOT field.type.isRecord()
-              AND NOT field.type.isArray()
-              AND field.bit_size # 8 AND field.bit_size # 16
-              AND field.bit_size # 32 AND field.bit_size # 64 THEN
-            (* An ordinal packed into three, five, six or seven bytes
-               (BITS 24 FOR CHAR).  C has no integer of the size, and the
-               packed type's C type is its base's, which would make the
-               struct smaller than the record.  The field is its bytes. *)
+        ELSIF field.bit_size > 0 AND CBitSize(field.type) # field.bit_size THEN
+            (* A field of a packed type whose C type is not the field's
+               size: BITS 24 FOR CHAR is a UCHAR, there being no C integer
+               of three bytes.  As that the struct would be smaller than
+               the record.  The field is its bytes.  (Not a field of no
+               size, such as an empty record: it stays a member of its
+               type, there being no array of no bytes.) *)
             print(x, "UINT8 " & name & "[" & IntToDec(field.bit_size DIV 8) & "];\n");
         ELSE
             print(x, field.type.text & " " & name & ";\n");
@@ -1588,13 +1611,10 @@ BEGIN
     ifndef(x, type.base_text, "//1"); (* ifdef so multiple files can be concatenated and compiled at once *)
 
     print(x, "/*fixedArray_define*/struct " & type.base_text & "{");
-    IF type.element_type.isPacked() AND NOT type.element_type.isRecord()
-       AND NOT type.element_type.isArray()
-       AND type.element_type.bit_size # 8 AND type.element_type.bit_size # 16
-       AND type.element_type.bit_size # 32
-       AND type.element_type.bit_size # 64 THEN
-        (* Elements packed into a width C has no integer of (BITS 12 FOR
-           ..., BITS 24 FOR ...): so many of the base's C type are not the
+    IF CBitSize(type.element_type) # type.element_type.bit_size
+       OR type.element_type.bit_size MOD 8 # 0 THEN
+        (* Elements of a width their C type does not have (BITS 12 FOR
+           ..., BITS 24 FOR ...): so many of that C type are not the
            array's size.  The array is its bytes. *)
         print(x, "UINT8 _elts[");
         print(x, IntToDec((type.bit_size + 7) DIV 8));

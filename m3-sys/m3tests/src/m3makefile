@@ -684,6 +684,9 @@ p_test ("p3", "p303", "Block-local initialization in nested procedures and loops
 p_test ("p3", "p302", "Address of a global at an offset, compared directly")
 p_test ("p3", "p301", "Method and indirect call results passed READONLY")
 p_test ("p3", "p300", "Brands of REF and OBJECT types at runtime")
+p_test ("p3", "p391", "a signed packed field read through a WITH alias at an odd byte")
+p_test ("p3", "p389", "locals of records the C back end must declare at their full size")
+p_test ("p3", "p390", "an ordinal packed into more bits than it needs, outside a record")
 p_test ("p2", "p299", "Initial values of packed fields, arrays and object fields")
 p_test ("p2", "p295", "Integrated backend crash in typecase")
 p_test ("p2", "p293", "Mutex unlocked in event of exception within LOCK")
@@ -1090,6 +1093,7 @@ proc c_test (group, uid, comment) is
   run_test ("_ctests", group, uid, comment, "", cm3opts & " -DNORUN -skiplink", runopts, "probeForTargetSpecificFiles")
 end
 
+c_test ("c1", "c145", "WinUser.NMHDR is the size of three addresses")
 c_test ("c1", "c144", "qid")
 c_test ("c1", "c142", "imported procedure value parms in word or struct")
 c_test ("c1", "c141", "unknown")
