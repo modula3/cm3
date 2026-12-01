@@ -1223,8 +1223,8 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
           END;
           EVAL Type.CheckInfo (eltT, eltInfo);
           eltPack := OpenArrayType.EltPack (ta);
-          IF eltInfo.size <= 0 OR eltPack <= 0 THEN
-            MSIRBuilder.Abandon ("open-array equality: element of no size");
+          IF eltInfo.size < 0 OR eltPack < 0 THEN
+            MSIRBuilder.Abandon ("open-array equality: element of unknown size");
             RETURN NIL;
           END;
           (* Elements that are not whole bytes are held one after another
@@ -1385,6 +1385,11 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
               total := MSIR.ConstInt (intT, tbElts);
             END;
             blk := MSIRBuilder.CurrentBlock ();
+            IF eltInfo.size = 0 THEN
+              (* Elements of no size: arrays of one shape are equal, and
+                 there is nothing to compare. *)
+              total := MSIR.ConstInt (intT, 0);
+            END;
 
             (* Data pointers: address of flat element[0].
                For OA: use element-address extractor with single zero (works for
@@ -1800,8 +1805,10 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
           END;
         END;
         IF result = NIL THEN
-          MSIRBuilder.Abandon ("non-scalar equality: zero chunks");
-          RETURN NIL;
+          (* Values of no size (an array of no elements, a record of no
+             fields): there is nothing to differ.  Both operands have been
+             evaluated. *)
+          result := MSIR.ConstInt (MSIR.TI1 (), ORD (p.op = Op.EQ));
         END;
         RETURN result;
       END;

@@ -4360,6 +4360,30 @@ All fifteen now compile, and give master's output where master is right.
   is a compile error (`QualifyExpr.BitLocMSIR`).  Only an unsafe
   LOOPHOLE of packed storage to such a type can reach it.
 
+- **B104. Values of no size.**  Of the 20 probes that fail both ways,
+  every one is a give-up of the MSIR walk on source the CG walk fails on
+  too; none is something master compiles.  Eleven of them are values of
+  no size (an array of no elements, `RECORD END`) and open arrays of
+  such elements: compared, a SUBARRAY taken, an open constructor built of
+  them, partly subscripted.  Master reports an internal error of CG for
+  the comparisons ("stack underflow in Force"), and for an open array of
+  such elements its compiler divides by the element's size and dies
+  (SIGFPE on AMD64_LINUX; a failed assertion where division by zero does
+  not trap).  MSIR refused each at a test for an element size that is
+  not positive, which took no size for an unknown one.  Two values of no
+  size are equal, both operands having been evaluated
+  (`EqualExpr`); two open arrays of elements of no size are equal when
+  their shapes are; a SUBARRAY of such an array is at the array's
+  address with its own length (`Subarray`); a row of them is no bytes
+  (`SubscriptExpr`, `ArrayExpr`'s open constructor).  The division is in
+  code both walks share, `RefType.OpenArraySizes`, which sizes the
+  typecell of a `REF ARRAY OF`: elements of no size are no bytes there.
+  m3tests p398.  The other nine that fail both ways: the five atomic
+  operations on ADDRESS (master does not link them either), SUBARRAY of
+  an array of elements under a byte (an assertion in master's compiler),
+  and three of sub-byte and float fields at bit offsets on which master
+  has an internal error or a failed assertion.
+
 Left as on master.  A fixed array whose rows are padded (a variable
 `ARRAY [0 .. 1] OF ARRAY [0 .. 2] OF BITS 4 FOR ...`, or the referent
 of a `REF ARRAY OF` such rows) passed to a formal with more open

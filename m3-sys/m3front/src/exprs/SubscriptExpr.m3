@@ -689,7 +689,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
               zeros   := NEW (REF ARRAY OF MSIR.Value, msirRank);
               rowElts, rowBytes, dataPtr : MSIR.Value;
           BEGIN
-            IF eltPack <= 0 THEN
+            IF eltPack < 0 THEN  (* 0: elements of no size, rows of no bytes *)
               MSIRBuilder.Abandon ("open-array partial subscript: no element pack");
               RETURN NIL;
             END;

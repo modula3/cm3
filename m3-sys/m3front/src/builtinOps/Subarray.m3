@@ -547,10 +547,12 @@ PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
     indexT, eltT               : Type.T;
   BEGIN
     eltBytes := elt_pack DIV Target.Byte;
-    IF eltBytes <= 0 THEN
+    IF elt_pack < 0 OR elt_pack MOD Target.Byte # 0 THEN
       MSIRBuilder.Abandon ("SUBARRAY: non-byte-aligned element");
       RETURN NIL;
     END;
+    (* Elements of no size are zero bytes apart: the subarray is at the
+       array's address, with its own number of them. *)
 
     startVal := Expr.CompileMSIR (start);
     IF startVal = NIL THEN RETURN NIL END;

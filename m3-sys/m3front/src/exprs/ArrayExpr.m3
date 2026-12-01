@@ -2515,7 +2515,7 @@ PROCEDURE DynOpenConstructorMSIR (p: T;  innerT: Type.T;
       deepest := sub;
     END;
     packBits := OpenArrayType.EltPack (Type.Base (deepest));
-    IF packBits <= 0 THEN
+    IF packBits < 0 THEN  (* 0: elements of no size, and no bytes to copy *)
       MSIRBuilder.Abandon ("open constructor: unknown element pack");
       RETURN NIL;
     END;
@@ -2573,7 +2573,8 @@ PROCEDURE DynOpenConstructorMSIR (p: T;  innerT: Type.T;
               END;
               VAR len := MSIR.FixedArrayLen (wt);
               BEGIN
-                IF k = elemDepth - 1 AND packBits < Target.Byte THEN
+                IF k = elemDepth - 1 AND 0 < packBits
+                   AND packBits < Target.Byte THEN
                   (* Sub-byte-packed deepest level: the MSIR rep is a byte
                      array, FixedArrayLen is the BYTE count. *)
                   len := len * Target.Byte DIV packBits;

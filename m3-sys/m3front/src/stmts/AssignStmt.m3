@@ -1283,7 +1283,8 @@ PROCEDURE CompileMSIR (p: P) =
                           VAR len  := MSIR.FixedArrayLen (wt);
                               pack := OpenArrayType.EltPack (Expr.TypeOf (p.rhs));
                           BEGIN
-                            IF k = rhsM3Depth - 1 AND pack < Target.Byte THEN
+                            IF k = rhsM3Depth - 1 AND 0 < pack
+                               AND pack < Target.Byte THEN
                               (* sub-byte deepest level: a byte array, so
                                  FixedArrayLen is its byte count *)
                               len := len * Target.Byte DIV pack;

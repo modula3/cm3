@@ -238,7 +238,12 @@ PROCEDURE OpenArraySizes (ta: Type.T;  dims, addrAlign: INTEGER;
       := ((targetSize + addrAlign - 1) DIV addrAlign) * addrAlign
          (* Padding, ahead of elements *);
     elemSize := OpenArrayType.EltPack (ta);
-    IF elemSize < Target.Byte THEN (* Sub-byte elements, 1, 2, or 4 bits. *)
+    IF elemSize = 0 THEN
+      (* Elements of no size (RECORD END): the array has its dope and no
+         bytes of elements.  (Target.Byte MOD 0 below was a division by
+         zero in the compiler, or where that does not trap, the assertion's
+         failure.) *)
+    ELSIF elemSize < Target.Byte THEN (* Sub-byte elements, 1, 2, or 4 bits. *)
       <* ASSERT Target.Byte MOD elemSize = 0 *>
       elemSize := Target.Byte;
 (* FIXME: This is a quick hack for open arrays of element bitsize 1, 2, or 4.
