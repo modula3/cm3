@@ -4079,24 +4079,41 @@ on magpie and run on every change (`score.sh`, about 12 seconds).  The
 reference is master with the audit's open PRs applied (`master-ref.sh`,
 `score3.sh`), not `@M3nomsircg`: on `msir-6b` the CG walk itself fails
 three of them that master passes (a raised imported exception, on
-AMD64_LINUX).  Against master itself (master `f8615b9a29`, with #1490
-to #1495; `msir-6b` with B97 to B102): 212 the same.  Of the other 57,
-MSIR fails to build none (it was 15, B82's open list, until B97 to
-B102); master fails to build 28 that MSIR builds; 21 fail both ways with
-different messages; 8 differ in output.  Of those 8: master is wrong in
-two (LOOPHOLE between signed and unsigned subranges of one size; and
+AMD64_LINUX).  Against master itself (master `033dbf1e1e`, with #1490
+to #1502, all merged here): 213 the same.  Of the other 56, MSIR fails
+to build none (it was 15, B82's open list, until B97 to B102); master
+fails to build 28 that MSIR builds; 20 fail both ways with different
+messages; 8 differ in output.  Of those 8: master is wrong in two
+(LOOPHOLE between signed and unsigned subranges of one size; and
 equality of two open arrays of elements under a byte, which is TRUE
 whatever they hold), two print addresses, two are the floats left above,
 one is DEBUG, and one is the order of evaluation of two actuals (legal
-either way).  (Two that differed until the merge no longer do: LOOPHOLE
-of a record to ADDRESS, #1494, and closure equality, #1495 and the
-change to MSIR's closures above.)  Three of the 28 are new with B97:
+either way).  (Two that differed until an earlier merge no longer do:
+LOOPHOLE of a record to ADDRESS, #1494, and closure equality, #1495 and
+the change to MSIR's closures above.)  Three of the 28 are new with B97:
 each fails on master with an internal error of CG ("non-byte-aligned
 offset", "UnalignedType"), and MSIR's output has been read against the
 source and is right (a field of an element of four bits at a variable
 index; a local of 68 bits of four-bit elements; fields and elements of
 a record and an array each packed into a byte at a bit offset, through
-WITH aliases and by value).
+WITH aliases and by value).  One probe that failed both ways now fails
+the same way in both: an array of `BITS 136 FOR` a record that holds a
+traced reference, on which master's compiler failed an assertion and
+MSIR gave up, is refused by the front end (#1500).
+
+The scoreboard is run after every merge to master, against a reference
+rebuilt at the new master, and not only after a change here.  On
+2026-12-01 it found two regressions on master that all thirteen jobs of
+master's CI had passed, each from a PR of that day made for this audit.
+#1497's check that a C struct is as large as its type refused an array
+of no elements whose element is larger than a word (`ARRAY [1 .. 0] OF
+R`), which gcc had compiled.  #1498 gave a scalar variable its unpacked
+size, and a WITH alias of a packed field of a function's result was
+still stored at the packed size: `WITH w = F ().s`, `s` a field of five
+bits holding -7, read 25.  Each showed as a probe where master's result
+changed and MSIR's did not.  Repaired by #1502 and #1501 (m3tests p397
+and p396), which also made locals, formals passed by value and
+exception arguments of such types right under the C back end.
 
 ADDRESS arithmetic is modulo the word, and was not under gcc: `hi + 32 <
 hi`, with `hi` near the top of the address space, was FALSE.  The MSIR
@@ -4395,11 +4412,14 @@ agree between the two lowerings.
   addresses on CG's stack (#1494); two procedure values that are both
   closures always compared unequal, the test of the second having its
   targets the wrong way round (#1495).  A second round, merged on
-  2026-12-01 and merged here (#1496 to #1499): `WinUser.NMHDR`'s size;
+  2026-12-01 and merged here (#1496 to #1502): `WinUser.NMHDR`'s size;
   M3C's struct for a record with a member whose C type is not its size
-  (B95 here was its first form; M3C is now master's); an ordinal packed
-  into more bits than it needs, outside a record; a signed packed field
-  read through an address that is only byte-aligned.  No PR yet, found with
+  (B95 here was its first form; M3C is now master's), and for an array
+  of no elements (#1502); an ordinal packed into more bits than it
+  needs, outside a record (#1498, completed by #1501); a signed packed
+  field read through an address that is only byte-aligned; `BITS FOR`
+  refused for a type that holds a traced reference (#1500, B103).  No
+  PR yet, found with
   B97 to B102: equality of two open arrays of elements under a byte is
   TRUE whatever they hold; three internal errors of CG ("non-byte-aligned
   offset") for a field of an element, at a variable index, of a packed

@@ -742,10 +742,8 @@ PROCEDURE SetRepType (t: T;  rep: Type.T) =
 
 (* EXPORTED *)
 PROCEDURE StorageType (t: T): Type.T =
-  VAR type := TypeOf (t);
   BEGIN
-    IF Type.IsStructured (type) THEN RETURN type END;
-    RETURN RepTypeOf (t);
+    RETURN DeclType (t);  (* as it is declared to a back end *)
   END StorageType;
 
 (* Externally dispatched-to *)
