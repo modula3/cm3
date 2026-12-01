@@ -69,11 +69,12 @@ MODULE Display
       ; Put ( Wr . EOL ) 
       END S
 
-; PROCEDURE Rec ( VAR Outer : OuterRecT )
+; PROCEDURE Rec
+    ( READONLY RecA : ArrT ; READONLY RecR : RecT ; READONLY RecS : SetT ) 
   = BEGIN
-      A ( Outer . A ) 
-    ; R ( Outer . R ) 
-    ; S ( Outer . S ) 
+      A ( RecA ) 
+    ; R ( RecR ) 
+    ; S ( RecS ) 
     END Rec 
 
 ; BEGIN
