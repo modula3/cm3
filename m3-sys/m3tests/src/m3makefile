@@ -629,6 +629,7 @@ p_test ("p3", "p318", "Loads of traced references from each kind of storage duri
 p_test ("p3", "p366", "a fixed array variable whose initial value is an open array constant")
 p_test ("p3", "p391", "a signed packed field read through a WITH alias at an odd byte")
 p_test ("p3", "p302", "Address of a global at an offset, compared directly")
+p_test ("p3", "p398", "values of no size, and open arrays of elements of no size")
 p_test ("p3", "p397", "arrays of no elements, of elements larger than a word")
 p_test ("p3", "p375", "LOOPHOLE between a structure and an address-like scalar of its size")
 p_test ("p3", "p389", "locals of records the C back end must declare at their full size")
