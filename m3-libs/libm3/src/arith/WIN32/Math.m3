@@ -79,9 +79,9 @@ PROCEDURE atanh_small (x: LONGREAL): LONGREAL =
   END atanh_small;
 
 
-(* The C run time has it as _cabs, which takes a struct by value.  A unit
-   that called that through an <*EXTERNAL*> declaration did not compile
-   with Visual C++ under the C back end.  As on POSIX, it is hypot. *)
+(* The C run time has it as _cabs, which takes a struct by value.  Called
+   through an <*EXTERNAL*> declaration it returned garbage on I386_NT
+   under the C back end (m3tests p405).  As on POSIX, it is hypot. *)
 PROCEDURE cabs (z: Complex): LONGREAL =
   BEGIN
     RETURN hypot (z.x, z.y);
