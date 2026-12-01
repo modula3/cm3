@@ -182,6 +182,11 @@ PROCEDURE Compile (p: P): Stmt.Outcomes =
           Variable.LoadLValue (p.var);
           AssignStmt.DoEmit (tlhs, p.expr, initializing := TRUE);
       | Kind.other =>
+          (* The alias is a scalar variable, represented as its type less
+             any BITS FOR (Variable.Check), and is stored so.  Stored at
+             the packed size (WITH w = F ().s, s a field of five bits)
+             only those bits of it were written, and it read 25 for -7. *)
+          EVAL Type.CheckInfo (Type.StripPacked (t), info);
           Variable.LoadLValue (p.var);
           CG.Push (val);
           CG.Store_indirect (info.stk_type, 0, info.size);
