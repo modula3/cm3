@@ -603,6 +603,7 @@ PROCEDURE GenOpenValueCheck (t1: Type.T;  p1, p2: CG.Val;
     o1, o2    : CG.Val;
     info      : Type.Info;
     bits      := OpenArrayType.EltsAreBitAddressed (t1);
+    ubits     : CG.Type;
   BEGIN
     elt := Type.CheckInfo (elt, info);
     elt_align := info.alignment;
@@ -644,12 +645,19 @@ PROCEDURE GenOpenValueCheck (t1: Type.T;  p1, p2: CG.Val;
 
     IF bits AND NOT Type.IsStructured (elt) THEN
       (* each as the bits it is, from where it is: CompileTest's scalar
-         load takes an element to be at a byte *)
+         load takes an element to be at a byte.  And as unsigned bits,
+         whatever the element's type: equal bits are equal values, and the
+         integrated back end cannot sign-extend a field at a bit offset
+         that is not constant. *)
+      IF info.size <= Target.Word.size
+        THEN ubits := Target.Word.cg_type;
+        ELSE ubits := Target.Long.cg_type;
+      END;
       CG.Push (o1);
-      CG.Load_indirect (info.stk_type, 0, info.size);
+      CG.Load_indirect (ubits, 0, info.size);
       CG.Push (o2);
-      CG.Load_indirect (info.stk_type, 0, info.size);
-      CG.If_compare (info.stk_type, CG.Cmp.NE, false, freq);
+      CG.Load_indirect (ubits, 0, info.size);
+      CG.If_compare (ubits, CG.Cmp.NE, false, freq);
     ELSE
       CompileTest (o1, o2, elt, elt, false, freq);
     END;
