@@ -315,7 +315,7 @@ PROCEDURE DeclareGlobalMSIR (t: T;  weak: BOOLEAN := FALSE) =
        AllocGlobalVarSpace, which runs before DeclareGlobalsMSIR); such a
        variable is owned elsewhere and reached through the import chain. *)
     IF NOT t.allocated THEN RETURN END;
-    mt := MSIRType.Translate (t.type);
+    mt := MSIRType.Translate (StorageType (t));
     IF mt = NIL THEN RETURN END;
     m := MSIREmit.CurrentModule ();
     IF m = NIL THEN RETURN END;
@@ -459,7 +459,7 @@ PROCEDURE RegisterExternMSIR (t: T) =
       nm: TEXT;
   BEGIN
     IF NOT MSIREmit.IsEnabled () THEN RETURN END;
-    mt := MSIRType.Translate (t.type);
+    mt := MSIRType.Translate (StorageType (t));
     IF mt = NIL THEN RETURN END;
     m := MSIREmit.CurrentModule ();
     IF m = NIL THEN RETURN END;
@@ -541,7 +541,7 @@ PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block;  force: BOOLEAN := FALSE): BOOLEAN
          front-end state; the varMap records how MSIR bound the alias. *)
       IF NOT force THEN RETURN FALSE END;
     END;
-    mt := MSIRType.Translate (t.type);
+    mt := MSIRType.Translate (StorageType (t));
     IF mt = NIL THEN RETURN FALSE END;
     (* Use the wide ZType for the alloca: ordinal scalars narrower than word
        size use TI64 so that loop counters can exceed the type's range without
@@ -739,6 +739,14 @@ PROCEDURE SetRepType (t: T;  rep: Type.T) =
     t.repType    := rep;
     t.packed_rep := TRUE;
   END SetRepType;
+
+(* EXPORTED *)
+PROCEDURE StorageType (t: T): Type.T =
+  VAR type := TypeOf (t);
+  BEGIN
+    IF Type.IsStructured (type) THEN RETURN type END;
+    RETURN RepTypeOf (t);
+  END StorageType;
 
 (* Externally dispatched-to *)
 PROCEDURE RepTypeOf (t: T): Type.T =
@@ -1414,7 +1422,9 @@ PROCEDURE LangInitMSIR (t: T) =
     IF ((t.initExpr = NIL) OR t.up_level)
        AND Type.InitCost (t.type, FALSE) > 0 THEN
       addr := MSIRBuilder.LookupVarAddr (t);
-      IF addr # NIL THEN Type.InitValueMSIR (t.type, addr, 0, FALSE) END;
+      IF addr # NIL THEN
+        Type.InitValueMSIR (StorageType (t), addr, 0, FALSE);
+      END;
     END;
     (* no user initializer: trace the language-defined value now *)
     IF t.initExpr = NIL THEN Tracer.Schedule (t.trace) END;

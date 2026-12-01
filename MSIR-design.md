@@ -4263,6 +4263,13 @@ All fifteen now compile, and give master's output where master is right.
   and on the heap, each checked against a plain copy and against the
   bytes.  Its types keep every scalar within a 32-bit word, as a 32-bit
   target requires.
+  The three 32-bit jobs of CI then found p392 wrong there (11,822 of its
+  checks): a record or array being stored was made an integer of its
+  bytes at the width of an INTEGER, which on a 32-bit target is too
+  narrow for one of 33 to 64 bits (`RhsBits`; the C compiler warned of
+  the shift).  It is 64 bits where the bytes need it.  Likewise a value
+  stored into a field wider than it (`InsertBitField`) is extended to
+  the field's width, an INTEGER by its sign.
 - **B98. ADR of a designator at a bit location** that is at a whole
   byte (an element of a packed array at a constant index; an element of
   three bytes at any index): the address of that byte
@@ -4363,11 +4370,12 @@ agree between the two lowerings.
   address-like scalar of its size, taken for a no-op because both are
   addresses on CG's stack (#1494); two procedure values that are both
   closures always compared unequal, the test of the second having its
-  targets the wrong way round (#1495).  PRs open from the second round
-  (#1496 to #1499): `WinUser.NMHDR`'s size; M3C's struct for a record
-  with a member whose C type is not its size; an ordinal packed into more
-  bits than it needs, outside a record; a signed packed field read
-  through an address that is only byte-aligned.  No PR yet, found with
+  targets the wrong way round (#1495).  A second round, merged on
+  2026-12-01 and merged here (#1496 to #1499): `WinUser.NMHDR`'s size;
+  M3C's struct for a record with a member whose C type is not its size
+  (B95 here was its first form; M3C is now master's); an ordinal packed
+  into more bits than it needs, outside a record; a signed packed field
+  read through an address that is only byte-aligned.  No PR yet, found with
   B97 to B102: equality of two open arrays of elements under a byte is
   TRUE whatever they hold; three internal errors of CG ("non-byte-aligned
   offset") for a field of an element, at a variable index, of a packed
@@ -4388,8 +4396,15 @@ agree between the two lowerings.
   alias: an assignment stores it by the designator's representation type,
   which for a variable is the type less its packing (eight bits), and
   `Variable.Load` loads it at the packed size (sixteen).  A field is
-  right.  It is so in d5.12.1 too.  MSIR holds such a value at the packed
-  width throughout (m3tests p385 here);
+  right.  It is so in d5.12.1 too.  (Fixed on master by #1498: a scalar
+  outside a record or an array is its type less any BITS FOR, in size
+  and in memory type, as `Expr.RepTypeOf` has it.  MSIR had held such a
+  value at the packed width throughout; with #1498 merged the front end
+  allocates the variable at the unpacked size, and MSIR follows:
+  `Variable.StorageType` and `MSIRType.TranslateVar` give the storage
+  type of a variable, a formal, a captured variable, a WITH alias and a
+  referent, and INC and DEC go by the designator's representation.
+  m3tests p385 here and p390 from master.);
   several compiler assertions (`SUBARRAY`
   of a call or of a constructor, a field of a nested packed record, an
   open array of zero-size elements, `ArrayExpr.m3:838`, a constructor of

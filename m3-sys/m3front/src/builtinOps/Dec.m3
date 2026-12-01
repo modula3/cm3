@@ -162,7 +162,15 @@ PROCEDURE UpdateMSIR (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
       MSIRBuilder.Abandon (name & ": cannot get lvalue in MSIR");
       RETURN NIL;
     END;
-    mt := MSIRType.Translate (Expr.TypeOf (lhsExpr));
+    (* The value is loaded and stored as the designator is represented, as
+       an assignment to it stores it: a variable or a referent of a packed
+       type as the type less its BITS FOR, a field as it is packed
+       (Expr.RepTypeOf; so in the CG walk above). *)
+    VAR rep := Expr.RepTypeOf (lhsExpr);
+    BEGIN
+      IF rep = NIL OR Type.IsStructured (rep) THEN rep := Expr.TypeOf (lhsExpr) END;
+      mt := MSIRType.Translate (rep);
+    END;
     IF mt = NIL THEN
       MSIRBuilder.Abandon (name & ": unsupported variable type");
       RETURN NIL;

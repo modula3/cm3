@@ -1332,7 +1332,7 @@ PROCEDURE CoerceScalarArgMSIR (form: T;  actual: Expr.T;
   BEGIN
     IF v = NIL THEN RETURN v END;
     Split (form, info);
-    formT := MSIRType.Translate (info.type);
+    formT := MSIRType.TranslateVar (info.type);
     IF formT = NIL THEN RETURN v END;
     srcT := MSIR.ValueType (v);
     (* An enumeration formal: fit as an unsigned integer of its width, then
@@ -1394,7 +1394,7 @@ PROCEDURE ReadonlyArgAddrMSIR (form: T;  actual: Expr.T): MSIR.Value =
     IF v = NIL THEN RETURN NIL END;
     v := CoerceScalarArgMSIR (form, actual, v);
     Split (form, info);
-    formT := MSIRType.Translate (info.type);
+    formT := MSIRType.TranslateVar (info.type);
     IF formT = NIL THEN formT := MSIR.ValueType (v) END;
     b    := MSIRBuilder.CurrentBlock ();
     slot := MSIR.BuildAlloca (b, "", formT);
@@ -1432,7 +1432,7 @@ PROCEDURE OpenActualToFixedRefMSIR (form: T;  lval: MSIR.Value): MSIR.Value =
     dopeT := MSIR.EltType (lvalT);
     IF MSIR.Kind (dopeT) # MSIR.TypeKind.OpenArray THEN RETURN lval END;
     Split (form, formInfo);
-    formT := MSIRType.Translate (formInfo.type);
+    formT := MSIRType.TranslateVar (formInfo.type);
     IF formT = NIL OR MSIR.Kind (formT) # MSIR.TypeKind.FixedArray THEN
       RETURN lval;
     END;
@@ -1497,7 +1497,7 @@ PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
     END;
     Split (form, formInfo);
     EVAL Type.CheckInfo (formInfo.type, formTypeInfo);
-    formT := MSIRType.Translate (formInfo.type);
+    formT := MSIRType.TranslateVar (formInfo.type);
     IF formT = NIL THEN RETURN NIL END;
     b := MSIRBuilder.CurrentBlock ();
     lv := Expr.LValueMSIR (actual);
@@ -1623,7 +1623,7 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
             formT    : MSIR.T;
         BEGIN
           Split (form, formInfo);
-          formT := MSIRType.Translate (formInfo.type);
+          formT := MSIRType.TranslateVar (formInfo.type);
           IF formT # NIL AND MSIR.Kind (formT) = MSIR.TypeKind.FixedArray THEN
             (* Runtime shape check: the open actual's outer count must equal the
                fixed formal's length, else IncompatibleArrayShape (mirrors the CG

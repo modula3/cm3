@@ -9,8 +9,7 @@ IMPORT IO, Fmt;
 TYPE
   Nib = BITS 4 FOR [0 .. 15];
   B24 = BITS 24 FOR [0 .. 16_FFFFFF];
-  R   = RECORD x: BITS 4 FOR [0 .. 15];  y: BITS 12 FOR [0 .. 4095];
-               z: BITS 8 FOR [0 .. 255] END;
+  R   = RECORD x, w: BITS 4 FOR [0 .. 15];  y, z: BITS 8 FOR [0 .. 255] END;
   One = BITS 4 FOR [1 .. 10];
   AW  = ARRAY [0 .. BYTESIZE (INTEGER) - 1] OF CHAR;
   O   = OBJECT r: REF INTEGER;  i: INTEGER END;
@@ -21,7 +20,7 @@ TYPE
 
 VAR
   nibs: ARRAY [0 .. 7] OF Nib;
-  b24s: ARRAY [0 .. 1] OF B24;
+  b24s: ARRAY [0 .. 0] OF B24;  (* two would cross a 32-bit word *)
   rs: ARRAY [0 .. 2] OF BITS 24 FOR R;
   p: UNTRACED REF [0 .. 255];
   i := 1;
@@ -36,9 +35,9 @@ PROCEDURE Adr () =
   BEGIN
     nibs[0] := 3;  nibs[1] := 9;  nibs[4] := 5;  nibs[5] := 12;
     p := ADR (nibs[0]);  I (p^);
-    b24s[0] := 16_010203;  b24s[1] := 16_040506;
-    p := ADR (b24s[i]);  I (p^);  p := ADR (b24s[i - 1]);  I (p^);
-    rs[2].z := 77;  rs[1].x := 5;  rs[1].y := 16_ABC;
+    b24s[0] := 16_010203;
+    p := ADR (b24s[i - 1]);  I (p^);
+    rs[2].z := 77;  rs[1].x := 5;  rs[1].w := 10;  rs[1].y := 16_BC;
     p := ADR (rs[i + 1].z);  I (p^);
     p := ADR (rs[i]);  I (p^);
     IO.Put ("\n");

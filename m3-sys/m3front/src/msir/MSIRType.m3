@@ -55,6 +55,12 @@ PROCEDURE ObjectName(t: Type.T;  hint: TEXT): TEXT =
     RETURN raw;
   END ObjectName;
 
+PROCEDURE TranslateVar(t: Type.T): MSIR.T =
+  BEGIN
+    IF t # NIL AND NOT Type.IsStructured (t) THEN t := Type.StripPacked (t) END;
+    RETURN Translate (t);
+  END TranslateVar;
+
 PROCEDURE Translate(t: Type.T): MSIR.T =
   VAR base: Type.T;  info: Type.Info;  nameId: M3ID.T;  typeName: TEXT;
       origInfo: Type.Info;

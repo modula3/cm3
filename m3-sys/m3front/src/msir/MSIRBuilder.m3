@@ -256,7 +256,7 @@ PROCEDURE BeginProc(name: TEXT;
             bfStat: MSIRBitLoc.T;
         BEGIN
           Variable.Split(v, vt, vg, vi, vlhs);
-          mt := MSIRType.Translate(vt);
+          mt := MSIRType.Translate(Variable.StorageType(v));
           params[i].name := "__cap_" & Fmt.Int(i);
           params[i].mode := MSIR.ParamMode.ByValue;
           IF CapturedBitLoc(v, bfStat) THEN
@@ -279,7 +279,7 @@ PROCEDURE BeginProc(name: TEXT;
       f := formals;
       FOR i := 0 TO nFormals - 1 DO
         Formal.Split(f, info);
-        VAR pt := MSIRType.Translate(info.type);
+        VAR pt := MSIRType.TranslateVar(info.type);
         BEGIN
           IF pt = NIL THEN
             PopBeginContext();
@@ -369,7 +369,7 @@ PROCEDURE BeginProc(name: TEXT;
               bfStat: MSIRBitLoc.T;
           BEGIN
             Variable.Split(v, vt, vg, vi, vlhs);
-            mt := MSIRType.Translate(vt);
+            mt := MSIRType.Translate(Variable.StorageType(v));
             IF CapturedBitLoc(v, bfStat) THEN
               BindCapturedBitField(v, MSIR.ProcParam(curProc, i), bfStat);
             ELSIF mt # NIL THEN
@@ -1097,7 +1097,7 @@ PROCEDURE EmitNestedCall(name: TEXT;  callee: MSIR.Proc;
     FOR i := 0 TO nCaps - 1 DO
       v := caps[i].var;
       Variable.Split(v, vt, vg, vi, vlhs);
-      mt := MSIRType.Translate(vt);
+      mt := MSIRType.Translate(Variable.StorageType(v));
       IF CapturedBitLoc(v, bfStat) THEN
         allArgs[i] := BitFieldView(v);   (* the alias's view slot (B50) *)
       ELSIF NOT caps[i].written AND mt # NIL AND IsScalarType(mt) THEN
@@ -1158,7 +1158,7 @@ PROCEDURE GetOrCreateClosureShim(v: Value.T;  nested: MSIR.Proc;
     f := ProcType.Formals(procType);
     FOR i := 0 TO nFormals - 1 DO
       Formal.Split(f, info);
-      VAR pt := MSIRType.Translate(info.type);
+      VAR pt := MSIRType.TranslateVar(info.type);
       BEGIN
         IF pt = NIL THEN RETURN NIL END;
         params[1 + i] := FormalParam(info, pt);
@@ -1208,7 +1208,7 @@ PROCEDURE GetOrCreateClosureShim(v: Value.T;  nested: MSIR.Proc;
           bfStat: MSIRBitLoc.T;
       BEGIN
         Variable.Split(v_k, vt, vg, vi, vlhs);
-        mt   := MSIRType.Translate(vt);
+        mt   := MSIRType.Translate(Variable.StorageType(v_k));
         (* slot 0 is the frame variable's address (BuildClosureValue) *)
         slot := MSIR.BuildPtrAdd(CurrentBlock(), "", envP, (k + 1) * AP);
         ptr  := MSIR.BuildLoad(CurrentBlock(), "", ptrT, slot);
@@ -1328,7 +1328,7 @@ PROCEDURE BuildClosureValue(v: Value.T; procType: Type.T;
             bfStat  : MSIRBitLoc.T;
         BEGIN
           Variable.Split(capVar, vt, vg, vi, vlhs);
-          mt := MSIRType.Translate(vt);
+          mt := MSIRType.Translate(Variable.StorageType(capVar));
           IF CapturedBitLoc(capVar, bfStat) THEN
             capAddr := BitFieldView(capVar);   (* the alias's view slot (B50) *)
             IF capAddr = NIL THEN
@@ -1961,7 +1961,7 @@ PROCEDURE LookupOrCreateProc(v: Value.T;  procType: Type.T): MSIR.Proc =
       f := ProcType.Formals(procType);
       FOR i := 0 TO nFormals - 1 DO
         Formal.Split(f, info);
-        VAR pt := MSIRType.Translate(info.type);
+        VAR pt := MSIRType.TranslateVar(info.type);
         BEGIN
           IF pt = NIL THEN
             Abandon("unsupported parameter type in callee");
@@ -2959,7 +2959,7 @@ PROCEDURE RhsBits (rhs: MSIR.Value;  bitWidth: INTEGER): MSIR.Value =
           nB   := (bitWidth + 7) DIV 8;
           intT := MSIR.TI (Target.Integer.size);
           tmp  := MSIR.BuildAlloca (b, "", aggT);
-          acc  : MSIR.Value := MSIR.ConstInt (intT, 0);
+          acc  : MSIR.Value;
           aggB : INTEGER;
       BEGIN
         (* Clamp to the aggregate's own byte size: the declared field width
@@ -2967,6 +2967,10 @@ PROCEDURE RhsBits (rhs: MSIR.Value;  bitWidth: INTEGER): MSIR.Value =
            ceil(n/8) bytes would run past the spill temp. *)
         aggB := AggByteSize (aggT);
         IF aggB > 0 THEN nB := MIN (nB, aggB) END;
+        (* an integer that holds them: of more than four bytes, 64 bits
+           on a 32-bit target too *)
+        IF nB * Target.Byte > Target.Integer.size THEN intT := MSIR.TI (64) END;
+        acc := MSIR.ConstInt (intT, 0);
         MSIR.BuildStore (b, rhs, tmp);
         FOR j := 0 TO nB - 1 DO
           VAR bj := MSIR.BuildLoad (b, "", MSIR.TI (8),
@@ -3038,16 +3042,23 @@ PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
       VAR rhsBits  := MSIR.BitWidth (MSIR.ValueType (rhs));
           (* at least INTEGER width; a LONGINT field wider than INTEGER (on
              a 32-bit target) keeps its width, not truncated *)
-          intT     := MSIR.TI (MAX (Target.Integer.size, rhsBits));
+          natBits  := MAX (Target.Integer.size, rhsBits);
+          intT     : MSIR.T;
           rhsNat   : MSIR.Value;
           bitsLeft := bitWidth;
           boff     := bitOff;
       BEGIN
-        IF rhsBits < Target.Integer.size
-          THEN rhsNat := MSIR.BuildZExt  (b, "", rhs, intT)
-        ELSIF rhsBits > Target.Integer.size
-          THEN rhsNat := MSIR.BuildTrunc (b, "", rhs, intT)
-        ELSE       rhsNat := rhs
+        (* A field wider than the value (more than 32 bits, with an INTEGER
+           value, on a 32-bit target): the bytes are taken from the value
+           at the field's width, an INTEGER being signed. *)
+        IF bitWidth > natBits THEN natBits := 64 END;
+        intT := MSIR.TI (natBits);
+        IF rhsBits >= natBits THEN
+          rhsNat := rhs;
+        ELSIF rhsBits < Target.Integer.size THEN
+          rhsNat := MSIR.BuildZExt (b, "", rhs, intT);
+        ELSE
+          rhsNat := MSIR.BuildSExt (b, "", rhs, intT);
         END;
         WHILE bitsLeft > 0 DO
           b := curBlock;

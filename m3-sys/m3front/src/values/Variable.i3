@@ -26,6 +26,12 @@ PROCEDURE BindType (t: T;  type: Type.T;
 PROCEDURE Split (t: T;  VAR type: Type.T;
                  VAR global, indirect, lhs: BOOLEAN);
 
+PROCEDURE StorageType (t: T): Type.T;
+(* The type t is stored as, as Check sizes it: a scalar by its
+   representation (its type less any BITS FOR, unless t is an alias of a
+   packed field or element, which keeps its bits); a structure by its
+   type. *)
+
 PROCEDURE InFrame (t: T): BOOLEAN;
 (* TRUE iff t's storage is in a procedure's frame: neither global nor
    indirect (see Expr.LoadNeedsBarrier). *)

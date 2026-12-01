@@ -192,7 +192,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
     (* Retype to give callers the element type.  Preserve the GcRef wrapper
        when the ref is traced: QualifyExpr.LValueMSIR checks GcRef to detect a
        heap record. *)
-    elemT := MSIRType.Translate (p.type);
+    elemT := MSIRType.TranslateVar (p.type);
     IF elemT # NIL AND MSIR.Kind (elemT) # MSIR.TypeKind.Void THEN
       IF MSIR.Kind (MSIR.ValueType (addr)) = MSIR.TypeKind.GcRef THEN
         addr := MSIR.RetypeValue (addr, MSIR.TGcRef (elemT));
@@ -208,7 +208,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
   BEGIN
     addr := Expr.CompileMSIR (p.a);
     IF addr = NIL THEN RETURN NIL END;
-    ty := MSIRType.Translate (p.type);
+    ty := MSIRType.TranslateVar (p.type);
     IF ty = NIL THEN
       MSIRBuilder.Abandon ("unsupported deref target type");
       RETURN NIL;

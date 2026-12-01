@@ -249,7 +249,7 @@ PROCEDURE CompileMSIR (p: P) =
             MSIR.BuildStore (MSIRBuilder.CurrentBlock (), val, addr);
           ELSE
             Variable.Split (p.var, t, global, indirect, lhs);
-            mt := MSIRType.Translate (t);
+            mt := MSIRType.Translate (Variable.StorageType (p.var));
             IF mt = NIL THEN
               MSIRBuilder.Abandon ("WITH designator: unsupported type");
               RETURN;
@@ -267,7 +267,7 @@ PROCEDURE CompileMSIR (p: P) =
           MSIRBuilder.Abandon ("WITH open array: no lvalue");  RETURN
         END;
         Variable.Split (p.var, t, global, indirect, lhs);
-        mt := MSIRType.Translate (t);
+        mt := MSIRType.Translate (Variable.StorageType (p.var));
         IF mt = NIL THEN
           MSIRBuilder.Abandon ("WITH open array: unsupported type");  RETURN
         END;

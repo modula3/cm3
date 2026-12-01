@@ -1,10 +1,10 @@
 (* An ordinal packed into more bits than it needs (BITS 16 FOR
    [-100 .. 100]), outside a record: as a variable, a VALUE and a READONLY
    formal, a result, a referent and a WITH alias, and in a record for
-   comparison.  The CG
-   walk stores such a variable at the width of its base type and loads it
-   at the packed width, so -3 reads 253; MSIR holds it at the packed width
-   throughout. *)
+   comparison.  The CG walk stored such a variable at the width of its
+   base type and loaded it at the packed width, so -3 read 253 (fixed by
+   #1498; p390 is that change's test).  It is held as its base type is,
+   by either walk. *)
 MODULE Main;
 IMPORT IO, Fmt;
 

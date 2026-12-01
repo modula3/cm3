@@ -13,6 +13,13 @@ IMPORT MSIR, Type;
 PROCEDURE Translate(t: Type.T): MSIR.T;
 (* Returns NIL if t is not yet supported. *)
 
+PROCEDURE TranslateVar(t: Type.T): MSIR.T;
+(* The type a variable, a formal or a referent of type t is stored as.  A
+   scalar outside a record or an array is represented as its type less any
+   BITS FOR (Expr.RepTypeOf), and Variable.Check sizes a variable so: this
+   is Translate of that type.  For a structure it is Translate (t).  (A
+   field or an element of a packed type keeps its bits: Translate.) *)
+
 PROCEDURE TranslateResult(t: Type.T): MSIR.T;
 (* Like Translate, but maps NIL (no result) to MSIR.TVoid(). *)
 
