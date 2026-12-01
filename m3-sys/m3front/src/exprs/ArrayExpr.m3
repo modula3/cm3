@@ -3192,6 +3192,18 @@ PROCEDURE ConcreteConstAggType (elt: Expr.T): MSIR.T =
     IF innerMsir # NIL AND MSIR.Kind (innerMsir) = MSIR.TypeKind.OpenArray
        AND NUMBER (ae.args^) > 0 THEN
       innerMsir := ConcreteConstAggType (ae.args^[0]);
+    ELSIF n > 0 AND Type.IsOrdinal (innerEltT) THEN
+      (* A row of elements under a byte: the bytes that hold them, as
+         ConstAggMSIR packs them.  (As so many of the element's own type,
+         three BITS 1 FOR BOOLEAN were three i1, and the packed bytes
+         5, 0, 0 stored in them were 1, 0, 0.) *)
+      VAR pack := ArrayType.EltPack (Expr.TypeOf (elt));
+      BEGIN
+        IF 0 < pack AND pack < Target.Byte THEN
+          RETURN MSIR.TFixedArray ((n * pack + Target.Byte - 1) DIV Target.Byte,
+                                   MSIR.TI (Target.Byte));
+        END;
+      END;
     END;
     IF innerMsir = NIL OR n <= 0 THEN RETURN NIL END;
     RETURN MSIR.TFixedArray (n, innerMsir);
@@ -3460,21 +3472,78 @@ PROCEDURE FlatSizesMSIR (flat: MSIR.Value;  e: Expr.T;  skip, eltPack: INTEGER;
       sizes[k] := n;
       total := total * n;
     END;
-    (* Seen through a dope, elements under a byte lie side by side across
-       all the open dimensions; laid out flat, each row starts on a byte.
-       The two agree only if a row fills its bytes. *)
-    IF eltPack > 0 AND eltPack < Target.Byte AND NUMBER (sizes) > 1
-       AND total # 0 THEN
-      n := eltPack;
-      FOR k := 1 TO LAST (sizes) DO n := n * sizes[k] END;
-      IF n MOD Target.Byte # 0 THEN
-        MSIRBuilder.Abandon ("open array of elements under a byte: a row "
-                             & "of the constructor does not fill its bytes");
-        RETURN FALSE;
-      END;
-    END;
     RETURN TRUE;
   END FlatSizesMSIR;
+
+CONST RowChunk = 56;  (* bits copied at a time: 7 + 56 <= 64 *)
+
+(* EXPORTED: *)
+PROCEDURE FlatDataMSIR (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
+                        eltPack: INTEGER): MSIR.Value =
+  VAR
+    d    := NUMBER (sizes);
+    intT := MSIR.TI (Target.Integer.size);
+    rows := 1;
+    rowBits, rowBytes, total, full, tail, wb: INTEGER;
+    rowT: MSIR.T;
+    b: MSIR.Block;  copy, r, c, src, pos, at, v: MSIR.Value;
+    l, lc: MSIRBuilder.CountedLoop;
+  BEGIN
+    IF eltPack <= 0 OR eltPack >= Target.Byte OR d < 2 THEN RETURN flat END;
+    FOR k := 0 TO d - 2 DO rows := rows * sizes[k] END;
+    rowBits := sizes[d - 1] * eltPack;
+    IF rows <= 1 THEN RETURN flat END;
+    (* The bytes from one row to the next: those of the row's type, which
+       are the bytes its elements fill, or more. *)
+    rowBytes := (rowBits + Target.Byte - 1) DIV Target.Byte;
+    rowT := MSIR.EltType (MSIR.ValueType (flat));
+    FOR k := 0 TO d - 2 DO
+      IF rowT # NIL AND MSIR.Kind (rowT) = MSIR.TypeKind.FixedArray
+        THEN rowT := MSIR.FixedArrayElt (rowT);
+        ELSE rowT := NIL;
+      END;
+    END;
+    IF rowT # NIL AND MSIR.Kind (rowT) = MSIR.TypeKind.FixedArray THEN
+      wb := MSIR.BitWidth (MSIR.FixedArrayElt (rowT));
+      IF 0 < wb AND wb <= Target.Byte THEN  (* bytes, or a BOOLEAN in each *)
+        rowBytes := MAX (rowBytes, MSIR.FixedArrayLen (rowT));
+      END;
+    END;
+    IF rowBytes * Target.Byte = rowBits THEN RETURN flat END;
+    total    := (rows * rowBits + Target.Byte - 1) DIV Target.Byte;
+    full     := rowBits DIV RowChunk;
+    tail     := rowBits MOD RowChunk;
+    b := MSIRBuilder.CurrentBlock ();
+    IF b = NIL THEN RETURN NIL END;
+    copy := MSIR.BuildAlloca (b, "", MSIR.TI (Target.Byte));
+    IF total > 1 THEN MSIR.AllocaSetCount (copy, total) END;
+    MSIRBuilder.EmitZeroBytes (copy, total);
+    r := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, rows), l);
+    IF r = NIL THEN RETURN NIL END;
+    b := MSIRBuilder.CurrentBlock ();
+    src := MSIR.BuildGepByte (b, "", flat,
+             MSIR.BuildIMul (b, "", r, MSIR.ConstInt (intT, rowBytes)));
+    pos := MSIR.BuildIMul (b, "", r, MSIR.ConstInt (intT, rowBits));
+    IF full > 0 THEN
+      c := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, full), lc);
+      IF c = NIL THEN RETURN NIL END;
+      b := MSIRBuilder.CurrentBlock ();
+      at := MSIR.BuildIMul (b, "", c, MSIR.ConstInt (intT, RowChunk));
+      v := MSIRBuilder.ExtractRawAt (src, at, RowChunk);
+      MSIRBuilder.InsertBitsAt (copy,
+        MSIR.BuildIAdd (MSIRBuilder.CurrentBlock (), "", pos, at), RowChunk, v);
+      MSIRBuilder.EndCountedLoop (lc);
+    END;
+    IF tail > 0 THEN
+      v := MSIRBuilder.ExtractRawBits (src, full * RowChunk, tail, wb);
+      MSIRBuilder.InsertBitsAt (copy,
+        MSIR.BuildIAdd (MSIRBuilder.CurrentBlock (), "", pos,
+                        MSIR.ConstInt (intT, full * RowChunk)),
+        tail, v);
+    END;
+    MSIRBuilder.EndCountedLoop (l);
+    RETURN copy;
+  END FlatDataMSIR;
 
 VAR constDopeSeq := 0;  (* unique names for the static dopes of constants *)
 
@@ -3491,10 +3560,14 @@ PROCEDURE DopeOverFlatMSIR (flat: MSIR.Value;  e: Expr.T;
     flds  := NEW (REF ARRAY OF MSIR.Field, 1 + depth);
     b     : MSIR.Block;
     dope  : MSIR.Value;
+    data  : MSIR.Value;
     m     : MSIR.Module;
     g     : MSIR.Global;
   BEGIN
     IF NOT FlatSizesMSIR (flat, e, skip, eltPack, sizes^) THEN RETURN NIL END;
+    data := FlatDataMSIR (flat, sizes^, eltPack);
+    IF data = NIL THEN RETURN NIL END;
+    IF data # flat THEN static := FALSE END;  (* a copy, made at each use *)
     flds[0] := MSIR.Field {name := "", type := ptrT};
     FOR k := 0 TO depth - 1 DO
       flds[1 + k] := MSIR.Field {name := "", type := intT};
@@ -3513,7 +3586,7 @@ PROCEDURE DopeOverFlatMSIR (flat: MSIR.Value;  e: Expr.T;
     ELSE
       dope := MSIR.BuildAlloca (b, "", MSIR.TStruct ("", flds^));
     END;
-    MSIR.BuildStore (b, flat, MSIRBuilder.BuildPtrByteOff (b, "", dope, 0));
+    MSIR.BuildStore (b, data, MSIRBuilder.BuildPtrByteOff (b, "", dope, 0));
     FOR k := 0 TO depth - 1 DO
       MSIR.BuildStore (b, MSIR.ConstInt (intT, sizes[k]),
                        MSIRBuilder.BuildPtrByteOff (b, "", dope, szB + ipB * k));

@@ -10,7 +10,7 @@ MODULE Adr;
 
 IMPORT CallExpr, Expr, ExprRep, Procedure, Error, Module, Addr, CG;
 IMPORT RefType, Type, Host, Target;
-IMPORT MSIR, MSIRBuilder, QualifyExpr;
+IMPORT MSIR, MSIRBuilder, MSIRBitLoc, M3CG, QualifyExpr;
 
 VAR Z: CallExpr.MethodList;
 
@@ -58,7 +58,7 @@ PROCEDURE Compile (ce: CallExpr.T) =
   END Compile;
 
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
-  VAR lv: MSIR.Value;
+  VAR lv: MSIR.Value;  loc: MSIRBitLoc.T;
   BEGIN
     IF ce.hasError THEN MSIRBuilder.Abandon ("ADR: hasError"); RETURN NIL END;
     lv := Expr.LValueMSIR (ce.args[0]);
@@ -67,6 +67,19 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
        byte boundary its ADDRESS is still well-defined (ADR(r.f) with
        f: BITS 23 FOR ...).  Returning NIL here silently dropped the whole
        enclosing call (p280 CallShortTypeDesig: Result stayed 0). *)
+    IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
+    (* Likewise an element of a packed array, or anything else at a bit
+       location: the address of the byte it starts at, with the check
+       CG.Check_byte_aligned makes when its position is not known until
+       run time. *)
+    IF Expr.BitLocMSIR (ce.args[0], loc) THEN
+      lv := MSIRBuilder.BitLocAddr (loc, ORD (M3CG.RuntimeError.UnalignedAddress));
+      IF lv = NIL THEN
+        MSIRBuilder.Abandon ("ADR: the designator is not at a whole byte");
+      END;
+      RETURN lv;
+    END;
+    IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
     lv := QualifyExpr.FieldByteAddrMSIR (ce.args[0]);
     IF lv # NIL THEN RETURN lv END;
     MSIRBuilder.Abandon ("ADR: argument has no addressable lvalue");

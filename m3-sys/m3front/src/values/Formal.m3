@@ -1709,6 +1709,8 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
                                           dimSizes^) THEN
             RETURN NIL;
           END;
+          lval := ArrayExpr.FlatDataMSIR (lval, dimSizes^, eltPackBits);
+          IF lval = NIL THEN RETURN NIL END;
           totalElts := 1;
           FOR k := 0 TO formDepth - 1 DO
             totalElts := totalElts * dimSizes[k];

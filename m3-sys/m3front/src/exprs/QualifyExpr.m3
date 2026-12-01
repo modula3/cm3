@@ -1051,11 +1051,21 @@ PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
         EVAL Type.CheckInfo (fieldInfo.type, fti);
         IF Expr.BitLocMSIR (p.lhsExpr, inner) THEN
           (* The record is itself a bit field: offset into its location. *)
-          IF inner.idx # NIL THEN
-            MSIRBuilder.Abandon ("field of a bit-packed array element");
+          (* If it is an element of a packed array, its index stays in
+             units of the element.  A field there that is not just bits
+             (a reference, which has barriers; a float) has no place in
+             such an element that the language allows. *)
+          IF inner.idx # NIL
+             AND (fti.isTraced
+                  OR NOT (Type.IsOrdinal (fieldInfo.type)
+                          OR Type.IsStructured (fieldInfo.type))) THEN
+            MSIRBuilder.Abandon ("a reference or a float in an element of a "
+                                 & "bit-packed array");
             RETURN FALSE;
           END;
           loc := inner;
+          IF loc.idx # NIL AND loc.scale = 0 THEN loc.scale := loc.width END;
+          loc.containerBits := 0;
           INC (loc.bitOff, fieldInfo.offset);
           loc.width := fti.size;
           loc.type  := fieldInfo.type;

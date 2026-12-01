@@ -352,6 +352,24 @@ PROCEDURE InsertBitFieldDyn  (base: MSIR.Value;  eltPack: INTEGER;
 PROCEDURE ExtractBitLoc (READONLY loc: MSIRBitLoc.T): MSIR.Value;
 PROCEDURE InsertBitLoc  (READONLY loc: MSIRBitLoc.T;  rhs: MSIR.Value);
 
+(* The width bits (64 at most) at bit position pos from base, as a 64-bit
+   integer, the rest of it zero.  pos is of the target's INTEGER type and
+   is not known until run time.  Only the bytes the bits lie in are read. *)
+PROCEDURE ExtractRawAt (base, pos: MSIR.Value;  width: INTEGER): MSIR.Value;
+
+(* Store the low width bits (64 at most) of rhs at bit position pos from
+   base, leaving the other bits of the bytes they lie in as they are.  pos
+   is of the target's INTEGER type and is not known until run time. *)
+PROCEDURE InsertBitsAt (base, pos: MSIR.Value;  width: INTEGER;
+                        rhs: MSIR.Value);
+
+(* The address of the byte loc starts at (ADR of a designator that has a
+   bit location).  NIL if its position is known not to be at a whole byte,
+   or if it is in a copy of a value that has no address.  If the position
+   is not known until run time, a fault with errCode at the current line
+   unless it is at a whole byte, as CG.Check_byte_aligned does. *)
+PROCEDURE BitLocAddr (READONLY loc: MSIRBitLoc.T;  errCode: INTEGER): MSIR.Value;
+
 (*------------------------------------------------------------- Module globals *)
 
 (* A private constant global holding elts, each of type eltT, registered with

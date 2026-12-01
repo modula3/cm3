@@ -1187,12 +1187,13 @@ PROCEDURE CompileMSIR (p: P) =
               MSIR.BuildStore (MSIRBuilder.CurrentBlock (), arr, lhsPtr);
               BarrierAfterCopy (p, lhsPtr);
             END;
-          ELSIF MSIR.Kind (eltT) = MSIR.TypeKind.FixedArray AND
-                MSIR.Kind (rhsT) = MSIR.TypeKind.OpenArray THEN
+          ELSIF NOT eltIsOA AND rhsIsOA THEN
             (* FixedArray ← OpenArray, element types differ in MSIR (e.g. nested
                arrays: TFixedArray(n,TFixedArray(m,T)) ← TOpenArray(1,TOpenArray(1,T))).
                M3 type safety guarantees compatible byte sizes; use a compile-time
-               memcpy from the open-array data pointer. *)
+               memcpy from the open-array data pointer.  Likewise a fixed
+               array that is a view of a variable of another type (LOOPHOLE
+               (ref, ARRAY [0..7] OF CHAR) := open): the bytes. *)
             VAR blk2    := MSIRBuilder.CurrentBlock ();
                 lhsInfo : Type.Info;
                 rhsRank := MSIR.OpenArrayRank (rhsT);

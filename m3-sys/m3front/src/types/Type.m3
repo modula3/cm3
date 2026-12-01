@@ -1043,12 +1043,31 @@ PROCEDURE ZeroMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER) =
     size := t.info.size;
     IF size <= 0 THEN RETURN END;
     IF bitOff MOD Target.Byte # 0 OR size MOD Target.Byte # 0 THEN
-      IF size > Target.Integer.size THEN
-        MSIRBuilder.Abandon ("zeroing a wide value at a sub-byte offset");
-        RETURN;
+      VAR zero := MSIR.ConstInt (MSIR.TI (Target.Integer.size), 0);
+          off := bitOff;  left := size;  w: INTEGER;
+      BEGIN
+        IF size <= Target.Integer.size THEN
+          MSIRBuilder.InsertBitField (base, bitOff, size, zero);
+          RETURN;
+        END;
+        (* more than a word: the bits up to the first whole byte, the
+           whole bytes, and the bits after the last *)
+        w := (-off) MOD Target.Byte;
+        IF w > 0 THEN
+          MSIRBuilder.InsertBitField (base, off, w, zero);
+          INC (off, w);  DEC (left, w);
+        END;
+        IF left >= Target.Byte THEN
+          b := MSIRBuilder.CurrentBlock ();
+          IF b = NIL THEN RETURN END;
+          MSIRBuilder.EmitZeroBytes (
+            MSIRBuilder.BuildPtrByteOff (b, "", base, off DIV Target.Byte),
+            left DIV Target.Byte);
+          INC (off, (left DIV Target.Byte) * Target.Byte);
+          left := left MOD Target.Byte;
+        END;
+        IF left > 0 THEN MSIRBuilder.InsertBitField (base, off, left, zero) END;
       END;
-      MSIRBuilder.InsertBitField (base, bitOff, size,
-        MSIR.ConstInt (MSIR.TI (Target.Integer.size), 0));
       RETURN;
     END;
     b := MSIRBuilder.CurrentBlock ();

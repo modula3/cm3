@@ -4053,14 +4053,17 @@ The audit's two lists, as they stand (2026-12-01).
   constants of one type agree (`RecordExpr.TryPackedRecordConstMSIR`;
   both lowerings lay a constant out by its own type where the declared
   one is bytes; m3tests p373).
-  **Open:** A field of an element of a bit-packed array; ADR of a packed
-  element.  A store to an element, at an index that is not a constant, of
-  an array held at a bit offset in a record (B92).  Equality of long
-  packed arrays, of open
-  arrays of packed elements, and of values of size zero.  SUBARRAY of an
-  array of elements under a byte.  The atomic operations on ADDRESS.
-  A constructor of an open array of open arrays of elements under a byte
-  whose rows do not fill their bytes, where a dope is needed (B85).
+  A field of an element of a bit-packed array, and a store to an
+  element, at an index that is not a constant, of an array held at a bit
+  offset (B97); ADR of a packed element (B98); equality of long packed
+  arrays, of open arrays of packed elements, and of values of size zero
+  or of a size that is not whole bytes (B99); the initial value of a long
+  array of elements under a byte (B100); an open array assigned to a
+  LOOPHOLE of a reference (B101); a constructor of an open array of open
+  arrays of elements under a byte whose rows do not fill their bytes
+  (B102).
+  **Open:** SUBARRAY of an array of elements under a byte (master's
+  compiler fails an assertion on it).  The atomic operations on ADDRESS.
 - **B83. Imports only the CG walk records** (the full tree): `RTHooks.
   CheckStoreTraced` in kyacclib's `Sym`; `AllocateOpenArray` in m3tk's
   `M3DepGenFinder` and http's `HTTP`; `Word.And` and four more in m3tk's
@@ -4217,6 +4220,100 @@ output of the 24 read against the language by hand.  Found and fixed:
   `M3x86` asserts that a memory type is no wider than the stack type it
   is loaded at, which for an INTEGER there is 32 bits.  It is Int32.
 
+**The fifteen probes MSIR did not compile.**  All were B82's open list:
+legal source that master compiles and MSIR refused with a compile error.
+All fifteen now compile, and give master's output where master is right.
+
+- **B97. A bit location whose position is not known until run time.**
+  A designator with no byte address has a bit location
+  (`MSIRBitLoc.T`): a base address and a bit offset; or, for an element
+  of a packed array, a base and an index, the position being the index
+  times the element's width.  An index could say no more than that, so a
+  field of such an element, an element of such an element, and an
+  element at a variable index of an array that is itself at a bit offset
+  had no location, and each was a compile error (B82, B92).  A location
+  is now `bitOff + idx * scale` bits from its base, and its width is
+  separate.  A subscript of an array at a location adds its index
+  (`SubscriptExpr.ElemOfBitLoc`; two run-time indexes become one, in
+  units of the common divisor of their scales), and a field adds its
+  offset (`QualifyExpr.BitLocMSIR`).  The value at such a location is
+  read and written by `MSIRBuilder.ExtractBitsAt` and `InsertBitsAt`:
+  the byte the position falls in, the bit within it, and the bytes the
+  value spans put together as a 64-bit integer.  Only the bytes the
+  value lies in are touched.  In place of a byte after the last of them
+  the last is read again, and written with its own value: the byte after
+  the value may not belong to the object.  A value of 58 to 64 bits can
+  span nine bytes, and the ninth is handled apart.  Where a unit of the
+  index is whole bytes the address is computed and the reader for a
+  known offset used.  A record or array of more than 64 bits at a bit
+  location is read and written a byte at a time (`ExtractWide`,
+  `InsertWide`), and zeroed in three parts (`Type.ZeroMSIR`).  The two
+  accessors for an element located by its index alone handled scalars
+  only; they return and take a record or an array too (`BitsToValue`,
+  `RhsBits`).  The store B92 made an error has a location and is
+  compiled.  m3tests p392: 30,000 random reads, writes, INCs and copies
+  through every form of designator (a field, an element, a WITH alias, a
+  READONLY formal, an alias captured by a nested procedure), on a global
+  and on the heap, each checked against a plain copy and against the
+  bytes.  Its types keep every scalar within a 32-bit word, as a 32-bit
+  target requires.
+- **B98. ADR of a designator at a bit location** that is at a whole
+  byte (an element of a packed array at a constant index; an element of
+  three bytes at any index): the address of that byte
+  (`MSIRBuilder.BitLocAddr`).  The front end has already refused the
+  designators that cannot be at a byte.  Where the position is not known
+  until run time and need not be a whole byte, the check
+  `CG.Check_byte_aligned` makes (`UnalignedAddress`).  m3tests p395.
+- **B99. Equality of packed values.**  Three compile errors: a record
+  or array whose size is not a whole number of bytes (an element of
+  twelve bits) or is zero; an array of more than 1024 elements off byte
+  boundaries; an open array of elements under a byte.  A value that is
+  not whole bytes is compared component by component, its last bits as
+  bits (`EqualExpr.EqualRangeMSIR`: whole bytes at a known position with
+  memcmp, the rest as integers of up to 56 bits).  An array of elements
+  off byte boundaries with no gaps in or between them is one such range.
+  With gaps, its elements are compared one at a time, in a loop if there
+  are more than eight, each at a position computed from the index.  The
+  elements of an open array under a byte lie side by side whatever the
+  number of open dimensions, and are compared at index times width; a
+  fixed array on the other side, whose rows each start on a byte, is
+  compared through a copy with the rows side by side (B102).  m3tests
+  p393.
+- **B100. The initial value of a long array of elements under a byte**
+  (`VAR a: ARRAY [0 .. 299] OF BITS 4 FOR [1 .. 10]`): more than 256
+  such elements were a compile error, there being no loop for them.  The
+  loop is over groups of elements that are a whole number of bytes
+  together (two of four bits, eight of twelve); within a group each
+  element is at a known bit offset (`ArrayType.GenInitMSIR`).  p395.
+- **B101. An open array assigned to a fixed-array view of a variable
+  that is not an array** (`LOOPHOLE (ref, ARRAY [0 .. 7] OF CHAR) :=
+  open`).  `AssignStmt` chose the copy by the MSIR type of the
+  destination, which is the variable's, and had no case for it.  The
+  bytes are copied, as for a destination that is an array.  p395.
+- **B102. A dope over rows of elements under a byte.**  B85's flat
+  layout starts each row of a constructor or constant on a byte; a dope
+  addresses the elements side by side across all its open dimensions.
+  Where a row did not fill its bytes the two disagree, and that was a
+  compile error.  The dope is now given a copy with the rows side by
+  side (`ArrayExpr.FlatDataMSIR`), made where the dope is built: for an
+  actual, for an element of the constructor, for an equality.  Two
+  faults came out with it.  The test for "fills its bytes" took all the
+  dimensions below the first together, so three open dimensions with
+  rows of twelve bits passed it and were read at the wrong places.  And
+  a named constant's row was typed as so many of the element's own type
+  with the packed bytes stored in it: for `BITS 1 FOR BOOLEAN` the bytes
+  5, 0, 0 went into three `i1` and were 1, 0, 0 (lowered to C), or the
+  module did not assemble (lowered to LLVM).  A row is typed as the
+  bytes that hold it (`ArrayExpr.ConcreteConstAggType`).  m3tests p394.
+
+Left as on master.  A fixed array whose rows are padded (a variable
+`ARRAY [0 .. 1] OF ARRAY [0 .. 2] OF BITS 4 FOR ...`, or the referent
+of a `REF ARRAY OF` such rows) passed to a formal with more open
+dimensions gets a dope over its own storage and is read at the wrong
+places.  B102's copy would be right for a VALUE or READONLY formal and
+cannot be for a VAR one; the front end accepts all three.  It is to be
+settled on master first.
+
 Left, and legal either way: `ABS (-0.0)` is -0.0 lowered to C (M3C's
 `x < 0 ? -x : x`) and 0.0 lowered to LLVM (`fabs`); an uninitialized
 local traced at its declaration prints what the stack holds.
@@ -4258,7 +4355,20 @@ agree between the two lowerings.
   address-like scalar of its size, taken for a no-op because both are
   addresses on CG's stack (#1494); two procedure values that are both
   closures always compared unequal, the test of the second having its
-  targets the wrong way round (#1495).  No PR yet: a fixed array of rows of
+  targets the wrong way round (#1495).  PRs open from the second round
+  (#1496 to #1499): `WinUser.NMHDR`'s size; M3C's struct for a record
+  with a member whose C type is not its size; an ordinal packed into more
+  bits than it needs, outside a record; a signed packed field read
+  through an address that is only byte-aligned.  No PR yet, found with
+  B97 to B102: equality of two open arrays of elements under a byte is
+  TRUE whatever they hold; three internal errors of CG ("non-byte-aligned
+  offset") for a field of an element, at a variable index, of a packed
+  array of records longer than a word (`a[i].g`, `a: ARRAY [0 .. 9] OF
+  BITS 12 FOR RECORD ...`), for a WITH alias of a row at a bit offset
+  that a nested procedure captures, and for a constructor of three open
+  dimensions of four-bit elements with an element that is not constant;
+  SUBARRAY of an array of elements under a byte fails an assertion in
+  the compiler.  No PR yet, from before: a fixed array of rows of
   elements under a byte passed as an open array of open arrays (the rows
   are padded, the formal expects them side by side: wrong values, no
   diagnostic); a store through a LOOPHOLE of a packed field to a signed

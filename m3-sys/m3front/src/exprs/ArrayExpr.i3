@@ -103,7 +103,16 @@ PROCEDURE FlatSizesMSIR (flat: MSIR.Value;  e: Expr.T;  skip, eltPack: INTEGER;
    dimensions from there: those of e's constructor or concrete type, else
    the MSIR lengths ("eltPack" is the open type's element pack, for
    elements under a byte).  FALSE after Abandon if the storage has fewer
-   dimensions. *)
+   dimensions.  A dope takes the address FlatDataMSIR gives, not "flat". *)
+
+PROCEDURE FlatDataMSIR (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
+                        eltPack: INTEGER): MSIR.Value;
+(* The address of the elements at "flat", of the sizes FlatSizesMSIR found,
+   laid out as a dope addresses them.  That is "flat", except for elements
+   under a byte in rows that do not fill their bytes: seen through a dope
+   such elements lie side by side across all the open dimensions, and laid
+   out flat each row starts on a byte.  For those it is the address of a
+   copy with the rows side by side.  NIL after Abandon. *)
 
 PROCEDURE DopeOverFlatMSIR (flat: MSIR.Value;  e: Expr.T;
                             skip, depth, eltPack: INTEGER;

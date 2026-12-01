@@ -955,9 +955,11 @@ PROCEDURE GetOpenPackedBase (p: P;  VAR idxVal: MSIR.Value;
   END GetOpenPackedBase;
 
 PROCEDURE BitLocElemMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
-(* bitLocMSIR: the location of a sub-byte element of a packed array, with the
-   array and index evaluated once.  FALSE, emitting nothing, for
-   byte-addressed elements. *)
+(* bitLocMSIR: the location of an element that has no byte address, with
+   the array and index evaluated once: an element of a packed array whose
+   elements are addressed by bits, or an element of any fixed array that is
+   itself at a bit location.  FALSE, emitting nothing, for an element that
+   has a byte address. *)
   VAR base, idxVal: MSIR.Value;  eltPack: INTEGER;  info: Type.Info;
   BEGIN
     IF p.lhsOpenDepth = 1
@@ -969,42 +971,36 @@ PROCEDURE BitLocElemMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
         RETURN FALSE;
       END;
       info.size := 0;  (* open-array packs are powers of two (byte path) *)
-    ELSIF p.lhsOpenDepth = 0
-          AND ArrayType.EltsAreBitAddressed (p.taBase) THEN
+    ELSIF p.lhsOpenDepth = 0 THEN
+      (* An array that is itself at a bit location (a field BITS 24 FOR
+         ARRAY [0..2] OF CHAR after one of four bits; an element BITS 4 FOR
+         ARRAY [0..3] OF BITS 1 FOR BOOLEAN): the element's location is the
+         array's plus the index times the element's bits. *)
+      VAR aLoc: MSIRBitLoc.T;  eInfo: Type.Info;
+      BEGIN
+        IF NOT ArrayType.EltsAreBitAddressed (p.taBase) THEN
+          (* Elements of whole bytes.  One that is not just bits (a
+             reference, which has barriers; a float) is not read and
+             written as bits: it is taken from the array's value, as
+             before. *)
+          EVAL Type.CheckInfo (p.type, eInfo);
+          IF eInfo.isTraced
+             OR NOT (Type.IsOrdinal (p.type) OR Type.IsStructured (p.type)) THEN
+            RETURN FALSE;
+          END;
+        END;
+        IF Expr.BitLocMSIR (p.a, aLoc) THEN
+          RETURN ElemOfBitLoc (p, aLoc, loc);
+        END;
+      END;
+      IF MSIRBuilder.IsAbandoned () THEN RETURN FALSE END;
+      IF NOT ArrayType.EltsAreBitAddressed (p.taBase) THEN RETURN FALSE END;
       base := GetPackedElemBase (p, idxVal, eltPack);
       IF base = NIL THEN
         MSIRBuilder.Abandon ("packed array element: array has no address");
         RETURN FALSE;
       END;
       EVAL Type.CheckInfo (p.taBase, info);
-    ELSIF p.lhsOpenDepth = 0 THEN
-      (* An element of an array that is itself held at a bit offset (a
-         field BITS 24 FOR ARRAY [0..2] OF CHAR after one of four bits).
-         At a constant index its location is the array's plus the
-         element's offset.  At any other index there is no location: a
-         read is from a copy of the array (LValueMSIR), and a store is an
-         error. *)
-      VAR k: INTEGER;  aLoc: MSIRBitLoc.T;  n: INTEGER;  iT, eT: Type.T;
-      BEGIN
-        eltPack := ArrayType.EltPack (p.taBase);
-        IF NOT StaticSs (p, k)
-           OR eltPack <= 0 OR eltPack > Target.Integer.size
-           OR NOT ArrayType.Split (p.taBase, iT, eT) OR iT = NIL
-           OR NOT TInt.ToInt (Type.Number (iT), n) OR k < 0 OR k >= n THEN
-          RETURN FALSE;
-        END;
-        IF NOT Expr.BitLocMSIR (p.a, aLoc) THEN RETURN FALSE END;
-        IF aLoc.idx # NIL THEN
-          MSIRBuilder.Abandon ("element of an array that is an element of a "
-                               & "bit-packed array");
-          RETURN FALSE;
-        END;
-        loc := aLoc;
-        INC (loc.bitOff, k * eltPack);
-        loc.width := eltPack;
-        loc.type  := p.type;
-        RETURN TRUE;
-      END;
     ELSE
       RETURN FALSE;
     END;
@@ -1012,6 +1008,88 @@ PROCEDURE BitLocElemMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
                          idx := idxVal,  containerBits := info.size};
     RETURN TRUE;
   END BitLocElemMSIR;
+
+PROCEDURE ElemOfBitLoc (p: P;  READONLY aLoc: MSIRBitLoc.T;
+                        VAR loc: MSIRBitLoc.T): BOOLEAN =
+(* The location of an element of the fixed array at aLoc. *)
+  VAR
+    eltPack := ArrayType.EltPack (p.taBase);
+    intT    := MSIR.TI (Target.Integer.size);
+    k, aScale, g: INTEGER;  idxVal, aIdx: MSIR.Value;
+    blk: MSIR.Block;  info: Type.Info;
+  BEGIN
+    loc := aLoc;
+    loc.containerBits := 0;
+    IF loc.idx # NIL AND loc.scale = 0 THEN loc.scale := loc.width END;
+    IF StaticSs (p, k) THEN
+      INC (loc.bitOff, k * eltPack);
+    ELSE
+      idxVal := IndexMSIR (p);
+      IF idxVal = NIL THEN
+        MSIRBuilder.Abandon ("element of an array at a bit location: no index");
+        RETURN FALSE;
+      END;
+      blk := MSIRBuilder.CurrentBlock ();
+      IF loc.idx = NIL THEN
+        loc.idx := idxVal;
+        IF loc.bitOff MOD Target.Byte = 0 THEN
+          (* the array is at a byte: located by the index alone *)
+          IF loc.bitOff # 0 THEN
+            loc.base := MSIR.BuildPtrAdd (blk, "", loc.base,
+                                          loc.bitOff DIV Target.Byte);
+            loc.bitOff := 0;
+          END;
+          loc.scale := 0;
+          EVAL Type.CheckInfo (p.taBase, info);
+          loc.containerBits := info.size;
+        ELSE
+          loc.scale := eltPack;
+        END;
+      ELSE
+        (* both run-time parts in one, in units of their common divisor *)
+        aScale := loc.scale;
+        g := GCD (aScale, eltPack);
+        aIdx := loc.idx;
+        IF MSIR.BitWidth (MSIR.ValueType (aIdx)) < Target.Integer.size THEN
+          aIdx := MSIR.BuildZExt (blk, "", aIdx, intT);
+        END;
+        IF aScale # g THEN
+          aIdx := MSIR.BuildIMul (blk, "", aIdx,
+                                  MSIR.ConstInt (intT, aScale DIV g));
+        END;
+        IF eltPack # g THEN
+          idxVal := MSIR.BuildIMul (blk, "", idxVal,
+                                    MSIR.ConstInt (intT, eltPack DIV g));
+        END;
+        loc.idx   := MSIR.BuildIAdd (blk, "", aIdx, idxVal);
+        loc.scale := g;
+      END;
+    END;
+    loc.width := eltPack;
+    loc.type  := p.type;
+    RETURN TRUE;
+  END ElemOfBitLoc;
+
+PROCEDURE GCD (a, b: INTEGER): INTEGER =
+  VAR t: INTEGER;
+  BEGIN
+    WHILE b # 0 DO t := a MOD b;  a := b;  b := t END;
+    RETURN a;
+  END GCD;
+
+PROCEDURE IndexMSIR (p: P): MSIR.Value =
+(* The element's index from the array's first, as an integer of the
+   target's INTEGER size; NIL if it does not compile. *)
+  VAR idxVal := Expr.CompileMSIR (p.biased_b);  bits: INTEGER;
+  BEGIN
+    IF idxVal = NIL THEN RETURN NIL END;
+    bits := MSIR.BitWidth (MSIR.ValueType (idxVal));
+    IF bits > 0 AND bits < Target.Integer.size THEN
+      idxVal := MSIR.BuildZExt (MSIRBuilder.CurrentBlock (), "", idxVal,
+                                MSIR.TI (Target.Integer.size));
+    END;
+    RETURN idxVal;
+  END IndexMSIR;
 
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
   VAR addr    : MSIR.Value;

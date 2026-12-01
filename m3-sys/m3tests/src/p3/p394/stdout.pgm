@@ -1,0 +1,25 @@
+fixed V1 3000291
+fixed R1 3000291
+cons V1 3000291
+cons R1 3000291
+cons V2 201193046
+cons R2 201193046
+named V1 3000291
+named R1 3000291
+named V2 201193046
+named R2 201193046
+heap V1 3000291
+heap R1 3000291
+heap V2 201193046
+heap R2 201193046
+even rows, named 305419896
+even rows, cons 305419896
+even rows, fixed rows 305419896
+three open, named 20296054
+three open, cons 20296054
+bits, named 369
+bits, cons 369
+bits, subscripted 369
+bits, one row 22
+two bits, named 1777
+two bits, subscripted 1777

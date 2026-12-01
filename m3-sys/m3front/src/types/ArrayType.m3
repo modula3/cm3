@@ -483,7 +483,14 @@ PROCEDURE GenInit (p: P;  zeroed: BOOLEAN) =
   END GenInit;
 
 CONST MaxUnrolledInits = 4;      (* element inits emitted inline *)
-      MaxSubByteInits  = 256;    (* sub-byte elements can't use a loop *)
+      MaxSubByteInits  = 256;    (* likewise, of elements not on bytes *)
+
+PROCEDURE GCD (a, b: INTEGER): INTEGER =
+  VAR t: INTEGER;
+  BEGIN
+    WHILE b # 0 DO t := a MOD b;  a := b;  b := t END;
+    RETURN a;
+  END GCD;
 
 PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                        zeroed: BOOLEAN) =
@@ -495,12 +502,35 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
   BEGIN
     IF p.n_elts <= 0 THEN RETURN END;
     IF p.elt_pack MOD Target.Byte # 0 OR bitOff MOD Target.Byte # 0 THEN
-      IF p.n_elts > MaxSubByteInits THEN
-        MSIRBuilder.Abandon ("initializing a large packed array");
-        RETURN;
-      END;
-      FOR i := 0 TO p.n_elts - 1 DO
-        Type.InitValueMSIR (p.elementType, base, bitOff + i * p.elt_pack, zeroed);
+      IF p.n_elts <= MaxSubByteInits THEN
+        FOR i := 0 TO p.n_elts - 1 DO
+          Type.InitValueMSIR (p.elementType, base, bitOff + i * p.elt_pack, zeroed);
+        END;
+      ELSE
+        (* A loop over groups of elements that are a whole number of bytes
+           together (two of four bits, eight of twelve): each element of a
+           group is at a known bit offset from the group's first byte.
+           Then the elements left over. *)
+        VAR per  := Target.Byte DIV GCD (p.elt_pack, Target.Byte);
+            full := p.n_elts DIV per;
+            grp  : MSIR.Value;
+        BEGIN
+          b := MSIRBuilder.CurrentBlock ();
+          IF b = NIL THEN RETURN END;
+          idx := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, full), l);
+          IF idx = NIL THEN RETURN END;
+          b := MSIRBuilder.CurrentBlock ();
+          grp := MSIR.BuildGepByte (b, "", base,
+                   MSIR.BuildIMul (b, "", idx,
+                     MSIR.ConstInt (intT, per * p.elt_pack DIV Target.Byte)));
+          FOR k := 0 TO per - 1 DO
+            Type.InitValueMSIR (p.elementType, grp, bitOff + k * p.elt_pack, zeroed);
+          END;
+          MSIRBuilder.EndCountedLoop (l);
+          FOR i := full * per TO p.n_elts - 1 DO
+            Type.InitValueMSIR (p.elementType, base, bitOff + i * p.elt_pack, zeroed);
+          END;
+        END;
       END;
     ELSIF p.n_elts <= MaxUnrolledInits THEN
       FOR i := 0 TO p.n_elts - 1 DO

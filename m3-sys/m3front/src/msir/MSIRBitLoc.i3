@@ -20,15 +20,23 @@ TYPE
     base    : MSIR.Value := NIL;
       (* the containing storage, evaluated once *)
     bitOff  : INTEGER    := 0;
-      (* static bit offset from base (idx = NIL) *)
+      (* static bit offset from base *)
     width   : INTEGER    := 0;
-      (* the field's bits, or the packed array's element pack (idx # NIL) *)
+      (* the bits of the field or element located *)
     type    : Type.T     := NIL;
       (* the field or element type: decides sign- or zero-extension on reads *)
     idx     : MSIR.Value := NIL;
-      (* non-NIL: element index into a bit-packed array at base *)
+      (* non-NIL: a run-time part of the position, in units of scale bits.
+         The location is at bit  bitOff + idx * scale  from base. *)
+    scale   : INTEGER    := 0;
+      (* idx # NIL: the bits one unit of idx is; 0 means width (an element
+         of a packed array at base, located by its index).  It differs
+         from width for a field of such an element, and for an element of
+         an array that is itself an element of a packed array, whose index
+         is folded into idx with a scale that divides both packs. *)
     containerBits : INTEGER := 0;
-      (* idx # NIL: the packed array's total bits (0 = power-of-two pack) *)
+      (* idx # NIL, bitOff = 0 and scale 0: the packed array's total bits
+         (0 = power-of-two pack) *)
     readOnly : BOOLEAN   := FALSE;
       (* base is a copy of a value with no address (e.g. a function result),
          so writes would be lost *)
