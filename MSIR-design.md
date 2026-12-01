@@ -4079,18 +4079,24 @@ on magpie and run on every change (`score.sh`, about 12 seconds).  The
 reference is master with the audit's open PRs applied (`master-ref.sh`,
 `score3.sh`), not `@M3nomsircg`: on `msir-6b` the CG walk itself fails
 three of them that master passes (a raised imported exception, on
-AMD64_LINUX).  Against master itself, now that #1490 to #1495 are merged
-there and here (master `f8615b9a29`): 198 the same.  Of the other 71,
-MSIR fails to build 15 (B82: all are fields, elements and equalities of
-bit-packed arrays and records, an array stored through a LOOPHOLE of a
-reference, and the constructors of B85); master fails to build 25 that
-MSIR builds; 24 fail both ways with different messages; 7 differ in
-output.  Of those 7: master is wrong in one (LOOPHOLE between signed and
-unsigned subranges of one size), two print addresses, two are the floats
-left above, one is DEBUG, and one is the order of evaluation of two
-actuals (legal either way).  (Two that differed until the merge no
-longer do: LOOPHOLE of a record to ADDRESS, #1494, and closure equality,
-#1495 and the change to MSIR's closures above.)
+AMD64_LINUX).  Against master itself (master `f8615b9a29`, with #1490
+to #1495; `msir-6b` with B97 to B102): 212 the same.  Of the other 57,
+MSIR fails to build none (it was 15, B82's open list, until B97 to
+B102); master fails to build 28 that MSIR builds; 21 fail both ways with
+different messages; 8 differ in output.  Of those 8: master is wrong in
+two (LOOPHOLE between signed and unsigned subranges of one size; and
+equality of two open arrays of elements under a byte, which is TRUE
+whatever they hold), two print addresses, two are the floats left above,
+one is DEBUG, and one is the order of evaluation of two actuals (legal
+either way).  (Two that differed until the merge no longer do: LOOPHOLE
+of a record to ADDRESS, #1494, and closure equality, #1495 and the
+change to MSIR's closures above.)  Three of the 28 are new with B97:
+each fails on master with an internal error of CG ("non-byte-aligned
+offset", "UnalignedType"), and MSIR's output has been read against the
+source and is right (a field of an element of four bits at a variable
+index; a local of 68 bits of four-bit elements; fields and elements of
+a record and an array each packed into a byte at a bit offset, through
+WITH aliases and by value).
 
 ADDRESS arithmetic is modulo the word, and was not under gcc: `hi + 32 <
 hi`, with `hi` near the top of the address space, was FALSE.  The MSIR
@@ -4321,7 +4327,9 @@ local traced at its declaration prints what the stack holds.
 After these the two lowerings agree on 261 of the 269 probes.  Of the
 other 8, three are the atomic operations, which neither supports and each
 refuses in its own words; two print addresses and one a crash report's
-pc; two are the pair left above.  The 25 probes only MSIR compiles have
+pc; two are the pair left above.  (The count is the same after B97 to
+B102: the fifteen probes those made compile give one output either way.)
+The 28 probes only MSIR compiles, 25 then and three more with B97, have
 each been read: all are right.  Both checks are by hand (`probe6l.sh`
 and `score6l.sh` on the development machine, against an install whose
 runtime was built through MSIRToLLVM); neither is in CI.
