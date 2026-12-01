@@ -1,0 +1,12 @@
+"../Main.m3", line 17: CM3 restriction: 'BITS' cannot be applied to a type that is or contains a traced reference (2.2.5).
+"../Main.m3", line 18: CM3 restriction: 'BITS' cannot be applied to a type that is or contains a traced reference (2.2.5).
+"../Main.m3", line 19: CM3 restriction: 'BITS' cannot be applied to a type that is or contains a traced reference (2.2.5).
+"../Main.m3", line 20: CM3 restriction: 'BITS' cannot be applied to a type that is or contains a traced reference (2.2.5).
+"../Main.m3", line 21: CM3 restriction: 'BITS' cannot be applied to a type that is or contains a traced reference (2.2.5).
+"../Main.m3", line 22: CM3 restriction: 'BITS' cannot be applied to a type that is or contains a traced reference (2.2.5).
+"../Main.m3", line 23: CM3 restriction: 'BITS' cannot be applied to a type that is or contains a traced reference (2.2.5).
+"../Main.m3", line 24: CM3 restriction: 'BITS' cannot be applied to a type that is or contains a traced reference (2.2.5).
+"../Main.m3", line 25: CM3 restriction: 'BITS' cannot be applied to a type that is or contains a traced reference (2.2.5).
+"../Main.m3", line 26: CM3 restriction: 'BITS' cannot be applied to a type that is or contains a traced reference (2.2.5).
+10 errors encountered
+Fatal Error: package build failed

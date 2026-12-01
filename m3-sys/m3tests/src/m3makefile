@@ -1004,6 +1004,7 @@ readonly proc e_test (group, uid, comment) is
   run_test ("_etests", group, uid, comment, "", cm3opts, runopts, "probeForTargetSpecificFiles")
 end
 
+e_test ("e0", "e043", "BITS FOR a type that is or contains a traced reference")
 e_test ("e0", "e042", "-OverflowChk: integer overflow in a constant expression is an error")
 e_test ("e0", "e041", "Illegal mutually recursive revealed opaque types in separate units")
 e_test ("e0", "e040", "Bad SUBARRAY actuals")
