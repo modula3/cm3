@@ -1035,6 +1035,7 @@ proc c_test (group, uid, comment) is
   run_test ("_ctests", group, uid, comment, "", cm3opts & " -DNORUN -skiplink", runopts, "probeForTargetSpecificFiles")
 end
 
+c_test ("c1", "c145", "WinUser.NMHDR is the size of three addresses")
 c_test ("c1", "c144", "qid")
 c_test ("c1", "c142", "imported procedure value parms in word or struct")
 c_test ("c1", "c141", "unknown")
