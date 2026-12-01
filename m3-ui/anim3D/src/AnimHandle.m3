@@ -19,10 +19,16 @@ REVEAL
     animate := Animate;
   END;
 
+(* The fields are in this order, tail first, for the sake of the type's
+   UID.  A type's UID is a 32-bit fold of its fingerprint, and with head
+   first this type's was that of vbtkit's ZGrowVBT.T (16_6AF5D2C8): two
+   different types with one UID, which the runtime refuses at start-up
+   (RTType.NoteDuplicate), so that a program with both modules in it,
+   as obliq-3D has, could not run.  Every use names the fields. *)
 TYPE
   List = REF RECORD
-    head : AnimRequestQueue.T;
     tail : List;
+    head : AnimRequestQueue.T;
   END;
 
 
