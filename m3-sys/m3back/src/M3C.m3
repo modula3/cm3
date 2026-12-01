@@ -1612,10 +1612,16 @@ BEGIN
 
     print(x, "/*fixedArray_define*/struct " & type.base_text & "{");
     IF CBitSize(type.element_type) # type.element_type.bit_size
-       OR type.element_type.bit_size MOD 8 # 0 THEN
+       OR type.element_type.bit_size MOD 8 # 0
+       OR type.bit_size < type.element_type.bit_size
+       OR type.bit_size MOD type.element_type.bit_size # 0 THEN
         (* Elements of a width their C type does not have (BITS 12 FOR
            ..., BITS 24 FOR ...): so many of that C type are not the
-           array's size.  The array is its bytes. *)
+           array's size.  The array is its bytes.  So is an array of no
+           elements (ARRAY [1 .. 0] OF R): Type_Init gives a type of no
+           size a word, which is none of an element larger than that, and
+           a struct of an array of none has no size in C and one byte in
+           C++. *)
         print(x, "UINT8 _elts[");
         print(x, IntToDec((type.bit_size + 7) DIV 8));
     ELSE
