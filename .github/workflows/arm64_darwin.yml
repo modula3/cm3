@@ -59,6 +59,13 @@ jobs:
       run: |
         scripts/concierge.py full-upgrade --backend "${{ matrix.backend }}" all -caltech-other -caltech-parser -m3-scheme -m3gdb
 
+    # A type's UID is a 32-bit fold of its fingerprint.  Two different types
+    # with one UID stop any program that has both, but only when one is run,
+    # and no job here runs every program.
+    - name: Check that no two types share a type UID
+      run: |
+        python3 scripts/check-type-uids.py "${CM3_INSTALL}"
+
     - name: Run compiler validation suite
       continue-on-error: true
       run: |
