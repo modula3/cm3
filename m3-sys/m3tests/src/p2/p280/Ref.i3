@@ -9,8 +9,12 @@ INTERFACE Ref
 ; TYPE Referent = INTEGER
 ; TYPE MainType = REF Referent
 ; CONST BitCt = BITSIZE ( MainType )
-; TYPE ShortType = BITS BitCt FOR MainType  
-; TYPE BytesType = BITS BitCt FOR MainType
+(* Not BITS BitCt FOR MainType, as for the other types: BITS cannot be
+   applied to a type that is or contains a traced reference (a CM3
+   restriction; m3tests e043).  The type that differs from MainType and
+   is assignable to and from it is here a supertype of it. *)
+; TYPE ShortType = REFANY
+; TYPE BytesType = REFANY
 ; CONST DoPacked = FALSE  
 ; CONST IsArray = FALSE
 

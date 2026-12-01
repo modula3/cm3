@@ -135,6 +135,41 @@ PROCEDURE Check (p: P) =
      RETURN;
     END;
     
+    IF baseInfo.isTraced THEN
+      (* A CM3 restriction, as the language allows: "The values allowed
+         for n are implementation-dependent.  An illegal value for n is a
+         static error" (2.2.5).  For a type that is or contains a traced
+         reference no value is allowed.
+
+         A traced reference is to be, wherever it is, a whole value of a
+         reference type: in memory an aligned word that the type of its
+         variable says is a reference, and in generated code a value of
+         reference type, never some of the bits of something else.  The
+         collector's maps, the barriers on loads and stores of
+         references, and an exact account of the references in a frame
+         all rest on that.
+
+         Packing cannot move a reference off its word, a scalar being
+         kept from crossing one (IsStraddleFree), so it gains nothing but
+         the bits after the last word.  And a packed type is handled by
+         its bits.  A field  BITS 68 FOR RECORD r: REFANY;  n: BITS 4 FOR
+         [0 .. 15] END  is not whole bytes, and is read and written as
+         bits, r with it.  A field  BITS 64 FOR REFANY  is laid out as a
+         REFANY is, but its class is Packed, which the tests for a
+         reference do not look through: Expr.LoadNeedsBarrier gave a load
+         of it no barrier.  To admit such types every one of those tests,
+         and every load, store, copy and comparison of a structure, would
+         have to tell the references in a packed type from its bits.
+         There are none to tell. *)
+      Error.Msg
+        ("CM3 restriction: 'BITS' cannot be applied to a type that is or "
+         & "contains a traced reference (2.2.5).");
+      p.newSize := baseInfo.size;
+      p.info := baseInfo;
+      p.info.class := Type.Class.Packed;
+      RETURN;
+    END;
+
     IF (p.sizeE # NIL) THEN
       Expr.TypeCheck (p.sizeE, cs);
       e := Expr.ConstValue (p.sizeE);

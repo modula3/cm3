@@ -8,10 +8,10 @@
 INTERFACE RefInst
 
 ; TYPE ParamTyp1 = REFANY
-; CONST ParamBits = BITSIZE ( ParamTyp1 ) 
-  (* ^ 128 gives multiple compile errors, starting with:
-     Could not find a legal alignment for the packed type. *) 
-; TYPE ParamTyp2 = BITS ParamBits FOR ParamTyp1 
+(* Not BITS BITSIZE ( ParamTyp1 ) FOR ParamTyp1, as for the other types:
+   BITS cannot be applied to a type that is or contains a traced reference
+   (a CM3 restriction; m3tests e043). *)
+; TYPE ParamTyp2 = ParamTyp1
 ; CONST Name = "Reference"
 
 ; VAR Val1 : ParamTyp1  
