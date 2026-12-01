@@ -25,6 +25,7 @@ PROCEDURE TypeOf (ce: CallExpr.T): Type.T =
 PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
   VAR t, u, v, index, elt: Type.T;
   VAR IsOK := TRUE;
+  VAR startC: INTEGER;  startT: Target.Int;
   BEGIN
     t := Type.Base (Expr.TypeOf (ce.args[0]));
     u := Expr.TypeOf (ce.args[1]);
@@ -46,6 +47,17 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
       Error.Msg ("CM3 restriction: SUBARRAY elements must be byte-aligned (2.2.5).");
       IsOK := FALSE;
     END; 
+    IF IsOK AND OpenArrayType.OpenDepth (t) <= 1
+       AND ArrayType.EltPack (t) MOD Target.Byte # 0
+       AND GetCard (ce.args[1], startC, startT)
+       AND (startC * ArrayType.EltPack (t)) MOD Target.Byte # 0 THEN
+      (* Elements that are not whole bytes (BITS 4 FOR [0 .. 15]): the
+         subarray is addressed by a byte, so it has to start at one.  A
+         start that is not a constant is checked when the program runs. *)
+      Error.Msg ("CM3 restriction: SUBARRAY of elements that are not "
+                 & "byte-aligned must start at a whole byte (2.2.5).");
+      IsOK := FALSE;
+    END;
     IF IsOK THEN
       ce.args[1] := RTCheckNonNeg (ce.args[1], cs);
       ce.args[2] := RTCheckNonNeg (ce.args[2], cs);
@@ -545,12 +557,21 @@ PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
     eltMsirT                   : MSIR.T;
     eltBytes, resultDepth      : INTEGER;
     indexT, eltT               : Type.T;
+    bitElts                    : BOOLEAN;
+    unit                       : INTEGER;
   BEGIN
     eltBytes := elt_pack DIV Target.Byte;
-    IF elt_pack < 0 OR elt_pack MOD Target.Byte # 0 THEN
-      MSIRBuilder.Abandon ("SUBARRAY: non-byte-aligned element");
+    IF elt_pack < 0 THEN
+      MSIRBuilder.Abandon ("SUBARRAY: elements of unknown size");
       RETURN NIL;
     END;
+    (* Elements that are not whole bytes (BITS 4 FOR [0 .. 15]) are
+       elt_pack bits apart, and the subarray's dope holds the address of a
+       byte: its first element has to be at one.  Check has refused a
+       constant start that is not; any other is checked when the program
+       runs, as ADR of such an element is (CG.Check_byte_aligned). *)
+    bitElts := elt_pack MOD Target.Byte # 0;
+    IF bitElts THEN unit := elt_pack ELSE unit := eltBytes END;
     (* Elements of no size are zero bytes apart: the subarray is at the
        array's address, with its own number of them. *)
 
@@ -584,11 +605,12 @@ PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
     CheckRangeMSIR (ce.args[1], ce.args[2], array, dopeAddr, startVal, lenVal);
     blk := MSIRBuilder.CurrentBlock ();
 
-    (* Byte offset = start * stride.
-       For rank-1 open or fixed source, stride = eltBytes.
-       For rank-N open source (N > 1), stride = size[1]*...*size[N-1]*eltBytes. *)
+    (* Offset = start * stride, in bytes, or in bits for elements that
+       are not whole bytes (unit).
+       For rank-1 open or fixed source, stride = unit.
+       For rank-N open source (N > 1), stride = size[1]*...*size[N-1]*unit. *)
     IF src_depth > 1 THEN
-      VAR stride : MSIR.Value := MSIR.ConstInt (intT, eltBytes);
+      VAR stride : MSIR.Value := MSIR.ConstInt (intT, unit);
       BEGIN
         FOR k := 1 TO src_depth - 1 DO
           VAR dimK := MSIR.BuildLoad (blk, "", intT,
@@ -603,7 +625,16 @@ PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
         startOff := MSIR.BuildIMul (blk, "", startVal, stride);
       END;
     ELSE
-      startOff := MSIR.BuildIMul (blk, "", startVal, MSIR.ConstInt (intT, eltBytes));
+      startOff := MSIR.BuildIMul (blk, "", startVal, MSIR.ConstInt (intT, unit));
+    END;
+    IF bitElts THEN
+      (* a count of bits: a fault unless it is whole bytes, then the bytes *)
+      blk := MSIRBuilder.CurrentBlock ();
+      MSIRBuilder.EmitShapeCheck (
+        MSIR.BuildIAnd (blk, "", startOff, MSIR.ConstInt (intT, Target.Byte - 1)),
+        MSIR.ConstInt (intT, 0), ORD (CG.RuntimeError.UnalignedAddress));
+      blk := MSIRBuilder.CurrentBlock ();
+      startOff := MSIR.BuildILShr (blk, "", startOff, MSIR.ConstInt (intT, 3));
     END;
     blk := MSIRBuilder.CurrentBlock ();
     newEltPtr := MSIR.BuildGepByte (blk, "", basePtr, startOff);
