@@ -10,6 +10,7 @@ import platform
 import re
 import tempfile
 import shutil
+import subprocess
 import time
 
 orig_cwd = os.getcwd()
@@ -1553,6 +1554,23 @@ def GetProgramFiles():
             ProgramFiles.append(a)
     return ProgramFiles
 
+def GetVisualCPlusPlusBanner():
+# What cl prints when run with no arguments, in lower case.
+#
+# cl writes it to stderr, in the console's code page, which need not be
+# the one Python decodes a pipe with.  On a German Windows the banner has
+# "f\u00fcr", whose byte in code page 850 is 0x81, which cp1252 does not
+# define, and os.popen("cl 2>&1 >nul").read() raised UnicodeDecodeError.
+# Only the version number is wanted, and that is ASCII: read bytes, and
+# replace any that are not.  (Found by Klaus Preschern.)
+    try:
+        b = subprocess.run("cl", shell = True, stdin = subprocess.DEVNULL,
+                           stdout = subprocess.DEVNULL,
+                           stderr = subprocess.PIPE).stderr
+    except OSError:
+        return ""
+    return b.decode("ascii", "replace").lower()
+
 def GetVisualCPlusPlusVersion():
 # Note: a bit of a hack: len == 4 means 2015 or newer
 # i.e. versions 2015 and newer are 4 digit years
@@ -1578,7 +1596,7 @@ def GetVisualCPlusPlusVersion():
 #
 # As well: malloc, free, open, read, write, close, assert, etc.
 #
-    a = os.popen("cl 2>&1 >nul").read().lower()
+    a = GetVisualCPlusPlusBanner()
     if a.find(" 19.0") != -1:
         return "2015"
     if a.find(" 19.1") != -1:
