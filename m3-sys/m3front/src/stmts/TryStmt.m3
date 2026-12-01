@@ -476,6 +476,10 @@ PROCEDURE CompileHandler1 (h: Handler;  info: CG.Var;
           CG.Load_addr (info, M3RT.EA_exception, Target.Address.align);
           CG.Boost_addr_alignment (Target.Address.align);
           CG.Load_indirect (CG.Type.Addr, M3RT.EA_arg, Target.Address.size);
+          (* The handler's variable is a scalar, represented as its type
+             less any BITS FOR (Variable.Check), and is stored so: at the
+             packed size the store is not the variable's size. *)
+          EVAL Type.CheckInfo (Type.StripPacked (h.type), t_info);
           Exceptionz.ArgFromWord (t_info.stk_type);
           CG.Store_indirect (t_info.stk_type, 0, t_info.size);
         END;
@@ -645,6 +649,10 @@ PROCEDURE CompileHandler2 (h: Handler;  frame: CG.Var;
         ELSE
           CG.Load_addr
             (frame, M3RT.EF1_info + M3RT.EA_arg, Target.Address.align);
+          (* The handler's variable is a scalar, represented as its type
+             less any BITS FOR (Variable.Check), and is stored so: at the
+             packed size the store is not the variable's size. *)
+          EVAL Type.CheckInfo (Type.StripPacked (h.type), t_info);
           Exceptionz.ArgFromWord (t_info.stk_type);
           CG.Store_indirect (t_info.stk_type, 0, t_info.size);
         END;
