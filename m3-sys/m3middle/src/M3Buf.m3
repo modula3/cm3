@@ -149,19 +149,22 @@ PROCEDURE PutIntt (t: T;  READONLY i: Target.Int) =
   END PutIntt;
 
 PROCEDURE PutFloat (t: T;  READONLY f: Target.Float) =
+  (* This writes a floating-point value into the fingerprint of a type that
+     has it as a default (ReelExpr.GenFPLiteral, its one use).  What it
+     writes for a value must not change, and must not depend on the host:
+     a type's fingerprint is its name in every pickle, and its type UID
+     comes of it.
+
+     So every value is written as an EXTENDED to 13 digits, whatever its
+     type and however wide the host's EXTENDED is, as SRC Modula-3 wrote
+     it.  To 13 digits a host whose EXTENDED has 64 bits and one whose has
+     128 write the same text; to more they do not (0.1x0).  The type of the
+     value is in the fingerprint already, written by the caller. *)
   <*FATAL Convert.Failed*>
   VAR len: INTEGER;  buf: ARRAY [0..4 * BITSIZE(REAL) + 3] OF CHAR;
   BEGIN
     <*ASSERT f.exponent = 0*>
-    IF f.pre = Target.Precision.Short THEN
-      len := Convert.FromFloat (
-               buf, FLOAT(f.fraction, REAL), 13, Convert.Style.Sci);
-    ELSIF f.pre = Target.Precision.Long THEN
-      len := Convert.FromLongFloat (
-               buf, FLOAT(f.fraction, LONGREAL), 13, Convert.Style.Sci);
-    ELSE
-      len := Convert.FromExtended (buf, f.fraction, 36, Convert.Style.Sci);
-    END;
+    len := Convert.FromExtended (buf, f.fraction, 13, Convert.Style.Sci);
     PutSub (t, SUBARRAY (buf, 0, len));
   END PutFloat;
 
