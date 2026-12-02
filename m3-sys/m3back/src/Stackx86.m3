@@ -1683,6 +1683,24 @@ PROCEDURE dorotate (t: T; type: IType): BOOLEAN =
     RETURN TRUE;
   END dorotate;
 
+PROCEDURE ClearIfFullWidth (t: T; mask, count: CARDINAL; type: IType) =
+(* The mask has just been shifted left by the count in ECX: (~0) << count.
+   x86 takes a shift count modulo the width, so a count of the full width
+   (Word.Extract (x, 0, BITSIZE (x)), Long.Insert (x, y, 0, 64)) left the
+   mask ~0, where it should be 0, and the field extracted was 0 (m3tests
+   p137, p329).  Clear the mask when the count is the width or more. *)
+  VAR width: TIntN.T;  keep: Label;
+  BEGIN
+    IF NOT TIntN.FromHostInteger(IntType[UnsignedType[type]].size, Target.Integer.bytes, width) THEN
+      Err(t, "ClearIfFullWidth: failed to convert the width to a target integer");
+    END;
+    keep := t.cg.reserve_labels(1, TRUE);
+    t.cg.immOp(Op.oCMP, t.vstack[count], width);
+    t.cg.brOp(Cond.B, keep);
+    t.cg.binOp(Op.oXOR, t.vstack[mask], t.vstack[mask]);
+    t.cg.set_label(keep);
+  END ClearIfFullWidth;
+
 PROCEDURE doextract (t: T; type: IType; sign_extend: BOOLEAN) =
 (*
  *  T extract(T value, UINT32 offset, UINT32 count) 
@@ -1789,6 +1807,7 @@ PROCEDURE doextract (t: T; type: IType; sign_extend: BOOLEAN) =
       t.cg.immOp(Op.oSHL, t.vstack[mask], t.vstack[count].imm);
     ELSE
       t.cg.unOp(Op.oSHL, t.vstack[mask]); (* shift by ECX *)
+      ClearIfFullWidth(t, mask, count, type);
     END;
 
     (* done with count *)
@@ -1869,10 +1888,6 @@ PROCEDURE doextract_n (t: T; type: IType; sign_extend: BOOLEAN; count: CARDINAL)
          op_offset = t.vstack[stack_offset],
          op_value = t.vstack[stack_value] DO
 
-      IF sign_extend AND op_offset.loc # OLoc.imm THEN
-        Err(t, "doextract: sign_extend requires constant offset/count");
-      END;
-
       IF op_offset.loc = OLoc.imm THEN
         IF NOT TIntN.ToHostInteger(op_offset.imm, offset) THEN
           Err(t, "doextract_n: failed to convert to host integer");
@@ -1888,8 +1903,20 @@ PROCEDURE doextract_n (t: T; type: IType; sign_extend: BOOLEAN; count: CARDINAL)
       t.cg.unOp(Op.oSHR, op_value); (* shift by ECX *)
 
       IF count < typeBitSize THEN
-        TWordN.Shift(max, count - typeBitSize, andval);
-        t.cg.immOp(Op.oAND, op_value, andval);
+        IF sign_extend THEN
+          (* The field is now the low count bits: shift it to the top and
+             back, arithmetically.  The count is a constant even where the
+             offset is not (a signed packed element at a subscript known
+             only at run time, m3tests p331). *)
+          IF NOT TIntN.FromHostInteger(typeBitSize - count, Target.Integer.bytes, andval) THEN
+            Err(t, "doextract_n: failed to convert " & Fmt.Int(typeBitSize) & " - count to target integer");
+          END;
+          t.cg.immOp(Op.oSHL, op_value, andval);
+          t.cg.immOp(Op.oSAR, op_value, andval);
+        ELSE
+          TWordN.Shift(max, count - typeBitSize, andval);
+          t.cg.immOp(Op.oAND, op_value, andval);
+        END;
       END;
 
       newdest(t, op_value);
@@ -2048,6 +2075,7 @@ PROCEDURE doinsert (t: T; type: IType) =
 
     IF t.vstack[count].loc = OLoc.register THEN
       t.cg.unOp(Op.oSHL, t.vstack[mask]); (* shift by ECX *)
+      ClearIfFullWidth(t, mask, count, type);
     ELSE
       t.cg.immOp(Op.oSHL, t.vstack[mask], t.vstack[count].imm);
     END;

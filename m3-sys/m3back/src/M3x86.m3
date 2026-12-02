@@ -2313,7 +2313,14 @@ PROCEDURE div (u: U;  type: IType;  a, b: Sign) =
               | Type.Word64 => builtin := Builtin.udiv64;
               ELSE <* ASSERT FALSE *>
       END;
-      u.vstack.swap();
+      IF type = Type.Int64 THEN
+        (* m3_div64 (divisor, dividend) takes its operands the other way
+           round from _aulldiv (dividend, divisor).  Swapped for both, the
+           unsigned ones computed divisor DIV dividend: Long.Divide
+           (16_FFL, 16L) was 0 and Long.Mod 16, and Fmt.LongUnsigned
+           printed nothing right. *)
+        u.vstack.swap();
+      END;
       start_int_proc (u, builtin);
       pop_param(u, Type.Word64);
       pop_param(u, Type.Word64);
@@ -2346,7 +2353,14 @@ PROCEDURE mod (u: U;  type: IType;  a, b: Sign) =
               | Type.Word64 => builtin := Builtin.umod64;
               ELSE <* ASSERT FALSE *>
       END;
-      u.vstack.swap();
+      IF type = Type.Int64 THEN
+        (* m3_mod64 (divisor, dividend) takes its operands the other way
+           round from _aullrem (dividend, divisor).  Swapped for both, the
+           unsigned ones computed divisor DIV dividend: Long.Divide
+           (16_FFL, 16L) was 0 and Long.Mod 16, and Fmt.LongUnsigned
+           printed nothing right. *)
+        u.vstack.swap();
+      END;
       start_int_proc (u, builtin);
       pop_param(u, Type.Word64);
       pop_param(u, Type.Word64);
