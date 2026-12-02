@@ -5009,12 +5009,13 @@ BEGIN
     IF Text.Equal(Target.System_name, "AMD64_LINUX") THEN
       text[ConvertOp.Round] :=
         "#ifndef m3_round\n#define m3_round m3_round\n" &
-        "_Float128 __cdecl roundq(_Float128);\n" &
         "_Float128 __cdecl truncq(_Float128);\n" &
         "static INT64 __stdcall m3_round(EXTENDED f) {\n" &
-        " EXTENDED d = f - truncq(f);\n" &
-        " if (d == 0.5 || d == -0.5) return (INT64)(2 * roundq(f / 2));\n" &
-        " return (INT64)roundq(f); }\n" &
+        " EXTENDED t = truncq(f), d = f - t;\n" &
+        " int odd = t != 2 * truncq(t / 2);\n" &
+        " if (d > 0.5 || (d == 0.5 && odd)) t += 1;\n" &
+        " else if (d < -0.5 || (d == -0.5 && odd)) t -= 1;\n" &
+        " return (INT64)t; }\n" &
         "#endif";
       text[ConvertOp.Trunc] :=
         "#ifndef m3_trunc\n#define m3_trunc m3_trunc\n" &
@@ -5037,12 +5038,13 @@ BEGIN
     ELSE
       text[ConvertOp.Round] :=
         "#ifndef m3_round\n#define m3_round m3_round\n" &
-        "double __cdecl round(double);\n" &
         "double __cdecl trunc(double);\n" &
         "static INT64 __stdcall m3_round(EXTENDED f) {\n" &
-        " EXTENDED d = f - trunc(f);\n" &
-        " if (d == 0.5 || d == -0.5) return (INT64)(2 * round(f / 2));\n" &
-        " return (INT64)round(f); }\n" &
+        " EXTENDED t = trunc(f), d = f - t;\n" &
+        " int odd = t != 2 * trunc(t / 2);\n" &
+        " if (d > 0.5 || (d == 0.5 && odd)) t += 1;\n" &
+        " else if (d < -0.5 || (d == -0.5 && odd)) t -= 1;\n" &
+        " return (INT64)t; }\n" &
         "#endif";
       text[ConvertOp.Trunc] :=
         "#ifndef m3_trunc\n#define m3_trunc m3_trunc\n" &
