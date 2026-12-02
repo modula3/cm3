@@ -2337,11 +2337,16 @@ BEGIN
     IF c_text # NIL THEN
         RETURN c_text;
     END;
+    (* Parenthesized, operand and all: the operand may itself be an
+       operation written without parentheses, such as a shift, and a
+       cast or another operator would then bind to its first operand
+       only.  LOOPHOLE of Long.RightShift (a, 60) to INTEGER was
+       "(INT64)((UINT64)(a))>>60", an arithmetic shift (#1521). *)
     IF c_unop_text # NIL THEN
-        RETURN c_unop_text & left.CText();
+        RETURN "(" & c_unop_text & "(" & left.CText() & "))";
     END;
     IF c_binop_text # NIL THEN
-        RETURN left.CText() & c_binop_text & right.CText();
+        RETURN "(" & left.CText() & c_binop_text & right.CText() & ")";
     END;
     RETURN NIL;
 END Expr_CText;
