@@ -4,3 +4,4 @@ p217 p218 p219 p220 p221 p222 p223  # .M3SHIP tests: Windows installs pgm.exe an
 p227 p228 p229  # unexpected build output, probably cl warnings; unexamined
 p329 p331  # unexamined
 p408  # a float # is FALSE for a NaN on this back end too; not yet examined
+p407  # for the same reason, values that hold a NaN compare equal

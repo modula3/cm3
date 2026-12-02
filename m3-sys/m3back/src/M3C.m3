@@ -1621,6 +1621,10 @@ OVERRIDES
     canBeDefined := fixedArray_canBeDefined;
 END;
 
+(* The largest array, in bytes, that every C compiler M3C's output goes to
+   will declare: Visual C++'s limit, on 64-bit targets as well. *)
+CONST MaxCArrayBytes = 16_7FFFFFFF;
+
 PROCEDURE fixedArray_define(type: FixedArray_t; x: T) =
 BEGIN
     type.element_type.Define(x);
@@ -1628,6 +1632,18 @@ BEGIN
     ifndef(x, type.base_text, "//1"); (* ifdef so multiple files can be concatenated and compiled at once *)
 
     print(x, "/*fixedArray_define*/struct " & type.base_text & "{");
+    IF (type.bit_size + 7) DIV 8 > MaxCArrayBytes THEN
+        (* Larger than Visual C++ will declare (error C2148: "total size
+           of array must not exceed 0x7fffffff bytes", on 64-bit targets
+           too).  Such an array is only ever reached through a reference
+           (UNTRACED REF ARRAY [0 .. LAST (INTEGER) DIV 8] OF CHAR), and
+           M3C addresses its elements by offset, never as _elts[i], so the
+           struct need only exist: it is declared with one element, and
+           without the size check. *)
+        print(x, "UINT8 _elts[1];};");
+        endif(x);
+        RETURN;
+    END;
     IF CBitSize(type.element_type) # type.element_type.bit_size
        OR type.element_type.bit_size MOD 8 # 0
        OR type.bit_size < type.element_type.bit_size
