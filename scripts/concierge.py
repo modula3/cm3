@@ -1466,6 +1466,15 @@ class UpgradeCommand(ConciergeCommand):
             self.buildship(base_packages)
             self._ship_front()
 
+            #and once more, as _doGcc does.  The llvm backend is compiled
+            #by the compiler just shipped, so the packages it imports
+            #(m3middle, ...) must be compiled by that compiler too, not by
+            #the one we started with: if the two fingerprint a type
+            #differently, the link fails with "bad version stamps".
+            self.realclean(base_packages)
+            self.buildship(base_packages)
+            self._ship_front()
+
             #now do the llvm build
             #base_packages = ["+front", "+m3bundle", "+llvm", "-m3cc"]
 

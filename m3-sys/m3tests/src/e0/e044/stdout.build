@@ -1,0 +1,7 @@
+"../Main.m3", line 28: Types are not assignable in assignment (2.3.1).
+"../Main.m3", line 29: Types are not assignable in assignment (2.3.1).
+"../Main.m3", line 30: Types are not assignable in assignment (2.3.1).
+"../Main.m3", line 31: Actual's type must equal VAR formal's (2.3.2):  (x)
+"../Main.m3", line 32: Types are not assignable in assignment (2.3.1).
+5 errors encountered
+Fatal Error: package build failed
