@@ -663,9 +663,12 @@ proc compile_c_ms(source, object, options, optimize, debug) is
     % Put type information in .objs/.libs instead of shared in vc80.pdb, etc.
     % vc80.pdb can be renamed with /Fd, we'd need the target name.
     % This is bigger/slower but has advantages too.
-    % Debug information does not inhibit optimization so always generate it.
+    % Debug information does not inhibit optimization, so it is generated
+    % unless -g0 turns it off (m3_debug).
     %
-    args += ["-Z7"]
+    if debug
+        args += ["-Z7"]
+    end
 
     %
     % Older compilers output C that is not correct C++.
@@ -746,7 +749,10 @@ proc compile_c_gnu(source, object, options, optimize, debug) is
     if M3_PROFILING
         args += "-pg"
     end
-    return try_exec("@g++", "-g", escape(subst_chars(args, "\\", "/")), "-c", subst_chars(source, "\\", "/"), "-o", object)
+    if debug
+        args += "-g"
+    end
+    return try_exec("@g++", escape(subst_chars(args, "\\", "/")), "-c", subst_chars(source, "\\", "/"), "-o", object)
 end
 
 proc compile_c(source, object, options, optimize, debug) is

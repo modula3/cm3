@@ -1,6 +1,6 @@
 readonly GNU_PLATFORM = "i686-linux" % "cpu-os" string for GNU
 
-SYSTEM_CC = "@g++ -g -m32 -fPIC -msse2 -mfpmath=sse" % C compiler; SSE2 arithmetic, not x87
+SYSTEM_CC = "@g++ -m32 -fPIC -msse2 -mfpmath=sse" % C compiler; SSE2 arithmetic, not x87
 readonly SYSTEM_ASM = "@as --32" % Assembler
 
 % The gcc back end too: SSE2 arithmetic, not x87, so that a REAL or a
