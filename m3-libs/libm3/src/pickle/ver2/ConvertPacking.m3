@@ -911,8 +911,16 @@ PROCEDURE Write
                write a Ref. *) 
             WITH nelem = NARROW(elem, PklAction.Ref) DO
               FOR i := 1 TO insnUnitCt DO
-                WITH ref = LOOPHOLE(src, UNTRACED REF REFANY) DO
-                  v.writeRef(nelem.refType, ref^);
+                (* Only a traced reference may be loaded as a REFANY: an
+                   untraced one or a procedure is not a heap reference,
+                   and loading it as one puts it through the collector's
+                   barrier (#1241).  The writer keeps only traced ones. *)
+                IF nelem.refType = RefType.Ref THEN
+                  WITH ref = LOOPHOLE(src, UNTRACED REF REFANY) DO
+                    v.writeRef(nelem.refType, ref^);
+                  END;
+                ELSE
+                  v.writeRef(nelem.refType, NIL);
                 END;
                 INC(src, self.to.word_size DIV 8);
               END;
