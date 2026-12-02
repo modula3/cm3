@@ -1518,14 +1518,19 @@ m3_do_extract (tree x, tree offset, tree count, tree orig_type)
   tree right = m3_build2 (MINUS_EXPR, t_int, m3_cast (t_int, TYPE_SIZE (type)), count);
   tree left = m3_build2 (MINUS_EXPR, t_int, right, offset);
   x = m3_build2 (LSHIFT_EXPR, type, x, left);
-  x = m3_build2 (RSHIFT_EXPR, type, x, right);
-  x = m3_build3 (COND_EXPR, type,
+  /* The shift right is in orig_type: arithmetic where that is signed, so
+     that a sign-extending extract (EXTRACT and EXTRACT_N pass a signed
+     type for one) extends the field's top bit.  It was done in the
+     unsigned type, so a signed packed element at a run-time subscript
+     read as unsigned (m3tests p331; M3C was fixed so in #1405).  */
+  x = m3_build2 (RSHIFT_EXPR, orig_type, m3_cast (orig_type, x), right);
+  x = m3_build3 (COND_EXPR, orig_type,
                  m3_build2 (EQ_EXPR,
                             boolean_type_node,
                             count,
                             m3_cast (TREE_TYPE (count), v_zero)),
-                 m3_cast (type, v_zero), x);
-  return m3_cast (orig_type, x);
+                 m3_cast (orig_type, v_zero), x);
+  return x;
 }
 
 static tree
