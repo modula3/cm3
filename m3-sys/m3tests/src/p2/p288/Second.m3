@@ -26,9 +26,9 @@ MODULE Second
       Display . PutLine
         ( "Defaults named in interface imported by First.m3, second time:" )
     ; Display . PutLine ( "  Global variable:" )
-    ; Display . Rec ( GImp ) 
+    ; Display . Rec ( GImp . A , GImp . R , GImp . S ) 
     ; Display . PutLine ( "  Local variable:" )
-    ; Display . Rec ( LImp )
+    ; Display . Rec ( LImp . A , LImp . R , LImp . S )
     END ImpP
 
 (* Defaults named in exported interface: *)
@@ -45,9 +45,9 @@ MODULE Second
       Display . PutLine
         ( "Defaults named in interface exported by First.m3, second time:" ) 
     ; Display . PutLine ( "  Global variable:" )
-    ; Display . Rec ( GExp ) 
+    ; Display . Rec ( GExp . A , GExp . R , GExp . S ) 
     ; Display . PutLine ( "  Local variable:" )
-    ; Display . Rec ( LExp ) 
+    ; Display . Rec ( LExp . A , LExp . R , LExp . S ) 
     END ExpP
 
 ; PROCEDURE Work ( )

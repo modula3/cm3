@@ -1,3 +1,2 @@
 # AMD64_LINUX, llvm backend (StAloneLlvmObj).  Until #1425 this job ran its
 # m3tests with the gcc backend; these are the llvm backend's own failures.
-p329  # Word.Extract/Insert of the full word width: fixed for M3C in #1402
