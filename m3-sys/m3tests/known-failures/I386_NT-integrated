@@ -1,3 +1,2 @@
 # I386_NT, integrated x86 backend.
-p137 p172 p185  # x87 floating point, as I386_LINUX-gcc
-p329 p331  # unexamined
+p172 p185  # x87 floating point, as I386_LINUX-gcc
