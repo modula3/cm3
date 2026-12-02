@@ -49,6 +49,7 @@ jobs:
         scripts/concierge.py make-dist --target AMD64_NT
         scripts/concierge.py make-dist --target I386_LINUX
         scripts/concierge.py make-dist --target I386_NT
+        scripts/concierge.py make-dist --target ARM64_LINUX
 
     - name: Upload artifacts
       uses: actions/upload-artifact@v4
@@ -117,6 +118,7 @@ jobs:
       matrix:
         include:
           - {target: AMD64_LINUX,  os: ubuntu-latest,   artifact: dist-linux, kind: unix}
+          - {target: ARM64_LINUX,  os: ubuntu-24.04-arm, artifact: dist-linux, kind: unix}
           - {target: ARM64_DARWIN, os: macos-latest,    artifact: dist-macos, kind: unix}
           - {target: AMD64_DARWIN, os: macos-15-intel,  artifact: dist-macos, kind: unix}
           - {target: AMD64_NT,     os: windows-latest,  artifact: dist-linux, kind: msvc, arch: x64}

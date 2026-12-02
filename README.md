@@ -29,6 +29,7 @@ Continuous integration builds these targets on every change, and runs the compil
 |---|---|
 | `AMD64_LINUX` | Linux on x86-64 |
 | `I386_LINUX` | Linux on 32-bit x86 |
+| `ARM64_LINUX` | Linux on 64-bit ARM |
 | `ARM64_DARWIN` | macOS on Apple silicon |
 | `AMD64_DARWIN` | macOS on Intel |
 | `AMD64_NT` | 64-bit Windows, Visual C++ |

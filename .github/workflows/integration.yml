@@ -62,6 +62,11 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/amd64_linux.yml
 
+  ARM64_LINUX:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/arm64_linux.yml
+
   AMD64_MINGW:
     needs: changes
     if: needs.changes.outputs.code == 'true'
