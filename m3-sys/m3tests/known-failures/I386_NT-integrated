@@ -1,2 +1,6 @@
 # I386_NT, integrated x86 backend.
-p172 p185  # x87 floating point, as I386_LINUX-gcc
+# p172 p185: a limitation of this backend, kept rather than fixed.  It does
+# REAL and LONGREAL arithmetic on the x87, whose registers hold 80 bits, so
+# an intermediate result is not rounded to the operands' precision; the C
+# and gcc backends use SSE2 on I386 (#1537) and pass them.
+p172 p185
