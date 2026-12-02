@@ -4441,6 +4441,41 @@ All fifteen now compile, and give master's output where master is right.
   m3tests (`A-atomic01` to `04`, `A-cap01`); and LONGINT atomics on
   32-bit targets, which the package's m3makefile doubts.
 
+- **B105. Floats in records and arrays; a REAL packed at a bit offset.**
+  Described above, under "Floats in records and arrays".
+
+- **B106. SUBARRAY of elements that are not whole bytes; LOOPHOLE
+  between signed and unsigned; the constant -0.0.**
+  SUBARRAY of an array of `BITS 4 FOR [0 .. 15]` was refused by MSIR
+  whatever its start ("SUBARRAY: non-byte-aligned element"), and the CG
+  walk compiles one that starts, by a constant, at a whole byte: source
+  that master compiles and runs right did not compile here.  The audit
+  had one probe of it, with a start that is a variable, on which master's
+  compiler fails an assertion; so the probe failed both ways and showed
+  nothing.  The lesson is in the probes: one that fails both ways says
+  nothing about the forms beside it that master compiles.
+  The subarray is an open array, and its dope holds the address of a
+  byte, so its first element has to be at one.  `Subarray.LValueMSIR`
+  takes the start in bits, faults unless it is at a whole byte
+  (`RuntimeError.UnalignedAddress`, as ADR of such an element does), and
+  makes the dope there.  A constant start that is not at a byte is a
+  compile-time error (`Subarray.Check`, a CM3 restriction).  The CG walk
+  still fails its assertion on a start that is not a constant.  m3tests
+  p406, e046; probes `A-sub08`, `A-sub09`.
+  LOOPHOLE between two integer types of one size, one with negative
+  values and one without (`BITS 8 FOR [-128 .. 127]` to `BITS 8 FOR
+  [0 .. 255]`): the result kept the source's extension, so -2 stayed -2
+  where its bits are 254.  The CG walk did it for every such value
+  (master #1518).  MSIR did it for a variable narrower than a word:
+  `LoopholeExpr.CompileMSIRWide` retyped the loaded bits only where
+  `MSIR.Equal` said the types differ, and `MSIR.Equal` takes integers of
+  one width for the same whatever their sign.  It goes by kind.  m3tests
+  p403; probe `C-l03`.
+  The constant `-0.0` was 0.0 in both walks: `ReelExpr.Negate` folded it
+  as zero less the constant, and a variable or an element initialized to
+  it was left as zero bits, -0.0 being equal to 0.0 (master #1519, whose
+  `TFloat.Identical` is to come with the merge).  m3tests p404, e047.
+
 Left as on master.  A fixed array whose rows are padded (a variable
 `ARRAY [0 .. 1] OF ARRAY [0 .. 2] OF BITS 4 FOR ...`, or the referent
 of a `REF ARRAY OF` such rows) passed to a formal with more open
