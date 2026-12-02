@@ -153,12 +153,15 @@ proc compare_file (dir, Leaf, probeForTargetSpecificFile) is
     end
   end
 
-  ExpectedPath = subst_chars (ExpectedPath, "/", diff_slash)
-  OutputPath = subst_chars (OutputPath, "/", diff_slash)
-
   if probeForTargetSpecificFile
     ExpectedPath = ProbeForTargetSpecificFile(dir, Leaf, ExpectedPath)
   end
+
+  % After the probe, which returns a path with "/": on Windows fc cannot
+  % open "../src/p3/p329/stdout.pgm32", and a test with an expected file
+  % for its word size was not compared at all.
+  ExpectedPath = subst_chars (ExpectedPath, "/", diff_slash)
+  OutputPath = subst_chars (OutputPath, "/", diff_slash)
 
   exec (diff, ExpectedPath, OutputPath, head)
 
@@ -193,17 +196,20 @@ end
 
 proc StripCompilerEcho (Path) is
   if not FileExists (Path) return end
-  local Out = ""
+  local Content = fs_contents (Path)
   local Found = FALSE
-  foreach Line in split (fs_contents (Path), "\n")
+  % Each echo line is cut out of the text, and nothing else is touched:
+  % rebuilding the text from split's lines lost its blank lines (split
+  % drops them), and e030 and e041, whose expected output ends in one,
+  % failed on Windows only.
+  foreach Line in split (Content, "\n")
     if IsCompilerEcho (Line)
       Found = TRUE
-    else
-      Out = Out & Line & "\n"
+      Content = subst (Content, Line & "\n", "", 1)
     end
   end
   if Found
-    fs_putfile (Path, Out)
+    fs_putfile (Path, Content)
   end
 end
 

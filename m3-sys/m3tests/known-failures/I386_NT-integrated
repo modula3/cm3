@@ -1,4 +1,3 @@
 # I386_NT, integrated x86 backend.
 p172 p185  # x87 floating point, as I386_LINUX-gcc
 p217 p218 p219 p220 p221 p222 p223  # .M3SHIP tests: Windows installs pgm.exe and pgm.pdb; needs Windows expected files
-p227 p228 p229  # unexpected build output, probably cl warnings; unexamined
