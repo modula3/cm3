@@ -3608,7 +3608,7 @@ BEGIN
     END;
 
     Assert (x, bit_size = 8 OR bit_size = 16 OR bit_size = 32, "bit_size = 8 OR bit_size = 16 OR bit_size = 32");
-    Assert (x, element_count > 0, "element_count > 0");
+    Assert (x, element_count >= 0, "element_count >= 0");  (* {} has none *)
     Assert (x, self.enum = NIL, "self.enum = NIL");
     Assert (x, self.enum_value = -1, "self.enum_value = -1");
 
@@ -3626,6 +3626,11 @@ BEGIN
     END;
     Assert (x, self.enum = NIL, "self.enum = NIL");
     Assert (x, self.enum_value = -1, "self.enum_value = -1");
+    IF element_count = 0 THEN
+      (* no declare_enum_elt follows to complete it *)
+      x.Type_Init(enum);
+      RETURN;
+    END;
     self.enum := enum;
     self.enum_element_count := element_count;
     self.enum_value := 0;
