@@ -386,6 +386,7 @@ class Platform:
         "Map Python's architecture name to CM3's architecture name"
         if arch == "x86_64": arch = "amd64"
         if arch == "x86": arch = "i386"
+        if arch == "aarch64": arch = "arm64"  # Linux's name; macOS says arm64
         return arch
 
     def _map_os(self, os):
