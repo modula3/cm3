@@ -131,7 +131,7 @@ CONST
 <*EXTERNAL "_hypot"*> PROCEDURE hypot (x, y: LONGREAL): LONGREAL;
 (* returns sqrt (x*x + y*y). *)
 
-<*EXTERNAL "_cabs" *> PROCEDURE cabs (z: Complex): LONGREAL;
+PROCEDURE cabs (z: Complex): LONGREAL;
 TYPE Complex = RECORD x, y: LONGREAL END;
 (* returns sqrt (z.x*z.x + z.y*z.y) *)
 
