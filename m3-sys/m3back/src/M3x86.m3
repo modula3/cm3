@@ -1287,7 +1287,8 @@ END IsAlloca;
 PROCEDURE import_procedure (u: U;  n: Name;  n_params: INTEGER;
                             ret_type: Type;  cc: CallingConvention;
                             <*UNUSED*>return_typeid: TypeUID := 0;
-                            <*UNUSED*>return_typename := M3ID.NoID): Proc =
+                            <*UNUSED*>return_typename := M3ID.NoID;
+                            <*UNUSED*>external := FALSE): Proc =
   VAR p := NewProc (u, n, n_params, ret_type, cc);
   BEGIN
     p.import := TRUE;

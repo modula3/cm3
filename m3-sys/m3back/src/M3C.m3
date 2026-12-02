@@ -2462,6 +2462,9 @@ TYPE Proc_t = M3CG.Proc OBJECT
     callingConvention: CallingConvention;
     exported := FALSE;
     imported := FALSE;
+    external := FALSE;  (* <*EXTERNAL*>: C's conventions for records (#1539, #1218) *)
+    c_result := -1;     (* external: the hidden "_return" parameter's index, if its
+                           record result is returned as C returns it *)
     parent: Proc_t := NIL;
     params: REF ARRAY OF Var_t(*Param_t*);
     locals: RefSeq.T := NIL; (* Var_t *)
@@ -5310,11 +5313,12 @@ PROCEDURE Imports_import_procedure(
     return_type: CGType;
     callingConvention: CallingConvention;
     return_typeid: TypeUID;
-    return_typename: Name): M3CG.Proc =
+    return_typename: Name;
+    external: BOOLEAN): M3CG.Proc =
 BEGIN
     ReplaceName (self.self, name);
     ReplaceName (self.self, return_typename);
-    RETURN import_procedure(self.self, name, parameter_count, return_type, callingConvention, return_typeid, return_typename);
+    RETURN import_procedure(self.self, name, parameter_count, return_type, callingConvention, return_typeid, return_typename, external);
 END Imports_import_procedure;
 
 PROCEDURE Imports_declare_param(
@@ -5575,10 +5579,17 @@ BEGIN
     RETURN " /* Param_Type2 */ " & cgtypeToText[var.cgtype];
 END Param_Type;
 
+PROCEDURE ExternalByValue (var: Var_t): BOOLEAN =
+(* A record VALUE parameter of an <*EXTERNAL*> procedure, a C function,
+   is passed by value, as C passes it (#1539). *)
+BEGIN
+    RETURN var.cgtype = CGType.Struct AND var.proc # NIL AND var.proc.external;
+END ExternalByValue;
+
 PROCEDURE Param_Name(var: Var_t): TEXT =
 VAR struct := "";
 BEGIN
-    IF var.cgtype = CGType.Struct AND NOT PassStructsByValue THEN
+    IF var.cgtype = CGType.Struct AND NOT PassStructsByValue AND NOT ExternalByValue (var) THEN
         struct := "_param_struct_pointer_";
     END;
     RETURN struct & NameT(var.name);
@@ -5587,7 +5598,7 @@ END Param_Name;
 PROCEDURE Param_Declare(var: Var_t): TEXT =
 VAR struct := " ";
 BEGIN
-    IF NOT PassStructsByValue AND var.cgtype = CGType.Struct THEN
+    IF NOT PassStructsByValue AND var.cgtype = CGType.Struct AND NOT ExternalByValue (var) THEN
         struct := "*";
     END;
     RETURN var.Type() & struct & var.Name();
@@ -5657,15 +5668,16 @@ BEGIN
     IF proc.omit_prototype THEN
       RETURN "";
     END;
-    IF NUMBER (params^) = 0 THEN
+    IF NUMBER (params^) - ORD (proc.c_result >= 0) = 0 THEN
         text := text & "(void)";
     ELSIF NOT ansi AND NOT define_kr THEN
         text := text & "()";
     ELSE
         text := text & "(\n  ";
         FOR i := FIRST(params^) TO LAST(params^) DO
+          IF i # proc.c_result THEN  (* an external's record result: returned *)
             WITH param = params[i] DO
-                IF i # LAST(params^) THEN
+                IF i # LAST(params^) AND NOT (i + 1 = LAST(params^) AND proc.c_result = i + 1) THEN
                     after_param := ",\n  ";
                 ELSE
                     after_param := ")";
@@ -5677,6 +5689,7 @@ BEGIN
                     kr_part2 := kr_part2 & "    " & param.Type() & " " & param.Name() & ";\n";
                 END;
             END;
+          END;
         END;
     END;
     RETURN text & kr_part2;
@@ -5701,6 +5714,43 @@ BEGIN
     END;
 END no_return;
 
+PROCEDURE IsReturnName (name: Name): BOOLEAN =
+VAR t := NameT (name);
+BEGIN
+    RETURN t # NIL AND (Text.Equal (t, "_return")
+                        OR Text.Length (t) > 10 AND Text.Equal (Text.Sub (t, 0, 10), "_return_L_"));
+END IsReturnName;
+
+PROCEDURE ExternalResult (self: T;  proc: Proc_t) =
+(* An <*EXTERNAL*> procedure is a C function: a record it returns, which
+   m3front passes back through the hidden "_return" parameter (of an
+   indirect type to the record), is the C function's own result (#1218). *)
+VAR type: Type_t := NIL;
+BEGIN
+    IF proc.return_type # CGType.Void THEN RETURN END;
+    FOR i := FIRST (proc.params^) TO LAST (proc.params^) DO
+        WITH param = proc.params[i] DO
+            (* m3front's "_return", which M3C has made unique ("_return_L_34") *)
+            IF IsReturnName (param.name) AND param.cgtype = CGType.Addr
+              AND ResolveType (self, param.typeid, type)
+              AND ISTYPE (type, PointerOrTypename_t) THEN
+                WITH ptr = NARROW (type, PointerOrTypename_t) DO
+                    (* the record's type: linked, or only named so far *)
+                    IF ptr.refers_to_type # NIL AND ptr.refers_to_type.text # NIL THEN
+                        proc.return_type_text := ptr.refers_to_type.text;
+                    ELSIF ptr.refers_to_typeid # 0 THEN
+                        proc.return_type_text := TypeIDToText (ptr.refers_to_typeid);
+                    ELSE
+                        RETURN;
+                    END;
+                    proc.c_result := i;
+                    RETURN;
+                END;
+            END;
+        END;
+    END;
+END ExternalResult;
+
 PROCEDURE last_param(self: T) =
 (* TODO do this later, after MarkUsed *)
 VAR proc := self.param_proc;
@@ -5724,6 +5774,8 @@ BEGIN
             M3ID.NoID (* typename TODO combine with previous *)), Var_t);
         param.used := TRUE;
     END;
+
+    IF proc.external THEN ExternalResult (self, proc) END;
 
     prototype := function_prototype(proc, FunctionPrototype_t.Declare) & ARRAY BOOLEAN OF TEXT{";\n", " M3_ATTRIBUTE_NO_RETURN;\n"}[proc.no_return];
 
@@ -6300,7 +6352,8 @@ PROCEDURE import_procedure(
     self: T; name: Name; parameter_count: INTEGER;
     return_type: CGType; callingConvention: CallingConvention;
     return_typeid: TypeUID;
-    return_typename: Name): M3CG.Proc =
+    return_typename: Name;
+    external: BOOLEAN): M3CG.Proc =
 VAR proc: Proc_t := NIL;
 BEGIN
     IF debug_verbose THEN
@@ -6318,6 +6371,7 @@ BEGIN
 
     proc := NEW(Proc_t, name := name, parameter_count := parameter_count,
                 return_type := return_type, imported := TRUE,
+                external := external,
                 return_type_text := TypeText (self, return_type, return_typeid, return_typename),
                 callingConvention := callingConvention).Init(self);
 
@@ -8114,8 +8168,9 @@ BEGIN
     s0 := cast(s0, type := CGType.Addr, type_text := type_text);
 
     <* ASSERT NOT PassStructsByValue *> (* needs work *)
-    IF PassStructsByValue THEN
-        s0 := Deref(s0);
+    IF PassStructsByValue
+      OR NOT self.in_call_indirect AND self.proc_being_called.external THEN
+        s0 := Deref(s0);  (* by value: to a C function (#1539) *)
     ELSE
       s0.cgtype := CGType.Addr; (* set type for indirect call function pointer cast *)
     END;
@@ -8150,7 +8205,10 @@ VAR comma, t1, t2, t3, t4 := "";
     types := self.proc_being_called.params;
     values := self.params;
     abort_in_call := self.abort_in_call;
+    c_result := -1;  c_dest: TEXT := NIL;
+    result_text := self.proc_being_called.return_type_text;
 BEGIN
+  IF direct THEN c_result := self.proc_being_called.c_result END;
   <* ASSERT self.in_proc_call *>
 
   self.abort_in_call := FALSE;
@@ -8201,17 +8259,24 @@ BEGIN
       END;
       INC(index);
     END;
-    proc := proc & comma & t1 & t2 & t3 & NARROW (values.remlo(), Expr_t).CText () & t4;
-    IF abort_in_call THEN
-      comma := ";\n ";
+    IF direct AND NOT abort_in_call AND index - 1 = c_result THEN
+      (* an external's record result: assigned from the call, not passed *)
+      c_dest := NARROW (values.remlo(), Expr_t).CText ();
     ELSE
-      comma := ",\n ";
+      proc := proc & comma & t1 & t2 & t3 & NARROW (values.remlo(), Expr_t).CText () & t4;
+      IF abort_in_call THEN
+        comma := ";\n ";
+      ELSE
+        comma := ",\n ";
+      END;
     END;
   END;
   self.proc_being_called := self.dummy_proc;
   self.in_proc_call := FALSE; (* call cannot be nested *)
   IF abort_in_call THEN
     print(self, proc & ";\n");
+  ELSIF c_dest # NIL THEN
+    print(self, "*(" & result_text & "*)(" & c_dest & ") = " & proc & ");\n");
   ELSIF type = CGType.Void THEN
     print(self, proc & ");\n"); (* print, do not push *)
   ELSE
