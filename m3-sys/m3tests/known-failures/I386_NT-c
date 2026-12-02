@@ -1,4 +1,1 @@
 # I386_NT, C backend.
-p227 p228 p229  # unexpected build output, probably cl warnings; unexamined
-c027  # unexpected build output: cl warns (C4717?) on the deliberate infinite recursion
-e030 e041  # build output differs in a way fc does not show (whitespace?); unexamined
