@@ -2,8 +2,8 @@
 
 UNSAFE MODULE UtimeOpsC;
 
-(* check type assertions on startup *)
+(* That a time_t fits UCTime's buffer is checked when UtimeOpsC.c is
+   compiled. *)
 
 BEGIN
-  check_types()
 END UtimeOpsC.

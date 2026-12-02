@@ -60,8 +60,6 @@ TYPE Second = [0..60];  (* N.B. leap second *)
 
 CONST Brand = "UtimeC";
 
-<*EXTERNAL UtimeOpsC__check_types*>PROCEDURE check_types();
-
 <*EXTERNAL UtimeOpsC__write_double_clock*>
 PROCEDURE write_double_clock(time : LONGREAL; buffer : ADDRESS);
 
