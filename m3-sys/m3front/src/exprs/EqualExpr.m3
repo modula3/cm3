@@ -81,6 +81,11 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     IF (ta = NIL) OR (tb = NIL)
       OR NOT (Type.IsAssignable (ta, tb) OR Type.IsAssignable (tb, ta)) THEN
       p.type := Expr.BadOperands (OpName[p.op], ta, tb);
+    ELSIF ArrayType.LayoutsDiffer (ta, tb) THEN
+      (* The elements are compared in pairs found by one layout. *)
+      Error.Msg ("CM3 restriction: an array whose rows of "
+                 & "non-byte-aligned elements are padded cannot be "
+                 & "compared with an open array of them (2.6.11).");
     END;
     (* An array constructor of an open array type is compared as an open
        array, through its dope.  Left to itself it is represented as a fixed
