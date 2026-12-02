@@ -57,6 +57,13 @@ MODULE Main
     ; Wr . PutText ( Stdio . stdout , Wr . EOL ) 
     END DisplayRec 
 
+(* Rec2 is not Rec1: a field's default value is part of its record type
+   (2.2.4). *) 
+; PROCEDURE DisplayRec2 ( Val : Rec2 )
+  = BEGIN
+      DisplayRec ( Rec1 { Val . VarField , Val . ConstField } ) 
+    END DisplayRec2 
+
 ; PROCEDURE ProcVal ( VALUE Formal : Rec1 )
   = VAR debug : INTEGER
   ; BEGIN
@@ -71,8 +78,23 @@ MODULE Main
     ; debug := 22 
     END ProcRO 
 
+; PROCEDURE ProcVal2 ( VALUE Formal : Rec2 )
+  = VAR debug : INTEGER
+  ; BEGIN
+      DisplayRec2 (Formal) 
+    ; debug := 24 
+    END ProcVal2 
+
+; PROCEDURE ProcRO2 ( READONLY Formal : Rec2 )
+  = VAR debug : INTEGER
+  ; BEGIN
+      DisplayRec2 (Formal) 
+    ; debug := 26 
+    END ProcRO2 
+
 ; PROCEDURE Work ( )
-  = VAR R1 , R2 , R3 , R4 : Rec1
+  = VAR R1 , R3 , R4 : Rec1
+  ; VAR R2 : Rec2
   ; VAR AV , AC : Remote . Arr
   ; BEGIN
   
@@ -86,7 +108,7 @@ MODULE Main
     ; R1 := Rec1 { Remote . VarVal , Remote . ConstVal }
     ; DisplayRec ( R1 ) 
     ; R2 := Rec2 { Remote . VarVal }
-    ; DisplayRec ( R2 ) 
+    ; DisplayRec2 ( R2 ) 
 
     (* Record assignments, fields renamed, once and twice: *)
     ; R3 := Rec1 { Remote . VarVal , ConstValRename }
@@ -103,8 +125,8 @@ MODULE Main
     ; ProcRO ( Rec1 { Remote . VarVal , ConstValRenameRename } )
 
     (* Record parameters, constant field remote default: *)
-    ; ProcVal ( Rec2 { Remote . VarVal } ) 
-    ; ProcRO ( Rec2 { Remote . VarVal } ) 
+    ; ProcVal2 ( Rec2 { Remote . VarVal } ) 
+    ; ProcRO2 ( Rec2 { Remote . VarVal } ) 
     END Work
 
 ; BEGIN
