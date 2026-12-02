@@ -134,8 +134,8 @@ CONST
 
 
 TYPE
-  (* XctData is a pointer to the parser's state (struct _XctRec *), as
-     the C functions below take and return it. *)
+  (* XctData is a pointer to the parser's state, a struct _XctRec in C,
+     as the C functions below take and return it. *)
   Data = UNTRACED REF DataRec;
   DataRec = RECORD
     total_string: String;	(* as given to Xct.Create *)
