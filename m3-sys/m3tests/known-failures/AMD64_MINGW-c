@@ -1,3 +1,2 @@
 # AMD64_MINGW, C backend (baseline 2026-11-29; the same through MSIRToM3CG).
 # p204 (IP address initializers) passes on the GitHub runner but failed on a Windows VM.
-p306  # ROUND ties to even: output differs; unexamined
