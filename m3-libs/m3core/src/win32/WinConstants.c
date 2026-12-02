@@ -846,7 +846,7 @@ X(WRITE_OWNER)
 
 
 #undef X
-#define X(x) DECLPSPEC_SELECTANY extern const unsigned WinNLS__##x = x;
+#define X(x) DECLPSPEC_SELECTANY EXTERN_CONST unsigned WinNLS__##x = x;
 
 
 X(C1_ALPHA)
@@ -1130,7 +1130,7 @@ X(WC_SEPCHARS)
 
 
 #undef X
-#define X(x) DECLPSPEC_SELECTANY extern const int WinUser__##x = x;
+#define X(x) DECLPSPEC_SELECTANY EXTERN_CONST int WinUser__##x = x;
 
 
 #ifdef APPCOMMAND_BASS_BOOST
