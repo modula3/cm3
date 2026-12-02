@@ -543,27 +543,16 @@ PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block;  force: BOOLEAN := FALSE): BOOLEAN
     END;
     mt := MSIRType.Translate (StorageType (t));
     IF mt = NIL THEN RETURN FALSE END;
-    (* Use the wide ZType for the alloca: ordinal scalars narrower than word
-       size use TI64 so that loop counters can exceed the type's range without
-       wrapping (CHAR[0..255] must reach 256; i8 wraps to 0 → infinite loop).
-       VarMapAdd receives the same wide type as storageType, so LookupVar
-       loads TI64 directly with no extension.  Values are always in range for
-       regular locals; counters briefly exceed range but the alloca holds them.
-       With lambda-lifting, up-level variables are ordinary stack allocas in
-       the outer proc.
-       EXCEPTION: a variable whose address is taken (need_addr: ADR, VAR-mode
-       actual, LOOPHOLE, ...) must be stored at its declared MType width.  An
-       external writer stores exactly that many bytes through the pointer
-       (C ftoa writes 4 bytes into a Ctypes.int; an MSIR/CG callee writes the
-       formal's MType through a VAR formal), so a word-wide slot would keep
-       stack garbage in its high bytes and every full-width read would see it
-       (p040: Convert.FromFloat's decpt).  VarMapAdd computes wideType/
-       signedWiden from the M3 type, and LookupVar widens each read. *)
+    (* The slot holds the variable at its declared storage width, as the
+       CG walk declares it (a BOOLEAN in a byte): every back end and the
+       debug information see the variable's own size and type, and an
+       external writer through its address (C ftoa writing a Ctypes.int, a
+       callee writing a VAR formal's MType) stores exactly that many bytes
+       (p040).  VarMapAdd computes wideType/signedWiden from the M3 type,
+       and LookupVar widens each read; a FOR loop counts in a separate wide
+       slot when its variable's is narrower (ForStmt, B39), so the count
+       can pass the type's range without wrapping. *)
     allocType := mt;
-    IF Type.IsOrdinal (t.type) AND NOT t.need_addr THEN
-      allocType := MSIR.TI (MSIRType.ZWidth (t.type));  (* LONGINT: its width *)
-      mt := allocType;  (* keep mt in sync — init code uses mt for ConstInt/ConstZero *)
-    END;
     slotAddr := MSIR.BuildAlloca(b,
                   MSIRBuilder.UniqueLocalName(
                     Value.GlobalName(t, dots:=FALSE, with_module:=FALSE) & ".slot"), allocType);
@@ -676,28 +665,11 @@ PROCEDURE BindFormalMSIR (t: T;  p: MSIR.Proc;  b: MSIR.Block) =
         ELSE
           (* VALUE, or READONLY scalar/proc-ref: spill to alloca so ADR works
              and the body can assign (VALUE) or take address (READONLY).
-             Widen ordinal formals to Target.Integer.size so that sub-word
-             scalars (CHAR, BOOLEAN, subranges) use the same wide alloca as
-             AddLocalMSIR, keeping LookupVar loads consistent. *)
+             The slot has the formal's own type and width, as locals'
+             slots do (AddLocalMSIR); VarMapAdd and LookupVar widen reads. *)
           VAR allocType := mt;
               storeVal  := paramVal;
           BEGIN
-            IF Type.IsOrdinal (t.type) THEN
-              allocType := MSIR.TI (MSIRType.ZWidth (t.type));
-              (* BOOLEAN has MSIR type TI1 (no W1 kind), so CoerceToMSIR would
-                 use SExt and turn TRUE (i1=1) into -1.  Instead, derive the
-                 extension direction from the M3 type bounds: non-negative lo
-                 (BOOLEAN, CARDINAL, [0..N]) → ZExt; negative lo → SExt. *)
-              VAR lo, hi: Target.Int;
-                  hasBounds := Type.GetBounds (t.type, lo, hi);
-              BEGIN
-                IF hasBounds AND TInt.LT (lo, TInt.Zero) THEN
-                  storeVal := MSIR.BuildSExt (b, "", paramVal, allocType);
-                ELSE
-                  storeVal := MSIR.BuildZExt (b, "", paramVal, allocType);
-                END;
-              END;
-            END;
             VAR slot := MSIR.BuildAlloca (b,
                           Value.GlobalName(t, dots:=FALSE, with_module:=FALSE) & ".slot",
                           allocType);

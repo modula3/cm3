@@ -10,6 +10,7 @@ MODULE Tipe;
 
 IMPORT M3, M3ID, CG, Value, ValueRep, Scope, OpaqueType, WebInfo, TypeRep;
 IMPORT Token, Type, Decl, Scanner, NamedType, RefType, ObjectType, Module;
+IMPORT MSIR, MSIREmit, MSIRType;
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
 FROM M3 IMPORT QID;
 
@@ -138,6 +139,21 @@ PROCEDURE Compile (t: T): BOOLEAN =
       CG.Declare_typename (uid, M3ID.Add (name));
       WebInfo.Declare_typename (uid, t);
     (*END;*)
+    (* The declared type in the unit's debug information, as the CG walk's
+       Type.Compile declares it: a debugger reads a unit's types (RT0's
+       Typecell, for m3gdb to show any object) even where no variable
+       has them. *)
+    IF MSIREmit.IsEnabled () AND MSIREmit.CurrentModule () # NIL THEN
+      VAR d := MSIRType.DbgType (t.value);
+      BEGIN
+        IF d # NIL THEN
+          (* under the declared name ("RT0.Typecell"), which the type
+             expression itself does not carry *)
+          d := MSIR.DbgAlias (Value.GlobalName (t, dots := TRUE), d);
+          MSIR.ModuleRetainDbgType (MSIREmit.CurrentModule (), d);
+        END;
+      END;
+    END;
     RETURN TRUE;
   END Compile;
 

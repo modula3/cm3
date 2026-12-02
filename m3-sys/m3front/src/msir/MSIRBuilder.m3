@@ -257,7 +257,14 @@ PROCEDURE BeginProc(name: TEXT;
         BEGIN
           Variable.Split(v, vt, vg, vi, vlhs);
           mt := MSIRType.Translate(Variable.StorageType(v));
-          params[i].name := "__cap_" & Fmt.Int(i);
+          (* "c.x": the captured variable's name, for debuggers (MSIRToLLVM,
+             MSIRToM3CG show it as x); unique among the captures *)
+          params[i].name := "c." & Value.GlobalName(v, dots := FALSE, with_module := FALSE);
+          FOR j := 0 TO i - 1 DO
+            IF Text.Equal(params[j].name, params[i].name) THEN
+              params[i].name := params[i].name & "_" & Fmt.Int(i);  EXIT;
+            END;
+          END;
           params[i].mode := MSIR.ParamMode.ByValue;
           IF CapturedBitLoc(v, bfStat) THEN
             (* a bit-field WITH alias: the address of its view slot (B50) *)
@@ -340,6 +347,20 @@ PROCEDURE BeginProc(name: TEXT;
           name := uniqueName;
         END;
         curProc := MSIR.NewProc(name, params^, resultT);
+      END;
+      (* A capture passed by address is the captured variable, to a
+         debugger as to the code: describe it as a VAR formal is. *)
+      FOR i := 0 TO nCaptures - 1 DO
+        VAR v: Variable.T := caps[i].var;  vt: Type.T;  vg, vi, vlhs: BOOLEAN;
+            bfStat: MSIRBitLoc.T;  pt := params[i].type;
+        BEGIN
+          Variable.Split(v, vt, vg, vi, vlhs);
+          IF MSIR.Kind(pt) = MSIR.TypeKind.Ptr
+             AND MSIR.Kind(MSIR.EltType(pt)) # MSIR.TypeKind.Void
+             AND NOT CapturedBitLoc(v, bfStat) THEN
+            MSIR.SetParamDbgType(curProc, i, MSIRType.DbgType(vt));
+          END;
+        END;
       END;
       curBlock := MSIR.NewBlock("entry", ARRAY OF MSIR.BlockParam{});
       MSIR.ProcAddBlock(curProc, curBlock);
@@ -2413,6 +2434,37 @@ PROCEDURE GrowVarMap () =
       varMap := n;
     END;
   END GrowVarMap;
+
+PROCEDURE IsIntLike(mt: MSIR.T): BOOLEAN =
+  (* an integer of a fixed width, BOOLEAN, or an enumeration *)
+  BEGIN
+    CASE MSIR.Kind(mt) OF
+    | MSIR.TypeKind.I1,  MSIR.TypeKind.I8,  MSIR.TypeKind.I16, MSIR.TypeKind.I32,
+      MSIR.TypeKind.I64, MSIR.TypeKind.W8,  MSIR.TypeKind.W16, MSIR.TypeKind.W32,
+      MSIR.TypeKind.W64, MSIR.TypeKind.Enum => RETURN TRUE;
+    ELSE RETURN FALSE;
+    END;
+  END IsIntLike;
+
+PROCEDURE FitToSlot(blk: MSIR.Block;  v: MSIR.Value;  slotT: MSIR.T): MSIR.Value =
+  VAR vt: MSIR.T;  w: INTEGER;
+  BEGIN
+    IF v = NIL OR slotT = NIL THEN RETURN v END;
+    vt := MSIR.ValueType(v);
+    IF MSIR.Equal(vt, slotT) OR NOT IsIntLike(slotT)
+       OR NOT IsIntLike(vt) OR MSIR.BitWidth(vt) <= 0
+       OR MSIR.BitWidth(slotT) <= 0 THEN
+      RETURN v;
+    END;
+    w := MSIR.BitWidth(slotT);
+    IF MSIR.BitWidth(vt) # w THEN
+      v := CoerceToMSIR(blk, v, MSIR.TI(w));
+    END;
+    IF NOT MSIR.Equal(MSIR.ValueType(v), slotT) THEN
+      v := MSIR.RetypeValue(v, slotT);
+    END;
+    RETURN v;
+  END FitToSlot;
 
 PROCEDURE VarMapAdd(v: Variable.T;  val: MSIR.Value;  storageType: MSIR.T) =
   (* Register a local variable in the varMap.  storageType is the narrow MType

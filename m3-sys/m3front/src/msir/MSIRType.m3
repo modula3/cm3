@@ -3,7 +3,7 @@ MODULE MSIRType;
 IMPORT MSIR, Type, Int, LInt, Bool, Target;
 IMPORT Addr, Reff, Charr, WCharr, Reel, LReel, EReel;
 IMPORT RecordType, Field, M3ID, Value, Text, RefType, ArrayType, TInt;
-IMPORT OpenArrayType;
+IMPORT OpenArrayType, SetType;
 IMPORT EnumType, ObjectType, Fmt, NamedType;
 
 (* Per-module translation cache: maps base Type.T pointer → MSIR.T.
@@ -902,6 +902,12 @@ PROCEDURE DbgType(t: Type.T): MSIR.DbgT =
                                            Target.Byte),
                              0, info.size DIV Target.Byte);
           IF name # NIL THEN d := MSIR.DbgAlias(name, d) END;
+        END;
+        VAR range: Type.T;
+        BEGIN
+          IF SetType.Split(u, range) AND range # NIL THEN
+            MSIR.DbgSetSetOf(d, DbgType(range));
+          END;
         END;
     ELSE
         RETURN NIL;

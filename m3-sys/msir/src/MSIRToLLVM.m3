@@ -2791,7 +2791,8 @@ PROCEDURE DbgTotalBits(d: MSIR.DbgT): INTEGER =
 (* A parameter's display name: without the "a." the lowering gives it. *)
 PROCEDURE ParamDisplayName(nm: TEXT): TEXT =
   BEGIN
-    IF Text.Length(nm) > 2 AND Text.Equal(Text.Sub(nm, 0, 2), "a.") THEN
+    IF Text.Length(nm) > 2 AND (Text.Equal(Text.Sub(nm, 0, 2), "a.")
+                                OR Text.Equal(Text.Sub(nm, 0, 2), "c.")) THEN
       RETURN Text.Sub(nm, 2);
     END;
     RETURN nm;

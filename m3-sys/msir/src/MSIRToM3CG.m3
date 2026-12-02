@@ -1750,8 +1750,18 @@ PROCEDURE DeclareParams (p: MSIR.Proc): REF ARRAY OF M3CG.Var =
              as a word. *)
           IF IsScalarDbg (d) THEN uid := TypeidFor (d, sz) END;
           IF uid # 0 THEN tn := TypenameOf (d) END;
-          pv[k] := cg.declare_param (ID (ParamName (p, k)), sz, a, SigType (t),
-                                     uid, FALSE, FALSE, M3CG.Maybe, tn);
+          IF d = NIL AND sz = Target.Address.bytes THEN
+            uid := RefPtrFor (MSIR.ParamDbgType (p, k));
+          END;
+          (* a formal with a slot may become that slot (SpillOf); an
+             aggregate's parameter is its address, and the copy the callee
+             makes carries the formal's name, as M3C names the CG walk's *)
+          VAR name := ParamName (p, k);
+          BEGIN
+            IF IsAgg (t) THEN name := "_param_struct_pointer_" & name END;
+            pv[k] := cg.declare_param (ID (name), sz, a, SigType (t),
+                                       uid, d # NIL, FALSE, M3CG.Maybe, tn);
+          END;
         END;
       END;
     END;
@@ -1779,7 +1789,9 @@ PROCEDURE ParamName (p: MSIR.Proc;  k: INTEGER): TEXT =
   VAR n := MSIR.ProcParamName (p, k);
   BEGIN
     IF n = NIL OR Text.Equal (n, "") THEN RETURN "p" & Fmt.Int (k) END;
-    IF HasPrefix (n, "a.") THEN n := Text.Sub (n, 2) END;  (* MSIR's "a.x" *)
+    IF HasPrefix (n, "a.") OR HasPrefix (n, "c.") THEN
+      n := Text.Sub (n, 2);  (* MSIR's "a.x", and a capture's "c.x" *)
+    END;
     IF Text.FindChar (n, '.') >= 0 THEN n := "_" & DotsToUnderscore (n) END;
     RETURN n;
   END ParamName;
@@ -1814,7 +1826,7 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
     noTrees := RTParams.IsPresent ("nomsirtrees");
     noTypes := RTParams.IsPresent ("nomsirtypes");
     noChecks := RTParams.IsPresent ("nomsirchecks");
-    tinfos := NIL;
+    tinfos := NIL;  refPtrs := NIL;  opaques := NIL;
     trace := RTParams.IsPresent ("msircgtrace");
 
     cg.begin_unit (0);
@@ -1888,6 +1900,7 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
       END;
     END;
 
+    DeclareGlobalRecords ();
     GenSeg (cseg);
     GenSeg (dseg);
     cg.end_unit ();
@@ -3373,7 +3386,19 @@ PROCEDURE Gather (d: MSIR.DbgT) =
     EVAL tinfos.put (Fmt.Int (MSIR.DbgSeq (d)), ti);
     tlist.addhi (ti);
     uid := MSIR.DbgUID (d);
-    IF IsBuiltin (uid) THEN ti.uid := Sign32 (uid);  RETURN END;
+    IF IsBuiltin (uid) THEN
+      ti.uid := Sign32 (uid);
+      (* TEXT, REFANY: an alias of a builtin; its base gives its size *)
+      IF MSIR.DbgKindOf (d) = MSIR.DbgKind.Alias THEN Gather (MSIR.DbgBase (d)) END;
+      RETURN;
+    END;
+    IF IsOpaque (uid) THEN ti.uid := Sign32 (uid);  RETURN END;
+    IF MSIR.DbgSetOf (d) # NIL THEN
+      (* a set: declare_set over its domain *)
+      ti.ok := uid # 0;
+      Gather (MSIR.DbgSetOf (d));
+      RETURN;
+    END;
     WITH o = MSIR.DbgObject (d) DO
       IF o # NIL THEN
         (* an object type (B73): its supertype and own fields *)
@@ -3414,8 +3439,12 @@ PROCEDURE Gather (d: MSIR.DbgT) =
         ti.ok := MSIR.DbgBase (d) # NIL AND MSIR.DbgArrayCount (d) > 0
                  AND MSIR.DbgArrayCount (d) < MaxArrayElts;
         Gather (MSIR.DbgBase (d));
+    | MSIR.DbgKind.Proc =>
+        (* a procedure value is an address: so declared, a record or
+           array with a procedure field can still be declared *)
+        ti.uid := Sign32 (UID_ADDR);
     ELSE
-        ti.ok := FALSE;  (* procedures, MSIR-only types *)
+        ti.ok := FALSE;  (* MSIR-only types *)
     END;
   END Gather;
 
@@ -3423,7 +3452,16 @@ PROCEDURE Gather (d: MSIR.DbgT) =
 PROCEDURE BitsOf (ti: TInfo): INTEGER =
   VAR d := ti.d;  e: TInfo;
   BEGIN
-    IF ti.uid = Sign32 (UID_ADDR) OR MSIR.DbgKindOf (d) = MSIR.DbgKind.Pointer
+    IF MSIR.DbgSetOf (d) # NIL THEN
+      (* a word or less, or an array of bytes, perhaps under a name *)
+      WHILE MSIR.DbgKindOf (d) = MSIR.DbgKind.Alias DO d := MSIR.DbgBase (d) END;
+      IF MSIR.DbgKindOf (d) = MSIR.DbgKind.Array THEN
+        RETURN MSIR.DbgArrayCount (d) * Target.Byte;
+      END;
+      RETURN MSIR.DbgBits (d);
+    END;
+    IF ti.uid = Sign32 (UID_ADDR) OR IsOpaque (ti.uid)
+       OR MSIR.DbgKindOf (d) = MSIR.DbgKind.Pointer
        OR MSIR.DbgObject (d) # NIL THEN
       RETURN Target.Address.size;
     END;
@@ -3466,6 +3504,9 @@ PROCEDURE Settle () =
               END;
             END;
           END;
+        ELSIF ti.ok AND ti.uid = 0 AND MSIR.DbgSetOf (d) # NIL THEN
+          e := InfoOf (MSIR.DbgSetOf (d));
+          IF e = NIL OR NOT e.ok THEN ti.ok := FALSE;  changed := TRUE END;
         ELSIF ti.ok AND ti.uid = 0 THEN
           CASE MSIR.DbgKindOf (d) OF
           | MSIR.DbgKind.Struct =>
@@ -3496,14 +3537,17 @@ PROCEDURE Settle () =
 PROCEDURE DeclareName (uid: INTEGER;  name: TEXT) =
   VAR r: REFANY;  dot: INTEGER;  mod, id: TEXT;
   BEGIN
-    IF uid = 0 OR IsBuiltin (uid) OR name = NIL THEN RETURN END;
+    (* Every name a type is declared with, a builtin's too (Text.T =
+       TEXT), as the CG walk's Tipe.Compile declares each: m3gdb finds
+       TEXT's representation by the names Text.T, Text8.T, ... *)
+    IF uid = 0 OR name = NIL THEN RETURN END;
     dot := Text.FindChar (name, '.');
     IF dot <= 0 THEN RETURN END;
     mod := Text.Sub (name, 0, dot);
     id := Text.Sub (name, dot + 1);
     IF NOT IsIdent (mod) OR NOT IsIdent (id) THEN RETURN END;
-    IF declared.get ("n" & Fmt.Int (uid), r) THEN RETURN END;
-    EVAL declared.put ("n" & Fmt.Int (uid), NIL);
+    IF declared.get ("n" & Fmt.Int (uid) & " " & name, r) THEN RETURN END;
+    EVAL declared.put ("n" & Fmt.Int (uid) & " " & name, NIL);
     IF NOT Text.Equal (mod, modName) THEN id := mod & "__" & id END;
     cg.declare_typename (uid, ID (id));
   END DeclareName;
@@ -3595,7 +3639,10 @@ PROCEDURE EmitType (ti: TInfo) =
   BEGIN
     IF ti.emitted OR NOT ti.ok THEN RETURN END;
     ti.emitted := TRUE;
-    IF ti.uid # 0 THEN RETURN END;  (* a builtin, or ADDRESS *)
+    IF ti.uid # 0 THEN  (* a builtin, ADDRESS, or an opaque type *)
+      IF IsOpaque (ti.uid) THEN DeclareName (ti.uid, MSIR.DbgName (d)) END;
+      RETURN;
+    END;
     (* Two debug types may stand for one source type; declare it once. *)
     VAR u := Sign32 (MSIR.DbgUID (d));  r: REFANY;
     BEGIN
@@ -3609,6 +3656,21 @@ PROCEDURE EmitType (ti: TInfo) =
       END;
     END;
     IF MSIR.DbgObject (d) # NIL THEN EmitObject (ti);  RETURN END;
+    IF MSIR.DbgSetOf (d) # NIL THEN
+      e := InfoOf (MSIR.DbgSetOf (d));
+      EmitType (e);
+      ti.uid := Sign32 (MSIR.DbgUID (d));
+      VAR r: REFANY;
+      BEGIN
+        (* a named set is an alias, which the check above passes over *)
+        IF NOT declared.get ("s" & Fmt.Int (ti.uid), r) THEN
+          EVAL declared.put ("s" & Fmt.Int (ti.uid), ti);
+          cg.declare_set (ti.uid, e.uid, BitsOf (ti));
+        END;
+      END;
+      DeclareName (ti.uid, MSIR.DbgName (d));
+      RETURN;
+    END;
     CASE MSIR.DbgKindOf (d) OF
     | MSIR.DbgKind.Basic =>
         ti.uid := Sign32 (MSIR.DbgUID (d));
@@ -3697,11 +3759,26 @@ PROCEDURE DeclareTypes (m: MSIR.Module) =
     tlist := NEW (RefSeq.T).init ();
     declared := NEW (TextRefTbl.Default).init ();
     synthUID := 0;
+    (* opaque types first, each under its own UID (M3C: an address type),
+       as Type.Compile declares them: a type that names one is that UID,
+       not ADDRESS, so its names (TextLiteral.T) reach the revelation *)
+    opaques := NEW (TextRefTbl.Default).init ();
+    FOR k := 0 TO MSIR.ModuleTypeRelCount (m) - 1 DO
+      VAR isReveal: BOOLEAN;  a, b: INTEGER;  r: REFANY;
+      BEGIN
+        MSIR.ModuleTypeRel (m, k, isReveal, a, b);
+        IF NOT isReveal AND NOT opaques.get (Fmt.Int (Sign32 (a)), r) THEN
+          EVAL opaques.put (Fmt.Int (Sign32 (a)), NIL);
+          cg.declare_opaque (a, b);
+        END;
+      END;
+    END;
     FOR pi := 0 TO MSIR.ModuleProcCount (m) - 1 DO
       p := MSIR.ModuleProc (m, pi);
       IF MSIR.ProcBlockCount (p) > 0 THEN
         FOR k := 0 TO MSIR.ProcParamCount (p) - 1 DO
           Gather (ParamDbg (p, k));
+          Gather (MSIR.ParamDbgType (p, k));  (* a VAR/READONLY referent *)
         END;
         FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
           b := MSIR.ProcBlock (p, bi);
@@ -3712,9 +3789,150 @@ PROCEDURE DeclareTypes (m: MSIR.Module) =
         END;
       END;
     END;
+    FOR k := 0 TO MSIR.ModuleDbgGlobalCount (m) - 1 DO
+      VAR name, sym: TEXT;  d: MSIR.DbgT;  line, off: INTEGER;
+      BEGIN
+        MSIR.ModuleDbgGlobal (m, k, name, d, line, sym, off);
+        Gather (d);
+      END;
+    END;
+    (* every type the unit declares (Tipe.Compile), as the CG walk's
+       Type.Compile declares them *)
+    FOR k := 0 TO MSIR.ModuleRetainedDbgTypeCount (m) - 1 DO
+      Gather (MSIR.ModuleRetainedDbgType (m, k));
+    END;
     Settle ();
     FOR k := 0 TO tlist.size () - 1 DO EmitType (tlist.get (k)) END;
+    (* opaque types and full revelations, as Type.Compile and
+       Revelation.Compile declare them *)
+    FOR k := 0 TO MSIR.ModuleTypeRelCount (m) - 1 DO
+      VAR isReveal: BOOLEAN;  a, b: INTEGER;
+      BEGIN
+        MSIR.ModuleTypeRel (m, k, isReveal, a, b);
+        IF isReveal THEN cg.reveal_opaque (a, b) END;
+      END;
+    END;
+    (* an indirect type to each VAR/READONLY formal's (or by-address
+       capture's) referent, as the CG walk's Variable.Declare declares those
+       formals (CG.Declare_indirect, typeid NOT referent): a debugger shows
+       the variable, not its address (m3gdb), and M3C a typed pointer *)
+    refPtrs := NEW (TextRefTbl.Default).init ();
+    FOR pi := 0 TO MSIR.ModuleProcCount (m) - 1 DO
+      p := MSIR.ModuleProc (m, pi);
+      FOR k := 0 TO MSIR.ProcParamCount (p) - 1 DO
+        VAR ti := InfoOf (MSIR.ParamDbgType (p, k));  r: REFANY;
+            key: TEXT;  u: REF INTEGER;
+        BEGIN
+          IF ti # NIL AND ti.ok AND ti.uid # 0 THEN
+            key := Fmt.Int (ti.uid);  (* one per referent UID: two debug
+                                         types may stand for one type *)
+            IF NOT refPtrs.get (key, r) THEN
+              u := NEW (REF INTEGER);  u^ := -ti.uid - 1;  (* Word.Not *)
+              cg.declare_indirect (u^, ti.uid, TypenameOf (ti.d));
+              EVAL refPtrs.put (key, u);
+            END;
+          END;
+        END;
+      END;
+    END;
   END DeclareTypes;
+
+VAR opaques: TextRefTbl.T := NIL;  (* Fmt.Int (UID) of the unit's opaque types *)
+
+PROCEDURE IsOpaque (uid: INTEGER): BOOLEAN =
+  VAR r: REFANY;
+  BEGIN
+    RETURN uid # 0 AND opaques # NIL AND opaques.get (Fmt.Int (Sign32 (uid)), r);
+  END IsOpaque;
+
+VAR refPtrs: TextRefTbl.T := NIL;  (* Fmt.Int (referent UID) -> REF INTEGER, per unit *)
+
+(* The typeid of a pointer to the referent d of a VAR or READONLY formal;
+   0 if none was declared. *)
+PROCEDURE RefPtrFor (d: MSIR.DbgT): INTEGER =
+  VAR r: REFANY;
+  BEGIN
+    IF d = NIL OR refPtrs = NIL OR InfoOf (d) = NIL THEN RETURN 0 END;
+    IF refPtrs.get (Fmt.Int (InfoOf (d).uid), r) THEN
+      RETURN NARROW (r, REF INTEGER)^;
+    END;
+    RETURN 0;
+  END RefPtrFor;
+
+(* k if the alloca i is the slot of p's scalar VALUE formal k, and the
+   formal's value is used only to fill it; -1 otherwise.  Such a slot is
+   the formal's own variable, as the CG walk has it: one name in the
+   debugger, not the parameter and its copy. *)
+PROCEDURE SpillOf (p: MSIR.Proc;  i: MSIR.Insn): INTEGER =
+  VAR k := MSIR.AllocaDbgArg (i) - 1;  pn, slot: TEXT;  b: MSIR.Block;
+      u: MSIR.Insn;  v: MSIR.Value;
+  BEGIN
+    IF k < 0 OR k >= MSIR.ProcParamCount (p) THEN RETURN -1 END;
+    IF IsAgg (MSIR.ValueType (MSIR.ProcParam (p, k))) THEN RETURN -1 END;
+    pn := MSIR.ValueName (MSIR.ProcParam (p, k));
+    slot := MSIR.ValueName (MSIR.InsnResult (i));
+    IF pn = NIL OR slot = NIL THEN RETURN -1 END;
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        u := MSIR.BlockInsn (b, j);
+        FOR o := 0 TO MSIR.InsnOperandCount (u) - 1 DO
+          v := MSIR.InsnOperand (u, o);
+          IF v # NIL AND MSIR.ValueName (v) # NIL
+             AND Text.Equal (MSIR.ValueName (v), pn) THEN
+            IF NOT (MSIR.InsnOp (u) = Op.Store AND o = 0
+                    AND MSIR.InsnOperandCount (u) = 2
+                    AND MSIR.ValueName (MSIR.InsnOperand (u, 1)) # NIL
+                    AND Text.Equal (MSIR.ValueName (MSIR.InsnOperand (u, 1)),
+                                    slot)) THEN
+              RETURN -1;
+            END;
+          END;
+        END;
+      END;
+    END;
+    RETURN k;
+  END SpillOf;
+
+(* The globals records, as the CG walk's Module.GenLinkerInfo declares
+   them before it binds the segments: a record of typeid -1 for the
+   constant segment, then one for the data segment with a field for each
+   global variable that lives in it.  The gcc back end turns them into the
+   MR_zzzzzz stabs type m3gdb reads a unit's globals from; without it
+   m3gdb rejects the unit's debug information. *)
+PROCEDURE DeclareGlobalRecords () =
+  VAR info := MSIR.ModuleInfoName (mod);  n := 0;  ti: TInfo;
+      name, sym: TEXT;  d: MSIR.DbgT;  line, off: INTEGER;
+      fs := NEW (REF ARRAY OF RECORD
+                   name: TEXT;  d: MSIR.DbgT;  off, bits, uid: INTEGER
+                 END, MSIR.ModuleDbgGlobalCount (mod));
+  BEGIN
+    IF NOT noTypes THEN
+      FOR k := 0 TO MSIR.ModuleDbgGlobalCount (mod) - 1 DO
+        MSIR.ModuleDbgGlobal (mod, k, name, d, line, sym, off);
+        ti := InfoOf (d);
+        IF sym # NIL AND Text.Equal (sym, info) AND ti # NIL AND ti.ok
+           AND ti.uid # 0 AND BitsOf (ti) > 0 THEN
+          (* in offset order, as the CG walk sorts them *)
+          VAR j := n;
+          BEGIN
+            WHILE j > 0 AND fs[j-1].off > off * Target.Byte DO
+              fs[j] := fs[j-1];  DEC (j);
+            END;
+            fs[j].name := name;  fs[j].d := d;  fs[j].off := off * Target.Byte;
+            fs[j].bits := BitsOf (ti);  fs[j].uid := ti.uid;
+          END;
+          INC (n);
+        END;
+      END;
+    END;
+    cg.declare_record (-1, RoundUp (MAX (cseg.size, 1), 16) * Target.Byte, 0);
+    cg.declare_record (-1, RoundUp (MAX (dseg.size, 1), 16) * Target.Byte, n);
+    FOR k := 0 TO n - 1 DO
+      cg.declare_field (ID (fs[k].name), fs[k].off, fs[k].bits, fs[k].uid,
+                        TypenameOf (fs[k].d));
+    END;
+  END DeclareGlobalRecords;
 
 (* The debug type of p's k'th parameter if it is passed by value, from
    the alloca it is spilled to; NIL otherwise.  (A VAR or READONLY
@@ -3789,7 +4007,13 @@ PROCEDURE GenProc (p: MSIR.Proc) =
               sz := Size (MSIR.InsnTargetType (i), a)
                       * MAX (1, MSIR.InsnExtractIdx (i));
               res := MSIR.InsnResult (i);
+              k := SpillOf (p, i);
           BEGIN
+            IF k >= 0 THEN
+              EVAL vals.put (MSIR.ValueName (res), NEW (ValLoc,
+                     kind := ValKind.AddrOf, t := MSIR.ValueType (res),
+                     var := pv[k]));
+            ELSE
             EVAL vals.put (MSIR.ValueName (res), NEW (ValLoc,
                    kind := ValKind.AddrOf, t := MSIR.ValueType (res),
                    var := cg.declare_local (ID (LocalName (res)),
@@ -3799,6 +4023,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
                             TRUE, FALSE, M3CG.Maybe,
                             LocalTypename (MSIR.AllocaDbgType (i),
                                            RoundUp (MAX (sz, 1), a)))));
+            END;
           END;
         END;
       END;

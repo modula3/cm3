@@ -491,6 +491,13 @@ PROCEDURE SetIndex(blk: MSIR.Block;  v: MSIR.Value;  minOrd: INTEGER): MSIR.Valu
    Returns v unchanged if bit-widths are identical or either is unknown. *)
 PROCEDURE CoerceToMSIR(blk: MSIR.Block;  v: MSIR.Value;  rt: MSIR.T): MSIR.Value;
 
+(* v as a value of slotT, the element type of a variable's slot: an integer
+   extended or truncated to slotT's width (by v's own sign), then retyped
+   if slotT is an enumeration or BOOLEAN.  Any other v is returned as is.
+   A variable's slot has its declared width (Variable.AddLocalMSIR), which
+   for an ordinal may be narrower than the value stored in it. *)
+PROCEDURE FitToSlot(blk: MSIR.Block;  v: MSIR.Value;  slotT: MSIR.T): MSIR.Value;
+
 (* Widen a procedure-call result from its MType (natural width, per
    MSIRType.TranslateResult) up to the ZType computation width, SExt/ZExt per the
    MType kind (the load-side of the MType<->ZType discipline for proc results).

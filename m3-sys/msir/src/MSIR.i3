@@ -265,6 +265,10 @@ PROCEDURE DbgSetSubrange (d: DbgT;  READONLY lo, hi: Target.Int;  domain: INTEGE
 PROCEDURE DbgSubrange (d: DbgT;  VAR lo, hi: Target.Int;  VAR domain: INTEGER): BOOLEAN;
 PROCEDURE DbgSetRef (d: DbgT;  traced: BOOLEAN;  brand: TEXT);
 PROCEDURE DbgRef (d: DbgT;  VAR traced: BOOLEAN;  VAR brand: TEXT): BOOLEAN;
+(* A set type: the debug type of its domain; DbgSetOf is NIL for any
+   other type. *)
+PROCEDURE DbgSetSetOf (d: DbgT;  domain: DbgT);
+PROCEDURE DbgSetOf (d: DbgT): DbgT;
 
 (* An object type, as M3CG's declare_object describes it: its supertype
    (NIL for ROOT or UNTRACED ROOT), brand and tracedness, and its own fields,
@@ -624,6 +628,15 @@ PROCEDURE ModuleDbgGlobal (m: Module;  i: INTEGER;
                            VAR name: TEXT;  VAR d: DbgT;  VAR line: INTEGER;
                            VAR sym: TEXT;  VAR byteOff: INTEGER);
 PROCEDURE ModuleRetainedDbgTypeCount(m: Module): INTEGER;
+
+(* The unit's opaque types and full revelations, by type UID, as the CG
+   walk declares them to M3CG (declare_opaque, reveal_opaque): a debugger
+   (m3gdb) finds what an opaque type such as Text.T is through them. *)
+PROCEDURE ModuleAddOpaque (m: Module;  uid, superUID: INTEGER);
+PROCEDURE ModuleAddReveal (m: Module;  lhsUID, rhsUID: INTEGER);
+PROCEDURE ModuleTypeRelCount (m: Module): INTEGER;
+PROCEDURE ModuleTypeRel (m: Module;  i: INTEGER;
+                         VAR isReveal: BOOLEAN;  VAR a, b: INTEGER);
 PROCEDURE ModuleRetainedDbgType    (m: Module;  i: INTEGER): DbgT;
 PROCEDURE ModuleTypeDescCount(m: Module): INTEGER;
 PROCEDURE ModuleTypeDesc     (m: Module;  i: INTEGER): TypeDesc;

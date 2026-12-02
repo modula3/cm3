@@ -10,7 +10,7 @@ MODULE Revelation;
 
 IMPORT M3ID, Value, Type, Error, OpaqueType, Scope, Decl, Host;
 IMPORT ObjectType, RefType, Scanner, Token, Module, ValueRep, CG;
-IMPORT M3RT, Target, Reff, MSIRBuilder, MSIREmit;
+IMPORT M3RT, Target, Reff, MSIRBuilder, MSIREmit, MSIR, MSIRType;
 IMPORT PersistentRevelation, PersistentRevelationArraySort, PersistentRevelationSeq, PersistentRevelationSeqRep;
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
 FROM M3 IMPORT QID;
@@ -640,11 +640,23 @@ PROCEDURE DeclareRevelation (t: T;  exported: BOOLEAN;
     Value.Declare (t.obj);
     Type.Compile (t.rhs);
     Type.Compile (t.lhs);
+    (* the revealed type, which Type.Compile (t.rhs) declares for the CG
+       walk in an interface's revelation as in a module's: a debugger
+       resolves the opaque type to it (m3gdb, TextLiteral.T's fields) *)
+    IF MSIREmit.IsEnabled () AND MSIREmit.CurrentModule () # NIL THEN
+      VAR d := MSIRType.DbgType (t.rhs);
+      BEGIN
+        IF d # NIL THEN MSIR.ModuleRetainDbgType (MSIREmit.CurrentModule (), d) END;
+      END;
+    END;
     Host.env.note_revelation (t.home.name, interface,
                              lhs_uid, rhs_uid, t.equal, NOT exported);
     IF (exported) THEN
       IF (t.equal) THEN
         CG.Reveal_opaque (lhs_uid, rhs_uid);
+        IF MSIREmit.IsEnabled () AND MSIREmit.CurrentModule () # NIL THEN
+          MSIR.ModuleAddReveal (MSIREmit.CurrentModule (), lhs_uid, rhs_uid);
+        END;
         ObjectType.NoteOffsets (t.lhs, t.rhs);
         INC (full);
       ELSE

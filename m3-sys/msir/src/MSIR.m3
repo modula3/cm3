@@ -759,6 +759,7 @@ REVEAL DbgT = BRANDED "MSIR.DbgT" REF RECORD
   brand: TEXT := NIL;
   seq := 0;                      (* DbgSeq *)
   obj: DbgObj := NIL;            (* an object type (DbgSetObject) *)
+  setOf: DbgT := NIL;            (* a set type: its domain (DbgSetSetOf) *)
 END;
 
 VAR dbgSeq := 0;
@@ -778,6 +779,12 @@ PROCEDURE DbgSubrange (d: DbgT;  VAR lo, hi: Target.Int;  VAR domain: INTEGER): 
     lo := d.tlo;  hi := d.thi;  domain := d.domain;
     RETURN TRUE;
   END DbgSubrange;
+
+PROCEDURE DbgSetSetOf (d: DbgT;  domain: DbgT) =
+  BEGIN d.setOf := domain END DbgSetSetOf;
+
+PROCEDURE DbgSetOf (d: DbgT): DbgT =
+  BEGIN RETURN d.setOf END DbgSetOf;
 
 PROCEDURE DbgSetRef (d: DbgT;  traced: BOOLEAN;  brand: TEXT) =
   BEGIN d.isRef := TRUE;  d.traced := traced;  d.brand := brand END DbgSetRef;
@@ -1110,6 +1117,7 @@ REVEAL Module = BRANDED "MSIR.Module" REF RECORD
   importBinders: RefSeq.T;                         (* elements: TEXT binder names *)
   typeDescs:     RefSeq.T;                         (* elements: TypeDesc *)
   retainedDbg:   RefSeq.T;                         (* elements: DbgT *)
+  typeRels:      RefSeq.T;                         (* elements: TypeRel *)
   dbgGlobals:    RefSeq.T;                         (* elements: DbgGlobal *)
   textLiterals:  RefSeq.T;                         (* elements: TextLit *)
   textLitIndex:  TextIntTbl.T;                     (* LitKey -> uid *)
@@ -1538,6 +1546,28 @@ PROCEDURE TypeCellRef (name: TEXT): Value =
   END TypeCellRef;
 
 PROCEDURE ModuleAddTypeDesc  (m: Module;  d: TypeDesc) = BEGIN m.typeDescs.addhi(d) END ModuleAddTypeDesc;
+TYPE TypeRel = REF RECORD isReveal: BOOLEAN;  a, b: INTEGER END;
+
+PROCEDURE ModuleAddOpaque (m: Module;  uid, superUID: INTEGER) =
+  BEGIN
+    m.typeRels.addhi(NEW(TypeRel, isReveal := FALSE, a := uid, b := superUID));
+  END ModuleAddOpaque;
+
+PROCEDURE ModuleAddReveal (m: Module;  lhsUID, rhsUID: INTEGER) =
+  BEGIN
+    m.typeRels.addhi(NEW(TypeRel, isReveal := TRUE, a := lhsUID, b := rhsUID));
+  END ModuleAddReveal;
+
+PROCEDURE ModuleTypeRelCount (m: Module): INTEGER =
+  BEGIN RETURN m.typeRels.size() END ModuleTypeRelCount;
+
+PROCEDURE ModuleTypeRel (m: Module;  i: INTEGER;
+                         VAR isReveal: BOOLEAN;  VAR a, b: INTEGER) =
+  VAR r: TypeRel := m.typeRels.get(i);
+  BEGIN
+    isReveal := r.isReveal;  a := r.a;  b := r.b;
+  END ModuleTypeRel;
+
 PROCEDURE ModuleRetainDbgType (m: Module;  d: DbgT) =
   BEGIN m.retainedDbg.addhi(d) END ModuleRetainDbgType;
 TYPE DbgGlobal = REF RECORD
@@ -1696,6 +1726,7 @@ PROCEDURE NewModule(name: TEXT): Module =
     m.importBinders := NEW(RefSeq.T).init();
     m.typeDescs      := NEW(RefSeq.T).init();
     m.retainedDbg    := NEW(RefSeq.T).init();
+    m.typeRels       := NEW(RefSeq.T).init();
     m.dbgGlobals     := NEW(RefSeq.T).init();
     m.textLiterals   := NEW(RefSeq.T).init();
     m.textLitIndex   := NEW(TextIntTbl.Default).init();

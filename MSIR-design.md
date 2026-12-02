@@ -4629,6 +4629,73 @@ spill copies.  To close before 6b.2:
    m3gdb probe.
 9. Integrated back end: compare the line tables.
 
+**Progress (2026-12-02, later).**  The principle (Tony): MSIR must say
+the true thing, so every back end inherits it, and land as a qualitative
+improvement over master, not parity reached by back-end patches.
+
+- *Variables at their declared width.*  An ordinal local or VALUE
+  formal had a word-wide slot (`alloca i64` for a BOOLEAN); the CG walk
+  declares it at its own size.  `Variable.AddLocalMSIR` and
+  `BindFormalMSIR` now give every variable a slot of its storage type
+  (`alloca i1`, `word8`, `enum`), as address-taken locals already had;
+  `VarMapAdd`/`LookupVar` widen reads, and a FOR loop counts in a
+  separate wide slot when its variable's is narrower (B39).  Sites that
+  stored a computed value straight into the slot now fit it
+  (`MSIRBuilder.FitToSlot`; WITH of a value, p396).  It also removes a
+  latent big-endian fault: a word slot passed to a VAR BOOLEAN formal was
+  read as its first byte.
+- *The globals records* (item 8): `MSIRToM3CG.DeclareGlobalRecords`
+  declares the typeid -1 records of the constant and data segments, with
+  a field per global, as `Module.GenLinkerInfo` does; the gcc back end
+  turns the second into the `MR_zzzzzz` stabs type, and m3gdb, which
+  rejected MSIR's units ("not in stabs format"), reads them.
+- *Every declared type* (`Tipe.Compile` retains its debug type, under
+  its declared name): a unit's types reach the back end whether or not a
+  variable has them, as the CG walk's `Type.Compile` declares them
+  (RT0's `Typecell`, without which m3gdb prints no object).  A procedure
+  type is declared as ADDRESS for now, so a record with a procedure field
+  is declarable.
+- *Sets*: a set's debug type records its domain (`MSIR.DbgSetSetOf`),
+  and MSIRToM3CG declares it (`declare_set`); records holding sets follow.
+  TEXT and REFANY (aliases of builtins) get their size, so their type.
+- *Opaque types and revelations*: the unit's opaque types and full
+  revelations are recorded in the module (`MSIR.ModuleAddOpaque`,
+  `ModuleAddReveal`, from `OpaqueType.Compiler` and `Revelation`) and
+  declared (`declare_opaque` first, `reveal_opaque` after the types); an
+  opaque type keeps its own UID instead of becoming ADDRESS, and every
+  revelation's right-hand type is retained, in an interface as in a
+  module, as the CG walk's `Type.Compile (t.rhs)` declares it.  Every
+  TYPE name is declared, a builtin's too (`Text.T = TEXT`).  m3gdb finds
+  TEXT's representation by those names (`Text.T`, `TextLiteral.T`), and
+  now prints a TEXT's contents.
+- *Formals*: a VAR or READONLY formal is an indirect type to its referent
+  (`declare_indirect`, typeid NOT referent, as `Variable.Declare`), so
+  m3gdb shows the variable (`rInt = 42`) and M3C a named typed pointer
+  (`Main__Pt *`, where master's is a hash name);
+  a scalar VALUE formal whose value only fills its slot *is* that slot
+  (`SpillOf`), one variable, not the parameter and its copy; an
+  aggregate's address parameter is `_param_struct_pointer_x`, as M3C
+  names the CG walk's.
+- *Up-level variables* (item 5): a lambda-lifted capture is named after
+  the captured variable (`c.x`, shown as `x`), and one passed by address
+  carries the variable's debug type, so the nested procedure shows the
+  outer variables by name: m3gdb `oLocal = 55`, `oPt = RECORD x = 11;
+  y = 12; END`; lldb an `INTEGER *` and a `Main__Pt *` through C, and the
+  same through LLVM.  Master shows an untyped `_static_link`.
+
+With these, m3gdb on MSIR's gcc output shows what it shows on master's
+(locals of every kind but the four below, VAR/READONLY formals by value,
+objects, TEXT contents, sets, records, backtraces through RAISE,
+threads), and more in a nested procedure.  m3tests: 549/549 through C and
+through LLVM on ARM64_DARWIN.
+
+Still open: open arrays (the dope's element type is not in the debug
+type; master declares `declare_open_array`), procedure types with their
+signatures (master's m3gdb names a procedure value), packed arrays, the
+WITH alias (to be described as the variable it names, not given a slot),
+the order of line entries through declarations, the constructor
+temporaries, and the LLVM path's own findings below.
+
 The LLVM path (DWARF from MSIR's debug types) is the best of the three
 and is not 6b.2's, but the audit found: a formal read at a procedure's
 entry breakpoint shows a stale slot (the breakpoint precedes the spill);

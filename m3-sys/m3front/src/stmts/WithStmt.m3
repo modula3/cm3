@@ -251,7 +251,10 @@ PROCEDURE CompileMSIR (p: P) =
             IF addr = NIL THEN
               MSIRBuilder.Abandon ("WITH designator: no local slot");  RETURN
             END;
-            MSIR.BuildStore (MSIRBuilder.CurrentBlock (), val, addr);
+            MSIR.BuildStore (MSIRBuilder.CurrentBlock (),
+              MSIRBuilder.FitToSlot (MSIRBuilder.CurrentBlock (), val,
+                                     MSIR.EltType (MSIR.ValueType (addr))),
+              addr);
           ELSE
             Variable.Split (p.var, t, global, indirect, lhs);
             mt := MSIRType.Translate (Variable.StorageType (p.var));
@@ -292,7 +295,10 @@ PROCEDURE CompileMSIR (p: P) =
         IF addr = NIL THEN
           MSIRBuilder.Abandon ("WITH value: no local slot");  RETURN
         END;
-        MSIR.BuildStore (MSIRBuilder.CurrentBlock (), val, addr);
+        MSIR.BuildStore (MSIRBuilder.CurrentBlock (),
+            MSIRBuilder.FitToSlot (MSIRBuilder.CurrentBlock (), val,
+                                   MSIR.EltType (MSIR.ValueType (addr))),
+            addr);
 
     END; (* CASE p.kind *)
 
