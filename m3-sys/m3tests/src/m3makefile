@@ -166,6 +166,7 @@ proc compare_file (dir, Leaf, probeForTargetSpecificFile) is
   if defined("HTML")
     exec (diff, ExpectedPath, OutputPath, ">>", report)
     if equal(OS_TYPE, "POSIX")
+      write ("---- diff -u, for the record:", CR, q_exec_get (["diff", "-u", ExpectedPath, OutputPath])[1], CR, "----", CR)
       d = quote_xml(q_exec_get (["diff", "-u", ExpectedPath, OutputPath])[1])
       jux (d)
     end
