@@ -147,6 +147,7 @@ proc compare_file (dir, Leaf, probeForTargetSpecificFile) is
     end
     if not FileExists (ExpectedPath)
       write (ExpectedPath, " is missing (3)", CR)
+      write ("---- the output, for the record:", CR, fs_contents (OutputPath), CR, "----", CR)
       html ([ExpectedPath, "missing"])
       jux ([ExpectedPath, "missing", CR])
       return
