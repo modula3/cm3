@@ -1,0 +1,15 @@
+"../Main.m3", line 33: warning: Open array passed by value. (m)
+"../Main.m3", line 39: CM3 restriction: an array whose rows of non-byte-aligned elements are padded cannot be passed as an open array of them (2.3.2):  (m)
+"../Main.m3", line 40: CM3 restriction: an array whose rows of non-byte-aligned elements are padded cannot be passed as an open array of them (2.3.2):  (m)
+"../Main.m3", line 41: CM3 restriction: an array whose rows of non-byte-aligned elements are padded cannot be passed as an open array of them (2.3.2):  (m)
+"../Main.m3", line 42: CM3 restriction: an array whose rows of non-byte-aligned elements are padded cannot be passed as an open array of them (2.3.2):  (m)
+"../Main.m3", line 43: CM3 restriction: an array whose rows of non-byte-aligned elements are padded cannot be passed as an open array of them (2.3.2):  (m)
+"../Main.m3", line 44: CM3 restriction: an array whose rows of non-byte-aligned elements are padded cannot be passed as an open array of them (2.3.2):  (m)
+"../Main.m3", line 45: CM3 restriction: an array whose rows of non-byte-aligned elements are padded cannot be passed as an open array of them (2.3.2):  (m)
+"../Main.m3", line 46: CM3 restriction: an array whose rows of non-byte-aligned elements are padded cannot be assigned to or from an open array of them (2.3.1).
+"../Main.m3", line 47: CM3 restriction: an array whose rows of non-byte-aligned elements are padded cannot be assigned to or from an open array of them (2.3.1).
+"../Main.m3", line 48: CM3 restriction: an array whose rows of non-byte-aligned elements are padded cannot be assigned to or from an open array of them (2.3.1).
+"../Main.m3", line 49: CM3 restriction: an array whose rows of non-byte-aligned elements are padded cannot be compared with an open array of them (2.6.11).
+"../Main.m3", line 50: CM3 restriction: an array whose rows of non-byte-aligned elements are padded cannot be compared with an open array of them (2.6.11).
+12 errors and 1 warning encountered
+Fatal Error: package build failed

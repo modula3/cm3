@@ -52,6 +52,12 @@ PROCEDURE Mod (READONLY a, b: Float;  VAR f: Float): BOOLEAN;
 PROCEDURE EQ (READONLY a, b: Float): BOOLEAN;
 (* returns 'a = b' *)
 
+PROCEDURE Identical (READONLY a, b: Float): BOOLEAN;
+(* a and b are EQ and have the same sign.  0.0 and -0.0 are EQ, as IEEE
+   has it, and are not Identical: they are different constants, with
+   different bits, and 1.0 divided by the one is not 1.0 divided by the
+   other. *)
+
 PROCEDURE LT (READONLY a, b: Float): BOOLEAN;
 (* returns 'a < b' unless there's an overflow *)
 

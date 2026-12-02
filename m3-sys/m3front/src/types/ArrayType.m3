@@ -203,6 +203,40 @@ PROCEDURE OpenCousin (t: Type.T): Type.T =
   END OpenCousin;
 
 (* EXPORTED: *)
+PROCEDURE RowsArePadded (t: Type.T;  depth: INTEGER): BOOLEAN =
+(* PRE: t is Checked. *)
+  VAR index, elt, eindex, eelt: Type.T;  stride, n: INTEGER;
+      info: Type.Info;
+  BEGIN
+    FOR k := 2 TO depth DO
+      IF NOT Split (t, index, elt) THEN RETURN FALSE END;
+      (* how far apart t's elements are *)
+      IF index # NIL THEN
+        stride := EltPack (t);
+      ELSE
+        EVAL Type.CheckInfo (elt, info);
+        stride := info.size;
+      END;
+      (* and how much of that a fixed row's own elements take *)
+      IF Split (elt, eindex, eelt) AND eindex # NIL THEN
+        IF NOT TInt.ToInt (Type.Number (eindex), n) THEN RETURN FALSE END;
+        IF stride # n * EltPack (elt) THEN RETURN TRUE END;
+      END;
+      t := elt;
+    END;
+    RETURN FALSE;
+  END RowsArePadded;
+
+(* EXPORTED: *)
+PROCEDURE LayoutsDiffer (a, b: Type.T): BOOLEAN =
+(* PRE: a and b are Checked. *)
+  VAR depth := MAX (OpenArrayType.OpenDepth (a), OpenArrayType.OpenDepth (b));
+  BEGIN
+    RETURN depth > 1 AND Is (a) AND Is (b)
+       AND (RowsArePadded (a, depth) OR RowsArePadded (b, depth));
+  END LayoutsDiffer;
+
+(* EXPORTED: *)
 PROCEDURE EltsAreBitAddressed (t: Type.T): BOOLEAN =
 (* PRE: t is Checked. *)
   VAR p:= Reduce (t);
