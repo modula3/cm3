@@ -883,23 +883,37 @@ end
     %return ChoseFile([a, other])
 %end
 
-UseHand = LIB_INSTALL & SL & "hand" & Obj
-if not FileExists (UseHand)
+% hand, Uconstants and WinConstants are objects of m3core that every DLL
+% links statically: they define C data (the C constants Modula-3 imports,
+% m3_jmpbuf_size among them), and the .def that mklib writes exports only
+% functions.  m3core ships them to LIB_INSTALL.  Where m3core has been
+% built but not shipped, as when a package set is built in place
+% (do-cm3-min.py with overrides into the source tree), they are taken from
+% m3core's build directory under ROOT.  Without them every DLL that uses
+% such a constant fails to link (LNK2001 m3_jmpbuf_size).
+
+proc M3coreObject (name) is
+  local p = LIB_INSTALL & SL & name & Obj
+  if FileExists (p)
+    return p
+  end
+  if defined ("ROOT")
+    local bd = TARGET
+    if defined ("BUILD_DIR")
+      bd = BUILD_DIR
+    end
+    p = ROOT & SL & "m3-libs" & SL & "m3core" & SL & bd & SL & name & Obj
+    if FileExists (p)
+      return p
+    end
+  end
   % for bootstrapping
-  UseHand = ""
+  return ""
 end
 
-UseUconstants = LIB_INSTALL & SL & "Uconstants" & Obj
-if not FileExists (UseUconstants)
-  % for bootstrapping
-  UseUconstants = ""
-end
-
-UseWinConstants = LIB_INSTALL & SL & "WinConstants" & Obj
-if not FileExists (UseWinConstants)
-  % for bootstrapping
-  UseWinConstants = ""
-end
+UseHand = M3coreObject ("hand")
+UseUconstants = M3coreObject ("Uconstants")
+UseWinConstants = M3coreObject ("WinConstants")
 
 %--------------------------------------------------------- library creation ---
 % "make_lib" is called to combine a collection of object modules into
@@ -1088,6 +1102,11 @@ proc make_lib(lib, options, objects, imported_libs, shared) is
         end
 
         if not equal(ret_code, 0) or not FileExists(dll_file)
+            % The linker writes the import library before it fails.  Left
+            % behind, it is newer than the objects, and the next build takes
+            % the package for up to date and links nothing: it "succeeds"
+            % with no DLL.
+            DeleteFiles([lib_file, dll_file])
             error("dynamic link library creation failed" & EOL)
             if not equal(ret_code, 0)
                 return ret_code

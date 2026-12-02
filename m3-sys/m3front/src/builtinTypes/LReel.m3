@@ -35,7 +35,10 @@ PROCEDURE Check (p: P) =
     p.info.class     := Type.Class.Longreal;
     p.info.isTraced  := FALSE;
     p.info.isEmpty   := FALSE;
-    p.info.isSolid   := TRUE;
+    p.info.isSolid   := FALSE;
+    (* ^Equal floating-point values need not have equal bits (0.0 and
+       -0.0), nor equal bits be equal values (a NaN).  So a record or an
+       array that holds one is compared field by field (EqualExpr). *)
     p.info.hash      := 2;
   END Check;
 

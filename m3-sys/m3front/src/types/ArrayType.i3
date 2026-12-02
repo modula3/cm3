@@ -46,6 +46,24 @@ PROCEDURE EltsAreBitAddressed (t: Type.T): BOOLEAN;
    Works on a fixed or open array. *)
 (* PRE: t is Checked. *)
 
+PROCEDURE RowsArePadded (t: Type.T;  depth: INTEGER): BOOLEAN;
+(* Whether t, an array type, has among its first 'depth' dimensions a row
+   that does not fill its place: a fixed array of n elements, itself the
+   element of the dimension above, that occupies more than n times its
+   own elements' packed size.  ARRAY [0 .. 2] OF BITS 4 FOR [0 .. 15] is
+   12 bits of elements and, as an element, 16 bits.  Only rows of elements
+   that are not whole bytes can be so.
+   PRE: t is Checked. *)
+
+PROCEDURE LayoutsDiffer (a, b: Type.T): BOOLEAN;
+(* Whether a and b are array types of which one is open through a
+   dimension where the other has padded rows (RowsArePadded).  The
+   elements of an open array are side by side through all of its open
+   dimensions, so the two are not laid out alike: the open array has the
+   second row where the first one's padding is.  One cannot be copied to
+   the other as it stands, nor read as the other.
+   PRE: a and b are Checked. *)
+
 PROCEDURE TotalDepth (t: Type.T): INTEGER;
 (* Total number of dimensions of t, open + fixed.
    Works on a fixed or open array. *)
