@@ -2438,7 +2438,8 @@ PROCEDURE import_procedure (             self          : U;
                                          return_type   : Type;
                                          cc            : CallingConvention;
                             <* UNUSED *> returnTypeid  : TypeUID;
-                            <* UNUSED *> returnTypename: Name               ):
+                            <* UNUSED *> returnTypename: Name;
+                            <* UNUSED *> external      : BOOLEAN            ):
   Proc =
   VAR
     p   : LvProc := NewProc(self, n, n_params, return_type, -1, cc, FALSE, NIL);

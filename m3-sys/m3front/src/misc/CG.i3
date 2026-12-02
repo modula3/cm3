@@ -322,7 +322,8 @@ PROCEDURE Import_procedure (n: Name;  n_params: INTEGER;  ret_type: Type;
                             cc: CallingConvention;
                             VAR(*OUT*) new: BOOLEAN;
                             return_typeid: TypeUID := 0;
-                            return_typename := M3ID.NoID): Proc;
+                            return_typename := M3ID.NoID;
+                            external := FALSE): Proc;
 (* declare and import the external procedure with name 'n' and 'n_params'
    formal parameters.  It must be a top-level (=0) procedure that returns
    values of type 'ret_type'.  'cc' is the convention specified
