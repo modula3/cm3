@@ -643,6 +643,7 @@ TYPE
                    target: TypeUID;
                    brand : TEXT;
                    traced: BOOLEAN;
+                   busy  : BOOLEAN := FALSE; (* DebugPointer is building it *)
                  END;
 
   IndirectDebug = BaseDebug OBJECT target: TypeUID;  END;
@@ -6271,7 +6272,19 @@ PROCEDURE DebugPointer (self: U; p: PointerDebug): MetadataRef =
     typeName      : TEXT;
   BEGIN
     typeName := M3ID.ToText(p.typeName);
-    referentDIType := DebugLookupLL(self, p.target);
+    (* A reference in a cycle of references (TYPE R2 = REF REF R2), or to
+       itself: building its target's debug type comes back to this one
+       before it has one, and recursed until the compiler's stack
+       overflowed (m3tests c028, c126).  The second time round it is a
+       pointer to nothing in particular, as M3C declares such a
+       reference void* (#1408). *)
+    IF p.busy THEN
+      referentDIType := NIL;
+    ELSE
+      p.busy := TRUE;
+      referentDIType := DebugLookupLL(self, p.target);
+      p.busy := FALSE;
+    END;
 
     RETURN M3DIB.CreatePointerType(
              self.debugRef, PointeeTy := referentDIType,
