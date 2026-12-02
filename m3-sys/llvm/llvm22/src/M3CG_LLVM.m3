@@ -522,10 +522,13 @@ TYPE
 
 VAR
   (* we lookup the intrinsic id based on it's name and ensure we keep the name
-     in sync with the M3Intrinsic id *)
+     in sync with the M3Intrinsic id.  ROUND (m3round) is llvm.roundeven:
+     it breaks ties to even, as FloatMode.RoundDefault says and the other
+     back ends do (#1281); llvm.round takes them away from zero
+     (m3tests p306, p337). *)
   IA := IntrinArr{
           IR{0, "llvm.memset"}, IR{0, "llvm.memcpy"}, IR{0, "llvm.memmove"},
-          IR{0, "llvm.round"}, IR{0, "llvm.floor"}, IR{0, "llvm.trunc"},
+          IR{0, "llvm.roundeven"}, IR{0, "llvm.floor"}, IR{0, "llvm.trunc"},
           IR{0, "llvm.ceil"}, IR{0, "llvm.fabs"}, IR{0, "llvm.minnum"},
           IR{0, "llvm.maxnum"}, IR{0, "llvm.fshl"}, IR{0, "llvm.fshr"},
           IR{0, "llvm.smin"}, IR{0, "llvm.smax"}, IR{0, "llvm.abs"},
@@ -3456,7 +3459,9 @@ PROCEDURE CompareVal (a, b: LLVM.ValueRef; op: CompareOp; t: Type):
     ELSE
       CASE op OF
       | CompareOp.EQ => topr := LLVM.RealPredicate.LLVMRealOEQ;
-      | CompareOp.NE => topr := LLVM.RealPredicate.LLVMRealONE;
+      | CompareOp.NE => topr := LLVM.RealPredicate.LLVMRealUNE;
+        (* ^unordered or not equal: x # y is NOT (x = y), and is TRUE
+           when either is a NaN.  It was ONE, FALSE for a NaN. *)
       | CompareOp.GT => topr := LLVM.RealPredicate.LLVMRealOGT;
       | CompareOp.GE => topr := LLVM.RealPredicate.LLVMRealOGE;
       | CompareOp.LT => topr := LLVM.RealPredicate.LLVMRealOLT;

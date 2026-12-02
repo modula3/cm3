@@ -1116,63 +1116,81 @@ BEGIN
     RETURN type;
 END packed_toPacked;
 
+(* The C type of a packed type.
+
+   Most packed types have their base's C type.  BITS 3 FOR [0..7] is a
+   UINT8, as [0..7] is; where it is a field of three bits, the field's
+   declaration says so (record_define), not the type.
+
+   There are two exceptions.  In each the packed type is larger than its
+   base wherever it is a whole variable, field or element, and its C type
+   has to be that size too, or an array or a record of it would be
+   declared smaller in C than it is.  PackedIsOtherCInteger and
+   PackedIsPaddedStruct say which types they are; packed_define declares
+   them, and CBitSize gives the size of what it declared. *)
+
+(* Whether C has an integer type of this many bits. *)
+PROCEDURE IsCIntegerSize(bit_size: INTEGER): BOOLEAN =
+BEGIN
+    RETURN bit_size = 8 OR bit_size = 16 OR bit_size = 32 OR bit_size = 64;
+END IsCIntegerSize;
+
+(* The first exception: an integer packed into a size that is not its
+   base's, where C has an integer type of that size.  [0..9] is 8 bits
+   and a UINT8.  BITS 16 FOR [0..9] is 16 bits, and is a UINT16: signed
+   or unsigned as its base is, and of its own size. *)
+PROCEDURE PackedIsOtherCInteger(type: Packed_t): BOOLEAN =
+VAR base := type.base_type;
+BEGIN
+    RETURN (cgtypeIsSignedInt[base.cgtype] OR cgtypeIsUnsignedInt[base.cgtype])
+        AND type.bit_size # base.bit_size
+        AND IsCIntegerSize(type.bit_size);
+END PackedIsOtherCInteger;
+
+(* The second exception: a record or an array packed into more bits than
+   it has, by a whole number of bytes.  BITS 64 FOR RECORD a, b: CHAR END
+   is a struct of the record and six more bytes. *)
+PROCEDURE PackedIsPaddedStruct(type: Packed_t): BOOLEAN =
+VAR base := type.base_type;
+BEGIN
+    RETURN (base.isRecord() OR base.isArray())
+        AND type.bit_size > base.bit_size
+        AND (type.bit_size - base.bit_size) MOD 8 = 0;
+END PackedIsPaddedStruct;
+
 PROCEDURE packed_define(type: Packed_t; self: T) =
 VAR x := self;
     base := type.base_type;
-    text: TEXT;
+    signed: BOOLEAN;
+    cgtype: CGType;
+    rest_bytes: INTEGER;
 BEGIN
     base.Define(self);
-    text := base.text;
-    (* An integer packed into a size of its own (BITS 16 FOR [0..9]) takes
-       that size wherever it is a whole element or field: an array of it
-       is that many bits an element.  Its base's C type would make the
-       array's C type too small. *)
-    IF type.bit_size # base.bit_size
-        AND (type.bit_size = 8 OR type.bit_size = 16
-             OR type.bit_size = 32 OR type.bit_size = 64)
-        AND base.cgtype <= CGType.Int64 THEN
-        text := cgtypeToText[SignedAndBitsToCGType
-                  [base.cgtype = CGType.Int8 OR base.cgtype = CGType.Int16
-                   OR base.cgtype = CGType.Int32 OR base.cgtype = CGType.Int64]
-                  [type.bit_size]];
+    IF PackedIsOtherCInteger(type) THEN
+        signed := cgtypeIsSignedInt[base.cgtype];
+        cgtype := SignedAndBitsToCGType[signed][type.bit_size];
+        print(x, "typedef " & cgtypeToText[cgtype] & " " & type.text & ";\n");
+    ELSIF PackedIsPaddedStruct(type) THEN
+        rest_bytes := (type.bit_size - base.bit_size) DIV 8;
+        print(x, "typedef struct{" & base.text & " _base;UINT8 _rest["
+                 & IntToDec(rest_bytes) & "];} " & type.text & ";\n");
+    ELSE
+        print(x, "typedef " & base.text & " " & type.text & ";\n");
     END;
-    IF (base.isRecord() OR base.isArray())
-        AND type.bit_size > base.bit_size
-        AND (type.bit_size - base.bit_size) MOD 8 = 0 THEN
-        (* A structure packed into more bits than it has (BITS 64 FOR
-           RECORD a, b: CHAR END): the structure, then the rest.  As the
-           structure alone, a variable or a field of the type would be
-           declared smaller than it is. *)
-        print(x, "typedef struct{" & text & " _base;UINT8 _rest["
-                 & IntToDec((type.bit_size - base.bit_size) DIV 8) & "];} "
-                 & type.text & ";\n");
-        RETURN;
-    END;
-    print(x, "typedef " & text & " " & type.text & ";\n");
 END packed_define;
 
-(* The size in bits of the C type that Define gives 'type', where that is
-   not type.bit_size: a packed type is its base's C type unless
-   packed_define makes it one of its own size. *)
+(* The size in bits of the C type that Define gives 'type'.  That is
+   type.bit_size, except for a packed type that has its base's C type. *)
 PROCEDURE CBitSize(type: Type_t): INTEGER =
-VAR packed: Packed_t;  base: Type_t;
+VAR packed: Packed_t;
 BEGIN
     IF NOT type.isPacked() THEN RETURN type.bit_size END;
     packed := type.toPacked();
-    base := packed.base_type;
-    IF base = NIL THEN RETURN type.bit_size END;
-    IF base.isRecord() OR base.isArray() THEN
-        IF type.bit_size > base.bit_size
-            AND (type.bit_size - base.bit_size) MOD 8 = 0 THEN
-            RETURN type.bit_size;
-        END;
-    ELSIF type.bit_size # base.bit_size
-        AND (type.bit_size = 8 OR type.bit_size = 16
-             OR type.bit_size = 32 OR type.bit_size = 64)
-        AND base.cgtype <= CGType.Int64 THEN
+    IF packed.base_type = NIL THEN RETURN type.bit_size END;
+    IF PackedIsOtherCInteger(packed) OR PackedIsPaddedStruct(packed) THEN
         RETURN type.bit_size;
     END;
-    RETURN CBitSize(base);
+    RETURN CBitSize(packed.base_type);
 END CBitSize;
 
 PROCEDURE packed_canBeDefined(type: Packed_t; self: T): BOOLEAN =
@@ -1603,6 +1621,10 @@ OVERRIDES
     canBeDefined := fixedArray_canBeDefined;
 END;
 
+(* The largest array, in bytes, that every C compiler M3C's output goes to
+   will declare: Visual C++'s limit, on 64-bit targets as well. *)
+CONST MaxCArrayBytes = 16_7FFFFFFF;
+
 PROCEDURE fixedArray_define(type: FixedArray_t; x: T) =
 BEGIN
     type.element_type.Define(x);
@@ -1610,6 +1632,18 @@ BEGIN
     ifndef(x, type.base_text, "//1"); (* ifdef so multiple files can be concatenated and compiled at once *)
 
     print(x, "/*fixedArray_define*/struct " & type.base_text & "{");
+    IF (type.bit_size + 7) DIV 8 > MaxCArrayBytes THEN
+        (* Larger than Visual C++ will declare (error C2148: "total size
+           of array must not exceed 0x7fffffff bytes", on 64-bit targets
+           too).  Such an array is only ever reached through a reference
+           (UNTRACED REF ARRAY [0 .. LAST (INTEGER) DIV 8] OF CHAR), and
+           M3C addresses its elements by offset, never as _elts[i], so the
+           struct need only exist: it is declared with one element, and
+           without the size check. *)
+        print(x, "UINT8 _elts[1];};");
+        endif(x);
+        RETURN;
+    END;
     IF CBitSize(type.element_type) # type.element_type.bit_size
        OR type.element_type.bit_size MOD 8 # 0
        OR type.bit_size < type.element_type.bit_size
@@ -2319,11 +2353,16 @@ BEGIN
     IF c_text # NIL THEN
         RETURN c_text;
     END;
+    (* Parenthesized, operand and all: the operand may itself be an
+       operation written without parentheses, such as a shift, and a
+       cast or another operator would then bind to its first operand
+       only.  LOOPHOLE of Long.RightShift (a, 60) to INTEGER was
+       "(INT64)((UINT64)(a))>>60", an arithmetic shift (#1521). *)
     IF c_unop_text # NIL THEN
-        RETURN c_unop_text & left.CText();
+        RETURN "(" & c_unop_text & "(" & left.CText() & "))";
     END;
     IF c_binop_text # NIL THEN
-        RETURN left.CText() & c_binop_text & right.CText();
+        RETURN "(" & left.CText() & c_binop_text & right.CText() & ")";
     END;
     RETURN NIL;
 END Expr_CText;

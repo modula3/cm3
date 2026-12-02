@@ -42,6 +42,8 @@ TYPE
     isTraced  : M3.Flag;
     isEmpty   : M3.Flag;
     isSolid   : M3.Flag;
+    (* ^Two values of the type are equal exactly when their bits are: the
+       type has no padding, and no floating-point part. *)
     lazyAligned: M3.Flag;
   END;
 

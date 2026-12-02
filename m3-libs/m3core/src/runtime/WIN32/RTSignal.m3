@@ -12,6 +12,8 @@ TYPE
 VAR
   old_filter: WinBase.PTOP_LEVEL_EXCEPTION_FILTER := NIL;
 
+CONST CxxException = 16_E06D7363;  (* Visual C++'s code for a throw *)
+
 (* Stack the exception filter and the runtime error report it makes can use
    after a thread's stack overflows (ReserveOverflowStack). *)
 CONST OverflowStack = 64 * 1024;
@@ -51,6 +53,15 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
           RETURN -1; (* == EXCEPTION_CONTINUE_EXECUTION in EXCPT.H *)
         END;
       END;
+    END;
+
+    IF (err = CxxException) THEN
+      (* A C++ exception: with C++ exception handling (ex_stack) a
+         Modula-3 exception that nothing handled.  It is no system error
+         to convert, and raising from here cannot unwind out of the filter.
+         The filter RTExStack installed before this one reports it. *)
+      IF (old_filter # NIL) THEN RETURN old_filter (info) END;
+      RETURN 0; (* == EXCEPTION_CONTINUE_SEARCH in EXCPT.H *)
     END;
 
     IF (err = WinBase.EXCEPTION_STACK_OVERFLOW) THEN

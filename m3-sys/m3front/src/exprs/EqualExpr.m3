@@ -81,6 +81,11 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     IF (ta = NIL) OR (tb = NIL)
       OR NOT (Type.IsAssignable (ta, tb) OR Type.IsAssignable (tb, ta)) THEN
       p.type := Expr.BadOperands (OpName[p.op], ta, tb);
+    ELSIF ArrayType.LayoutsDiffer (ta, tb) THEN
+      (* The elements are compared in pairs found by one layout. *)
+      Error.Msg ("CM3 restriction: an array whose rows of "
+                 & "non-byte-aligned elements are padded cannot be "
+                 & "compared with an open array of them (2.6.11).");
     END;
     (* An array constructor of an open array type is compared as an open
        array, through its dope.  Left to itself it is represented as a fixed
@@ -240,6 +245,15 @@ PROCEDURE CompileSolidUnrolled (p: P) =
           THEN CG.And (Target.Word.cg_type);
           ELSE CG.Or  (Target.Word.cg_type);
         END;
+      END;
+    END;
+
+    IF n_chunks = 0 THEN
+      (* values of no size (an array of no elements, RECORD END): there is
+         nothing to differ, and nothing was compared *)
+      IF (p.op = CG.Cmp.EQ)
+        THEN Value.Load (Bool.True);
+        ELSE Value.Load (Bool.False);
       END;
     END;
 
@@ -602,10 +616,18 @@ PROCEDURE GenOpenValueCheck (t1: Type.T;  p1, p2: CG.Val;
     top       : CG.Label;
     o1, o2    : CG.Val;
     info      : Type.Info;
+    bits      := OpenArrayType.EltsAreBitAddressed (t1);
+    ubits     : CG.Type;
   BEGIN
     elt := Type.CheckInfo (elt, info);
     elt_align := info.alignment;
     elt_pack  := (info.size + elt_align - 1) DIV elt_align * elt_align;
+    (* Elements under a byte (BITS 4 FOR [0 .. 15]) are that many bits
+       apart, not their size rounded up to their alignment, and are
+       addressed by bit (ArrayType.GenIndex).  Taken a byte apart, only
+       the first element of each byte was compared, and as many bytes read
+       as there are elements: two such arrays that differed at an odd
+       index were equal. *)
 
     (* compute the total number of elements that need to be compared *)
     FOR i := 0 TO d1-1 DO
@@ -626,16 +648,33 @@ PROCEDURE GenOpenValueCheck (t1: Type.T;  p1, p2: CG.Val;
     CG.Push (p1);
     CG.Open_elt_ptr (elt_align);
     CG.Push (cnt);
-    CG.Index_bytes (elt_pack);
+    IF bits THEN ArrayType.GenIndex (t1) ELSE CG.Index_bytes (elt_pack) END;
     o1 := CG.Pop ();
 
     CG.Push (p2);
     CG.Open_elt_ptr (elt_align);
     CG.Push (cnt);
-    CG.Index_bytes (elt_pack);
+    IF bits THEN ArrayType.GenIndex (t1) ELSE CG.Index_bytes (elt_pack) END;
     o2 := CG.Pop ();
 
-    CompileTest (o1, o2, elt, elt, false, freq);
+    IF bits AND NOT Type.IsStructured (elt) THEN
+      (* each as the bits it is, from where it is: CompileTest's scalar
+         load takes an element to be at a byte.  And as unsigned bits,
+         whatever the element's type: equal bits are equal values, and the
+         integrated back end cannot sign-extend a field at a bit offset
+         that is not constant. *)
+      IF info.size <= Target.Word.size
+        THEN ubits := Target.Word.cg_type;
+        ELSE ubits := Target.Long.cg_type;
+      END;
+      CG.Push (o1);
+      CG.Load_indirect (ubits, 0, info.size);
+      CG.Push (o2);
+      CG.Load_indirect (ubits, 0, info.size);
+      CG.If_compare (ubits, CG.Cmp.NE, false, freq);
+    ELSE
+      CompileTest (o1, o2, elt, elt, false, freq);
+    END;
 
     (* free the element pointers *)
     CG.Free (o1);

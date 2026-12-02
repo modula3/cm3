@@ -98,17 +98,22 @@ TYPE Public = OBJECT
    G is signed greater
    B for unsigned below is also known as C for carry
    below and less are roughly synonyms in English, but one applies to unsigned, the other signed
-   likewise for above and greater *)
-TYPE Cond =                          { Z,   NZ,   E,   NE,   G,   GE,   L,   LE,   A,   AE,   B,   BE,   Always };
-CONST CondName = ARRAY Cond OF TEXT { "Z", "NZ", "E", "NE", "G", "GE", "L", "LE", "A", "AE", "B", "BE", "*" };
+   likewise for above and greater
+   P is parity, NP no parity: after an x87 compare (FCOM, FNSTSW AX, SAHF)
+   the parity flag is C2, set when the compare was unordered, that is,
+   when an operand was a NaN *)
+TYPE Cond =                          { Z,   NZ,   E,   NE,   G,   GE,   L,   LE,   A,   AE,   B,   BE,   P,   NP,   Always };
+CONST CondName = ARRAY Cond OF TEXT { "Z", "NZ", "E", "NE", "G", "GE", "L", "LE", "A", "AE", "B", "BE", "P", "NP", "*" };
 
 CONST revcond = ARRAY Cond OF Cond
   { Cond.Z, Cond.NZ, Cond.E, Cond.NE, Cond.L, Cond.LE,
-    Cond.G, Cond.GE, Cond.B, Cond.BE, Cond.A, Cond.AE, Cond.Always };
+    Cond.G, Cond.GE, Cond.B, Cond.BE, Cond.A, Cond.AE,
+    Cond.P, Cond.NP, Cond.Always };
 
 CONST unscond = ARRAY Cond OF Cond
   { Cond.Z, Cond.NZ, Cond.E, Cond.NE, Cond.A, Cond.AE,
-    Cond.B, Cond.BE, Cond.A, Cond.AE, Cond.B, Cond.BE, Cond.Always };
+    Cond.B, Cond.BE, Cond.A, Cond.AE, Cond.B, Cond.BE,
+    Cond.P, Cond.NP, Cond.Always };
 
 TYPE
   BrOpCode = RECORD
@@ -129,6 +134,8 @@ CONST bropcode = ARRAY Cond OF BrOpCode
     BrOpCode { "JAE", 16_73 },
     BrOpCode { "JB",  16_72 },
     BrOpCode { "JBE", 16_76 },
+    BrOpCode { "JP",  16_7A },
+    BrOpCode { "JNP", 16_7B },
     BrOpCode { "JMP", -1    } };
 
 TYPE
@@ -150,6 +157,8 @@ CONST condopcode = ARRAY Cond OF CondOpCode
     CondOpCode { "SETAE", 16_93 },
     CondOpCode { "SETB",  16_92 },
     CondOpCode { "SETBE", 16_96 },
+    CondOpCode { "SETP",  16_9A },
+    CondOpCode { "SETNP", 16_9B },
     CondOpCode { "",      -1    } };
 
 TYPE
