@@ -4582,6 +4582,62 @@ RETURN, initializers), each site choosing its cases by the MSIR types of
 the values.  The fixes above add the checks site by site.  The durable
 form is an MSIR `DoEmit` that the statement and every other site call.
 
+**Debugging audit (2026-12-02).  Gates 6b.2 (Tony, 2026-12-02).**
+6b.2 deletes the CG walk, so MSIRToM3CG becomes the only source of debug
+information for the C, gcc and integrated back ends.  One probe
+(`Main.m3`, `Opq`: a variable of each type, as a local, a VALUE, VAR and
+READONLY formal, a global, an up-level variable of a nested procedure, a
+WITH, FOR, TYPECASE and handler binding; a RAISE through three frames; a
+second thread) was built by master (CG walk) and by `msir-6b` (MSIR),
+and run under lldb (ARM64_DARWIN), gdb 15.1 and m3gdb (AMD64_LINUX).
+`-O0` throughout.
+
+| | master | msir-6b |
+|---|---|---|
+| **C back end** (lldb, gdb) | Every variable typed: enumerations, subranges, sets and records by their typedefs, TEXT, REFANY, typed REF and VAR/READONLY pointers, `_static_link` to the parent's frame type, the WITH alias.  About 10 temporaries per procedure. | Locals of BOOLEAN, CHAR, WIDECHAR, enumeration, subrange, set, TEXT, REFANY and procedure types, and nested records, are raw words (`struct_8_t {a = {108}}`).  About 100 temporaries in one procedure, 50 in the module body.  VALUE formals listed twice (the parameter, then its spill).  VAR/READONLY formals `ADDRESS`.  Up-level variables `__cap_0`..`__cap_2`.  No WITH alias.  `_result` and a second `cl` in a thread's apply.  `next` through declarations goes 72, 73, 72, 73 (master 72, 74, 75, 76). |
+| **gcc back end** (m3gdb) | Everything in Modula-3's terms: TEXT contents, objects by field, sets as `{Green}`, records, open arrays, procedure values by name, the WITH alias. | m3gdb: "Debug info for file Main.mc not in stabs format"; it sets no breakpoint in Main and shows nothing.  gdb: nearly every local, `INTEGER` included, is `{<No data fields>}`; about 60 `L_N` temporaries. |
+| **Integrated back end** | Procedure names and line numbers only (`NTObjFile`: S_LPROC32/S_GPROC32 and line tables; no types or locals). | Not yet compared: the line tables must match. |
+| **Both** | Variables are `name_L_N` on the C path, `M3_xxxxxx_name` on gcc's, so lldb and gdb cannot find them by their Modula-3 names; m3gdb can. | Same. |
+
+Backtraces through RAISE, threads, line breakpoints and `finish` work
+in every build.  Pre-existing on master: m3gdb 6.4 cannot place a
+breakpoint in a position-independent executable (the probe was relinked
+`-no-pie`), and an EXTENDED local shows 0 through gcc on AMD64_LINUX.
+
+The C and gcc rows are B52's partial rebuild of type declarations, seen
+in a debugger, together with two things B52 did not cover: the
+temporaries MSIRToM3CG declares as named locals, and the formals'
+spill copies.  To close before 6b.2:
+
+1. Declare every local and formal with its Modula-3 type, ordinals
+   included (B52 leaves widened ordinal locals untyped: declare the
+   type and let the back end widen), and rebuild the types B52 skips:
+   objects, opaque types, sets, packed types, procedure types, open
+   arrays.
+2. Temporaries: declare them unnamed (as the CG walk's are) or not at
+   all, so the debugger lists only source variables.
+3. One entry per VALUE formal: the parameter carries the name and type
+   and its spill is anonymous, or the reverse.
+4. VAR and READONLY formals as typed pointers.
+5. Up-level variables under their names: the captures `__cap_N` named
+   after the variables (or a frame record, as the CG walk's static link).
+6. The WITH alias as a typed pointer.
+7. Source lines in declaration order (the ping-pong between lines 72
+   and 73).
+8. gcc: find why m3gdb does not take MSIR's stabs (the first stab of
+   the unit, `set_source_file` or the unit's type stabs), then rerun the
+   m3gdb probe.
+9. Integrated back end: compare the line tables.
+
+The LLVM path (DWARF from MSIR's debug types) is the best of the three
+and is not 6b.2's, but the audit found: a formal read at a procedure's
+entry breakpoint shows a stale slot (the breakpoint precedes the spill);
+READONLY records and a VALUE open array are missing; an EXTENDED local
+on AMD64_LINUX shows 0 (fp128 value, `double` debug type); up-level
+variables and the WITH alias are missing; subranges and sets show as
+`unsigned char`; internal names (`__dope_1`, `_te545939d`, `_result`)
+show; `m3 vRef` on a REF record gives no fields.
+
 ### Known Limitations
 
 All p0/p1/p2 test-suite procedures now compile without abandons.  The

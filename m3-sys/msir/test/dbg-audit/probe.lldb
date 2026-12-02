@@ -1,0 +1,31 @@
+settings set auto-confirm true
+breakpoint set -n Main__Here
+run
+up
+target variable
+continue
+up
+frame variable
+continue
+up
+frame variable
+continue
+up
+frame variable
+continue
+up
+frame variable
+continue
+up
+frame variable
+continue
+bt 8
+continue
+bt 8
+continue
+thread list
+up
+frame variable
+bt 6
+continue
+quit

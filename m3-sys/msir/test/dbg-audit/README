@@ -1,0 +1,13 @@
+Debugging audit probe (MSIR-design.md, "Debugging audit (2026-12-02)").
+
+src/       one variable of each type in each place a variable can live;
+           each test procedure calls Here (n), and the scripts stop in Here
+           and look one frame up.
+probe.lldb lldb: every stop's variables, backtraces, threads.
+probe.gdb  gdb and m3gdb: the same.
+step.lldb  lldb: line breakpoints, next/step/finish, the m3 command
+           (m3-tools/lldb/m3.py; run from this directory).
+
+Build with the compiler under test (cm3 -build, or -DM3_BACKEND_MODE=...),
+then e.g.  lldb -b -s probe.lldb <TARGET>/pgm  or  gdb -batch -x probe.gdb <TARGET>/pgm.
+m3gdb needs a non-PIE link (relink with -no-pie).

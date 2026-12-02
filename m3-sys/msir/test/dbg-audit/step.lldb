@@ -1,0 +1,21 @@
+settings set auto-confirm true
+command script import ../../../../m3-tools/lldb/m3.py
+breakpoint set -f Main.m3 -l 117
+breakpoint set -n Main__Locals
+run
+next
+next
+next
+frame info
+continue
+frame variable vText vObj vRef
+m3 vText
+m3 vObj
+m3 vRef
+step
+frame info
+finish
+frame info
+next
+frame info
+quit
