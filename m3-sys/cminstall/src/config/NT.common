@@ -696,6 +696,12 @@ proc compile_c_ms(source, object, options, optimize, debug) is
     % args += ["-TP"] % compile as C++
     args += ["-EHs"] % with exception handling support
 
+    % C4717, "recursive on all control paths, function will cause runtime
+    % stack overflow": a warning about the Modula-3 program, given in
+    % terms of the generated C and a function name the programmer did not
+    % write.  m3tests c027 and c136 recurse so on purpose.
+    args += ["-wd4717"]
+
     if defined ("M3BOOT2")
       args += ["-wd4716"] % error C4716: 'FloatMode__GetBehavior': must return a value
     end
