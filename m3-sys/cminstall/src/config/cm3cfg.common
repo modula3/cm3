@@ -608,6 +608,9 @@ end
 FormatExe = "%s"
 
 proc skip_link(prog, shared) is
+    if defined ("M3BOOT2")
+      shared = FALSE
+    end
     local readonly pgm_file = format(FormatExe, prog)
     local readonly manifest_file = pgm_file & ".manifest"
     local readonly pdb_file = prog & ".pdb"
@@ -630,6 +633,9 @@ end
 %------------------------------------------------------------------------------
 
 proc ConvertLibsToStandalone(imported_libs, shared) is
+    if defined ("M3BOOT2")
+      shared = FALSE
+    end
     if shared
         return imported_libs
     end

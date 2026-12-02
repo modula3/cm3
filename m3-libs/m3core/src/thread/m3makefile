@@ -17,8 +17,16 @@ readonly USE_AMD64_NT_CONTEXT = {
  "ARM64EC_MINGW"  : TRUE,
  "ARM64EC_CYGWIN" : TRUE,
 }
+readonly USE_ARM64_NT_CONTEXT = {
+ "ARM64_NT"     : TRUE,
+ "ARM64_MINGW"  : TRUE,
+ "ARM64_CYGWIN" : TRUE,
+}
 if USE_AMD64_NT_CONTEXT contains TARGET
   include_dir ("AMD64_NT")
+end
+if USE_ARM64_NT_CONTEXT contains TARGET
+  include_dir ("ARM64_NT")
 end
 if equal (OS_TYPE, "WIN32") or equal (TARGET_OS, "CYGWIN")
   include_dir ("WIN32")

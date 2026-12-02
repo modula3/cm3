@@ -63,25 +63,6 @@ static volatile long ThreadDebug__LogCounter;
 
 #define NUMBER_OF(a) (sizeof(a)/sizeof((a)[0]))
 
-// Sometimes ReadTimeStampCounter is a macro, sometimes an inline function,
-// sometimes a declared but unimplemented function.
-#if !(defined(ReadTimeStampCounter) || defined(_ARM_) || defined(_ARM64_) || defined(_ARM64EC_))
-#ifdef _M_IX86
-static unsigned __int64
-__cdecl
-ReadTimeStampCounter(void)
-{
-   return __rdtsc();
-}
-#else
-static unsigned BogusTimeStampCounter;
-static unsigned ReadTimeStampCounter(void)
-{
-    return ++BogusTimeStampCounter;
-}
-#endif
-#endif
-
 static const char LockMutex[] = "LockMutex";
 static const char UnlockMutex[] = "UnlockMutex";
 
@@ -96,6 +77,8 @@ ThreadDebug__LogEntry(const char* function, void* c, void* m, void* t, void* eve
         {
             ThreadDebug__LogEntry_t* entry = &ThreadDebug__Log[(Counter - Skip) % NUMBER_OF(ThreadDebug__Log)];
             // Windows declares ReadTimeStampCounter for ARM but does not implement it.
+            // ReadTimeStampCounter is unsychronized per-core on ARM64, not monotonic across thread switch.
+            // Prefer other.
 #ifndef _ARM_
             entry->tm = (unsigned)ReadTimeStampCounter();
 #endif
