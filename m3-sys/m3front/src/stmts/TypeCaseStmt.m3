@@ -283,7 +283,16 @@ PROCEDURE Compile (p: P): Stmt.Outcomes =
       CG.Pop_param (CG.Type.Addr);
     END;
     Procedure.EmitCall (proc);
-    CG.Case_jump (labels^);
+    IF p.complete AND NOT p.hasElse THEN
+      (* An arm takes every value (foundForSure below), so ScanTypecase
+         never returns the no-match index and the jump has no l_else.  With
+         it, the C compiler saw a path from l_else, which has no fault here,
+         to the end of a function that ends in this TYPECASE ("control
+         reaches end of non-void function"). *)
+      CG.Case_jump (SUBARRAY (labels^, 0, n_labels));
+    ELSE
+      CG.Case_jump (labels^);
+    END;
 
     (* compile the case bodies *)
     oc := Stmt.Outcomes {};
