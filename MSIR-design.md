@@ -4778,6 +4778,51 @@ MSIR now compiles, with READONLY ones, which stay a restriction under
 The output differences of 2026-12-02 that master's #1541 to #1551
 removed (A-eq15, C-l01, C-l03, C-v01, C-v02) are gone.
 
+**Temporaries, first part (2026-12-03; the agenda's "SSA values through
+M3CG").**  MSIRToM3CG gave every SSA value a local of its own.  Now:
+- a pure instruction whose result nothing uses is not generated, and its
+  operands lose that use, to a fixed point (the front end computes many
+  element addresses it does not use);
+- the unused result of an instruction generated for its effect goes into
+  one discard variable per M3CG type per procedure.  **Not `pop`:** the
+  gcc back end (m3cc) keeps a call with a result as an expression on its
+  stack until something uses it, and `pop` drops it, call and all; M3C
+  writes a popped call as a statement.  Popping made `EVAL Cstring.memcpy
+  (...)` in `RTLinker.ExpandModuleTable` vanish, and the gcc-built cm3
+  faulted at start-up (msir CI, `f1b233467b`); the integrated back end's
+  p102 on I386_NT was the same.  A store makes the call a statement in
+  every back end.  A `gc.load`'s result keeps its temporary, since its
+  read barrier reads it back;
+- `PushesOnce` knows that `gc.load`, `gc.store` and the kept checks push
+  their operands once, so an address or bound used only there is built
+  where it is used;
+- an `unwind_to`'s branch arguments count as uses (they did not, which
+  the dead-value pass would have taken for no use);
+- `@M3nomsirdead` turns the first two off, `@M3msircgstats[=FILE]` counts
+  why each remaining value has a temporary.
+dbg-audit's `Main.Locals`: unnamed temporaries 64 to 31 (the CG walk has
+6).  m3core, libm3 and m3front: 91,151 temporaries to 74,369 (18.4%).
+Of the rest, 20% are call results, 17% `gc.load`s (whose barrier needs
+the value twice, as the CG walk's does), 10% loads used twice, 9% values
+used once but past an impure instruction.  Next: a call's result used
+once, by the next instruction, left on the stack (not across another
+call: the integrated back end cannot keep values there).
+
+**Stepping through declarations (2026-12-03; the debugging audit's
+item 7).**  `next` through `Main.Locals`'s declarations went 72, 73, 72,
+73 ... (master 72, 74, 75, 76).  Two causes: `Variable.UserInitMSIR` did
+not put the line at the variable's declaration, as `UserInit`'s
+`Gen_location` does, so every initializer had the procedure's line or its
+VAR's; and a constant stored into a narrow slot (the declared-width
+slots) was a sign-extend of an extract, which M3C writes over several C
+lines after one `#line`, so a debugger stepped to the continuation lines
+as later source lines.  `UserInitMSIR` now sets the line from `DeclLine`,
+and `CoerceToMSIR` folds a constant that fits both its type and the
+target type.  `next` now goes 72, 74, 75, ... 86, one stop per
+declaration; what remains is 87/88 and 89/90, whose initializers are
+record and array constructors (lPk, lArr, lArrC, lPkArr): the audit's
+item 2, the constructor temporaries, is next.
+
 
 The LLVM path (DWARF from MSIR's debug types) is the best of the three
 and is not 6b.2's, but the audit found: a formal read at a procedure's

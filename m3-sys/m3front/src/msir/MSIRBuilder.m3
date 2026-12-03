@@ -2290,6 +2290,18 @@ PROCEDURE SetIndex(blk: MSIR.Block;  v: MSIR.Value;  minOrd: INTEGER): MSIR.Valu
     RETURN v;
   END SetIndex;
 
+(* Whether x is a value of t, an integer type of w bits. *)
+PROCEDURE FitsIn (x: INTEGER;  t: MSIR.T;  w: INTEGER): BOOLEAN =
+  BEGIN
+    IF w >= BITSIZE (INTEGER) THEN
+      RETURN MSIR.IsSignedInt (t) OR x >= 0;
+    ELSIF MSIR.IsSignedInt (t) THEN
+      RETURN -Word.LeftShift (1, w - 1) <= x AND x <= Word.LeftShift (1, w - 1) - 1;
+    ELSE
+      RETURN 0 <= x AND x <= Word.LeftShift (1, w) - 1;
+    END;
+  END FitsIn;
+
 PROCEDURE CoerceToMSIR(blk: MSIR.Block;  v: MSIR.Value;  rt: MSIR.T): MSIR.Value =
   (* Sign-aware widening/truncation for arithmetic operators.
      SExt for signed I-kind (I8, I16, I32, I64 — signed subranges like [-20..20]).
@@ -2302,6 +2314,19 @@ PROCEDURE CoerceToMSIR(blk: MSIR.Block;  v: MSIR.Value;  rt: MSIR.T): MSIR.Value
       rb := MSIR.BitWidth (rt);
   BEGIN
     IF vb <= 0 OR rb <= 0 OR vb = rb THEN RETURN v END;
+    (* A constant that fits rt is the same constant of type rt: no
+       extension or truncation to compute at run time, and no multi-line
+       sign-extend-of-extract in the C, whose continuation lines a debugger
+       steps to as later source lines. *)
+    IF MSIR.GetValueKind (v) = MSIR.ValueKind.ConstInt AND MSIR.IntValFits (v) THEN
+      (* in range for both types, so the extension or truncation keeps it *)
+      VAR x := MSIR.GetIntVal (v);
+      BEGIN
+        IF FitsIn (x, MSIR.ValueType (v), vb) AND FitsIn (x, rt, rb) THEN
+          RETURN MSIR.ConstInt (rt, x);
+        END;
+      END;
+    END;
     IF vb < rb THEN
       (* ... and SExt for a signed odd width (MSIR.TIS: the i24 of
          BITS 24 FOR [-5 .. 5]) *)
