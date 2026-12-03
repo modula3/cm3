@@ -600,6 +600,27 @@ readonly proc PdbExport(pdb) is
     end
 end
 
+%------------------------------------------------------------------------------
+
+if not defined("AdjustShared")
+
+proc AdjustShared(shared) is
+
+  return shared and not defined ("M3BOOT2")
+
+    % Do not support shared with older compilers.
+    % There are, I vaguely recall, problems due to the way
+    % we changed the directory layout. Older compilers combined
+    % with this config file need only support building a static compiler,
+    % so this is ok.
+    and defined("install_symbolic_link")
+
+    % HPUX switches not correct for non-gcc linker driver.
+    and not equal (TARGET_OS, "HPUX")
+end
+
+end
+
 %-------------------------------------------------------------------
 % "skip_link" is called when the compiler decides it doesn't need to
 % call "m3_link", but it wants to discover the names of the derived
@@ -630,6 +651,7 @@ end
 %------------------------------------------------------------------------------
 
 proc ConvertLibsToStandalone(imported_libs, shared) is
+    shared = AdjustShared(shared)
     if shared
         return imported_libs
     end

@@ -968,6 +968,7 @@ end
 %------------------------------------------------------------------------------
 
 proc make_lib(lib, options, objects, imported_libs, shared) is
+    shared = AdjustShared(shared)
     local ret_code = 0
 
     local readonly lib_file = format(FormatLib, lib)
@@ -1116,6 +1117,7 @@ end
 % files that should be deleted or shipped.
 
 proc skip_lib(lib, shared) is
+    shared = AdjustShared(shared)
     local readonly lib_file = format(FormatLib, lib)
     local readonly lib0_file = lib_file & ".sa"
     local def_file  = lib & ".def"
@@ -1214,6 +1216,7 @@ end
 %------------------------------------------------------------------------------
 
 proc m3_link_gnu(prog, options, objects, imported_libs, shared, pgm_file, LinkResponseFile) is
+    shared = AdjustShared(shared)
     if not shared
         %options += "-static"
     end
@@ -1257,6 +1260,7 @@ end
 %------------------------------------------------------------------------------
 
 proc m3_link(prog, options, objects, imported_libs, shared) is
+    shared = AdjustShared(shared)
     local ret_code = 0
     local readonly pgm_file = format(FormatExe, prog)
     local readonly manifest_file = pgm_file & ".manifest"

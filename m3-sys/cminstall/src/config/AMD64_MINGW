@@ -41,6 +41,7 @@ proc compile_c(source, object, options, optimize, debug) is
 end
 
 proc m3_link(prog, options, objects, imported_libs, shared) is
+  shared = AdjustShared(shared)
   imported_libs = ConvertLibsToStandalone(imported_libs, shared)
   imported_libs = escape(subst_chars(imported_libs, "\\", "/"))
   objects       = escape(subst_chars(objects, "\\", "/"))

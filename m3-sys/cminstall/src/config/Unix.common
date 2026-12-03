@@ -277,27 +277,6 @@ end
 
 end
 
-%------------------------------------------------------------------------------
-
-if not defined("AdjustShared")
-
-proc AdjustShared(shared) is
-
-  return shared
-
-    % Do not support shared with older compilers.
-    % There are, I vaguely recall, problems due to the way
-    % we changed the directory layout. Older compilers combined
-    % with this config file need only support building a static compiler,
-    % so this is ok.
-    and defined("install_symbolic_link")
-
-    % HPUX switches not correct for non-gcc linker driver.
-    and not equal (TARGET_OS, "HPUX")
-end
-
-end
-
 %--------------------------------------------------------- library creation ---
 % "make_lib" is called to combine a collection of object modules into
 % a library.

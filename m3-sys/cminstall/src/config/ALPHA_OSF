@@ -98,6 +98,7 @@ end
 % a library.
 
 proc make_lib (lib, options, objects, imported_libs, shared) is
+  shared = AdjustShared(shared)
   local ret_code = 0
   local lib_a    = format ("lib%s.a", lib)
   local lib_so   = format ("lib%s.so", lib)
@@ -121,6 +122,7 @@ end
 % files that should be deleted or shipped.
 
 proc skip_lib (lib, shared) is
+    shared = AdjustShared(shared)
     local lib_a	  = "lib" & lib & ".a"
     local lib_so  = "lib" & lib & ".so"
 
@@ -143,6 +145,7 @@ end
 % "m3_link" is called to produce a final executable.
 
 proc m3_link (prog, options, objects, imported_libs, shared) is
+  shared = AdjustShared(shared)
   local linker = [ "@" & SYSTEM_CC ]
   local args = [ LINK_OLDCXX, "-o", prog, options, objects, imported_libs ]
   if equal($M3_PORTABLE_RUN_PATH, "")
