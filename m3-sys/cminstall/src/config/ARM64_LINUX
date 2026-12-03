@@ -4,6 +4,13 @@ readonly GNU_PLATFORM = "arm64-linux" % "cpu-os" string for GNU
 SYSTEM_CC = "gcc -fPIC" % C compiler
 SYSTEM_CXXC = "g++ -fPIC" % C++ compiler
 
+if defined("M3_USE_STACK_WALKER")
+  % RTStackC.c and M3C.m3-generated files use C++ EH (catch/_M3Exc/throw),
+  % so SYSTEM_CC must invoke the C++ compiler with -x c++.
+  SYSTEM_CC = "g++ -m64 -fPIC -x c++"
+  SYSTEM_LIBS{"UNWIND"} = ["-lunwind"]
+end
+
 readonly SYSTEM_ASM = "as" % Assembler
 
 include("ARM64.common")

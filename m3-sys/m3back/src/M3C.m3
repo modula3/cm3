@@ -2629,6 +2629,10 @@ CONST Prefix = ARRAY OF TEXT {
 "#pragma error_messages(off, E_STATEMENT_NOT_REACHED)",
 "#endif",
 
+"#if defined(__GNUC__) || defined(__clang__)",
+"#pragma GCC diagnostic ignored \"-Wno-return-type\"",
+"#endif",
+
 (* M3_ALIGNED(n) declares a variable or field n-byte aligned (Var_Align). *)
 "#if defined(_MSC_VER)",
 "#define M3_ALIGNED(n) __declspec(align(n))",
