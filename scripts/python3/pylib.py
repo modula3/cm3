@@ -1821,7 +1821,8 @@ def SetupEnvironment():
         # We usually use msvcrt.lib and not libcmt.lib, but Express 2003 had libcmt.lib and not msvcrt.lib
         # I think, and libcmt.lib is always present.
 
-        _SetupEnvironmentVariableAll(
+        if False:
+            _SetupEnvironmentVariableAll(
             "LIB",
             ["kernel32.lib", "libcmt.lib"],
             VCLib + ";" + os.path.join(InstallRoot, "lib"))
@@ -1832,12 +1833,13 @@ def SetupEnvironment():
         # Do this before mspdb*dll because it sometimes gets it in the path.
         # (Why do we care?)
 
-        _SetupEnvironmentVariableAll("PATH", ["cl", "link"], VCBin)
+        if False:
+            _SetupEnvironmentVariableAll("PATH", ["cl", "link"], VCBin)
 
         # If none of mspdb*.dll are in PATH, add MpsdbDir to PATH, and check that one of them is in it.
         # TODO generalize for any mspdb*dll.
 
-        if True:
+        if False:
             _SetupEnvironmentVariableAny(
                 "PATH",
                 ["mspdbsrv.exe", "mspdbst.dll", "mspdbcore.dll",
@@ -1901,7 +1903,8 @@ def SetupEnvironment():
         # make, but this might matter when building m3cg, and
         # is usually the right thing.
 
-        _SetupEnvironmentVariableAll(
+        if False:
+            _SetupEnvironmentVariableAll(
             "PATH",
             ["sh", "sed", "gawk", "make"],
             os.path.join(SystemDrive, "msys", "1.0", "bin"))
