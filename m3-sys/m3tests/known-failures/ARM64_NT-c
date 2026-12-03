@@ -1,0 +1,9 @@
+# ARM64_NT, C backend, on GitHub's windows-11-arm runner (first run,
+# 2026-12-03, from the bootstrap made from master after d5.12.2).
+#
+# p225: an MSVC __try/__finally in C around a Modula-3 procedure that
+# raises.  ARM64_NT uses setjmp/longjmp exceptions (ex_frame), and ARM64
+# MSVC's longjmp does not run the __finally handlers of the frames it
+# leaves; AMD64_NT, which uses C++ exceptions (ex_stack), passes.  Moving
+# ARM64_NT to ex_stack, as AMD64_NT has, would fix it.
+p225
