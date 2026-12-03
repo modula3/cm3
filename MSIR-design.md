@@ -4716,6 +4716,52 @@ of these LLVM 22's DIBuilder emits (standalone `DISubrangeType` is
 recent).  The language tag stays C99 until lldb can take a Modula-3
 plugin (MSIR-ROADMAP.md §3 item 3).
 
+**Also on the agenda (Tony, 2026-12-03): CASE jump tables and SSA values
+through M3CG.**
+- *CASE jump tables (B54).*  CASE lowers to a chain of compares, so a
+  dense CASE loses master's jump table (`case_jump`, 776 in the tree's
+  CG output).  An MSIR switch instruction (value, default, cases as
+  ranges to blocks), made by `CaseStmt` and `TypecaseStmt` where they
+  now chain compares, lowered to `case_jump` by MSIRToM3CG where the
+  labels are dense and to compares where they are not, and to LLVM's
+  `switch` by MSIRToLLVM, which chooses for itself.
+- *SSA values through M3CG.*  MSIRToM3CG gives every SSA value a local
+  of its own (`declare_local` 735k against the CG walk's 34k): the C
+  that M3C writes is about 2.3 times larger, building m3core, libm3,
+  m3middle and m3front takes about 30% longer (206 s against 156 s,
+  2026-11-30), and a debugger lists dozens of temporaries per procedure
+  (the debugging audit's item 2).  A value used once, in the block that
+  defines it, and not across a call that can raise, can stay on M3CG's
+  stack, as the CG walk's do; a value that lives longer needs a temp,
+  unnamed and freed when its last use is past (`declare_temp` /
+  `free_temp`), so M3C reuses it and a debugger does not list it.
+  Measure the C size, the build time and the debugger's locals against
+  the CG walk before and after.
+
+**Progress (2026-12-03): padded rows of elements under a byte (#1522,
+#1559).**  Master's #1522 made it a CM3 restriction to use an array whose
+rows of elements under a byte are padded (`ARRAY [0..1] OF ARRAY [0..2]
+OF BITS 4 FOR [0..15]`: 12 bits of elements in 16) as an open array of
+open arrays, whose rows are side by side: the CG walk read and wrote the
+wrong bits.  MSIR does what a copy can do, element by element, so under
+MSIR (`ArrayType.PaddedRowsByElement`: MSIR -> M3CG or an MSIR mode of the
+LLVM path, and the padded side a fixed array) the restriction is lifted
+for `=`/`#`, assignment either way, an initial value, `RETURN`, and a VALUE
+parameter either way: the fixed side repacked with its rows side by side
+(`ArrayExpr.FlatDataMSIR`, which already served `=` and constructors) or
+unpacked into its padded rows (`ArrayExpr.UnflatDataMSIR`), from
+`AssignStmt.CopyPaddedMSIR`, `FixedArrayValueMSIR` (RETURN, RAISE, NEW,
+record constructors), `Variable.StoreInitMSIR` and `Formal`'s VALUE
+paths.  It stays a restriction for VAR and READONLY formals, which see the
+actual's own storage, and where the padded side is itself open (`ARRAY OF
+Row`), whose shape is not static: both need a strided dope (#1559).
+m3tests p412 (two and three dimensions); p393's comparisons pass again;
+e045 expects 7 errors here where master expects 12.  Under `@M3nomsircg`
+the restriction is as on master.  m3tests 559/559 through C, 558/559
+through LLVM (p411: MSIRToLLVM does not yet pass EXTERNAL records as C
+does; for the LLVM pass).
+
+
 The LLVM path (DWARF from MSIR's debug types) is the best of the three
 and is not 6b.2's, but the audit found: a formal read at a procedure's
 entry breakpoint shows a stale slot (the breakpoint precedes the spill);

@@ -13,7 +13,7 @@ IMPORT KeywordExpr, OpenArrayType, RefType, CheckExpr, PackedType;
 IMPORT ArrayType, ArrayExpr, SetType, Host, NarrowExpr, NamedExpr, M3Buf, Tracer;
 IMPORT Module, Variable, Procedure, UserProc, Target, M3RT, RunTyme;
 IMPORT RTIO, RTParams;
-IMPORT MSIR, MSIRBuilder, MSIRType, TInt;
+IMPORT MSIR, MSIRBuilder, MSIRType, TInt, AssignStmt;
 
 VAR debug := FALSE;
 
@@ -546,7 +546,9 @@ PROCEDURE DoCheckArgs (VAR cs       : Value.CheckState;
             END;
         END; (*case*)
 
-        IF ok AND ArrayType.LayoutsDiffer (t, actSemType) THEN
+        IF ok AND ArrayType.LayoutsDiffer (t, actSemType)
+          AND NOT (formal.mode = Mode.mVALUE
+                   AND ArrayType.PaddedRowsByElement (t, actSemType)) THEN
           (* The formal would index the actual's storage (or a copy of it,
              made as it stands) by its own layout, and find the wrong
              elements, with no diagnostic. *)
@@ -1648,6 +1650,12 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
         BEGIN
           Split (form, formInfo);
           formT := MSIRType.TranslateVar (formInfo.type);
+          IF formT # NIL AND MSIR.Kind (formT) = MSIR.TypeKind.FixedArray
+            AND ArrayType.LayoutsDiffer (formInfo.type, Expr.TypeOf (actual)) THEN
+            (* rows of elements under a byte, padded in the formal and side
+               by side in the actual (#1522): checked, and repacked *)
+            RETURN AssignStmt.FixedArrayValueMSIR (formInfo.type, actual, actVal);
+          END;
           IF formT # NIL AND MSIR.Kind (formT) = MSIR.TypeKind.FixedArray THEN
             (* Runtime shape check: the open actual's outer count must equal the
                fixed formal's length, else IncompatibleArrayShape (mirrors the CG
@@ -1872,6 +1880,21 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
 
     dataPtr := Expr.LValueMSIR (actual);
     IF dataPtr = NIL THEN RETURN NIL END;
+    IF ArrayType.LayoutsDiffer (formType, actType) THEN
+      (* rows of elements under a byte, padded in the actual and side by
+         side in the formal (#1522): the copy is of the elements repacked *)
+      VAR sizes := NEW (REF ARRAY OF INTEGER, formDepth);
+      BEGIN
+        innerT := actType;
+        FOR k := 0 TO formDepth - 1 DO
+          EVAL ArrayType.Split (innerT, indexT, eltT);
+          EVAL TInt.ToInt (Type.Number (indexT), sizes[k]);
+          innerT := eltT;
+        END;
+        dataPtr := ArrayExpr.FlatDataMSIR (dataPtr, sizes^, eltPackBits);
+        IF dataPtr = NIL THEN RETURN NIL END;
+      END;
+    END;
 
     b     := MSIRBuilder.CurrentBlock ();
     copyA := MSIR.BuildAlloca (b, "", eltMsirT);

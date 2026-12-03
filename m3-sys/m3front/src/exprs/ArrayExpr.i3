@@ -114,6 +114,14 @@ PROCEDURE FlatDataMSIR (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
    out flat each row starts on a byte.  For those it is the address of a
    copy with the rows side by side.  NIL after Abandon. *)
 
+PROCEDURE UnflatDataMSIR (dst, src: MSIR.Value;
+                          READONLY sizes: ARRAY OF INTEGER;  eltPack: INTEGER);
+(* The inverse of FlatDataMSIR: store into "dst", an array laid out flat
+   whose rows may each start on a byte, the elements at "src", side by side
+   as a dope addresses them, of the given sizes.  Each row's padding is
+   left as it was.  Where the rows fill their bytes the two layouts are one
+   and the elements are copied as they stand. *)
+
 PROCEDURE DopeOverFlatMSIR (flat: MSIR.Value;  e: Expr.T;
                             skip, depth, eltPack: INTEGER;
                             static := FALSE): MSIR.Value;

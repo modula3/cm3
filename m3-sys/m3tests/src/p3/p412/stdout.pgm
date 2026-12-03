@@ -1,0 +1,10 @@
+eq=TRUE eq'=TRUE ne=FALSE eq0=FALSE ne0=TRUE 
+open:=fixed 123456
+fixed:=open 123496
+initial 123456
+return 123456
+after=TRUE 
+value fixed->open 123f56 123456
+value open->fixed 123f56 123456
+cube open:=fixed 0123456789abcdef01
+cube eq=TRUE cube ne=TRUE cube elt=TRUE 

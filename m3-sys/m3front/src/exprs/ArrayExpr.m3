@@ -3478,22 +3478,20 @@ PROCEDURE FlatSizesMSIR (flat: MSIR.Value;  e: Expr.T;  skip, eltPack: INTEGER;
 
 CONST RowChunk = 56;  (* bits copied at a time: 7 + 56 <= 64 *)
 
-(* EXPORTED: *)
-PROCEDURE FlatDataMSIR (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
-                        eltPack: INTEGER): MSIR.Value =
-  VAR
-    d    := NUMBER (sizes);
-    intT := MSIR.TI (Target.Integer.size);
-    rows := 1;
-    rowBits, rowBytes, total, full, tail, wb: INTEGER;
-    rowT: MSIR.T;
-    b: MSIR.Block;  copy, r, c, src, pos, at, v: MSIR.Value;
-    l, lc: MSIRBuilder.CountedLoop;
+(* Whether the array laid out flat at "flat", of the given sizes, has rows
+   that do not fill their bytes, so that its layout is not a dope's; and if
+   so the number of rows, the bits of each row's elements, and the bytes
+   from one row to the next. *)
+PROCEDURE PaddedRows (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
+                      eltPack: INTEGER;
+                      VAR rows, rowBits, rowBytes: INTEGER): BOOLEAN =
+  VAR d := NUMBER (sizes);  rowT: MSIR.T;  wb: INTEGER;
   BEGIN
-    IF eltPack <= 0 OR eltPack >= Target.Byte OR d < 2 THEN RETURN flat END;
+    IF eltPack <= 0 OR eltPack >= Target.Byte OR d < 2 THEN RETURN FALSE END;
+    rows := 1;
     FOR k := 0 TO d - 2 DO rows := rows * sizes[k] END;
     rowBits := sizes[d - 1] * eltPack;
-    IF rows <= 1 THEN RETURN flat END;
+    IF rows <= 1 THEN RETURN FALSE END;
     (* The bytes from one row to the next: those of the row's type, which
        are the bytes its elements fill, or more. *)
     rowBytes := (rowBits + Target.Byte - 1) DIV Target.Byte;
@@ -3510,7 +3508,21 @@ PROCEDURE FlatDataMSIR (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
         rowBytes := MAX (rowBytes, MSIR.FixedArrayLen (rowT));
       END;
     END;
-    IF rowBytes * Target.Byte = rowBits THEN RETURN flat END;
+    RETURN rowBytes * Target.Byte # rowBits;
+  END PaddedRows;
+
+(* EXPORTED: *)
+PROCEDURE FlatDataMSIR (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
+                        eltPack: INTEGER): MSIR.Value =
+  VAR
+    intT := MSIR.TI (Target.Integer.size);
+    rows, rowBits, rowBytes, total, full, tail, wb: INTEGER;
+    b: MSIR.Block;  copy, r, c, src, pos, at, v: MSIR.Value;
+    l, lc: MSIRBuilder.CountedLoop;
+  BEGIN
+    IF NOT PaddedRows (flat, sizes, eltPack, rows, rowBits, rowBytes) THEN
+      RETURN flat;
+    END;
     total    := (rows * rowBits + Target.Byte - 1) DIV Target.Byte;
     full     := rowBits DIV RowChunk;
     tail     := rowBits MOD RowChunk;
@@ -3545,6 +3557,51 @@ PROCEDURE FlatDataMSIR (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
     MSIRBuilder.EndCountedLoop (l);
     RETURN copy;
   END FlatDataMSIR;
+
+(* EXPORTED: *)
+PROCEDURE UnflatDataMSIR (dst, src: MSIR.Value;
+                          READONLY sizes: ARRAY OF INTEGER;  eltPack: INTEGER) =
+  VAR
+    intT := MSIR.TI (Target.Integer.size);
+    rows, rowBits, rowBytes, full, tail, n: INTEGER;
+    b: MSIR.Block;  r, c, row, pos, at, v: MSIR.Value;
+    l, lc: MSIRBuilder.CountedLoop;
+  BEGIN
+    IF NOT PaddedRows (dst, sizes, eltPack, rows, rowBits, rowBytes) THEN
+      n := 1;
+      FOR k := 0 TO LAST (sizes) DO n := n * sizes[k] END;
+      IF eltPack > 0 THEN
+        MSIRBuilder.EmitMemcpy (dst, src, (n * eltPack + Target.Byte - 1)
+                                            DIV Target.Byte);
+      END;
+      RETURN;
+    END;
+    full := rowBits DIV RowChunk;
+    tail := rowBits MOD RowChunk;
+    r := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, rows), l);
+    IF r = NIL THEN RETURN END;
+    b := MSIRBuilder.CurrentBlock ();
+    row := MSIR.BuildGepByte (b, "", dst,
+             MSIR.BuildIMul (b, "", r, MSIR.ConstInt (intT, rowBytes)));
+    pos := MSIR.BuildIMul (b, "", r, MSIR.ConstInt (intT, rowBits));
+    IF full > 0 THEN
+      c := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, full), lc);
+      IF c = NIL THEN RETURN END;
+      b := MSIRBuilder.CurrentBlock ();
+      at := MSIR.BuildIMul (b, "", c, MSIR.ConstInt (intT, RowChunk));
+      v := MSIRBuilder.ExtractRawAt (src, MSIR.BuildIAdd (b, "", pos, at),
+                                     RowChunk);
+      MSIRBuilder.InsertBitsAt (row, at, RowChunk, v);
+      MSIRBuilder.EndCountedLoop (lc);
+    END;
+    IF tail > 0 THEN
+      b := MSIRBuilder.CurrentBlock ();
+      at := MSIR.ConstInt (intT, full * RowChunk);
+      v := MSIRBuilder.ExtractRawAt (src, MSIR.BuildIAdd (b, "", pos, at), tail);
+      MSIRBuilder.InsertBitsAt (row, at, tail, v);
+    END;
+    MSIRBuilder.EndCountedLoop (l);
+  END UnflatDataMSIR;
 
 VAR constDopeSeq := 0;  (* unique names for the static dopes of constants *)
 

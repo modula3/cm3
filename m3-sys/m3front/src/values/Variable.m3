@@ -1469,7 +1469,10 @@ PROCEDURE StoreInitMSIR (t: T;  addr, initVal: MSIR.Value) =
          assignment's (AssignStmt.DoEmit in UserInit) *)
       AssignStmt.EmitShapeChecksMSIR (t.type, t.initExpr, NIL, initVal);
     END;
-    IF MSIR.Kind (MSIR.ValueType (addr)) = MSIR.TypeKind.GcSlot THEN
+    IF t.initExpr # NIL
+      AND ArrayType.LayoutsDiffer (t.type, Expr.TypeOf (t.initExpr)) THEN
+      AssignStmt.CopyPaddedMSIR (t.type, Expr.TypeOf (t.initExpr), addr, initVal);
+    ELSIF MSIR.Kind (MSIR.ValueType (addr)) = MSIR.TypeKind.GcSlot THEN
       MSIR.BuildGcStore (MSIRBuilder.CurrentBlock (), addr, initVal);
     ELSIF NOT MSIRBuilder.OpenArrayToFixedStore (addr, initVal, t.type) THEN
       (* Fit the value to the slot, extending by the value's own sign. *)

@@ -81,7 +81,8 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     IF (ta = NIL) OR (tb = NIL)
       OR NOT (Type.IsAssignable (ta, tb) OR Type.IsAssignable (tb, ta)) THEN
       p.type := Expr.BadOperands (OpName[p.op], ta, tb);
-    ELSIF ArrayType.LayoutsDiffer (ta, tb) THEN
+    ELSIF ArrayType.LayoutsDiffer (ta, tb)
+      AND NOT ArrayType.PaddedRowsByElement (ta, tb) THEN
       (* The elements are compared in pairs found by one layout. *)
       Error.Msg ("CM3 restriction: an array whose rows of "
                  & "non-byte-aligned elements are padded cannot be "

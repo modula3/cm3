@@ -124,7 +124,8 @@ PROCEDURE CheckStaticRTErrExec
       | Type.Class.Record =>
         RecordExpr.CheckStaticRTErrEval (rhsExpr, (*OUT*)Code, (*OUT*)Msg);
       | Type.Class.Array, Type.Class.OpenArray =>
-        IF ArrayType.LayoutsDiffer (tlhs, trhs) THEN
+        IF ArrayType.LayoutsDiffer (tlhs, trhs)
+          AND NOT ArrayType.PaddedRowsByElement (tlhs, trhs) THEN
           (* The copy is of the bits as they stand, and would put the
              elements of every row after the first in the wrong places. *)
           Error.Msg ("CM3 restriction: an array whose rows of "
@@ -911,6 +912,55 @@ PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
   END GetOutcome;
 
 (* The address v was loaded from, or NIL if v is not the result of a load. *)
+(* Copy rhsVal, of type trhs, to lhsPtr, of type tlhs, where one is an
+   open array and the other a fixed array with padded rows of elements
+   under a byte (ArrayType.LayoutsDiffer).  The shapes are checked. *)
+PROCEDURE CopyPaddedMSIR (tlhs, trhs: Type.T;  lhsPtr, rhsVal: MSIR.Value) =
+  VAR
+    lhsOpen := OpenArrayType.Is (Type.Base (tlhs));
+    openT   := Type.Base (trhs);  fixedT := Type.Base (tlhs);
+    depth, eltPack, n, total: INTEGER;
+    sizes: REF ARRAY OF INTEGER;
+    t, index, elt: Type.T;
+    b: MSIR.Block;
+    src, data: MSIR.Value;
+  BEGIN
+    IF lhsOpen THEN openT := Type.Base (tlhs);  fixedT := Type.Base (trhs) END;
+    depth := OpenArrayType.OpenDepth (openT);
+    eltPack := OpenArrayType.EltPack (openT);
+    sizes := NEW (REF ARRAY OF INTEGER, depth);
+    t := fixedT;  total := 1;
+    FOR k := 0 TO depth - 1 DO
+      IF NOT ArrayType.Split (t, index, elt)
+        OR NOT TInt.ToInt (Type.Number (index), n) THEN
+        MSIRBuilder.Abandon ("assignment of padded rows: no fixed shape");
+        RETURN;
+      END;
+      sizes[k] := n;  total := total * n;  t := elt;
+    END;
+    b := MSIRBuilder.CurrentBlock ();
+    IF lhsOpen THEN
+      (* the fixed rhs repacked with its rows side by side, into the lhs's
+         elements *)
+      src := LoadedFrom (rhsVal);
+      IF src = NIL THEN
+        src := MSIR.BuildAlloca (b, "", MSIR.ValueType (rhsVal));
+        MSIR.BuildStore (b, rhsVal, src);
+      END;
+      src := ArrayExpr.FlatDataMSIR (src, sizes^, eltPack);
+      IF src = NIL THEN RETURN END;
+      b := MSIRBuilder.CurrentBlock ();
+      data := MSIR.BuildLoad (b, "", MSIR.TPtr (MSIR.TVoid ()),
+                              MSIR.RetypeValue (lhsPtr, MSIR.TPtr (MSIR.TVoid ())));
+      MSIRBuilder.EmitMemcpy (data, src, (total * eltPack + Target.Byte - 1)
+                                           DIV Target.Byte);
+    ELSE
+      (* the open rhs's elements into the fixed lhs, row by row *)
+      ArrayExpr.UnflatDataMSIR (lhsPtr, MSIRBuilder.OpenArrayDataPtr (b, rhsVal),
+                                sizes^, eltPack);
+    END;
+  END CopyPaddedMSIR;
+
 PROCEDURE LoadedFrom (v: MSIR.Value): MSIR.Value =
   VAR i: MSIR.Insn;
   BEGIN
@@ -1055,6 +1105,14 @@ PROCEDURE FixedArrayValueMSIR (tlhs: Type.T;  rhs: Expr.T;
        array of the same shape lays them out. *)
     b := MSIRBuilder.CurrentBlock ();
     dPtr := MSIRBuilder.OpenArrayDataPtr (b, rhsVal);
+    IF ArrayType.LayoutsDiffer (tlhs, Expr.TypeOf (rhs)) THEN
+      (* except that its rows are padded, and the open array's are not *)
+      VAR tmp := MSIR.BuildAlloca (b, "", lt);
+      BEGIN
+        CopyPaddedMSIR (tlhs, Expr.TypeOf (rhs), tmp, rhsVal);
+        RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "", lt, tmp);
+      END;
+    END;
     RETURN MSIRBuilder.LoadCopied (MSIR.RetypeValue (dPtr, MSIR.TPtr (lt)), lt);
   END FixedArrayValueMSIR;
 
@@ -1142,6 +1200,13 @@ PROCEDURE CompileMSIR (p: P) =
           END;
         END;
       END;
+    END;
+    (* An array whose rows of elements under a byte are padded, to or from
+       an open array of them, whose rows are side by side (#1522): the
+       elements, each where its own layout puts it. *)
+    IF ArrayType.LayoutsDiffer (Expr.TypeOf (p.lhs), Expr.TypeOf (p.rhs)) THEN
+      CopyPaddedMSIR (Expr.TypeOf (p.lhs), Expr.TypeOf (p.rhs), lhsPtr, rhsVal);
+      RETURN;
     END;
     (* Handle array-type copies.  Same-type FixedArray falls through to
        BuildStore below (load+store is valid LLVM IR for value-typed arrays).
