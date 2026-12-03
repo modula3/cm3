@@ -52,7 +52,7 @@ jobs:
         scripts/concierge.py make-dist --target ARM64_LINUX
 
     - name: Upload artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: dist-linux
         path: |
@@ -101,7 +101,7 @@ jobs:
         scripts/concierge.py make-dist --target AMD64_DARWIN
 
     - name: Upload artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: dist-macos
         path: |
