@@ -96,7 +96,7 @@ PROCEDURE Sub (READONLY x, y: T; ): T =
 PROCEDURE Neg (READONLY x: T; ): T =
   VAR y := x;
   BEGIN
-    y.sign := NOT x.sign;
+    y.sign := NOT x.sign AND x.size # 0; (* no negative zero *)
     RETURN y;
   END Neg;
 
@@ -144,7 +144,7 @@ PROCEDURE Mul (READONLY x, y: T; ): T =
   VAR z := Rep.MulU(x, y);
 
   BEGIN
-    z.sign := x.sign # y.sign;
+    z.sign := x.sign # y.sign AND z.size # 0;
     RETURN z;
   END Mul;
 
@@ -154,8 +154,7 @@ PROCEDURE Div (READONLY x, y: T; ): T RAISES {Arith.Error} =
   VAR qr := Rep.DivModU(x, y);
 
   BEGIN
-    qr.quot.sign := x.sign # y.sign;
-    (* IF NOT Equal(r,Zero) THEN *)
+    qr.quot.sign := x.sign # y.sign AND qr.quot.size # 0;
     IF qr.rem.size # 0 THEN
       RAISE Arith.Error(NEW(Arith.ErrorIndivisible).init());
     END;
@@ -173,21 +172,21 @@ PROCEDURE Rec (READONLY x: T; ): T RAISES {Arith.Error} =
     END;
   END Rec;
 
-(* Is this correct? *)
 PROCEDURE DivMod (READONLY x, y: T; ): QuotRem RAISES {Arith.Error} =
+  (* As Modula-3's DIV and MOD: the quotient is rounded towards minus
+     infinity and the remainder has the sign of y, so that x = quot * y +
+     rem with 0 <= ABS(rem) < ABS(y).  From the unsigned |x| = Q * |y| + R:
+     when the signs agree, quot = Q and rem = R; when they differ and R > 0,
+     quot = -(Q + 1) and rem = |y| - R.  Zero is never negative. *)
   VAR qr := Rep.DivModU(x, y);
 
   BEGIN
-    qr.rem.sign := y.sign;
-    qr.quot.sign := x.sign # y.sign;
-    IF qr.quot.sign AND NOT IsZero(qr.rem) THEN (* means x.sign # y.sign *)
+    IF x.sign # y.sign AND qr.rem.size # 0 THEN
+      qr.quot := Rep.AddU(qr.quot, One);
       qr.rem := Rep.SubU(y, qr.rem);
-      IF IsZero(qr.quot) THEN
-        IF qr.quot.sign THEN qr.quot := One; ELSE qr.quot := MinusOne; END;
-      ELSE
-        qr.quot := Rep.SubU(qr.quot, One);
-      END;
     END;
+    qr.quot.sign := x.sign # y.sign AND qr.quot.size # 0;
+    qr.rem.sign := y.sign AND qr.rem.size # 0;
     RETURN qr;
   END DivMod;
 

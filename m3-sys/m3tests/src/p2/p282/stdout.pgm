@@ -1,0 +1,70 @@
+
+Various doubles
+status ok
+length 6  digits ok 123457 123457
+point ok 5
+
+status ok
+length 9  digits ok 123456789 123456789
+point ok 5
+
+status ok
+length 2  digits ok 12 12
+point ok 3
+
+declined, as expected
+
+status ok
+length 17  digits ok 22250738585072014 22250738585072014
+point ok -308
+
+min double 
+status ok
+length 1  digits ok 5 5
+point ok -324
+
+max double 
+status ok
+length 17  digits ok 17976931348623157 17976931348623157
+point ok 308
+
+status ok
+length 10  digits ok 4294967272 4294967272
+point ok 9
+
+status ok
+length 16  digits ok 4185580496821357 4185580496821357
+point ok 298
+
+status ok
+length 16  digits ok 5562684646268003 5562684646268003
+point ok -309
+
+status ok
+length 10  digits ok 2147483648 2147483648
+point ok 9
+
+smallest normal 
+status ok
+length 17  digits ok 22250738585072014 22250738585072014
+point ok -308
+
+largest denormal 
+status ok
+length 16  digits ok 2225073858507201 2225073858507201
+point ok -308
+
+declined, as expected
+
+7.1E-46 -> 1e-45
+2.1E2 -> 210
+32.1234E5 -> 3.21234e6
+0.003E7 -> 30000
+5.5E2 -> 550
+1.0D0 -> 1
+2.0D1 -> 20
+4.8765432D78 -> 4.8765432e78
+9.0123456789012345 -> 9.012345678901235e307
+3.1234456789012345D-306 -> 3.123445678901235e-306
+
+FastDtoa against Dragon: 0 disagree; most compared: TRUE

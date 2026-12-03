@@ -421,6 +421,11 @@ PROCEDURE DivModU (x, y: T; ): QuotRem RAISES {Arith.Error} =
                                     too *)
     END;
 
+    (* A dividend with fewer words than the divisor is the smaller of the
+       two.  Without this test, a dividend two or more words shorter would
+       give the quotient below a negative length. *)
+    IF x.size < y.size THEN RETURN QuotRem{Zero, x}; END;
+
     r.data := NEW(Value, x.size + 2);
     q.data := NEW(Value, x.size - y.size + 1);
     r.size := x.size;
