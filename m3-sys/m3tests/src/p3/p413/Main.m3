@@ -61,6 +61,24 @@ PROCEDURE Loop (n: INTEGER): INTEGER =
     RETURN i;
   END Loop;
 
+(* a TYPECASE or CASE with no ELSE as the last statement: no match is a
+   checked runtime error, which does not return *)
+PROCEDURE Tc (r: REFANY): INTEGER =
+  BEGIN
+    TYPECASE r OF
+    | TEXT => RETURN 1
+    | REFANY => RETURN 2
+    END
+  END Tc;
+
+PROCEDURE Cs (n: [0 .. 2]): INTEGER =
+  BEGIN
+    CASE n OF
+    | 0 => RETURN 10
+    | 1, 2 => RETURN 11
+    END
+  END Cs;
+
 PROCEDURE P (t: TEXT;  v: INTEGER) =
   BEGIN IO.Put (t & "=" & Fmt.Int (v) & " ") END P;
 
@@ -80,5 +98,7 @@ BEGIN
   EXCEPT E => IO.Put ("fin: E ") END;
   P ("g", g);
   P ("loop", Loop (3));  P ("g", g);  P ("again", Locked (4));
+  IO.Put ("\n");
+  P ("tc", Tc ("t"));  P ("tc", Tc (mu));  P ("cs", Cs (0));  P ("cs", Cs (2));
   IO.Put ("\n");
 END Main.

@@ -6801,7 +6801,15 @@ BEGIN
         print(self, "default:assert(!\"case_jump hit default\");\n");
     END;
     FOR i := FIRST(labels) TO LAST(labels) DO
-        print(self, "case " & IntToDec(i) & ":goto L" & LabelToText(labels[i]) & ";\n");
+        (* s0 is in range, so the last case may as well be the default: then
+           the C compiler sees no path past the switch, which it otherwise
+           takes to reach the end of a function that ends in a TYPECASE
+           with no ELSE ("control reaches end of non-void function"). *)
+        IF i = LAST(labels) AND NOT CaseDefaultAssertFalse THEN
+            print(self, "case " & IntToDec(i) & ":default:goto L" & LabelToText(labels[i]) & ";\n");
+        ELSE
+            print(self, "case " & IntToDec(i) & ":goto L" & LabelToText(labels[i]) & ";\n");
+        END;
     END;
     print(self, "}");
     pop(self);
