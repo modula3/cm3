@@ -822,9 +822,18 @@ PROCEDURE SuspendOthers () =
             (* NOTE: A thread is NOT fully suspended by SuspendThread.
              * Calling GetThreadContext DOES ensure it is. This is NOT documented.
              * It can be seen experimentally and matches what SSCLI does.
+             * The experiment to show it. The assert will fail sometimes:
+             * atomic<uint64_t> global; // std::memory_order_relaxed suffices
+             * thread1: while (true) ++global;
+             * thread2:
+             *   while (true) {
+             *     SuspendThread(thread1)   // mutation should cease/pause but does not right away
+             *     assert(global == global) // two reads should be identical, but are not always
+             *     ResumeThread(thread1)
+             *   }
              *)
-  	    IF GetThreadContext(act.handle, act.context) = 0 THEN Choke(ThisLine()) END;
-  	    act.stackPointer := StackPointerFromContext(act.context);
+            IF GetThreadContext(act.handle, act.context) = 0 THEN Choke(ThisLine()) END;
+            act.stackPointer := StackPointerFromContext(act.context);
             IF act.heapState.inCritical # 0 THEN
               IF ResumeThread(act.handle) = -1 THEN Choke(ThisLine()) END;
               retry := TRUE;
