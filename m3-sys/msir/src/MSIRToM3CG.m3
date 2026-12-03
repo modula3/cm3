@@ -80,6 +80,8 @@ VAR
   procs     : TextRefTbl.T;   (* C symbol -> ProcRef *)
   vals      : TextRefTbl.T;   (* SSA name -> ValLoc, per procedure *)
   deferred  : TextRefTbl.T;   (* SSA name -> its Insn, if built at its use (B59) *)
+  dead      : TextRefTbl.T;   (* SSA name -> its Insn, if pure and unused *)
+  unused    : TextRefTbl.T;   (* SSA name -> its Insn, if impure and unused *)
   inlineVal : MSIR.Value := NIL;  (* the deferred value being built *)
   noTrees   := FALSE;        (* @M3nomsirtrees *)
   noTypes   := FALSE;        (* @M3nomsirtypes: no type declarations (B52) *)
@@ -2441,9 +2443,17 @@ PROCEDURE AllocaVar (v: MSIR.Value): M3CG.Var =
 
 (* Store the value on the stack as the result of insn i. *)
 PROCEDURE Def (v: MSIR.Value) =
-  VAR l: ValLoc;
+  VAR l: ValLoc;  r: REFANY;
   BEGIN
     IF Inlining (v) THEN RETURN END;  (* stays on the stack *)
+    IF unused # NIL AND unused.get (MSIR.ValueName (v), r) THEN
+      (* nothing reads it: no temporary *)
+      IF IsAgg (MSIR.ValueType (v))
+        THEN cg.pop (Addr);
+        ELSE cg.pop (ZType (MSIR.ValueType (v)));
+      END;
+      RETURN;
+    END;
     l := Loc0 (v);
     IF l.kind = ValKind.AddrOf THEN
       (* an aggregate: the stack holds the address of its new value *)
@@ -3267,6 +3277,8 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
 
   BEGIN
     deferred := NEW (TextRefTbl.Default).init ();
+    dead := NEW (TextRefTbl.Default).init ();
+    unused := NEW (TextRefTbl.Default).init ();
     IF noTrees THEN RETURN END;  (* @M3nomsirtrees: every value a local *)
     FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
       b := MSIR.ProcBlock (p, bi);
@@ -3280,6 +3292,56 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
             FOR a := 0 TO MSIR.InsnBrArgCount (i, t) - 1 DO
               Note (MSIR.InsnBrArg (i, t, a), j, -1);
             END;
+          END;
+        END;
+      END;
+    END;
+    (* A pure instruction whose result nothing uses is not generated, and
+       its operands lose that use; to a fixed point.  A value that loses a
+       use is not deferred (u.blk := NIL): the use Note recorded may be the
+       one that has gone. *)
+    VAR changed := TRUE;  res: MSIR.Value;
+    BEGIN
+      WHILE changed DO
+        changed := FALSE;
+        FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+          b := MSIR.ProcBlock (p, bi);
+          FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+            i := MSIR.BlockInsn (b, j);
+            res := MSIR.InsnResult (i);
+            IF res # NIL AND MSIR.ValueName (res) # NIL
+               AND MSIR.InsnOp (i) IN PureOps AND MSIR.InsnOp (i) # Op.Alloca
+               AND NOT dead.get (MSIR.ValueName (res), r)
+               AND (NOT uses.get (MSIR.ValueName (res), r)
+                    OR NARROW (r, Use).n = 0) THEN
+              EVAL dead.put (MSIR.ValueName (res), i);
+              changed := TRUE;
+              FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
+                VAR v := MSIR.InsnOperand (i, k);
+                BEGIN
+                  IF v # NIL AND MSIR.ValueName (v) # NIL
+                     AND uses.get (MSIR.ValueName (v), r) THEN
+                    u := r;  DEC (u.n);  u.blk := NIL;
+                  END;
+                END;
+              END;
+            END;
+          END;
+        END;
+      END;
+      (* the results nothing uses of the instructions that are generated
+         for their effect: Def pops them *)
+      FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+        b := MSIR.ProcBlock (p, bi);
+        FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+          i := MSIR.BlockInsn (b, j);
+          res := MSIR.InsnResult (i);
+          IF res # NIL AND MSIR.ValueName (res) # NIL
+             AND MSIR.InsnOp (i) # Op.Alloca
+             AND NOT dead.get (MSIR.ValueName (res), r)
+             AND (NOT uses.get (MSIR.ValueName (res), r)
+                  OR NARROW (r, Use).n = 0) THEN
+            EVAL unused.put (MSIR.ValueName (res), i);
           END;
         END;
       END;
@@ -3317,6 +3379,15 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
       END;
     END;
   END ChooseDeferred;
+
+(* Is v the result of a pure instruction that nothing uses, which is
+   therefore not generated? *)
+PROCEDURE IsDead (v: MSIR.Value): BOOLEAN =
+  VAR r: REFANY;
+  BEGIN
+    RETURN dead # NIL AND v # NIL AND MSIR.ValueName (v) # NIL
+       AND dead.get (MSIR.ValueName (v), r);
+  END IsDead;
 
 PROCEDURE IsDeferred (v: MSIR.Value): BOOLEAN =
   VAR r: REFANY;
@@ -4750,6 +4821,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
   BEGIN
     (* a deferred value is generated where its user pushes it (B59) *)
     IF IsDeferred (res) AND NOT Inlining (res) THEN RETURN END;
+    IF IsDead (res) THEN RETURN END;
     LineOf (i);
     IF res # NIL THEN rt := MSIR.ValueType (res) END;
     CASE op OF
