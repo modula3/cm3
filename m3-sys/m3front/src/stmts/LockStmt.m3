@@ -137,10 +137,15 @@ PROCEDURE Compile1 (p: P): Stmt.Outcomes =
       CG.Set_label (xx);
     END;
 
-    (* resume the exception *)
-    CG.Load_addr (info, M3RT.EA_exception, Target.Address.align);
-    CG.Load_nil ();
-    CG.If_compare (CG.Type.Addr, CG.Cmp.EQ, lab+3, CG.Always);
+    (* resume the exception.  None is pending only if the body fell
+       through to here; where it cannot (it ends in a RETURN, an EXIT or a
+       RAISE) there is nothing to test, and no path from the release of
+       the lock to the statement after the LOCK. *)
+    IF Stmt.Outcome.FallThrough IN oc THEN
+      CG.Load_addr (info, M3RT.EA_exception, Target.Address.align);
+      CG.Load_nil ();
+      CG.If_compare (CG.Type.Addr, CG.Cmp.EQ, lab+3, CG.Always);
+    END;
     proc := RunTyme.LookUpProc (RunTyme.Hook.ResumeRaiseEx);
     Procedure.StartCall (proc);
     CG.Load_addr (info, 0, Target.Address.align);
