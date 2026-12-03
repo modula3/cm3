@@ -38,6 +38,7 @@ jobs:
         sudo apt-get install --quiet --assume-yes g++-multilib
         sudo apt-get install --quiet --assume-yes g++-multilib-i686-linux-gnu
         sudo apt-get install --quiet --assume-yes ninja-build binutils-gold
+        sudo apt-get install --quiet --assume-yes libunwind-dev
 
     - name: Define install location
       run: |

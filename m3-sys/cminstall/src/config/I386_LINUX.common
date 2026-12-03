@@ -10,3 +10,5 @@ m3back_m32 = "-m32 -msse2 -mfpmath=sse"
 
 include("I386.common")
 include("Linux.common")
+
+SYSTEM_LIBS{"UNWIND"} = [ "-lunwind" ]

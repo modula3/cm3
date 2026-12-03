@@ -67,9 +67,6 @@ end
 % or rather CaptureStackBackTrace for this narrow use.
 % ARM64|ARM64_DARWIN provides libunwind "builtin" (libSystem).
 %
-readonly HAS_LIBUNWIND = {
-  "AMD64_LINUX"   : TRUE,
-}
 
 % Targets with a libunwind stack walker (RTStackC.c in the
 % target's directory), used only for stack dumps under ex_stack.  Elsewhere,
@@ -83,7 +80,6 @@ readonly HAS_STACK_WALKER = {
  "AMD64_DARWIN"  : TRUE,
  "ARM64_DARWIN"  : TRUE,
 }
-M3CORE_TARGET_WALKER = M3CORE_EX_STACK and HAS_STACK_WALKER contains TARGET
 
 include_dir ("common")
 
@@ -122,10 +118,8 @@ if M3CORE_EX_STACK
 else
   include_dir ("ex_frame")
 end
-if M3CORE_TARGET_WALKER
-  if HAS_LIBUNWIND contains TARGET
-    import_sys_lib ("UNWIND")
-  end
+if HAS_STACK_WALKER contains TARGET
+  import_sys_lib ("UNWIND")
   include_dir ("walker")
 else
   include_dir ("no_walker")
