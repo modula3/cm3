@@ -722,11 +722,32 @@ PROCEDURE UniqueLocalName(rawName: TEXT): TEXT =
         END;
         IF Text.Equal(vn, name) THEN clash := TRUE;  EXIT END;
       END;
-      IF NOT clash THEN RETURN name END;
+      IF NOT clash AND NOT ProcHasSlot(name) THEN RETURN name END;
       INC(suffix);
       name := rawName & "." & Fmt.Int(suffix);
     END;
   END UniqueLocalName;
+
+(* Whether the current procedure already has a slot named "%" & name: one
+   out of scope now (an earlier WITH's or block's), or one no variable
+   names (a WITH alias), which varMap does not hold.  An LLVM function's
+   local names are one namespace. *)
+PROCEDURE ProcHasSlot(name: TEXT): BOOLEAN =
+  VAR b: MSIR.Block;  i: MSIR.Insn;  want := "%" & name;
+  BEGIN
+    IF curProc = NIL THEN RETURN FALSE END;
+    FOR bi := 0 TO MSIR.ProcBlockCount(curProc) - 1 DO
+      b := MSIR.ProcBlock(curProc, bi);
+      FOR j := 0 TO MSIR.BlockInsnCount(b) - 1 DO
+        i := MSIR.BlockInsn(b, j);
+        IF MSIR.InsnOp(i) = MSIR.Op.Alloca
+          AND Text.Equal(MSIR.ValueName(MSIR.InsnResult(i)), want) THEN
+          RETURN TRUE;
+        END;
+      END;
+    END;
+    RETURN FALSE;
+  END ProcHasSlot;
 
 PROCEDURE AddLocal(v: Variable.T): BOOLEAN =
   (* Delegate to Variable.AddLocalMSIR — the single canonical registration
@@ -1956,6 +1977,34 @@ PROCEDURE SetCallConv(procType: Type.T) =
     END;
   END SetCallConv;
 
+(* stub is an <*EXTERNAL*> procedure, a C function: say so, with the debug
+   types of the records it takes by value and returns, which a back end
+   needs to pass and return them as C does. *)
+PROCEDURE MarkExternal(stub: MSIR.Proc;  procType: Type.T) =
+  VAR f := ProcType.Formals(procType);  info: Formal.Info;  k := 0;
+      res := ProcType.Result(procType);
+  BEGIN
+    MSIR.ProcSetExternal(stub, TRUE);
+    WHILE f # NIL DO
+      Formal.Split(f, info);
+      IF info.mode = Formal.Mode.mVALUE AND IsAggType(info.type) THEN
+        MSIR.SetParamDbgType(stub, k, MSIRType.DbgType(info.type));
+      END;
+      INC(k);  f := f.next;
+    END;
+    IF res # NIL AND IsAggType(res) THEN
+      MSIR.ProcSetResultDbg(stub, MSIRType.DbgType(res));
+    END;
+  END MarkExternal;
+
+(* A record or array type, which M3 passes by address. *)
+PROCEDURE IsAggType(t: Type.T): BOOLEAN =
+  VAR mt := MSIRType.TranslateVar(t);
+  BEGIN
+    RETURN mt # NIL AND MSIR.Kind(mt) IN SET OF MSIR.TypeKind {
+             MSIR.TypeKind.Struct, MSIR.TypeKind.FixedArray };
+  END IsAggType;
+
 PROCEDURE LookupOrCreateProc(v: Value.T;  procType: Type.T): MSIR.Proc =
   VAR
     f:            Value.T;
@@ -1998,6 +2047,7 @@ PROCEDURE LookupOrCreateProc(v: Value.T;  procType: Type.T): MSIR.Proc =
       VAR stub := MSIR.NewProc(Value.GlobalName(v, dots := FALSE), params^, resultT);
       BEGIN
         MSIR.ProcSetCallingConvention(stub, CallConvOf(procType));
+        IF Value.IsExternal(v) THEN MarkExternal(stub, procType) END;
         RegisterProc(v, stub);
         RETURN stub;
       END;

@@ -1723,7 +1723,8 @@ PROCEDURE ImportProc (sym: TEXT;  p: MSIR.Proc): M3CG.Proc =
     END;
     q := cg.import_procedure (ID (name), n + ORD (HasAggResult (p)),
                               RetType (MSIR.ProcResultType (p)),
-                              Conv (MSIR.ProcGetCallingConvention (p)));
+                              Conv (MSIR.ProcGetCallingConvention (p)),
+                              external := MSIR.ProcIsExternal (p));
     EVAL DeclareParams (p);
     EVAL procs.put (sym, NEW (ProcRef, p := q));
     RETURN q;
@@ -1736,14 +1737,18 @@ PROCEDURE DeclareParams (p: MSIR.Proc): REF ARRAY OF M3CG.Var =
       pv := NEW (REF ARRAY OF M3CG.Var, n + 1);
       ptr := Target.Address.bytes;
   BEGIN
-    IF HasAggResult (p) AND ResultFirst () THEN
-      pv[n] := cg.declare_param (ID ("_result"), ptr, ptr, Addr, 0, FALSE,
-                                 FALSE, M3CG.Maybe);
-    END;
+    IF HasAggResult (p) AND ResultFirst () THEN pv[n] := ResultParam (p) END;
     FOR k := 0 TO n - 1 DO
       t := MSIR.ValueType (MSIR.ProcParam (p, k));
       VAR sz := ParamSize (t, a);
       BEGIN
+        IF ExternalStruct (p, k) # 0 THEN
+          (* a C function's record VALUE parameter: the record itself *)
+          sz := Size (t, a);
+          pv[k] := cg.declare_param (ID (ParamName (p, k)), sz, a,
+                                     M3CG.Type.Struct, ExternalStruct (p, k),
+                                     FALSE, FALSE, M3CG.Maybe);
+        ELSE
         VAR d := ParamDbg (p, k);  uid := 0;  tn := M3ID.NoID;
         BEGIN
           (* A scalar's type only: an aggregate is passed by address, or
@@ -1763,14 +1768,44 @@ PROCEDURE DeclareParams (p: MSIR.Proc): REF ARRAY OF M3CG.Var =
                                        uid, d # NIL, FALSE, M3CG.Maybe, tn);
           END;
         END;
+        END;
       END;
     END;
-    IF HasAggResult (p) AND NOT ResultFirst () THEN
-      pv[n] := cg.declare_param (ID ("_result"), ptr, ptr, Addr, 0, FALSE,
-                                 FALSE, M3CG.Maybe);
-    END;
+    IF HasAggResult (p) AND NOT ResultFirst () THEN pv[n] := ResultParam (p) END;
     RETURN pv;
   END DeclareParams;
+
+(* CG's hidden result parameter.  An <*EXTERNAL*> procedure's is m3front's
+   "_return", of the indirect type to its record, from which M3C makes the
+   record the C function's own result (#1218). *)
+PROCEDURE ResultParam (p: MSIR.Proc): M3CG.Var =
+  VAR ptr := Target.Address.bytes;  ti: TInfo;  a: INTEGER;
+  BEGIN
+    IF MSIR.ProcIsExternal (p) THEN
+      ti := InfoOf (MSIR.ProcResultDbg (p));
+      IF ti # NIL AND ti.ok
+        AND TypeidFor (ti.d, Size (MSIR.ProcResultType (p), a)) # 0 THEN
+        RETURN cg.declare_param (ID ("_return"), ptr, ptr, Addr, IndirectTo (ti),
+                                 FALSE, FALSE, M3CG.Maybe);
+      END;
+    END;
+    RETURN cg.declare_param (ID ("_result"), ptr, ptr, Addr, 0, FALSE,
+                             FALSE, M3CG.Maybe);
+  END ResultParam;
+
+(* The type UID of an <*EXTERNAL*> procedure's k'th parameter, if it is a
+   record passed by value, as C passes it (#1539); 0 otherwise. *)
+PROCEDURE ExternalStruct (p: MSIR.Proc;  k: INTEGER): INTEGER =
+  VAR t: MSIR.T;  a: INTEGER;
+  BEGIN
+    IF NOT MSIR.ProcIsExternal (p) OR MSIR.ParamDbgType (p, k) = NIL
+      OR MSIR.ProcParamMode (p, k) # MSIR.ParamMode.ByValue THEN
+      RETURN 0;
+    END;
+    t := MSIR.ValueType (MSIR.ProcParam (p, k));
+    IF NOT IsAgg (t) THEN RETURN 0 END;
+    RETURN TypeidFor (MSIR.ParamDbgType (p, k), Size (t, a));
+  END ExternalStruct;
 
 (* A binder: PROCEDURE (mode: INTEGER): ADDRESS. *)
 PROCEDURE ImportBinder (sym: TEXT): M3CG.Proc =
@@ -3923,6 +3958,17 @@ PROCEDURE DeclareTypes (m: MSIR.Module) =
           FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
             i := MSIR.BlockInsn (b, j);
             IF MSIR.InsnOp (i) = Op.Alloca THEN Gather (MSIR.AllocaDbgType (i)) END;
+            IF MSIR.InsnOp (i) = Op.Call AND MSIR.InsnCallee (i) # NIL
+              AND MSIR.ProcIsExternal (MSIR.InsnCallee (i)) THEN
+              (* a C function's records, which its stub declares *)
+              VAR c := MSIR.InsnCallee (i);
+              BEGIN
+                FOR k := 0 TO MSIR.ProcParamCount (c) - 1 DO
+                  Gather (MSIR.ParamDbgType (c, k));
+                END;
+                Gather (MSIR.ProcResultDbg (c));
+              END;
+            END;
             IF MSIR.InsnOp (i) = Op.Alloca AND MSIR.AllocaDbgIndirect (i) THEN
               indirectSlots.addhi (i);
             END;
@@ -4463,12 +4509,13 @@ PROCEDURE ReadBarrier (v: MSIR.Value) =
    when args_left_to_right = results_on_left (UserProc.Compile's rule). *)
 
 TYPE
-  ArgKind = {Val, ValAs, AddrOf, Load, Int};
+  ArgKind = {Val, ValAs, AddrOf, Load, Int, Struct};
   Arg = RECORD
     kind: ArgKind;
     v   : MSIR.Value := NIL;   (* Val, ValAs *)
     var : M3CG.Var := NIL;     (* AddrOf, Load *)
-    n   : INTEGER := 0;        (* AddrOf, Load: offset; Int: value *)
+    n   : INTEGER := 0;        (* AddrOf, Load: offset; Int: value;
+                                  Struct: the record's type UID *)
     t   : M3CG.Type;           (* as passed *)
   END;
 
@@ -4491,6 +4538,15 @@ PROCEDURE PassArg (READONLY a: Arg) =
     | ArgKind.AddrOf => cg.load_address (a.var, a.n);
     | ArgKind.Load   => cg.load (a.var, a.n, a.t, a.t);
     | ArgKind.Int    => PushInt (a.n, a.t);
+    | ArgKind.Struct =>
+        (* a C function's record VALUE argument: its address, which the
+           back end passes as the record itself (#1539) *)
+        VAR al: INTEGER;  sz := Size (MSIR.ValueType (a.v), al);
+        BEGIN
+          Push (a.v);
+          cg.pop_struct (a.n, sz, al);
+          RETURN;
+        END;
     END;
     cg.pop_param (a.t);
   END PassArg;
@@ -5073,6 +5129,10 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
             FOR k := 0 TO nOps - 1 DO
               args[k] := Arg {kind := ArgKind.Val, v := MSIR.InsnOperand (i, k),
                               t := SigType (MSIR.ValueType (MSIR.ProcParam (callee, k)))};
+              IF ExternalStruct (callee, k) # 0 THEN
+                args[k].kind := ArgKind.Struct;
+                args[k].n := ExternalStruct (callee, k);
+              END;
             END;
             PassArgList (args^);
           END;

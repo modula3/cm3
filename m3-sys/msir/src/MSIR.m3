@@ -732,6 +732,8 @@ REVEAL Proc = BRANDED "MSIR.Proc" REF RECORD
   noReturn:    BOOLEAN := FALSE;
   linkage:     Linkage := Linkage.External;
   cc:          CallingConvention := CallingConvention.M3;
+  external:    BOOLEAN := FALSE;  (* an <*EXTERNAL*> C function *)
+  resultDbg:   DbgT    := NIL;    (* an external stub's record result *)
   srcFile:     TEXT    := NIL;   (* source filename; NIL = no location *)
   srcLine:     INTEGER := 0;     (* 1-based line number; 0 = no location *)
   paramDbg:    REF ARRAY OF DbgT := NIL;  (* by-reference formals' debug types *)
@@ -1114,6 +1116,15 @@ PROCEDURE ProcSetCallingConvention(p: Proc;  cc: CallingConvention) =
   BEGIN p.cc := cc END ProcSetCallingConvention;
 PROCEDURE ProcGetCallingConvention(p: Proc): CallingConvention =
   BEGIN RETURN p.cc END ProcGetCallingConvention;
+
+PROCEDURE ProcSetExternal(p: Proc;  v: BOOLEAN) =
+  BEGIN p.external := v END ProcSetExternal;
+PROCEDURE ProcIsExternal(p: Proc): BOOLEAN =
+  BEGIN RETURN p.external END ProcIsExternal;
+PROCEDURE ProcSetResultDbg(p: Proc;  d: DbgT) =
+  BEGIN p.resultDbg := d END ProcSetResultDbg;
+PROCEDURE ProcResultDbg(p: Proc): DbgT =
+  BEGIN RETURN p.resultDbg END ProcResultDbg;
 
 PROCEDURE ProcSetSrcLoc(p: Proc;  file: TEXT;  line: INTEGER) =
   BEGIN p.srcFile := file; p.srcLine := line END ProcSetSrcLoc;

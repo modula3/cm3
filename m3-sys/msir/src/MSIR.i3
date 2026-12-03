@@ -372,6 +372,17 @@ PROCEDURE ProcGetLinkage(p: Proc): Linkage;
 PROCEDURE ProcSetCallingConvention(p: Proc;  cc: CallingConvention);
 PROCEDURE ProcGetCallingConvention(p: Proc): CallingConvention;
 
+(* An <*EXTERNAL*> procedure is a C function: a back end passes its record
+   VALUE parameters and returns its record result as C does (#1539, #1218),
+   not by address as a Modula-3 procedure's.  Its stub carries the debug
+   types of those records: SetParamDbgType for a record VALUE parameter
+   (only on an external stub, which has no body), and ProcSetResultDbg for
+   a record result. *)
+PROCEDURE ProcSetExternal(p: Proc;  v: BOOLEAN);
+PROCEDURE ProcIsExternal(p: Proc): BOOLEAN;
+PROCEDURE ProcSetResultDbg(p: Proc;  d: DbgT);
+PROCEDURE ProcResultDbg(p: Proc): DbgT;     (* NIL if none recorded *)
+
 PROCEDURE ProcSetSrcLoc(p: Proc;  file: TEXT;  line: INTEGER);
 PROCEDURE ProcSrcFile(p: Proc): TEXT;      (* NIL if no location recorded *)
 PROCEDURE ProcSrcLine(p: Proc): INTEGER;   (* 0 if no location recorded *)
