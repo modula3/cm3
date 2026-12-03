@@ -69,10 +69,10 @@ extern "C" {
 /*-------------------------------------------------------------------------*/
 /* context */
 
-#if defined(_ARM_) || defined(_ARM64_) || defined(_ARM64EC_)
+#if defined(_ARM_) || defined(_ARM64_)
 #define STACK_REGISTER Sp
 #define PC_REGISTER Pc
-#elif defined(_AMD64_)
+#elif defined(_AMD64_) || defined(_ARM64EC_)
 #define STACK_REGISTER Rsp
 #define PC_REGISTER Rip
 #elif defined(_X86_)

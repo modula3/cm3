@@ -5,6 +5,20 @@
 (* Last modified on Mon Nov 21 16:42:26 PST 1994 by kalsow         *)
 (*      modified on Tue Oct  4 10:34:00 PDT 1994 by isard          *)
 
+(* This interface is less important than it may seem, and should eventually be deleted.
+ *
+ * There is code referencing Esp, Eip, Ebp, of PCONTEXT.
+ * That code only runs on x86.
+ * It edits context so an exception returns to stack dumping code.
+ * Other platforms dump the stack without a context edit.
+ * You can walk stack from the exception filter. There is no need to edit context.
+ * At least on AMD64/ARM64. They have unwind codes that can traverse the trap frame, context, etc.
+ * x86 relies solely on Ebp, which compiler can optimize away.
+ *
+ * We should use RtlCaptureStackBackTrace anyway, and do without printing stack pointers.
+ *
+ * Garbage collector scanning CONTEXT for roots in registers is in C/C++ ThreadWin32__ProcessStopped.
+ *)
 INTERFACE ThreadContext;
 
 FROM Word IMPORT Or;
