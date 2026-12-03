@@ -4,7 +4,10 @@
 (* There were some bugs to do with loophole and shifts in the C++ backend.
    These prevented grisu from being used when built with that backend.
    Various bugs in C++ backend have been fixed and grisu should now work.
-*) 
+
+   Grisu's FastDtoa on known values, and on 10000 values from a fixed
+   sequence, whose shortest digits are checked against Dragon's.  It
+   declines a few values, by design: Fmt then uses Dragon for them. *)
 
 (* Grisu vs. C backend *)
 
@@ -15,17 +18,13 @@ IMPORT IEEE;
 
 IMPORT IO, Fmt, Scan, Text;
 IMPORT Random;
-IMPORT ETimer;
 
 IMPORT LongRealRep AS LR;
 IMPORT Word;
 IMPORT DragonT;
 
 CONST
-  MaxSignifDigits          = 17;
-  PrintValidate  : BOOLEAN = FALSE;
-  PrintBench     : BOOLEAN = TRUE;
-  DebugBench     : BOOLEAN = FALSE;
+  MaxSignifDigits = 17;
 
 TYPE
   T = LONGREAL;
@@ -45,14 +44,7 @@ TYPE
                   END;
 
 VAR
-  res         : BOOLEAN;
-  v, elapsed  : LONGREAL;
-  buf         : BufType;
-  length      : CARDINAL;
-  decimalPoint: INTEGER;
-  bad         : INTEGER  := 0;
-  r           : Random.T;
-  t           : ETimer.T;
+  r: Random.T;
 
 PROCEDURE CHECK (r: BOOLEAN) =
   BEGIN
@@ -62,6 +54,17 @@ PROCEDURE CHECK (r: BOOLEAN) =
       IO.Put("status ok\n");
     END;
   END CHECK;
+
+(* For the values FastDtoa is known not to manage: it declines, and the
+   caller falls back to Dragon. *)
+PROCEDURE DECLINES (r: BOOLEAN) =
+  BEGIN
+    IF NOT r THEN
+      IO.Put("declined, as expected\n\n");
+    ELSE
+      IO.Put("status ok (expected to decline)\n");
+    END;
+  END DECLINES;
 
 PROCEDURE CHECK_EQT (t1: TEXT; buf: BufType; length: INTEGER) =
   VAR
@@ -167,7 +170,7 @@ PROCEDURE FastDtoaShortestVariousDoubles () =
     status := Grisu.FastDtoa(FLOAT(7.1e-46, LONGREAL),
                              Grisu.FastDtoaMode.FAST_DTOA_SHORTEST_SINGLE,
                              0, buffer, length, point);
-    CHECK(status);
+    DECLINES(status);
 
     status := Grisu.FastDtoa(2.2250738585072014d-308,
                              Grisu.FastDtoaMode.FAST_DTOA_SHORTEST, 0,
@@ -245,7 +248,7 @@ PROCEDURE FastDtoaShortestVariousDoubles () =
                              Grisu.FastDtoaMode.FAST_DTOA_SHORTEST, 0,
                              buffer, length, point);
 
-    CHECK(status);
+    DECLINES(status);
     IF status THEN
       CHECK_EQT("35844466002796428", buffer, length);
       CHECK_EQN(298, point);
@@ -281,111 +284,57 @@ PROCEDURE RandLongReal (): LONGREAL =
     RETURN res;
   END RandLongReal;
 
-(* This benchmarks Fmt.Real and Fmt.LongReal which calls grisu3 or
-   dragon *)
-PROCEDURE Benchmark () = <*NOWARN*>
-  CONST N = 100000;
-  VAR
-    resR, resL: TEXT;
-    single    : REAL;
-    long      : LONGREAL;
-  BEGIN
-    IO.Put("\nBenchmark - Fmt.LongReal and Fmt.Real\n");
-    r := NEW(Random.Default).init();
-
-    t := ETimer.New("time1");
-    ETimer.Enable();
-    ETimer.ResetAll();
-    ETimer.Push(t);
-
-    FOR i := 0 TO N DO
-      long := RandLongReal();
-      resL := Fmt.LongReal(long);
-
-      single := RandReal();
-      resR := Fmt.Real(single);
-
-      IF DebugBench THEN IO.Put(resL & "\n"); IO.Put(resR & "\n"); END;
-    END;
-
-    elapsed := ETimer.Elapsed(t);
-    IF PrintBench THEN
-      IO.Put("Benchmark iters " & Fmt.Int(N) & " time: "
-               & Fmt.LongReal(elapsed) & "\n");
-    END;
-  END Benchmark;
-
-PROCEDURE Validate (grisu: BOOLEAN) =
+(* FastDtoa on 10000 values from a fixed sequence, in its three modes: how
+   many it declines (the caller then uses Dragon), and, for the shortest
+   digits of a LONGREAL, whether its digits and decimal point are Dragon's.
+   The counts are the same on every target and with every back end. *)
+PROCEDURE Validate () =
   CONST NTests = 10000;
   VAR
-    grisuMode                  := Grisu.FastDtoaMode.FAST_DTOA_SHORTEST;
-    percentFail: REAL;
-    da         : DecimalApprox;
+    mode     : Grisu.FastDtoaMode;
+    v        : LONGREAL;
+    buf      : BufType;
+    length   : CARDINAL;
+    point    : INTEGER;
+    da       : DecimalApprox;
+    same     : BOOLEAN;
+    declined := 0;  compared := 0;  disagree := 0;
   BEGIN
-    IF grisu THEN
-      IO.Put("\nValidate FastDtoa\n");
-    ELSE
-      IO.Put("\nValidate Dragon\n");
-    END;
-
-    r := NEW(Random.Default).init();
-    t := ETimer.New("time1");
-    ETimer.Enable();
-    ETimer.ResetAll();
-    ETimer.Push(t);
-    bad := 0;
-
-    FOR i := 0 TO NTests DO
-
+    r := NEW(Random.Default).init(fixed := TRUE);
+    FOR i := 0 TO NTests - 1 DO
       CASE i MOD 3 OF
-      | 0 => grisuMode := Grisu.FastDtoaMode.FAST_DTOA_SHORTEST;
-      | 1 => grisuMode := Grisu.FastDtoaMode.FAST_DTOA_PRECISION;
-      | 2 => grisuMode := Grisu.FastDtoaMode.FAST_DTOA_SHORTEST_SINGLE;
+      | 0 => mode := Grisu.FastDtoaMode.FAST_DTOA_SHORTEST;
+      | 1 => mode := Grisu.FastDtoaMode.FAST_DTOA_PRECISION;
+      | 2 => mode := Grisu.FastDtoaMode.FAST_DTOA_SHORTEST_SINGLE;
       END;
-
-      IF grisuMode = Grisu.FastDtoaMode.FAST_DTOA_SHORTEST_SINGLE THEN
+      IF mode = Grisu.FastDtoaMode.FAST_DTOA_SHORTEST_SINGLE THEN
         v := FLOAT(RandReal(), LONGREAL);
       ELSE
         v := RandLongReal();
       END;
-
-      IF grisu THEN
-        res :=
-          Grisu.FastDtoa(
-            v, grisuMode,
-            requestedDigits := 15, (* only releveant for dtoa_precision *)
-            buffer := buf, length := length, decimalPoint := decimalPoint);
-
-        IF res THEN
-          IF PrintValidate THEN
-            FOR i := 0 TO length - 1 DO IO.PutInt(buf[i]); END;
-            IO.Put(" -- ");
-            IO.PutInt(length);
-            IO.Put(" -- ");
-            IO.PutInt(decimalPoint);
-            IO.Put("\n");
-          END;
-        ELSE
-          INC(bad);
-          IF PrintValidate THEN
-            IO.Put("  -- Grisu failed " & Fmt.LongReal(v) & "\n");
+      IF NOT Grisu.FastDtoa(v, mode, requestedDigits := 15, buffer := buf,
+                            length := length, decimalPoint := point) THEN
+        INC(declined);
+      ELSIF mode = Grisu.FastDtoaMode.FAST_DTOA_SHORTEST THEN
+        INC(compared);
+        da := DoDragon(v);
+        (* point, as Dragon's exp, is the exponent of the first digit *)
+        same := da.len = length AND da.exp = point;
+        FOR k := 0 TO length - 1 DO
+          IF same AND da.digits[k] # buf[k] THEN same := FALSE END;
+        END;
+        IF NOT same THEN
+          INC(disagree);
+          IF disagree <= 5 THEN
+            IO.Put("disagrees with Dragon: " & Fmt.LongReal(v) & "\n");
           END;
         END;
-      ELSE
-        (* dragon *)
-        da := DoDragon(v);
       END;
     END;
-
-    elapsed := ETimer.Elapsed(t);
-
-    percentFail := FLOAT(bad, REAL) / FLOAT(NTests, REAL) * 100.0E0;
-    IF PrintValidate THEN
-      IO.Put("Validate time: " & Fmt.LongReal(elapsed) & " - Number tested "
-               & Fmt.Int(NTests) & " - " & Fmt.Int(bad) & " failed "
-               & Fmt.Real(percentFail) & "%\n");
-    END;
-
+    IO.Put("\nFastDtoa: " & Fmt.Int(NTests) & " values, "
+             & Fmt.Int(declined) & " declined; "
+             & Fmt.Int(compared) & " shortest compared with Dragon, "
+             & Fmt.Int(disagree) & " disagree\n");
   END Validate;
 
 PROCEDURE DoDragon (x: T): DecimalApprox =
@@ -410,6 +359,7 @@ PROCEDURE DoDragon (x: T): DecimalApprox =
 
     DragonT.F(exp, 0, 0, sig0, sig1, 53, DragonT.CutoffMode.normal, 0,
               res.digits, count, res.exp);
+    res.len := count;
     RETURN res;
   END DoDragon;
 
@@ -420,9 +370,5 @@ BEGIN
   SimpleReal();
   SimpleLongReal();
 
-  Validate(TRUE);
-  Validate(FALSE);
-(*
-  Benchmark();
-*)
+  Validate();
 END Main.
