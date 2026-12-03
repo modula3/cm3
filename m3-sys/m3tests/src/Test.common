@@ -111,16 +111,19 @@ readonly proc RunTest () is
     program("pgm")
     local f = program_name ("pgm")
     if not stale (f, f)
+      % "./pgm" is not a command to Windows' cmd: there the program is
+      % run by its name ('.' is not recognized as an internal or external
+      % command, and p227, p228 and p229 never ran).
+      local prefix = ""
+      if equal (TARGET_OS, "NT")
+        prefix = "-" & f
+      else
+        prefix = "-." & SL & f
+      end
       if defined("MERGE_STDOUT_STDERR")
-        exec (M3TestsNoEcho () & "-." & SL & f & runopts & " >stdout.pgm.raw 2>&1")
+        exec (M3TestsNoEcho () & prefix & runopts & " >stdout.pgm.raw 2>&1")
         > "stderr.pgm" in write("") end
       else
-        local prefix = ""
-        if equal (TARGET_OS, "NT")
-          prefix = "-" & f
-        else
-          prefix = "-." & SL & f
-        end
         %exec (M3TestsNoEcho () & "-." & SL & f & runopts & " >stdout.pgm.raw 2>stderr.pgm.raw")
         exec (M3TestsNoEcho () & prefix & runopts & " >stdout.pgm.raw 2>stderr.pgm.raw")
         NormalizeFile ("stderr.pgm")

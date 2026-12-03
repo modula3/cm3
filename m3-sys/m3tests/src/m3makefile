@@ -153,12 +153,15 @@ proc compare_file (dir, Leaf, probeForTargetSpecificFile) is
     end
   end
 
-  ExpectedPath = subst_chars (ExpectedPath, "/", diff_slash)
-  OutputPath = subst_chars (OutputPath, "/", diff_slash)
-
   if probeForTargetSpecificFile
     ExpectedPath = ProbeForTargetSpecificFile(dir, Leaf, ExpectedPath)
   end
+
+  % After the probe, which returns a path with "/": on Windows fc cannot
+  % open "../src/p3/p329/stdout.pgm32", and a test with an expected file
+  % for its word size was not compared at all.
+  ExpectedPath = subst_chars (ExpectedPath, "/", diff_slash)
+  OutputPath = subst_chars (OutputPath, "/", diff_slash)
 
   exec (diff, ExpectedPath, OutputPath, head)
 
@@ -193,17 +196,20 @@ end
 
 proc StripCompilerEcho (Path) is
   if not FileExists (Path) return end
-  local Out = ""
+  local Content = fs_contents (Path)
   local Found = FALSE
-  foreach Line in split (fs_contents (Path), "\n")
+  % Each echo line is cut out of the text, and nothing else is touched:
+  % rebuilding the text from split's lines lost its blank lines (split
+  % drops them), and e030 and e041, whose expected output ends in one,
+  % failed on Windows only.
+  foreach Line in split (Content, "\n")
     if IsCompilerEcho (Line)
       Found = TRUE
-    else
-      Out = Out & Line & "\n"
+      Content = subst (Content, Line & "\n", "", 1)
     end
   end
   if Found
-    fs_putfile (Path, Out)
+    fs_putfile (Path, Content)
   end
 end
 
@@ -603,6 +609,8 @@ p_test ("p3", "p324", "ROUND of constants breaks ties to even, whatever compiler
 p_test ("p3", "p328", "a failed runtime check in a TRY body with no call is caught")
 p_test ("p3", "p329", "Word.Extract and Word.Insert of the full word width")
 p_test ("p3", "p409", "the result of a shift used directly as the operand of a conversion")
+p_test ("p3", "p410", "an empty enumeration")
+p_test ("p3", "p411", "records passed to and returned from C by value through EXTERNAL procedures")
 p_test ("p3", "p330", "NARROW (x, NULL) checks that x is NIL")
 p_test ("p3", "p408", "a floating-point # is TRUE for a NaN")
 p_test ("p3", "p331", "signed packed array elements at a run-time subscript")
@@ -640,8 +648,10 @@ p_test ("p3", "p302", "Address of a global at an offset, compared directly")
 p_test ("p3", "p398", "values of no size, and open arrays of elements of no size")
 p_test ("p3", "p397", "arrays of no elements, of elements larger than a word")
 p_test ("p3", "p375", "LOOPHOLE between a structure and an address-like scalar of its size")
+p_test ("p3", "p401", "the fingerprint of a type with a floating-point default is the same on every target")
 p_test ("p3", "p389", "locals of records the C back end must declare at their full size")
 p_test ("p3", "p390", "an ordinal packed into more bits than it needs, outside a record")
+p_test ("p3", "p399", "a field's default value is part of its record or object type")
 p_test ("p3", "p396", "locals, value formals, WITH aliases of values and exception arguments of a packed scalar type")
 p_test ("p2", "p299", "Initial values of packed fields, arrays and object fields")
 p_test ("p2", "p295", "Integrated backend crash in typecase")
@@ -960,6 +970,7 @@ readonly proc e_test (group, uid, comment) is
   run_test ("_etests", group, uid, comment, "", cm3opts, runopts, "probeForTargetSpecificFiles")
 end
 
+e_test ("e0", "e044", "record and object types that differ only in a field's default are different types")
 e_test ("e0", "e043", "BITS FOR a type that is or contains a traced reference")
 e_test ("e0", "e042", "-OverflowChk: integer overflow in a constant expression is an error")
 e_test ("e0", "e041", "Illegal mutually recursive revealed opaque types in separate units")

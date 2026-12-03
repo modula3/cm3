@@ -2320,7 +2320,8 @@ PROCEDURE init_float (self: U;  o: ByteOffset;  READONLY f: Target.Float) =
 PROCEDURE import_procedure (self: U;  n: Name;  n_params: INTEGER;
                             return_type: Type;  cc: CallingConvention;
                             <*UNUSED*>returnTypeid : TypeUID;
-                            <*UNUSED*>returnTypename : Name): Proc =
+                            <*UNUSED*>returnTypename : Name;
+                            <*UNUSED*>external : BOOLEAN): Proc =
   VAR
     p : LvProc := NewProc(self,n,n_params,return_type,-1,cc,FALSE,NIL);
     name : TEXT;

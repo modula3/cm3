@@ -6,31 +6,12 @@ A good command is:
     dt -oca10 m3core!ThreadDebug__Log
 The code is also portable and could be used for ThreadPThread.m3 if desired.
 */
-
-#ifdef _MSC_VER
-#pragma warning(disable:4201) /* nonstandard extension (windows.h) */
-#pragma warning(disable:4214) /* nonstandard extension (windows.h) */
-#pragma warning(disable:4115) /* named type definition in paren (windows.h) */
-#pragma warning(disable:4514) /* unreferenced inline function */
-#pragma warning(disable:4127) /* expression is constant */
-#pragma warning(disable:4100) /* unused parameter */
-#endif
-
 #ifndef INCLUDED_M3CORE_H
 #include "m3core.h"
 #endif
 
 #ifdef _WIN32
 #include <windows.h>
-#endif
-
-#if defined(__GNUC__)
-#include <x86intrin.h>
-#elif defined(_MSC_VER)
-#include <intrin.h>
-#if (defined(_X86_) || defined(_AMD64_)) && !defined(_ARM64EC_)
-#pragma intrinsic(__rdtsc)
-#endif
 #endif
 
 #ifdef __cplusplus
@@ -48,7 +29,7 @@ static long InterlockedIncrement(volatile long* a) { return ++*a; }
 
 typedef struct _ThreadDebug__LogEntry_t {
 /* The names here are terse to produce more compact debugger output. */
-    unsigned tm;        /* time */
+    uint64_t tm;          /* time (QueryPerformanceCounter) */
     unsigned long tid;  /* thread id */
     const char* f;      /* function */
     void* c;            /* condition */
@@ -63,31 +44,15 @@ static volatile long ThreadDebug__LogCounter;
 
 #define NUMBER_OF(a) (sizeof(a)/sizeof((a)[0]))
 
-// Sometimes ReadTimeStampCounter is a macro, sometimes an inline function,
-// sometimes a declared but unimplemented function.
-#if !(defined(ReadTimeStampCounter) || defined(_ARM_) || defined(_ARM64_) || defined(_ARM64EC_))
-#ifdef _M_IX86
-static unsigned __int64
-__cdecl
-ReadTimeStampCounter(void)
-{
-   return __rdtsc();
-}
-#else
-static unsigned BogusTimeStampCounter;
-static unsigned ReadTimeStampCounter(void)
-{
-    return ++BogusTimeStampCounter;
-}
-#endif
-#endif
-
 static const char LockMutex[] = "LockMutex";
 static const char UnlockMutex[] = "UnlockMutex";
 
 static void __cdecl
 ThreadDebug__LogEntry(const char* function, void* c, void* m, void* t, void* event, unsigned long timeout)
 {
+#ifdef _WIN32
+    LARGE_INTEGER perf = {0};
+#endif
     if (function != LockMutex && function != UnlockMutex)
     {
         const unsigned Skip = 0; /* tuned for the scenario to debug */
@@ -95,9 +60,16 @@ ThreadDebug__LogEntry(const char* function, void* c, void* m, void* t, void* eve
         if (Counter > Skip)
         {
             ThreadDebug__LogEntry_t* entry = &ThreadDebug__Log[(Counter - Skip) % NUMBER_OF(ThreadDebug__Log)];
+#ifdef _WIN32
+            // ARM32_NT has no ReadTimeStampCounter.
+            // ARM64_NT ReadTimeStampCounter is not monotonic.
+            // Use QueryPerformanceCounter instead.
             // Windows declares ReadTimeStampCounter for ARM but does not implement it.
-#ifndef _ARM_
-            entry->tm = (unsigned)ReadTimeStampCounter();
+            QueryPerformanceCounter(&perf);
+            entry->tm = perf.QuadPart;
+#else
+            static uint64_t tm;
+            entry->tm = ++tm;
 #endif
             entry->tid = GetCurrentThreadId();
             entry->f = function;

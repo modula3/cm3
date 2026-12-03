@@ -16,6 +16,9 @@ CONST
   MULTmg  = 69069;
   mgSIZE  = 103;
   SCALEmg = (FLOAT(mgSIZE, R.T) / 4294967296.0D0);
+  Low32   = 16_FFFFFFFF;
+  (* A 32-bit generator on any word size: every value is reduced mod 2^32,
+     as the arithmetic below assumes. *)
 
 REVEAL
   T = TPublic BRANDED OBJECT
@@ -34,10 +37,10 @@ PROCEDURE Init (SELF: T; initrng: RandomBasic.T; ): T =
   VAR
   BEGIN
     FOR i := mgSIZE - 1 TO 0 BY -1 DO
-      SELF.arrmg[i] := initrng.generateWord();
+      SELF.arrmg[i] := Word.And(initrng.generateWord(), Low32);
     END;
-    SELF.MultCongMg := Word.Or(initrng.generateWord(), 2_1);
-    SELF.ShiftRegMg := Word.Or(initrng.generateWord(), 16_7ff);
+    SELF.MultCongMg := Word.And(Word.Or(initrng.generateWord(), 2_1), Low32);
+    SELF.ShiftRegMg := Word.And(Word.Or(initrng.generateWord(), 16_7ff), Low32);
     RETURN SELF;
   END Init;
 
@@ -59,19 +62,19 @@ PROCEDURE Engine (SELF: T; ): Word.T =
     r0, r1: Word.T;
     j     : CARDINAL;
   BEGIN
-    <* ASSERT Word.Size = 32 *>
     r0 := Word.RightShift(SELF.ShiftRegMg, 15);
     r1 := Word.Xor(SELF.ShiftRegMg, r0);
-    r0 := Word.LeftShift(r1, 17);
+    r0 := Word.And(Word.LeftShift(r1, 17), Low32);
     SELF.ShiftRegMg := Word.Xor(r0, r1);
 
-    SELF.MultCongMg := Word.Times(MULTmg, SELF.MultCongMg);
+    SELF.MultCongMg := Word.And(Word.Times(MULTmg, SELF.MultCongMg), Low32);
     (** Marsaglia's improvement: we've changed Word.Xor --> Word.Plus: *)
-    r1 := Word.Plus(SELF.MultCongMg, SELF.ShiftRegMg);
+    r1 := Word.And(Word.Plus(SELF.MultCongMg, SELF.ShiftRegMg), Low32);
 
     (** My improvement: the normal McGill generator would just return r1 here,
-     * but I feed it into a Bays-Durham shuffler. *)
-    j := FLOOR(FLOAT(ybd, R.T) * SCALEmg);
+     * but I feed it into a Bays-Durham shuffler, indexed by the previous
+     * output (it read the module's ybd, always 0, so it never shuffled). *)
+    j := FLOOR(FLOAT(SELF.ymg, R.T) * SCALEmg);
     SELF.ymg := SELF.arrmg[j];
     SELF.arrmg[j] := r1;
     RETURN SELF.ymg;

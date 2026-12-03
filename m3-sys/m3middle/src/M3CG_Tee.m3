@@ -571,11 +571,12 @@ PROCEDURE init_float (xx: U;  o: ByteOffset;  READONLY f: Target.Float) =
 PROCEDURE import_procedure (xx: U;  n: Name;  n_params: INTEGER;
                           ret_type: Type;  cc: CallingConvention;
                           return_typeid: TypeUID;
-                          return_typename: Name): Proc =
+                          return_typename: Name;
+                          external: BOOLEAN): Proc =
   VAR result := NEW(ProcPair);
   BEGIN
-    result.p1 := xx.child.import_procedure (n, n_params, ret_type, cc, return_typeid, return_typename);
-    result.p2 := xx.child2.import_procedure (n, n_params, ret_type, cc, return_typeid, return_typename);
+    result.p1 := xx.child.import_procedure (n, n_params, ret_type, cc, return_typeid, return_typename, external);
+    result.p2 := xx.child2.import_procedure (n, n_params, ret_type, cc, return_typeid, return_typename, external);
     RETURN result;
   END import_procedure;
 

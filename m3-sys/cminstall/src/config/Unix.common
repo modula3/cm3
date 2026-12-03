@@ -220,11 +220,11 @@ proc compile_c(source, object, options, optimize, debug) is
     local args = options
     if M3_PROFILING args += "-pg" end
 
-    %debug is mostly set true in individual config files so setting
-    %flag here makes no difference
-    %if debug
-    %   args += "-g"
-    %end
+    % Debugger information only when asked for (m3_debug, which -g0 turns
+    % off): SYSTEM_CC carries no -g of its own.
+    if debug
+       args += "-g"
+    end
 
     if not defined ("SYSTEM_CXXC")
        SYSTEM_CXXC = SYSTEM_CC

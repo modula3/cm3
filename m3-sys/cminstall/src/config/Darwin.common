@@ -95,7 +95,7 @@ proc configure_c_compiler() is
   % Clang assembler gives warnings for -fPIC, which appears meaningless (review for arm/arm64).
   %
   %SYSTEM_CC = "gcc -g -fPIC"
-  SYSTEM_CC = "g++ -g -fPIC"
+  SYSTEM_CC = "g++ -fPIC"
   SYSTEM_CC = SYSTEM_CC & " -Wall"
   SYSTEM_CC = SYSTEM_CC & " -Werror"
   SYSTEM_CC = SYSTEM_CC & " -Wno-return-type"

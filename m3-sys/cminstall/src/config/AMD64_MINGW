@@ -36,7 +36,9 @@ SYSTEM_LIBORDER = [ "LIBC" ]
 
 proc compile_c(source, object, options, optimize, debug) is
   % clang probably works too
-  exec ("@x86_64-w64-mingw32-g++", "-g", "-xc++", "-c", options, source, "-o", object)
+  local g = [ ]
+  if debug g += "-g" end
+  exec ("@x86_64-w64-mingw32-g++", g, "-xc++", "-c", options, source, "-o", object)
   return 0
 end
 

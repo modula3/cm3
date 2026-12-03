@@ -883,7 +883,8 @@ PROCEDURE NewProc (u: U): Proc =
 PROCEDURE import_procedure (u: U;  n: Name;  n_params: INTEGER;
                             ret_type: Type; cc: CallingConvention;
                             <*UNUSED*>return_typeid: TypeUID;
-                            <*UNUSED*>return_typename: Name): Proc =
+                            <*UNUSED*>return_typename: Name;
+                            <*UNUSED*>external: BOOLEAN): Proc =  (* not in the format yet *)
   VAR p := NewProc (u);
   BEGIN
     Cmd   (u, Bop.import_procedure);

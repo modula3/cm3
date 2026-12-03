@@ -20,6 +20,14 @@ PROCEDURE Pop (t: T);
 PROCEDURE EmitPending ();
 (* generate all pending trace calls *)
 
+PROCEDURE SetAside (): T;
+PROCEDURE Restore (saved: T);
+(* SetAside returns the pending trace calls, which are then no longer
+   pending; Restore makes them pending again, ahead of any scheduled
+   since.  A nested procedure compiled inside its parent's initialization
+   (inline_nested_procs) sets the parent's aside: emitting them there
+   would trace them out of their declaration order. *)
+
 PROCEDURE Reset ();
 
 END Tracer.

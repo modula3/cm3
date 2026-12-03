@@ -643,6 +643,7 @@ TYPE
                    target: TypeUID;
                    brand : TEXT;
                    traced: BOOLEAN;
+                   busy  : BOOLEAN := FALSE; (* DebugPointer is building it *)
                  END;
 
   IndirectDebug = BaseDebug OBJECT target: TypeUID;  END;
@@ -2437,7 +2438,8 @@ PROCEDURE import_procedure (             self          : U;
                                          return_type   : Type;
                                          cc            : CallingConvention;
                             <* UNUSED *> returnTypeid  : TypeUID;
-                            <* UNUSED *> returnTypename: Name               ):
+                            <* UNUSED *> returnTypename: Name;
+                            <* UNUSED *> external      : BOOLEAN            ):
   Proc =
   VAR
     p   : LvProc := NewProc(self, n, n_params, return_type, -1, cc, FALSE, NIL);
@@ -4336,8 +4338,8 @@ PROCEDURE insert (self: U; t: IType) =
     s1 := Get(self.exprStack, 1);
     s2 := Get(self.exprStack, 2);
     s3 := Get(self.exprStack, 3);
-    value, target, offset, mask, ones, res, count: LLVM.ValueRef;
-    intTy                                        : LLVM.TypeRef;
+    value, target, offset, mask, ones, res, count, width: LLVM.ValueRef;
+    intTy                                               : LLVM.TypeRef;
   BEGIN
     intTy := LLvmType(t);
     value := NARROW(s2, LvExpr).lVal;
@@ -4347,10 +4349,27 @@ PROCEDURE insert (self: U; t: IType) =
     count := Extend(count, t, intTy);
     target := Extend(target, t, intTy);
     offset := Extend(offset, t, intTy);
+    (* A shift by the type's width or more gives LLVM's poison: build
+       the mask so for a count of less than the width only, and choose
+       all ones for the full width (Word.Insert (x, y, 0, BITSIZE (x))).
+       A count of 0 leaves the target as it is, whatever the offset: at
+       offset BITSIZE (x), DoInsert's shifts by the offset would be
+       poison too.  (The arm a select does not choose may be poison.)
+       m3tests p329. *)
     ones := LLVM.ConstAllOnes(intTy);
-    ones := LLVM.BuildShl(builderIR, ones, count, "allones");
-    mask := LLVM.BuildNot(builderIR, ones, "masknot");
+    width := LLVM.ConstInt(intTy, VAL(LLVM.GetIntTypeWidth(intTy), LONGINT), FALSE);
+    mask := LLVM.BuildNot(builderIR,
+                          LLVM.BuildShl(builderIR, ones, count, "allones"),
+                          "masknot");
+    mask := LLVM.BuildSelect(builderIR,
+              LLVM.BuildICmp(builderIR, LLVM.IntPredicate.LLVMIntUGE,
+                             count, width, "fullwidth"),
+              ones, mask, "mask");
     res := DoInsert(value, target, mask, offset);
+    res := LLVM.BuildSelect(builderIR,
+             LLVM.BuildICmp(builderIR, LLVM.IntPredicate.LLVMIntEQ,
+                            count, Zero(intTy), "nocount"),
+             target, res, "insert");
     NARROW(s3, LvExpr).lVal := res;
     Pop(self.exprStack, 3);
   END insert;
@@ -6254,7 +6273,19 @@ PROCEDURE DebugPointer (self: U; p: PointerDebug): MetadataRef =
     typeName      : TEXT;
   BEGIN
     typeName := M3ID.ToText(p.typeName);
-    referentDIType := DebugLookupLL(self, p.target);
+    (* A reference in a cycle of references (TYPE R2 = REF REF R2), or to
+       itself: building its target's debug type comes back to this one
+       before it has one, and recursed until the compiler's stack
+       overflowed (m3tests c028, c126).  The second time round it is a
+       pointer to nothing in particular, as M3C declares such a
+       reference void* (#1408). *)
+    IF p.busy THEN
+      referentDIType := NIL;
+    ELSE
+      p.busy := TRUE;
+      referentDIType := DebugLookupLL(self, p.target);
+      p.busy := FALSE;
+    END;
 
     RETURN M3DIB.CreatePointerType(
              self.debugRef, PointeeTy := referentDIType,

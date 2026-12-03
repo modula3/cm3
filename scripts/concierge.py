@@ -386,6 +386,7 @@ class Platform:
         "Map Python's architecture name to CM3's architecture name"
         if arch == "x86_64": arch = "amd64"
         if arch == "x86": arch = "i386"
+        if arch == "aarch64": arch = "arm64"  # Linux's name; macOS says arm64
         return arch
 
     def _map_os(self, os):
@@ -1462,6 +1463,15 @@ class UpgradeCommand(ConciergeCommand):
             #have to build llvm backed with compiler built with gcc backend
             #because of incompatible c issues dealing with procs
             #returning structs
+            self.realclean(base_packages)
+            self.buildship(base_packages)
+            self._ship_front()
+
+            #and once more, as _doGcc does.  The llvm backend is compiled
+            #by the compiler just shipped, so the packages it imports
+            #(m3middle, ...) must be compiled by that compiler too, not by
+            #the one we started with: if the two fingerprint a type
+            #differently, the link fails with "bad version stamps".
             self.realclean(base_packages)
             self.buildship(base_packages)
             self._ship_front()
