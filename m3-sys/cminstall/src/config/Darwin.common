@@ -98,7 +98,6 @@ proc configure_c_compiler() is
   SYSTEM_CC = "g++ -fPIC"
   SYSTEM_CC = SYSTEM_CC & " -Wall"
   SYSTEM_CC = SYSTEM_CC & " -Werror"
-  SYSTEM_CC = SYSTEM_CC & " -Wno-return-type"
   SYSTEM_CC = SYSTEM_CC & " -Wno-missing-braces"
   % A procedure that only calls itself is legal Modula-3 (c136).
   SYSTEM_CC = SYSTEM_CC & " -Wno-infinite-recursion"
