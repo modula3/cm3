@@ -59,6 +59,16 @@ PROCEDURE TestBasic (): BOOLEAN =
                B.FromInteger(16_8e1d));
     <* ASSERT B.Equal(B.Mod(x, y), B.Sub(x, y)) *>
 
+    (* A dividend two or more words shorter than the divisor: DivModU once
+       asked NEW for a quotient of negative length. *)
+    x := B.FromInteger(12345);
+    y := B.One;
+    FOR i := 1 TO 3 DO y := B.Mul(y, B.FromInteger(LAST(INTEGER))); END;
+    WITH qr = B.DivMod(x, y) DO
+      <* ASSERT B.IsZero(qr.quot) AND B.Equal(qr.rem, x) *>
+    END;
+    <* ASSERT B.Equal(B.Mod(x, y), x) *>
+
     RETURN result;
   END TestBasic;
 
