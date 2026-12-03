@@ -230,7 +230,11 @@ known limitations.
 
 MSIR's LLVM lowering uses the C++ EH personality (`invoke`/`landingpad`/`resume`
 with `@__gxx_personality_v0`) exclusively.  It maps to `ex_stack` and cannot
-be used with `ex_frame`.  MSIR emission is only valid on `ex_stack` platforms
+be used with `ex_frame`.  That is for now: the goal (MSIR-design.md O22,
+decided 2026-12-04) is no dependence on C's or C++'s runtimes, only on the OS
+and the language-neutral unwinder (`_Unwind_*`, libunwind's `unw_*`, SEH), with
+a Modula-3 personality.  Don't add new uses of the C++ runtime or of wrappers
+such as glibc's `backtrace()` to m3core or the LLVM path.  MSIR emission is only valid on `ex_stack` platforms
 (ARM64_DARWIN, AMD64_DARWIN, AMD64_LINUX).
 
 ### Enabling MSIR Emission

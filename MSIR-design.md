@@ -194,11 +194,13 @@ Commitments:
 - Lowering is **target-conditional**: `Has_stack_walker` targets emit
   `invoke`/`landingpad`/`resume`; non-stack-walker targets fall back to
   setjmp scaffolding, with the same MSIR input.
-- Personality function: **`__gxx_personality_v0`** (the standard Itanium
-  C++ personality, used directly).  The originally-planned thin-wrapper
+- Personality function, for now: **`__gxx_personality_v0`** (the standard
+  Itanium C++ personality, used directly).  The originally-planned
   `__m3_personality_v0` was not built; the C++ personality is sufficient
   because M3 exception identity is handled at the M3 dispatch level, not
-  inside the personality function itself.
+  inside the personality function itself.  It is not the end state: the
+  goal is a Modula-3 personality on the base unwind ABI, with no C++
+  runtime (O22, decided 2026-12-04).
 
 ### A5. Module / init contract
 
@@ -1402,6 +1404,31 @@ unwinders in one process work today but are a known source of subtle bugs;
 when the C++-free personality lands, choose a single unwinder deliberately
 (LLVM's libunwind provides both APIs from one library, as Darwin's does).
 
+**Decided (Tony, 2026-12-04; Peter shares the aim).**  Independence from
+other languages' runtimes is a goal, not just an option.  m3core and the
+LLVM path may depend on the operating system's interface and on the
+language-neutral unwinder, and nothing beyond that from C's or C++'s
+libraries:
+- *Allowed:* the Itanium base unwind ABI (`_Unwind_*`, from libgcc_s,
+  LLVM's libunwind or libSystem), libunwind's `unw_*`, and on Windows the
+  OS's own unwinder (SEH), which plays the same role there.
+- *Not wanted:* the C++ runtime (`__cxa_throw`, `__gxx_personality_v0`,
+  `std::terminate`), and C-library extensions that wrap the unwinder,
+  such as glibc's `backtrace()`.
+- *Exceptions:* the end state is `__m3_personality_v0` over
+  `_Unwind_RaiseException`, with the LSDA tables LLVM already emits, so
+  that an LLVM-built program links no C++ library.  On MSVC targets, an
+  M3 handler on SEH, not C++'s funclet personality (O23's design item).
+- *Stack walking:* `unw_*` where libunwind is linked, and the walker of
+  record for precise roots (above).  Elsewhere, stack dumps use
+  `_Unwind_Backtrace` with `_Unwind_GetIP` and `_Unwind_GetCFA`, which
+  give the PC and the CFA in place of the SP (#1572); targets with
+  neither use `no_walker`.
+- *The C backend* is exempt by its nature: its `ex_stack` is C++
+  `try`/`catch` in the generated code, so it keeps `_M3Exc` and the C++
+  personality.  It remains the fallback and the bootstrap (D27), not the
+  model for the LLVM path.
+
 ### O23. MSIRToLLVM as the preferred backend.
 **Recorded (Tony, 2026-11-29).**  What making MSIRToLLVM the default on a
 target needs.  C stays available everywhere, as the fallback and for the
@@ -1436,8 +1463,8 @@ bootstrap.
   `ex_stack` targets soon after D25; I386_LINUX and MinGW on demand; MSVC
   Windows last, as its own design item, or not at all if C remains the
   better fit there.  O22 (a Modula-3 personality instead of C++'s) is not
-  required for the switch, but would make the LLVM path independent of
-  C++ on Unix-like targets.
+  required for the switch, but it is a goal (decided 2026-12-04): it
+  makes the LLVM path independent of C++ on Unix-like targets.
 
 ## Cross-references
 
