@@ -1253,11 +1253,17 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           LLAllocaAlign(wr, MSIR.InsnTargetType(i));
           Wr.PutText(wr, "\n");
           IF varIdx >= 0 AND locIdx >= 0 THEN
-            Wr.PutText(wr, "  call void @llvm.dbg.declare(metadata ptr "
-              & MSIR.ValueName(res)
-              & ", metadata !" & Fmt.Int(varIdx)
-              & ", metadata !DIExpression()), !dbg !"
-              & Fmt.Int(locIdx) & "\n");
+            (* a slot holding the variable's address (a WITH alias) puts
+               the variable one dereference further *)
+            VAR expr := "!DIExpression()";
+            BEGIN
+              IF MSIR.AllocaDbgIndirect(i) THEN expr := "!DIExpression(DW_OP_deref)" END;
+              Wr.PutText(wr, "  call void @llvm.dbg.declare(metadata ptr "
+                & MSIR.ValueName(res)
+                & ", metadata !" & Fmt.Int(varIdx)
+                & ", metadata " & expr & "), !dbg !"
+                & Fmt.Int(locIdx) & "\n");
+            END;
           END;
         END;
 
@@ -2228,6 +2234,8 @@ PROCEDURE StripVarName(ssaName: TEXT): TEXT =
     len := Text.Length(n);
     IF len > 5 AND Text.Equal(Text.Sub(n, len - 5), ".slot") THEN
       n := Text.Sub(n, 0, len - 5);
+    ELSIF len > 6 AND Text.Equal(Text.Sub(n, len - 6), ".alias") THEN
+      n := Text.Sub(n, 0, len - 6);  (* a WITH alias's slot *)
     END;
     (* Strip trailing .<digits> de-duplication suffix added by UniqueLocalName. *)
     len := Text.Length(n);

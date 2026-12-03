@@ -255,6 +255,10 @@ PROCEDURE DbgFieldCount (d: DbgT): INTEGER;
 PROCEDURE DbgFieldAt (d: DbgT;  i: INTEGER): DbgField;
 PROCEDURE DbgArrayLo (d: DbgT): INTEGER;
 PROCEDURE DbgArrayCount (d: DbgT): INTEGER;
+(* A fixed array's element stride in bits, where it differs from the
+   element type's size (an ARRAY OF BITS 4 FOR [0..15]); 0 otherwise. *)
+PROCEDURE DbgSetArrayStride (d: DbgT;  bits: INTEGER);
+PROCEDURE DbgArrayStride (d: DbgT): INTEGER;
 PROCEDURE DbgMSIRType (d: DbgT): T;            (* FromType *)
 
 (* What M3CG's type declarations need beyond the debug description (B52):
@@ -269,6 +273,26 @@ PROCEDURE DbgRef (d: DbgT;  VAR traced: BOOLEAN;  VAR brand: TEXT): BOOLEAN;
    other type. *)
 PROCEDURE DbgSetSetOf (d: DbgT;  domain: DbgT);
 PROCEDURE DbgSetOf (d: DbgT): DbgT;
+(* An open array type: the debug type of its element (itself an open
+   array if the type has more than one open dimension); NIL for any other
+   type.  As M3CG's declare_open_array describes it. *)
+(* A procedure type's signature, as M3CG's declare_proctype describes it:
+   its result (NIL: none, or one returned through a hidden argument), its
+   formals (byRef: VAR, READONLY or an open array, passed by reference),
+   its raises set by the exceptions' qualified names (raisesAny: RAISES
+   ANY), and its calling convention (Target.CallingConvention.m3cg_id). *)
+TYPE DbgFormal = RECORD name: TEXT;  type: DbgT;  byRef: BOOLEAN END;
+TYPE DbgProcSig = REF RECORD
+  result: DbgT := NIL;
+  formals: REF ARRAY OF DbgFormal := NIL;
+  raisesAny := FALSE;
+  raises: REF ARRAY OF TEXT := NIL;
+  callConv := 0;
+END;
+PROCEDURE DbgSetProcSig (d: DbgT;  sig: DbgProcSig);
+PROCEDURE DbgProcSigOf (d: DbgT): DbgProcSig;
+PROCEDURE DbgSetOpenOf (d: DbgT;  elt: DbgT);
+PROCEDURE DbgOpenOf (d: DbgT): DbgT;
 
 (* An object type, as M3CG's declare_object describes it: its supertype
    (NIL for ROOT or UNTRACED ROOT), brand and tracedness, and its own fields,
@@ -292,8 +316,11 @@ PROCEDURE DbgObject (d: DbgT): DbgObj;    (* NIL: not an object type *)
 (* The variable an alloca holds: its debug type, and its parameter number
    (1-based) when it is a VALUE formal's copy, 0 for a local. *)
 PROCEDURE SetAllocaDbg (alloca: Value;  d: DbgT;  argNo: INTEGER := 0;
-                        line: INTEGER := 0);
-(* line: where the variable is declared (0: unknown, its procedure's) *)
+                        line: INTEGER := 0;  indirect := FALSE);
+(* line: where the variable is declared (0: unknown, its procedure's).
+   indirect: the alloca holds the variable's address, not the variable
+   (a WITH alias of a designator), as a VAR formal's parameter does. *)
+PROCEDURE AllocaDbgIndirect (i: Insn): BOOLEAN;
 PROCEDURE AllocaDbgType (i: Insn): DbgT;
 PROCEDURE AllocaDbgArg (i: Insn): INTEGER;
 PROCEDURE AllocaDbgLine (i: Insn): INTEGER;

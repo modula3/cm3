@@ -4,7 +4,7 @@ IMPORT MSIR, Type, Int, LInt, Bool, Target;
 IMPORT Addr, Reff, Charr, WCharr, Reel, LReel, EReel;
 IMPORT RecordType, Field, M3ID, Value, Text, RefType, ArrayType, TInt;
 IMPORT OpenArrayType, SetType;
-IMPORT EnumType, ObjectType, Fmt, NamedType;
+IMPORT EnumType, ObjectType, Fmt, NamedType, ProcType, Formal, ESet;
 
 (* Per-module translation cache: maps base Type.T pointer → MSIR.T.
    Ensures repeated calls for the same M3 type return the same MSIR.T
@@ -826,6 +826,15 @@ PROCEDURE DbgType(t: Type.T): MSIR.DbgT =
              AND Type.GetBounds(index, lo, hi)
              AND TInt.ToInt(lo, loI) AND TInt.ToInt(Type.Number(index), n) THEN
             d := MSIR.DbgArray(DbgType(elt), loI, n);
+            VAR ei: Type.Info;
+            BEGIN
+              (* an element packed narrower than its type (BITS n FOR T) *)
+              EVAL Type.CheckInfo(Type.StripPacked(elt), ei);
+              IF ArrayType.EltPack(u) # ei.size THEN
+                MSIR.DbgSetArrayStride(d, ArrayType.EltPack(u));
+              END;
+            END;
+            NoteUID(d, t);  (* the array's own UID, named or not *)
             IF name # NIL THEN d := MSIR.DbgAlias(name, d) END;
           ELSE
             d := MSIR.DbgPointer(Pick(name, ""), NIL);
@@ -835,7 +844,19 @@ PROCEDURE DbgType(t: Type.T): MSIR.DbgT =
         (* the lowering's dope type needs only the rank *)
         d := MSIR.DbgFromType(MSIR.TOpenArray(OpenArrayType.OpenDepth(u),
                                               MSIR.TVoid()));
-        IF name # NIL THEN d := MSIR.DbgAlias(name, d) END;
+        DbgRemember(t, d);       (* before the element: recursive types *)
+        VAR elt: Type.T;
+        BEGIN
+          IF OpenArrayType.Split(u, elt) AND elt # NIL THEN
+            MSIR.DbgSetOpenOf(d, DbgType(elt));
+          END;
+        END;
+        NoteUID(d, t);             (* the open array's own UID, named or not *)
+        IF name # NIL THEN
+          d := MSIR.DbgAlias(name, d);
+          NoteUID(d, t);
+          DbgReplace(t, d);
+        END;
     | Type.Class.Object =>
         (* a reference to the object type's translation, if there is one *)
         VAR mt := TranslatedAlready(u);
@@ -894,6 +915,9 @@ PROCEDURE DbgType(t: Type.T): MSIR.DbgT =
         IF name # NIL THEN d := MSIR.DbgAlias(name, d) END;
     | Type.Class.Procedure =>
         d := MSIR.DbgProc(Pick(name, ""));
+        DbgRemember(t, d);       (* before the signature: recursive types *)
+        NoteUID(d, t);
+        AttachSignature(d, u);
     | Type.Class.Set =>
         IF info.size <= Target.Integer.size THEN
           d := MSIR.DbgBasic(Pick(name, "SET"), MSIR.DbgEncoding.Unsigned, info.size);
@@ -916,6 +940,39 @@ PROCEDURE DbgType(t: Type.T): MSIR.DbgT =
     NoteUID(d, t);
     RETURN d;
   END DbgType;
+
+(* The signature of the procedure type u, as ProcType.Compiler declares it
+   to M3CG: set on d, its debug type. *)
+PROCEDURE AttachSignature (d: MSIR.DbgT;  u: Type.T) =
+  VAR sig := NEW(MSIR.DbgProcSig);  v: Value.T;  n := 0;  fi: Formal.Info;
+      r := ProcType.Result(u);  ex := ProcType.Raises(u);  e: ESet.EList;
+  BEGIN
+    IF r # NIL AND NOT ProcType.LargeResult(r) THEN sig.result := DbgType(r) END;
+    v := ProcType.Formals(u);
+    WHILE v # NIL DO INC(n);  v := v.next END;
+    sig.formals := NEW(REF ARRAY OF MSIR.DbgFormal, n);
+    v := ProcType.Formals(u);
+    FOR k := 0 TO n - 1 DO
+      Formal.Split(v, fi);
+      sig.formals[k].name := M3ID.ToText(fi.name);
+      sig.formals[k].type := DbgType(fi.type);
+      sig.formals[k].byRef := fi.mode # Formal.Mode.mVALUE
+                              OR OpenArrayType.Is(fi.type);
+      v := v.next;
+    END;
+    sig.raisesAny := ESet.RaisesAny(ex);
+    IF NOT sig.raisesAny THEN
+      n := 0;  e := ESet.ListE(ex);
+      WHILE e # NIL DO INC(n);  e := e.next END;
+      sig.raises := NEW(REF ARRAY OF TEXT, n);
+      e := ESet.ListE(ex);
+      FOR k := 0 TO n - 1 DO
+        sig.raises[k] := Value.GlobalName(e.e);  e := e.next;
+      END;
+    END;
+    sig.callConv := ProcType.CallConv(u).m3cg_id;
+    MSIR.DbgSetProcSig(d, sig);
+  END AttachSignature;
 
 (* What M3CG's declare_object needs of the object type u (B73): set on d,
    the debug type of a reference to it, for MSIRToM3CG. *)

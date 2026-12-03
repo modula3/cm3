@@ -115,6 +115,9 @@ PROCEDURE GenGlobalMap (s: Scope.T): INTEGER;
 PROCEDURE ParseTrace (): Tracer.T;
 PROCEDURE BindTrace  (t: T;  x: Tracer.T);
 PROCEDURE CheckTrace (x: Tracer.T;  VAR cs: Value.CheckState);
+PROCEDURE DeclLine (t: T): INTEGER;
+(* The source line t is declared on, for debug information. *)
+
 PROCEDURE ScheduleTrace (t: T);
 
 PROCEDURE Reset ();

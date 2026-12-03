@@ -4696,6 +4696,26 @@ WITH alias (to be described as the variable it names, not given a slot),
 the order of line entries through declarations, the constructor
 temporaries, and the LLVM path's own findings below.
 
+**Next, after those (Tony, 2026-12-02): DWARF for Modula-3 on the LLVM
+path.**  It gates LLVM as the default back end (O23), not 6b.2.  The
+LLVM path's DWARF is a C programmer's view: `DW_LANG_C99` (a deliberate
+workaround: Apple's lldb shows no variables for `DW_LANG_Modula3`),
+subranges as their base integer, sets as bytes, open arrays as an
+anonymous dope struct, VAR formals as plain pointers, procedure types
+without signatures, no WITH alias, WIDECHAR as `unsigned short`, nothing
+for tracedness, brands, exceptions or RAISES.  A pass over MSIRToLLVM's
+debug output using what MSIR's debug types now carry: subrange types with
+bounds, `DW_TAG_set_type` over the domain (`DbgSetOf`), open arrays as
+dynamic arrays whose data location and count are expressions over the
+dope (`DbgOpenOf`), VAR/READONLY formals and by-address captures as
+`DW_TAG_reference_type`, signatures (`DbgProcSigOf`), the WITH alias as
+a location expression, WIDECHAR as a character; and the audit's LLVM
+bugs (a formal stale at the entry breakpoint, EXTENDED on AMD64_LINUX,
+READONLY records and VALUE open arrays missing).  To check first: which
+of these LLVM 22's DIBuilder emits (standalone `DISubrangeType` is
+recent).  The language tag stays C99 until lldb can take a Modula-3
+plugin (MSIR-ROADMAP.md §3 item 3).
+
 The LLVM path (DWARF from MSIR's debug types) is the best of the three
 and is not 6b.2's, but the audit found: a formal read at a procedure's
 entry breakpoint shows a stale slot (the breakpoint precedes the spill);

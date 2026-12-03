@@ -263,6 +263,23 @@ PROCEDURE CompileMSIR (p: P) =
               RETURN;
             END;
             MSIRBuilder.BindVarAddr (p.var, addr, mt, container);
+            (* The alias to a debugger: a slot holding the designator's
+               address, described as the variable one dereference further,
+               as the CG walk declares the alias (a pointer local of an
+               indirect type).  The code reads the alias through addr; an
+               optimizer drops the slot and keeps the description. *)
+            VAR blk := MSIRBuilder.CurrentBlock ();
+                slot := MSIR.BuildAlloca (blk, MSIRBuilder.UniqueLocalName (
+                          Value.GlobalName (p.var, dots := FALSE, with_module := FALSE) & ".alias"),
+                          MSIR.TPtr (mt));
+            BEGIN
+              IF slot # NIL THEN
+                MSIR.SetAllocaDbg (slot, MSIRType.DbgType (t),
+                                   line := Variable.DeclLine (p.var),
+                                   indirect := TRUE);
+                MSIR.BuildStore (blk, MSIR.RetypeValue (addr, MSIR.TPtr (mt)), slot);
+              END;
+            END;
           END;
         END;
 

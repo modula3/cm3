@@ -534,6 +534,7 @@ REVEAL Insn = BRANDED "MSIR.Insn" REF RECORD
   dbgType:   DbgT := NIL;         (* Alloca: the variable's debug type *)
   dbgArg:    INTEGER := 0;        (* Alloca: VALUE formal's 1-based number *)
   dbgLine:   INTEGER := 0;        (* Alloca: the variable's declaration line *)
+  dbgIndirect := FALSE;           (* Alloca: holds the variable's address *)
   srcLine:   INTEGER     := 0;                 (* source line when emitted; 0 = unknown *)
   callConv:  CallingConvention := CallingConvention.M3;  (* CallIndirect: the callee's *)
   unbarriered: BOOLEAN := FALSE;  (* Load: see BuildUnbarrieredLoad *)
@@ -760,6 +761,9 @@ REVEAL DbgT = BRANDED "MSIR.DbgT" REF RECORD
   seq := 0;                      (* DbgSeq *)
   obj: DbgObj := NIL;            (* an object type (DbgSetObject) *)
   setOf: DbgT := NIL;            (* a set type: its domain (DbgSetSetOf) *)
+  openOf: DbgT := NIL;           (* an open array: its element (DbgSetOpenOf) *)
+  stride := 0;                   (* a packed fixed array's element bits *)
+  sig: DbgProcSig := NIL;        (* a procedure type (DbgSetProcSig) *)
 END;
 
 VAR dbgSeq := 0;
@@ -779,6 +783,24 @@ PROCEDURE DbgSubrange (d: DbgT;  VAR lo, hi: Target.Int;  VAR domain: INTEGER): 
     lo := d.tlo;  hi := d.thi;  domain := d.domain;
     RETURN TRUE;
   END DbgSubrange;
+
+PROCEDURE DbgSetProcSig (d: DbgT;  sig: DbgProcSig) =
+  BEGIN d.sig := sig END DbgSetProcSig;
+
+PROCEDURE DbgProcSigOf (d: DbgT): DbgProcSig =
+  BEGIN RETURN d.sig END DbgProcSigOf;
+
+PROCEDURE DbgSetArrayStride (d: DbgT;  bits: INTEGER) =
+  BEGIN d.stride := bits END DbgSetArrayStride;
+
+PROCEDURE DbgArrayStride (d: DbgT): INTEGER =
+  BEGIN RETURN d.stride END DbgArrayStride;
+
+PROCEDURE DbgSetOpenOf (d: DbgT;  elt: DbgT) =
+  BEGIN d.openOf := elt END DbgSetOpenOf;
+
+PROCEDURE DbgOpenOf (d: DbgT): DbgT =
+  BEGIN RETURN d.openOf END DbgOpenOf;
 
 PROCEDURE DbgSetSetOf (d: DbgT;  domain: DbgT) =
   BEGIN d.setOf := domain END DbgSetSetOf;
@@ -851,13 +873,17 @@ PROCEDURE DbgArrayCount (d: DbgT): INTEGER = BEGIN RETURN d.count END DbgArrayCo
 PROCEDURE DbgMSIRType (d: DbgT): T = BEGIN RETURN d.msirT END DbgMSIRType;
 
 PROCEDURE SetAllocaDbg (alloca: Value;  d: DbgT;  argNo: INTEGER := 0;
-                        line: INTEGER := 0) =
+                        line: INTEGER := 0;  indirect := FALSE) =
   BEGIN
     IF alloca = NIL OR alloca.insn = NIL OR alloca.insn.op # Op.Alloca THEN RETURN END;
     alloca.insn.dbgType := d;
     alloca.insn.dbgArg := argNo;
     alloca.insn.dbgLine := line;
+    alloca.insn.dbgIndirect := indirect;
   END SetAllocaDbg;
+
+PROCEDURE AllocaDbgIndirect (i: Insn): BOOLEAN =
+  BEGIN RETURN i.dbgIndirect END AllocaDbgIndirect;
 
 PROCEDURE AllocaDbgLine (i: Insn): INTEGER = BEGIN RETURN i.dbgLine END AllocaDbgLine;
 
