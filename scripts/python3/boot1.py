@@ -244,9 +244,9 @@ def Boot():
     DoPackage(["", "buildlocal"] + P) or sys.exit(1)
 
     # squeeze runs of spaces and spaces at ends
-    Compile = pylib._SqueezeSpaces(Compile)
-    CCompilerFlags = pylib._SqueezeSpaces(CCompilerFlags)
-    Link = pylib._SqueezeSpaces(Link)
+    Compile = pylib.SqueezeSpaces(Compile)
+    CCompilerFlags = pylib.SqueezeSpaces(CCompilerFlags)
+    Link = pylib.SqueezeSpaces(Link)
 
     NL = "\n"
     NL2 = NL + NL

@@ -1026,7 +1026,7 @@ def _MakeZip(a):
 
 #-----------------------------------------------------------------------------
 
-def _SqueezeSpaces(a):
+def SqueezeSpaces(a):
     # squeeze runs of spaces and spaces at ends
     a = re.sub("  +", " ", a)
     a = re.sub(" +$", "", a)
