@@ -1,0 +1,54 @@
+# Code owners for modula3/cm3.
+#
+# The owners listed for a path are asked automatically to review any PR that
+# touches it.  Reviews are not yet required: master's branch protection does
+# not ask for code-owner approval, so this file only says who should look.
+#
+# The last matching pattern takes precedence, so general paths come first
+# and the more specific ones after them.  Paths not listed (documentation,
+# examples, most libraries, new m3tests, per-port directories not named
+# here) have no owner and may be merged once CI is green.
+#
+# Every path has at least two owners, because GitHub does not let the
+# author of a PR approve it.
+
+# The compiler: every target is built through it, and its mistakes can be
+# carried into the next bootstrap.
+/m3-sys/m3front/                    @hosking @demoitem
+/m3-sys/m3middle/                   @hosking @demoitem
+/m3-sys/m3back/                     @hosking @demoitem
+/m3-sys/m3linker/                   @hosking @demoitem
+/m3-sys/m3quake/                    @hosking @demoitem @jaykrell
+/m3-sys/cm3/                        @hosking @demoitem @jaykrell
+
+# The runtime shared by all targets: GC, exceptions, allocator, threads.
+/m3-libs/m3core/src/runtime/        @hosking @jaykrell @demoitem
+/m3-libs/m3core/src/thread/         @hosking @jaykrell @demoitem
+/m3-libs/m3core/src/m3core.h        @hosking @jaykrell @demoitem
+
+# Public interfaces of the core libraries.
+/m3-libs/m3core/src/**/*.i3         @hosking @jaykrell @demoitem
+/m3-libs/libm3/src/**/*.i3          @hosking @jaykrell @demoitem
+
+# Windows: Jay leads, with a second reviewer.  (After the interfaces, so
+# that these win for the .i3 files in these directories too.)
+/m3-libs/m3core/src/runtime/WIN32/  @jaykrell @hosking
+/m3-libs/m3core/src/thread/WIN32/   @jaykrell @hosking
+/m3-libs/m3core/src/thread/AMD64_NT/ @jaykrell @hosking
+/m3-libs/m3core/src/thread/ARM64_NT/ @jaykrell @hosking
+
+# Platform configurations.
+/m3-sys/cminstall/src/config/       @hosking @jaykrell @demoitem
+/m3-sys/cminstall/src/config/NT.common @jaykrell @hosking
+
+# What decides whether a build passes, and how releases are made.  Some of
+# this, such as make-release.yml, is not exercised by PR CI at all.
+/.github/                           @demoitem @hosking @jaykrell
+/m3-sys/m3tests/known-failures/     @hosking @demoitem @jaykrell
+/m3-sys/m3tests/check-results.py    @hosking @demoitem @jaykrell
+/scripts/concierge.py               @demoitem @hosking @jaykrell
+/scripts/pkginfo.txt                @demoitem @hosking @jaykrell
+/scripts/version                    @hosking @demoitem @jaykrell
+
+# This file.
+/.github/CODEOWNERS                 @hosking @jaykrell @demoitem
