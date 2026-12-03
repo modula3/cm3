@@ -4761,6 +4761,23 @@ the restriction is as on master.  m3tests 559/559 through C, 558/559
 through LLVM (p411: MSIRToLLVM does not yet pass EXTERNAL records as C
 does; for the LLVM pass).
 
+**Scoreboard (2026-12-03, magpie, `aa9dca099f` against master
+`657397b850`).**  273 probes: 225 the same, 30 that master cannot build
+and MSIR can, 13 that fail both ways (five are the atomics, which m3core
+has not built since 2010; C-f01, C-f05 and C-f06 mix VALUE uses, which
+MSIR now compiles, with READONLY ones, which stay a restriction under
+#1559), and 5 whose output differs, none an MSIR bug:
+- A-adr03 and A-adr03b read the first word of an open array's dope, a
+  heap address, which differs from run to run in both builds;
+- A-flt01: MIN and MAX of floats with a tie or a NaN, as kept
+  (2026-12-02);
+- C-f09: `Order (g, Bump (), g)`; MSIR evaluates actuals left to right,
+  and the order "is undefined" (2.3.2);
+- D-debug_stmt: `<*DEBUG*>` messages only when the condition holds, as
+  kept (2026-12-01).
+The output differences of 2026-12-02 that master's #1541 to #1551
+removed (A-eq15, C-l01, C-l03, C-v01, C-v02) are gone.
+
 
 The LLVM path (DWARF from MSIR's debug types) is the best of the three
 and is not 6b.2's, but the audit found: a formal read at a procedure's
