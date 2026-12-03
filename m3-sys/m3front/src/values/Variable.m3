@@ -1421,6 +1421,12 @@ PROCEDURE UserInitMSIR (t: T) =
     IF (t.initExpr = NIL) OR t.imported OR t.msirInitDone THEN RETURN END;
     IF DoneAtDeclaration (t) THEN RETURN END;
     t.msirInitDone := TRUE;
+    (* the initializer is at the variable's declaration, as UserInit's
+       Gen_location puts it: a debugger steps through the declarations in
+       order, not between the procedure's line and its VAR's *)
+    WITH line = DeclLine (t) DO
+      IF line > 0 THEN MSIR.SetCurrentSrcLine (line) END;
+    END;
     Tracer.Schedule (t.trace);  (* emitted after the scope's initializers *)
     addr := MSIRBuilder.LookupVarAddr (t);
     IF addr = NIL THEN RETURN END;

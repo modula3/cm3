@@ -82,11 +82,13 @@ VAR
   deferred  : TextRefTbl.T;   (* SSA name -> its Insn, if built at its use (B59) *)
   dead      : TextRefTbl.T;   (* SSA name -> its Insn, if pure and unused *)
   unused    : TextRefTbl.T;   (* SSA name -> its Insn, if impure and unused *)
+  discard   : ARRAY M3CG.ZType OF M3CG.Var;  (* per procedure: where unused results go *)
   stats     := FALSE;         (* @M3msircgstats[=FILE]: why values have temporaries *)
   whyTemp   : TextRefTbl.T;   (* SSA name -> TEXT, the reason, per procedure *)
   statTbl   : TextRefTbl.T := NIL;  (* reason -> REF INTEGER, per compiler run *)
   inlineVal : MSIR.Value := NIL;  (* the deferred value being built *)
   noTrees   := FALSE;        (* @M3nomsirtrees *)
+  noDead    := FALSE;        (* @M3nomsirdead: a temporary for every value, used or not *)
   noTypes   := FALSE;        (* @M3nomsirtypes: no type declarations (B52) *)
   noChecks  := FALSE;        (* @M3nomsirchecks: expand every check (B57) *)
   trace     := FALSE;        (* @M3msircgtrace: name each procedure *)
@@ -1864,6 +1866,7 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
     generated := NEW (TextRefTbl.Default).init ();
     curLine := -1;
     noTrees := RTParams.IsPresent ("nomsirtrees");
+    noDead := RTParams.IsPresent ("nomsirdead");
     noTypes := RTParams.IsPresent ("nomsirtypes");
     noChecks := RTParams.IsPresent ("nomsirchecks");
     tinfos := NIL;  refPtrs := NIL;  opaques := NIL;
@@ -2454,10 +2457,25 @@ PROCEDURE Def (v: MSIR.Value) =
   BEGIN
     IF Inlining (v) THEN RETURN END;  (* stays on the stack *)
     IF unused # NIL AND unused.get (MSIR.ValueName (v), r) THEN
-      (* nothing reads it: no temporary *)
-      IF IsAgg (MSIR.ValueType (v))
-        THEN cg.pop (Addr);
-        ELSE cg.pop (ZType (MSIR.ValueType (v)));
+      (* Nothing reads it, so it has no temporary of its own: it is stored
+         into the procedure's one discard variable of its type.  Not popped:
+         the gcc back end keeps a call with a result as an expression on its
+         stack until something uses it, and pop drops it, call and all
+         (EVAL Cstring.memcpy (...) in RTLinker.ExpandModuleTable vanished,
+         and the gcc-built cm3 faulted at start-up).  A store makes the
+         call a statement in every back end. *)
+      VAR z: M3CG.ZType := Addr;
+      BEGIN
+        IF NOT IsAgg (MSIR.ValueType (v)) THEN z := ZType (MSIR.ValueType (v)) END;
+        IF discard[z] = NIL THEN
+          VAR sz: INTEGER;
+          BEGIN
+            IF z = M3CG.Type.XReel THEN sz := 16 ELSE sz := TargetMap.CG_Bytes[z] END;
+            discard[z] := cg.declare_local (M3ID.NoID, sz, sz, z, 0, FALSE, FALSE,
+                                            M3CG.Maybe);
+          END;
+        END;
+        cg.store (discard[z], 0, z, z);
       END;
       RETURN;
     END;
@@ -3255,6 +3273,14 @@ PROCEDURE PushesOnce (u: MSIR.Insn;  k: INTEGER;  raises: BOOLEAN): BOOLEAN =
     | Op.Store =>
         RETURN k <= 1
            AND NOT IsOddInt (MSIR.ValueType (MSIR.InsnOperand (u, 0)));
+    | Op.GcStore =>
+        (* as Store; operand 2, the object for the write barrier, may be
+           pushed more than once *)
+        RETURN k <= 1
+           AND NOT IsOddInt (MSIR.ValueType (MSIR.InsnOperand (u, 0)));
+    | Op.GcLoad => RETURN k = 0;  (* the read barrier reads the result *)
+    | Op.SubscriptCheck => RETURN k <= 1;  (* GenCheck *)
+    | Op.NilCheck, Op.RangeCheck => RETURN k = 0;
     | Op.OpenArrayElemAddr => RETURN k >= 1;
     | Op.Ret => RETURN k = 0 AND NOT raises;  (* after PopRaisesFrame *)
     | Op.Call => RETURN MemOp (MSIR.InsnCallee (u)) = Mem.None;
@@ -3294,7 +3320,7 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
         FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
           Note (MSIR.InsnOperand (i, k), j, k);
         END;
-        IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr} THEN
+        IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr, Op.UnwindTo} THEN
           FOR t := 0 TO ORD (MSIR.InsnOp (i) = Op.CondBr) DO
             FOR a := 0 TO MSIR.InsnBrArgCount (i, t) - 1 DO
               Note (MSIR.InsnBrArg (i, t, a), j, -1);
@@ -3307,7 +3333,7 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
        its operands lose that use; to a fixed point.  A value that loses a
        use is not deferred (u.blk := NIL): the use Note recorded may be the
        one that has gone. *)
-    VAR changed := TRUE;  res: MSIR.Value;
+    VAR changed := NOT noDead;  res: MSIR.Value;
     BEGIN
       WHILE changed DO
         changed := FALSE;
@@ -3337,14 +3363,18 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
         END;
       END;
       (* the results nothing uses of the instructions that are generated
-         for their effect: Def pops them *)
+         for their effect: Def pops them.  Not a gc.load's: its read
+         barrier reads the result back from its temporary after Def, and
+         would read one never written (stack garbage under the gcc back
+         end, which made the gcc-built cm3 fault at start-up; M3C's
+         zeroed locals hid it). *)
       FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
         b := MSIR.ProcBlock (p, bi);
         FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
           i := MSIR.BlockInsn (b, j);
           res := MSIR.InsnResult (i);
-          IF res # NIL AND MSIR.ValueName (res) # NIL
-             AND MSIR.InsnOp (i) # Op.Alloca
+          IF NOT noDead AND res # NIL AND MSIR.ValueName (res) # NIL
+             AND MSIR.InsnOp (i) # Op.Alloca AND MSIR.InsnOp (i) # Op.GcLoad
              AND NOT dead.get (MSIR.ValueName (res), r)
              AND (NOT uses.get (MSIR.ValueName (res), r)
                   OR NARROW (r, Use).n = 0) THEN
@@ -4311,6 +4341,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
   BEGIN
     vals := NEW (TextRefTbl.Default).init ();
     blocks := NEW (TextRefTbl.Default).init ();
+    FOR z := FIRST (discard) TO LAST (discard) DO discard[z] := NIL END;
     curProc := p;
     IF trace THEN
       TRY Wr.PutText (Stdio.stderr, "msircg proc " & sym & "\n");  Wr.Flush (Stdio.stderr);
