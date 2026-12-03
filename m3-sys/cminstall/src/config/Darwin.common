@@ -98,6 +98,11 @@ proc configure_c_compiler() is
   SYSTEM_CC = "g++ -fPIC"
   SYSTEM_CC = SYSTEM_CC & " -Wall"
   SYSTEM_CC = SYSTEM_CC & " -Werror"
+  % -Wreturn-type is on but not an error, until the release bootstraps
+  % include #1561: a compiler from before it writes C with a path to the
+  % end of a function that returns from inside a LOCK or a TRY, and CI's
+  % first build of m3core uses the bootstrap's compiler.
+  SYSTEM_CC = SYSTEM_CC & " -Wno-error=return-type"
   SYSTEM_CC = SYSTEM_CC & " -Wno-missing-braces"
   % A procedure that only calls itself is legal Modula-3 (c136).
   SYSTEM_CC = SYSTEM_CC & " -Wno-infinite-recursion"
