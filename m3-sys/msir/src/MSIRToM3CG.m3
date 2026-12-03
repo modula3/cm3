@@ -12,7 +12,7 @@
 MODULE MSIRToM3CG;
 
 IMPORT RTParams, Stdio, MSIR, MSIRPrinter, MSIRRuntime, M3CG, M3CG_Ops, M3ID, RefSeq, M3RT, Target, TargetMap, TInt, TWord, TextRefTbl, Fmt,
-       Text, Word, Wr, Thread;
+       Text, Word, Wr, Thread, FileWr, OSError, TextSeq, TextArraySort;
 
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
 
@@ -82,6 +82,9 @@ VAR
   deferred  : TextRefTbl.T;   (* SSA name -> its Insn, if built at its use (B59) *)
   dead      : TextRefTbl.T;   (* SSA name -> its Insn, if pure and unused *)
   unused    : TextRefTbl.T;   (* SSA name -> its Insn, if impure and unused *)
+  stats     := FALSE;         (* @M3msircgstats[=FILE]: why values have temporaries *)
+  whyTemp   : TextRefTbl.T;   (* SSA name -> TEXT, the reason, per procedure *)
+  statTbl   : TextRefTbl.T := NIL;  (* reason -> REF INTEGER, per compiler run *)
   inlineVal : MSIR.Value := NIL;  (* the deferred value being built *)
   noTrees   := FALSE;        (* @M3nomsirtrees *)
   noTypes   := FALSE;        (* @M3nomsirtypes: no type declarations (B52) *)
@@ -1865,6 +1868,8 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
     noChecks := RTParams.IsPresent ("nomsirchecks");
     tinfos := NIL;  refPtrs := NIL;  opaques := NIL;
     trace := RTParams.IsPresent ("msircgtrace");
+    stats := RTParams.IsPresent ("msircgstats");
+    IF stats AND statTbl = NIL THEN statTbl := NEW (TextRefTbl.Default).init () END;
 
     cg.begin_unit (0);
     cg.widechar_size (Target.WideCharSize ());
@@ -1940,6 +1945,7 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
     DeclareGlobalRecords ();
     GenSeg (cseg);
     GenSeg (dseg);
+    IF stats THEN DumpStats () END;
     cg.end_unit ();
     cg := NIL;
     mod := NIL;
@@ -2051,6 +2057,7 @@ PROCEDURE Loc0 (v: MSIR.Value): ValLoc =
     ELSE
       l.var := TempFor (l.t);
     END;
+    IF stats THEN CountTemp (v, IsAgg (l.t)) END;
     EVAL vals.put (name, l);
     RETURN l;
   END Loc0;
@@ -3378,7 +3385,86 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
         END;
       END;
     END;
+    IF stats THEN
+      (* why each value that is neither deferred, dead nor unused is not
+         left on the stack *)
+      whyTemp := NEW (TextRefTbl.Default).init ();
+      FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+        b := MSIR.ProcBlock (p, bi);
+        FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+          i := MSIR.BlockInsn (b, j);
+          VAR res := MSIR.InsnResult (i);  op: TEXT;  why: TEXT;
+          BEGIN
+            IF res # NIL AND MSIR.ValueName (res) # NIL
+               AND MSIR.InsnOp (i) # Op.Alloca
+               AND NOT deferred.get (MSIR.ValueName (res), r)
+               AND NOT dead.get (MSIR.ValueName (res), r)
+               AND NOT unused.get (MSIR.ValueName (res), r) THEN
+              op := MSIRPrinter.OpText (MSIR.InsnOp (i));
+              IF NOT MSIR.InsnOp (i) IN DeferrableOps THEN
+                why := "op is not deferrable | " & op;
+              ELSIF NOT Deferrable (i) THEN
+                why := "type is not deferrable | " & op;
+              ELSIF NOT uses.get (MSIR.ValueName (res), r) THEN
+                why := "no recorded use | " & op;
+              ELSE
+                u := r;
+                IF u.n = 2 THEN why := "two uses | " & op;
+                ELSIF u.n > 2 THEN why := "three or more uses | " & op;
+                ELSIF u.blk = NIL THEN why := "lost a use to a dead user | " & op;
+                ELSIF u.blk # b THEN why := "one use, in another block | " & op;
+                ELSIF u.k < 0 THEN why := "one use, as a branch argument | " & op;
+                ELSIF NOT PushesOnce (MSIR.BlockInsn (b, u.idx), u.k, raises) THEN
+                  why := "one use, by " & MSIRPrinter.OpText (MSIR.InsnOp (
+                           MSIR.BlockInsn (b, u.idx))) & " (operand not pushed once) | " & op;
+                ELSE why := "one use, past an impure instruction | " & op;
+                END;
+              END;
+              EVAL whyTemp.put (MSIR.ValueName (res), why);
+            END;
+          END;
+        END;
+      END;
+    END;
   END ChooseDeferred;
+
+(* @M3msircgstats: a temporary has been made for v.  Count it under the
+   reason ChooseDeferred recorded, or as a block parameter. *)
+PROCEDURE CountTemp (v: MSIR.Value;  agg: BOOLEAN) =
+  VAR r: REFANY;  why: TEXT;  n: REF INTEGER;
+  BEGIN
+    IF whyTemp # NIL AND whyTemp.get (MSIR.ValueName (v), r) THEN why := r;
+    ELSIF MSIR.ValueDefInsn (v) = NIL THEN why := "block parameter";
+    ELSE why := "other | " & MSIRPrinter.OpText (MSIR.InsnOp (MSIR.ValueDefInsn (v)));
+    END;
+    IF agg THEN why := "aggregate | " & why END;
+    IF statTbl.get (why, r) THEN n := r ELSE n := NEW (REF INTEGER);  n^ := 0;  EVAL statTbl.put (why, n) END;
+    INC (n^);
+  END CountTemp;
+
+(* The counts so far, most frequent first, to the file @M3msircgstats names
+   (msircg-stats.txt in the build directory if it names none). *)
+PROCEDURE DumpStats () =
+  VAR path := RTParams.Value ("msircgstats");  wr: Wr.T;
+      it := statTbl.iterate ();  k: TEXT;  r: REFANY;
+      lines := NEW (TextSeq.T).init ();  a: REF ARRAY OF TEXT;  total := 0;
+  BEGIN
+    IF path = NIL OR Text.Length (path) = 0 THEN path := "msircg-stats.txt" END;
+    WHILE it.next (k, r) DO
+      lines.addhi (Fmt.Pad (Fmt.Int (NARROW (r, REF INTEGER)^), 8) & "  " & k);
+      INC (total, NARROW (r, REF INTEGER)^);
+    END;
+    a := NEW (REF ARRAY OF TEXT, lines.size ());
+    FOR i := 0 TO LAST (a^) DO a[i] := lines.get (i) END;
+    TextArraySort.Sort (a^);
+    TRY
+      wr := FileWr.Open (path);
+      Wr.PutText (wr, Fmt.Pad (Fmt.Int (total), 8) & "  TOTAL temporaries\n");
+      FOR i := LAST (a^) TO 0 BY -1 DO Wr.PutText (wr, a[i] & "\n") END;
+      Wr.Close (wr);
+    EXCEPT OSError.E, Wr.Failure, Thread.Alerted => (* statistics only *)
+    END;
+  END DumpStats;
 
 (* Is v the result of a pure instruction that nothing uses, which is
    therefore not generated? *)
