@@ -89,6 +89,7 @@ VAR
   inlineVal : MSIR.Value := NIL;  (* the deferred value being built *)
   noTrees   := FALSE;        (* @M3nomsirtrees *)
   noDead    := FALSE;        (* @M3nomsirdead: a temporary for every value, used or not *)
+  noCalls   := FALSE;        (* @M3nomsircalltrees: every call result a temporary *)
   noTypes   := FALSE;        (* @M3nomsirtypes: no type declarations (B52) *)
   noChecks  := FALSE;        (* @M3nomsirchecks: expand every check (B57) *)
   trace     := FALSE;        (* @M3msircgtrace: name each procedure *)
@@ -1867,6 +1868,7 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
     curLine := -1;
     noTrees := RTParams.IsPresent ("nomsirtrees");
     noDead := RTParams.IsPresent ("nomsirdead");
+    noCalls := RTParams.IsPresent ("nomsircalltrees");
     noTypes := RTParams.IsPresent ("nomsirtypes");
     noChecks := RTParams.IsPresent ("nomsirchecks");
     tinfos := NIL;  refPtrs := NIL;  opaques := NIL;
@@ -3289,6 +3291,94 @@ PROCEDURE PushesOnce (u: MSIR.Insn;  k: INTEGER;  raises: BOOLEAN): BOOLEAN =
     END;
   END PushesOnce;
 
+(* Calls.  A call is impure, so it is never moved; but where nothing is
+   generated between it and the first push of its only user, which pushes
+   its result first, generating the call there is the same as generating it
+   in place, and its result is left on the M3CG stack instead of going
+   through a temporary, as the CG walk leaves f () in f () + 1 or
+   x := f ().  Only then: if the user pushed something else first, a call
+   would clobber it in the integrated back end (B65), and the CG walk
+   never leaves a value on the stack across a call. *)
+
+(* The operand u's lowering pushes first, before it generates anything
+   else, or -1.  Each case is checked against u's lowering in GenInsn. *)
+PROCEDURE FirstPushed (u: MSIR.Insn;  raises: BOOLEAN): INTEGER =
+  VAR op := MSIR.InsnOp (u);  t: MSIR.T;
+  BEGIN
+    CASE op OF
+    | Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IURem,
+      Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr,
+      Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.FNeg, Op.FPAbs, Op.ICmp,
+      Op.GepByte, Op.ArrayElemAddr, Op.PtrAdd, Op.OpenArraySize,
+      Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc, Op.ZExt, Op.SExt,
+      Op.Trunc, Op.Convert, Op.CondBr, Op.Select, Op.GcLoad =>
+        RETURN 0;
+    | Op.FCmp =>
+        (* a < b and a <= b push b first *)
+        IF MSIR.InsnFCmpPred (u) IN SET OF MSIR.FCmpPred {
+             MSIR.FCmpPred.OLt, MSIR.FCmpPred.OLe} THEN RETURN 1 END;
+        RETURN 0;
+    | Op.Load =>
+        t := MSIR.ValueType (MSIR.InsnResult (u));
+        IF IsAgg (t) OR IsOddInt (t) THEN RETURN -1 END;
+        RETURN 0;  (* the address; a local's is not an operand *)
+    | Op.Store =>
+        t := MSIR.ValueType (MSIR.InsnOperand (u, 0));
+        IF IsOddInt (t) THEN RETURN -1 END;
+        IF IsAgg (t) THEN
+          IF MSIR.GetValueKind (MSIR.InsnOperand (u, 0)) IN SET OF ValueKind {
+               ValueKind.ConstNil, ValueKind.ConstStruct,
+               ValueKind.ConstAggArray } THEN RETURN -1 END;
+          RETURN 1;
+        END;
+        (* into a local (AllocaVar; every alloca has one, but not yet) *)
+        VAR d := MSIR.ValueDefInsn (MSIR.InsnOperand (u, 1));
+        BEGIN
+          IF d # NIL AND MSIR.InsnOp (d) = Op.Alloca THEN RETURN 0 END;
+        END;
+        RETURN 1;
+    | Op.Ret =>
+        (* not after PopRaisesFrame, nor an aggregate's result address *)
+        IF raises OR MSIR.InsnOperandCount (u) = 0 THEN RETURN -1 END;
+        IF IsAgg (MSIR.ValueType (MSIR.InsnOperand (u, 0))) THEN RETURN -1 END;
+        RETURN 0;
+    ELSE RETURN -1;
+    END;
+  END FirstPushed;
+
+(* Is i a call whose scalar result could be left on the stack? *)
+PROCEDURE CallTree (i: MSIR.Insn): BOOLEAN =
+  VAR res := MSIR.InsnResult (i);  t: MSIR.T;
+  BEGIN
+    IF res = NIL OR MSIR.ValueName (res) = NIL THEN RETURN FALSE END;
+    CASE MSIR.InsnOp (i) OF
+    | Op.Call =>
+        IF MemOp (MSIR.InsnCallee (i)) # Mem.None
+           OR HasAggResult (MSIR.InsnCallee (i)) THEN RETURN FALSE END;
+    | Op.CallIndirect =>
+        t := MSIR.InsnTargetType (i);
+        IF t # NIL AND IsAgg (t) THEN RETURN FALSE END;
+    ELSE RETURN FALSE;
+    END;
+    t := MSIR.ValueType (res);
+    (* as Deferrable: not wider than a word, nor an aggregate or odd size *)
+    IF IsInt (t) AND IntBits (t) > Target.Word.size THEN RETURN FALSE END;
+    RETURN NOT IsAgg (t) AND NOT IsOddInt (t);
+  END CallTree;
+
+(* Are b's calls made as invokes, with a label after each?  The label may
+   not come between a value left on the stack and its user. *)
+PROCEDURE Invokes (b: MSIR.Block): BOOLEAN =
+  VAR s := MSIR.BlockScope (b);
+  BEGIN
+    IF exFrame THEN RETURN FALSE END;
+    WHILE s # NIL DO
+      IF IsProtected (s) THEN RETURN TRUE END;
+      s := MSIR.ScopeParent (s);
+    END;
+    RETURN FALSE;
+  END Invokes;
+
 TYPE Use = REF RECORD n := 0;  blk: MSIR.Block := NIL;  idx, k := -1 END;
 
 (* Choose p's deferred values (into deferred). *)
@@ -3388,6 +3478,7 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
       VAR n := MSIR.BlockInsnCount (b);
           at := NEW (REF ARRAY OF INTEGER, n);   (* where each is generated *)
           impure := NEW (REF ARRAY OF INTEGER, n + 1);  (* impure ones before *)
+          calls := NOT noCalls AND NOT Invokes (b);
       BEGIN
         impure[0] := 0;
         FOR j := 0 TO n - 1 DO
@@ -3407,6 +3498,32 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
                 (* nothing impure strictly between j and e *)
                 IF impure[e] - impure[j + 1] = 0 THEN
                   at[j] := e;
+                  EVAL deferred.put (MSIR.ValueName (MSIR.InsnResult (i)), i);
+                END;
+              END;
+            END;
+          ELSIF calls AND CallTree (i)
+             AND uses.get (MSIR.ValueName (MSIR.InsnResult (i)), r) THEN
+            u := r;
+            (* Its user is generated in place (at[u.idx] = u.idx) and pushes
+               it first, and every instruction between them is generated
+               after the user's first push or not at all.  at[j] stays j:
+               the call's own operands are generated where it always was,
+               before anything after it. *)
+            IF u.n = 1 AND u.blk = b AND u.idx > j AND u.k >= 0
+               AND at[u.idx] = u.idx
+               AND FirstPushed (MSIR.BlockInsn (b, u.idx), raises) = u.k
+               AND PushesOnce (MSIR.BlockInsn (b, u.idx), u.k, raises) THEN
+              VAR ok := TRUE;  x: MSIR.Insn;
+              BEGIN
+                FOR m := j + 1 TO u.idx - 1 DO
+                  x := MSIR.BlockInsn (b, m);
+                  IF at[m] < u.idx AND MSIR.InsnOp (x) # Op.Alloca
+                     AND NOT IsDead (MSIR.InsnResult (x)) THEN
+                    ok := FALSE;
+                  END;
+                END;
+                IF ok THEN
                   EVAL deferred.put (MSIR.ValueName (MSIR.InsnResult (i)), i);
                 END;
               END;
