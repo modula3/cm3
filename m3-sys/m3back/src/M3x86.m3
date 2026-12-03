@@ -1287,7 +1287,8 @@ END IsAlloca;
 PROCEDURE import_procedure (u: U;  n: Name;  n_params: INTEGER;
                             ret_type: Type;  cc: CallingConvention;
                             <*UNUSED*>return_typeid: TypeUID := 0;
-                            <*UNUSED*>return_typename := M3ID.NoID): Proc =
+                            <*UNUSED*>return_typename := M3ID.NoID;
+                            <*UNUSED*>external := FALSE): Proc =
   VAR p := NewProc (u, n, n_params, ret_type, cc);
   BEGIN
     p.import := TRUE;
@@ -1649,8 +1650,39 @@ PROCEDURE if_compare (u: U;  type: ZType;  op: CompareOp;  label: Label;
     ELSE
     END;
 
-    u.cg.brOp(cond, label);
+    IF Target.FloatType [type]
+      THEN FloatBranch (u, cond, label);
+      ELSE u.cg.brOp(cond, label);
+    END;
   END if_compare;
+
+PROCEDURE FloatBranch (u: U;  cond: Cond;  label: Label) =
+  (* Branch to label if cond holds of the flags an x87 compare has left
+     (FCOM, FNSTSW AX, SAHF: CF, PF and ZF are C0, C2 and C3).
+
+     When an operand is a NaN the compare is unordered and sets all three
+     flags, which reads as "below" and as "equal".  But a NaN is not less
+     than, equal to or greater than anything: every comparison with one
+     is FALSE, except #, which is NOT = and so TRUE.  So the conditions
+     that the unordered flags satisfy (E, B, BE) do not branch when PF is
+     set, and NE branches when it is.  A and AE need CF clear, and are
+     right as they are.  Before this, nan = nan and nan < x were TRUE and
+     nan # nan was FALSE, where the test for a NaN is x # x. *)
+  VAR skip: Label;
+  BEGIN
+    CASE cond OF
+    | Cond.E, Cond.B, Cond.BE =>
+        skip := u.cg.reserve_labels (1, TRUE);
+        u.cg.brOp (Cond.P, skip);
+        u.cg.brOp (cond, label);
+        u.cg.set_label (skip);
+    | Cond.NE =>
+        u.cg.brOp (Cond.P, label);
+        u.cg.brOp (cond, label);
+    ELSE
+        u.cg.brOp (cond, label);
+    END;
+  END FloatBranch;
 
 PROCEDURE case_jump (u: U;  type: IType;  READONLY labels: ARRAY OF Label) =
   (* "GOTO labels[s0.type] ; pop" with no range checking on s0.type *)
@@ -2313,7 +2345,14 @@ PROCEDURE div (u: U;  type: IType;  a, b: Sign) =
               | Type.Word64 => builtin := Builtin.udiv64;
               ELSE <* ASSERT FALSE *>
       END;
-      u.vstack.swap();
+      IF type = Type.Int64 THEN
+        (* m3_div64 (divisor, dividend) takes its operands the other way
+           round from _aulldiv (dividend, divisor).  Swapped for both, the
+           unsigned ones computed divisor DIV dividend: Long.Divide
+           (16_FFL, 16L) was 0 and Long.Mod 16, and Fmt.LongUnsigned
+           printed nothing right. *)
+        u.vstack.swap();
+      END;
       start_int_proc (u, builtin);
       pop_param(u, Type.Word64);
       pop_param(u, Type.Word64);
@@ -2346,7 +2385,14 @@ PROCEDURE mod (u: U;  type: IType;  a, b: Sign) =
               | Type.Word64 => builtin := Builtin.umod64;
               ELSE <* ASSERT FALSE *>
       END;
-      u.vstack.swap();
+      IF type = Type.Int64 THEN
+        (* m3_mod64 (divisor, dividend) takes its operands the other way
+           round from _aullrem (dividend, divisor).  Swapped for both, the
+           unsigned ones computed divisor DIV dividend: Long.Divide
+           (16_FFL, 16L) was 0 and Long.Mod 16, and Fmt.LongUnsigned
+           printed nothing right. *)
+        u.vstack.swap();
+      END;
       start_int_proc (u, builtin);
       pop_param(u, Type.Word64);
       pop_param(u, Type.Word64);
@@ -4398,6 +4444,8 @@ PROCEDURE fltregcmp (u: U): BOOLEAN =
 
 PROCEDURE condset (u: U; cond: Cond; type: ZType) =
   VAR reversed := FALSE;
+      unordered: Cond;
+      done: Label;
   BEGIN
 
     (* This function used to deal with any integer type
@@ -4417,6 +4465,22 @@ PROCEDURE condset (u: U; cond: Cond; type: ZType) =
     WITH stop0 = u.vstack.op(u.vstack.pos(0, "condset")) DO
       stop0.mvar.var.stack_temp := FALSE;
       u.cg.setccOp(stop0, cond);
+      (* An unordered compare (an operand is a NaN; see FloatBranch) sets
+         CF, PF and ZF, which E, B and BE take for TRUE and NE for FALSE.
+         Where PF is set, set the byte again by a condition that those
+         flags give the right answer to: A is FALSE of them, BE TRUE.
+         (SETcc and Jcc leave the flags as they are.) *)
+      CASE cond OF
+      | Cond.E, Cond.B, Cond.BE => unordered := Cond.A;
+      | Cond.NE                 => unordered := Cond.BE;
+      ELSE                         unordered := cond;
+      END;
+      IF unordered # cond THEN
+        done := u.cg.reserve_labels (1, TRUE);
+        u.cg.brOp (Cond.NP, done);
+        u.cg.setccOp (stop0, unordered);
+        u.cg.set_label (done);
+      END;
     END
   END condset;
 

@@ -501,7 +501,8 @@ PROCEDURE ImportProc (p: T;  name: TEXT;  n_formals: INTEGER;
     <*ASSERT p.cg_proc = NIL*>
     p.next_cg_proc := cg_procs;  cg_procs := p;
     p.cg_proc := CG.Import_procedure (id, n_formals,
-                                      cg_result, cc, new, return_typeid, return_typename);
+                                      cg_result, cc, new, return_typeid, return_typename,
+                                      external := p.external);
     IF (new) THEN
       (* declare the formals *)
       IF (p.syms # NIL) THEN
@@ -949,12 +950,16 @@ PROCEDURE GenBody (p: T) =
     cconv    : CG.CallingConvention;
     msirSkip : BOOLEAN;
     cgCompiled := (p.cg_proc # NIL);  (* the CG walk compiles this body *)
+    outer    : Tracer.T := NIL;
   BEGIN
     IF (Host.inline_nested_procs)
       AND (p.body # NIL) AND (p.body.level > 0) THEN
-      (* make sure outer-level variable initializations are traced
-         in the outer procedure, before we enter the nested one.*)
-      Tracer.EmitPending ();
+      (* The outer procedure's pending traces belong to the outer
+         procedure, after its own initializations, in their order: set
+         them aside while this one is compiled, inside the outer's
+         initialization.  Emitting them here put a formal's trace after a
+         local's that was scheduled first (p313, gcc backend). *)
+      outer := Tracer.SetAside ();
     END;
 
     (* MSIR compiles a nested procedure inline, from the MSIR walk of its
@@ -1052,6 +1057,7 @@ PROCEDURE GenBody (p: T) =
     CG.End_procedure (p.cg_proc);
 
     Scope.Pop (zz);
+    Tracer.Restore (outer);
   END GenBody;
 
 (* MSIR: p's RAISES clause is enforced when StartRaises would push a

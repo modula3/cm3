@@ -1,6 +1,7 @@
 # I386_NT, integrated x86 backend.
-p137 p172 p185  # x87 floating point, as I386_LINUX-gcc
-p217 p218 p219 p220 p221 p222 p223  # .M3SHIP tests: Windows installs pgm.exe and pgm.pdb; needs Windows expected files
-p227 p228 p229  # unexpected build output, probably cl warnings; unexamined
-p329 p331  # unexamined
-p407  # a float # is FALSE for a NaN on this back end, so values that hold one compare equal
+# p172 p185: a limitation of this backend, kept rather than fixed.  It does
+# REAL and LONGREAL arithmetic on the x87, whose registers hold 80 bits, so
+# an intermediate result is not rounded to the operands' precision; the C
+# and gcc backends use SSE2 on I386 (#1537) and pass them.
+p172 p185
+p411  # records to and from C by value (EXTERNAL): this backend still passes them by address (#1539)

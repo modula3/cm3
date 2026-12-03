@@ -546,6 +546,16 @@ PROCEDURE DoCheckArgs (VAR cs       : Value.CheckState;
             END;
         END; (*case*)
 
+        IF ok AND ArrayType.LayoutsDiffer (t, actSemType) THEN
+          (* The formal would index the actual's storage (or a copy of it,
+             made as it stands) by its own layout, and find the wrong
+             elements, with no diagnostic. *)
+          Err (slots[i], "CM3 restriction: an array whose rows of "
+                         & "non-byte-aligned elements are padded cannot be "
+                         & "passed as an open array of them (2.3.2): ");
+          ok := FALSE;
+        END;
+
         (* check to see if it's a reference and needs an implicit NARROW,
            which may generate a nested procedure call... *)
         IF (ok) AND Host.doNarrowChk

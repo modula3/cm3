@@ -350,13 +350,19 @@ init_float (o: ByteOffset;  READONLY f: Target.Float);
 import_procedure (n: Name;  n_params: INTEGER;  return: Type;
                   cc: CallingConvention;
                   return_typeid: TypeUID := 0;
-                  return_typename := M3ID.NoID): Proc;
+                  return_typename := M3ID.NoID;
+                  external := FALSE): Proc;
 (* declare and import the external procedure with name 'n' and 'n_params'
    formal parameters.  It must be a top-level (=0) procedure that returns
    values of type 'return'.  'cc' is derived from the procedure's <*EXTERNAL*>
    pragma.  The formal parameters are specified by the subsequent 'n_params'
    'declare_param' calls.  'n' is a mangled linker name
-   (e.g.: 'Interface__Procedure'). *)
+   (e.g.: 'Interface__Procedure').  'external' says the procedure was
+   declared <*EXTERNAL*>: it is implemented in C (or with one of C's
+   calling conventions), so a record VALUE parameter or a record result
+   should be passed and returned as C passes and returns it, by value,
+   not by address as between Modula-3 procedures.  A back end that does
+   not yet do that may ignore it. *)
 
 declare_procedure (n: Name;  n_params: INTEGER;  return: Type;
                    lev: INTEGER;  cc: CallingConvention;

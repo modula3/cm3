@@ -1,7 +1,12 @@
 readonly GNU_PLATFORM = "i686-linux" % "cpu-os" string for GNU
 
-SYSTEM_CC = "@g++ -g -m32 -fPIC -msse2 -mfpmath=sse" % C compiler; SSE2 arithmetic, not x87
+SYSTEM_CC = "@g++ -m32 -fPIC -msse2 -mfpmath=sse" % C compiler; SSE2 arithmetic, not x87
 readonly SYSTEM_ASM = "@as --32" % Assembler
+
+% The gcc back end too: SSE2 arithmetic, not x87, so that a REAL or a
+% LONGREAL is rounded to its own precision after each operation, as on
+% the other targets, and not held to 80 bits (m3tests p172, p173, p185).
+m3back_m32 = "-m32 -msse2 -mfpmath=sse"
 
 include("I386.common")
 include("Linux.common")

@@ -55,6 +55,7 @@ Pick the tarball for your target:
 |---|---|---|
 | `AMD64_LINUX` | Linux on x86-64 | `cm3-boot-AMD64_LINUX-d5.12.2.tar.xz` |
 | `I386_LINUX` | Linux on 32-bit x86 | `cm3-boot-I386_LINUX-d5.12.2.tar.xz` |
+| `ARM64_LINUX` | Linux on 64-bit ARM (a Raspberry Pi 4 or 5, Graviton, Ampere) | `cm3-boot-ARM64_LINUX-d5.12.2.tar.xz` |
 | `ARM64_DARWIN` | macOS on Apple silicon | `cm3-boot-ARM64_DARWIN-d5.12.2.tar.xz` |
 | `AMD64_DARWIN` | macOS on Intel | `cm3-boot-AMD64_DARWIN-d5.12.2.tar.xz` |
 | `AMD64_NT` | 64-bit Windows | `cm3-boot-AMD64_NT-d5.12.2.7z` |

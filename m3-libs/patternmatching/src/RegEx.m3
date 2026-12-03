@@ -573,7 +573,8 @@ PROCEDURE Execute (READONLY pat    : Pattern;
         RETURN -1; (* not found *)
       ELSE
         str_idx := start;
-        str_max := MIN(start + len, textlen)
+        (* start + len overflows for the default len, LAST(CARDINAL) *)
+        str_max := start + MIN(len, textlen - start)
       END;
     END;
 

@@ -1,5 +1,6 @@
 /* $Id$ */
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -186,15 +187,13 @@ UtimeOpsC__ctime_r(time_t *clock, char *buf)
 }
 
 
-void
-UtimeOpsC__check_types(void)
-{
-	/* This is incorrect on many systems. */
-
-        /* we really should assert that a Modula-3 INTEGER
- 	is equally sized to C's time_t */
-	assert(sizeof(time_t) == sizeof(long));
-}
+/* UCTime.ctime passes write_double_clock and ctime_r a buffer of five
+   INTEGERs (clockbuff), in which they read and write a time_t: it must
+   fit.  Checked when this file is compiled.  (A run-time check that
+   time_t is a long failed on every Windows target, where long has 32 bits
+   and time_t 64, though nothing depends on it: #1333.) */
+typedef char UtimeOpsC__time_t_fits_clockbuff
+    [sizeof(time_t) <= 5 * sizeof(ptrdiff_t) ? 1 : -1];
 
 void
 UtimeOpsC__write_double_clock(double time, time_t *buf)

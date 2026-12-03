@@ -1,8 +1,8 @@
 readonly TARGET = "AMD64_LINUX" % code generation target
 readonly GNU_PLATFORM = "amd64-linux" % "cpu-os" string for GNU
 
-SYSTEM_CC = "gcc -g -m64 -fPIC" % C compiler
-SYSTEM_CXXC = "g++ -g -m64 -fPIC" % C++ compiler
+SYSTEM_CC = "gcc -m64 -fPIC" % C compiler
+SYSTEM_CXXC = "g++ -m64 -fPIC" % C++ compiler
 
 readonly SYSTEM_ASM = "as --64" % Assembler
 
@@ -41,7 +41,7 @@ if defined("M3_USE_STACK_WALKER")
   % -Wno-return-type as on Darwin: a function that ends in a TRY whose
   % handlers all RETURN is complete, but g++ cannot see that through the
   % C++ try/catch M3C emits.
-  SYSTEM_CC = "g++ -g -m64 -fPIC -x c++ -Wno-return-type"
+  SYSTEM_CC = "g++ -m64 -fPIC -x c++ -Wno-return-type"
   SYSTEM_LIBS{"UNWIND"} = [ "-lunwind-x86_64", "-lunwind" ]
 end
 

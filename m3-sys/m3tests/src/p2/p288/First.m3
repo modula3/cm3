@@ -25,9 +25,9 @@ MODULE First
       Display . PutLine
         ( "Defaults named in interface imported by First.m3:" )
     ; Display . PutLine ( "  Global variable:" )
-    ; Display . Rec ( GImp ) 
+    ; Display . Rec ( GImp . A , GImp . R , GImp . S ) 
     ; Display . PutLine ( "  Local variable:" )
-    ; Display . Rec ( LImp )
+    ; Display . Rec ( LImp . A , LImp . R , LImp . S )
     END ImpP
 
 (* Defaults named in exported interface: *)
@@ -44,9 +44,9 @@ MODULE First
       Display . PutLine
         ( "Defaults named in interface exported by First.m3:" ) 
     ; Display . PutLine ( "  Global variable:" )
-    ; Display . Rec ( GExp ) 
+    ; Display . Rec ( GExp . A , GExp . R , GExp . S ) 
     ; Display . PutLine ( "  Local variable:" )
-    ; Display . Rec ( LExp ) 
+    ; Display . Rec ( LExp . A , LExp . R , LExp . S ) 
     END ExpP
 
 (* Defaults named in self module: *)
@@ -68,9 +68,9 @@ MODULE First
       Display . PutLine
         ( "Defaults named locally in module Named:" ) 
     ; Display . PutLine ( "  Global variable:" )
-    ; Display . Rec ( GMod ) 
+    ; Display . Rec ( GMod . A , GMod . R , GMod . S ) 
     ; Display . PutLine ( "  Local variable:" )
-    ; Display . Rec ( LMod ) 
+    ; Display . Rec ( LMod . A , LMod . R , LMod . S ) 
     END ModP 
 
 (* Defaults anonymous in record fields. *)
@@ -87,9 +87,9 @@ MODULE First
       Display . PutLine
         ( "Defaults anonymous in Named.m3:" ) 
     ; Display . PutLine ( "  Global variable:" )
-    ; Display . Rec ( GAnon ) 
+    ; Display . Rec ( GAnon . A , GAnon . R , GAnon . S ) 
     ; Display . PutLine ( "  Local variable:" )
-    ; Display . Rec ( LAnon ) 
+    ; Display . Rec ( LAnon . A , LAnon . R , LAnon . S ) 
     END AnonP 
 
 (* Defaults named in same interface as the fields. *)
@@ -100,9 +100,9 @@ MODULE First
       Display . PutLine
         ( "Defaults named locally in interface Named:" ) 
     ; Display . PutLine ( "  Global variable:" )
-    ; Display . Rec ( GSelfI ) 
+    ; Display . Rec ( GSelfI . A , GSelfI . R , GSelfI . S ) 
     ; Display . PutLine ( "  Local variable:" )
-    ; Display . Rec ( LSelfI ) 
+    ; Display . Rec ( LSelfI . A , LSelfI . R , LSelfI . S ) 
     END SelfP
 
 ; VAR GSelfI2 : Named . Intf2 
@@ -112,9 +112,9 @@ MODULE First
       Display . PutLine
         ( "Defaults named in interface Named, 2nd time:" ) 
     ; Display . PutLine ( "  Global variable:" )
-    ; Display . Rec ( GSelfI2 ) 
+    ; Display . Rec ( GSelfI2 . A , GSelfI2 . R , GSelfI2 . S ) 
     ; Display . PutLine ( "  Local variable:" )
-    ; Display . Rec ( LSelfI2 ) 
+    ; Display . Rec ( LSelfI2 . A , LSelfI2 . R , LSelfI2 . S ) 
     END SelfP2
 
 ; PROCEDURE Work ( )

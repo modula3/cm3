@@ -25,7 +25,10 @@ INTERFACE Display
 ; PROCEDURE R ( READONLY DFormR : RecT ) 
 ; PROCEDURE S ( READONLY DFormS : SetT )
 
-; PROCEDURE Rec ( VAR Outer : OuterRecT ) 
+(* The records displayed have different types: a field's default value is
+   part of its record type (2.2.4).  So Rec takes their fields. *)
+; PROCEDURE Rec
+    ( READONLY RecA : ArrT ; READONLY RecR : RecT ; READONLY RecS : SetT ) 
 
 ; END Display
 .

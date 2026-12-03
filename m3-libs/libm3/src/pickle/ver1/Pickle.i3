@@ -31,11 +31,12 @@
    references will turn into "NIL" if they are pickled,
    regardless of their value.
 
-   Pickles preserve the names and signatures of procedures,
-   but the code for the procedures can be different in
-   the program writing the pickle and the program
-   reading the pickle.  Object methods are treated
-   the same as procedures.
+   Pickles do not preserve procedures either: a procedure-valued
+   field turns into "NIL", as an untraced reference does.  (Earlier
+   versions of this interface said that procedures were preserved by
+   name; no implementation, back to SRC Modula-3, did that.)  Object
+   methods are not part of an object's data and are unaffected: an
+   object is read with the methods of its type in the reading program.
 
    Sharing is preserved within pickles, but not between pickles.
 

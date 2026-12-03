@@ -187,14 +187,15 @@ PROCEDURE NoteDuplicate (in: InfoPtr;  new: RT0.TypeDefn;
     IF (in.module = NIL) THEN in.module := new_mod; END;
     new.next := old.next;  old.next := new;
     IF (old.name = NIL) THEN old.name := new.name; END;
-    IF (new.brand_ptr # NIL) THEN
-      Fail (RTE.DuplicateBrand, new_mod, new, old);
-    END;
     IF (new.fp # old.fp) THEN
       (* Type UIDs are a 32-bit fold of the 64-bit fingerprint, so two
          different types can share one.  Merging them would make the two
-         types one typecode. *)
+         types one typecode.  (Tested before the brand: one of the two
+         may be branded, and they are not two types of one brand.) *)
       Fail (RTE.TypeUIDCollision, new_mod, new, old);
+    END;
+    IF (new.brand_ptr # NIL) THEN
+      Fail (RTE.DuplicateBrand, new_mod, new, old);
     END;
     IF (old.link_state # 0) THEN UpdateCell (old, new); END;
   END NoteDuplicate;

@@ -1,0 +1,8 @@
+make_dir(PKG_INSTALL & "/p217/" & TARGET)
+install_file(".M3EXPORTS", PKG_INSTALL & "/p217/" & TARGET, "0644")
+make_dir(BIN_INSTALL)
+install_file("pgm.pdb", BIN_INSTALL, "0755")
+install_file(".M3WEB", PKG_INSTALL & "/p217/" & TARGET, "0644")
+make_dir(PKG_INSTALL & "/p217")
+install_file("../Main.m3", PKG_INSTALL & "/p217", "0644")
+install_file("pgm.exe", PKG_INSTALL & "/p217/" & TARGET, "0644")

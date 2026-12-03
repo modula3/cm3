@@ -1,22 +1,13 @@
 #define _WIN32_WINNT  0x0400
-#ifdef _MSC_VER
-struct _RPC_ASYNC_STATE; /* warning 4115: named type definition in parentheses */
-struct IRpcStubBuffer;   /* warning 4115: named type definition in parentheses */
-#pragma warning(disable:4100) /* unused parameter */
-#pragma warning(disable:4201) /* nonstandard extension: nameless struct/union */
-#pragma warning(disable:4214) /* nonstandard extension: bitfield other than int */
-#pragma warning(disable:4514) /* unused inline function removed */
-#if _MSC_VER < 1000
-#pragma warning(disable:4705) /* statement has no effect for merely using assert() at -W4 */
-#pragma warning(disable:4209) /* nonstandard extension: benign re-typedef */
-#pragma warning(disable:4226) /* nonstandard extension: __export */
-#endif
-#endif
-
+#include "m3core.h"
 #include <windows.h>
 
 #if _MSC_VER >= 1100
-/* enable dead-stripping of data, if supported */
+/* Enable linker to remove unused data.
+ * The high level intention of selectany, means to silently allow duplicates (like inline functions
+ * and C++ inline variables), but part of the implementation is to put data into "separate COMDATs",
+ * which also enables removal of unused data.
+ */
 #define DECLPSPEC_SELECTANY __declspec(selectany)
 #else
 #define DECLPSPEC_SELECTANY
@@ -27,8 +18,7 @@ extern "C" {
 #endif
 
 #undef X
-#define X(x) DECLPSPEC_SELECTANY extern const unsigned WinNT__##x = x;
-
+#define X(x) DECLPSPEC_SELECTANY EXTERN_CONST unsigned WinNT__##x = x;
 X(ACCESS_ALLOWED_ACE_TYPE)
 X(ACCESS_DENIED_ACE_TYPE)
 X(ACCESS_SYSTEM_SECURITY)
@@ -856,7 +846,7 @@ X(WRITE_OWNER)
 
 
 #undef X
-#define X(x) DECLPSPEC_SELECTANY extern const unsigned WinNLS__##x = x;
+#define X(x) DECLPSPEC_SELECTANY EXTERN_CONST unsigned WinNLS__##x = x;
 
 
 X(C1_ALPHA)
@@ -1140,7 +1130,7 @@ X(WC_SEPCHARS)
 
 
 #undef X
-#define X(x) DECLPSPEC_SELECTANY extern const int WinUser__##x = x;
+#define X(x) DECLPSPEC_SELECTANY EXTERN_CONST int WinUser__##x = x;
 
 
 #ifdef APPCOMMAND_BASS_BOOST

@@ -17,6 +17,9 @@ CONST
 CONST
   asf2 = 95;
   bsf2 = 17;
+  Low32 = 16_FFFFFFFF;
+  (* A 32-bit generator on any word size: every value is reduced mod 2^32,
+     as the arithmetic mod 2^32 - 5 below assumes. *)
 (*
   TwoTo32Minus5 = 16_fffffffb; (* prime *)
   TwoTo32Minus1 = 16_ffffffff;
@@ -37,9 +40,9 @@ PROCEDURE Init (SELF: T; initrng: RandomBasic.T; ): T =
   VAR
   BEGIN
     FOR i := asf2 - 1 TO 0 BY -1 DO
-      SELF.arrsf2[i] := initrng.generateWord();
+      SELF.arrsf2[i] := Word.And(initrng.generateWord(), Low32);
     END;
-    SELF.arrsf2[0] := Word.Or(initrng.generateWord(), 2_1);
+    SELF.arrsf2[0] := Word.And(Word.Or(initrng.generateWord(), 2_1), Low32);
     RETURN SELF;
   END Init;
 
@@ -47,7 +50,6 @@ PROCEDURE Init (SELF: T; initrng: RandomBasic.T; ): T =
 PROCEDURE Engine (SELF: T; ): Word.T =
   VAR x, y: Word.T;
   BEGIN
-    <* ASSERT Word.Size = 32 *>
     DEC(SELF.isf2);
     DEC(SELF.jsf2);
     IF SELF.isf2 < 0 THEN
@@ -56,9 +58,9 @@ PROCEDURE Engine (SELF: T; ): Word.T =
       SELF.jsf2 := asf2 - 1;     (* wraparound *)
     END;
     y := SELF.arrsf2[SELF.isf2];
-    x := Word.Minus(y, SELF.arrsf2[SELF.jsf2]);
+    x := Word.And(Word.Minus(y, SELF.arrsf2[SELF.jsf2]), Low32);
     IF Word.GT(x, y) THEN        (* subtraction "wrapped" *)
-      x := x + 5;
+      x := Word.And(Word.Plus(x, 5), Low32);
     END;
     SELF.arrsf2[SELF.isf2] := x;
     RETURN x;

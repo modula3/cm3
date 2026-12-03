@@ -2340,7 +2340,8 @@ PROCEDURE init_float (self: U;  ofs: ByteOffset;  READONLY f: Target.Float) =
 PROCEDURE import_procedure (self: U;  n: Name;  n_params: INTEGER;
                             return_type: Type;  cc: CallingConvention;
                             <*UNUSED*>returnTypeid : TypeUID;
-                            <*UNUSED*>returnTypename : Name): Proc =
+                            <*UNUSED*>returnTypename : Name;
+                            <*UNUSED*>external : BOOLEAN): Proc =
   VAR
     p : LvProc := NewProc(self,n,n_params,return_type,-1,cc,FALSE,NIL);
     name : TEXT;
@@ -3405,7 +3406,9 @@ PROCEDURE CompareVal(a,b : LLVM.ValueRef; op : CompareOp; t : Type) : LLVM.Value
     ELSE
       CASE op OF
       | CompareOp.EQ => topr := LLVM.RealPredicate.OEQ;
-      | CompareOp.NE => topr := LLVM.RealPredicate.ONE;
+      | CompareOp.NE => topr := LLVM.RealPredicate.UNE;
+        (* ^unordered or not equal: x # y is NOT (x = y), and is TRUE
+           when either is a NaN.  It was ONE, FALSE for a NaN. *)
       | CompareOp.GT => topr := LLVM.RealPredicate.OGT;
       | CompareOp.GE => topr := LLVM.RealPredicate.OGE;
       | CompareOp.LT => topr := LLVM.RealPredicate.OLT;

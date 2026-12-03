@@ -134,7 +134,10 @@ CONST
 
 
 TYPE
-  Data = RECORD
+  (* XctData is a pointer to the parser's state, a struct _XctRec in C,
+     as the C functions below take and return it. *)
+  Data = UNTRACED REF DataRec;
+  DataRec = RECORD
     total_string: String;	(* as given to Xct.Create *)
     total_length: Int;		(* as given to Xct.Create *)
     flags: Flags;		(* as given to Xct.Create *)

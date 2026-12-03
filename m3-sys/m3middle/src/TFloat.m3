@@ -8,7 +8,7 @@
 
 UNSAFE MODULE TFloat;
 
-IMPORT Convert, TargetMap, TInt, TWord;
+IMPORT Convert, LongFloat, TargetMap, TInt, TWord;
 FROM Target IMPORT Float, Precision;
 
 PROCEDURE New (READONLY chars: ARRAY OF CHAR;  pre: Precision;
@@ -92,6 +92,13 @@ PROCEDURE EQ (READONLY a, b: Float): BOOLEAN =
     IF (a.fraction # b.fraction) THEN RETURN FALSE END;
     RETURN TRUE;
   END EQ;
+
+PROCEDURE Identical (READONLY a, b: Float): BOOLEAN =
+  BEGIN
+    RETURN EQ (a, b)
+       AND LongFloat.Sign (FLOAT (a.fraction, LONGREAL))
+         = LongFloat.Sign (FLOAT (b.fraction, LONGREAL));
+  END Identical;
 
 PROCEDURE LT (READONLY a, b: Float): BOOLEAN =
   BEGIN

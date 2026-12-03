@@ -268,7 +268,7 @@ TYPE
                     class        : unsigned_int; (* InputOutput, InputOnly *)
                     visual       : X.VisualStar;
                     valuemask    : unsigned_long;
-                    attributes   : X.XSetWindowAttributes;
+                    attributes   : X.XSetWindowAttributesStar; (* C takes a pointer *)
                     left_return  : MultibufferStar;
                     right_return : MultibufferStar) : X.Window;
 
