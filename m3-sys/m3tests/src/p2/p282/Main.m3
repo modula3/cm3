@@ -284,10 +284,10 @@ PROCEDURE RandLongReal (): LONGREAL =
     RETURN res;
   END RandLongReal;
 
-(* FastDtoa on 10000 values from a fixed sequence, in its three modes: how
-   many it declines (the caller then uses Dragon), and, for the shortest
-   digits of a LONGREAL, whether its digits and decimal point are Dragon's.
-   The counts are the same on every target and with every back end. *)
+(* FastDtoa on 10000 values from a fixed sequence, in its three modes; for
+   the shortest digits of a LONGREAL, whether its digits and decimal point
+   are Dragon's.  It may decline a value (the caller then uses Dragon), but
+   not many. *)
 PROCEDURE Validate () =
   CONST NTests = 10000;
   VAR
@@ -331,10 +331,13 @@ PROCEDURE Validate () =
         END;
       END;
     END;
-    IO.Put("\nFastDtoa: " & Fmt.Int(NTests) & " values, "
-             & Fmt.Int(declined) & " declined; "
-             & Fmt.Int(compared) & " shortest compared with Dragon, "
-             & Fmt.Int(disagree) & " disagree\n");
+    (* The values drawn depend on the word size (RandLongReal draws from
+       [1 .. LAST (INTEGER)]), and so do how many FastDtoa declines and how
+       many are compared; that none disagrees does not. *)
+    IO.Put("\nFastDtoa against Dragon: " & Fmt.Int(disagree)
+             & " disagree; most compared: "
+             & Fmt.Bool(compared >= NTests DIV 4 AND declined < NTests DIV 20)
+             & "\n");
   END Validate;
 
 PROCEDURE DoDragon (x: T): DecimalApprox =

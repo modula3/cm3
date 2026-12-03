@@ -67,4 +67,4 @@ declined, as expected
 9.0123456789012345 -> 9.012345678901235e307
 3.1234456789012345D-306 -> 3.123445678901235e-306
 
-FastDtoa: 10000 values, 39 declined; 3322 shortest compared with Dragon, 0 disagree
+FastDtoa against Dragon: 0 disagree; most compared: TRUE
