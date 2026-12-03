@@ -170,10 +170,15 @@ PROCEDURE Compile1 (p: P): Stmt.Outcomes =
       xc := Stmt.Compile (p.finally);
 
     IF (Outcome.FallThrough IN xc) THEN
-      (* exceptional outcome? *)
-      CG.Load_addr (info, M3RT.EA_exception, Target.Address.align);
-      CG.Load_nil ();
-      CG.If_compare (CG.Type.Addr, CG.Cmp.EQ, lab+3, CG.Always);
+      (* exceptional outcome?  No exception is pending only if the body
+         fell through to here; where it cannot (it ends in a RETURN, an
+         EXIT or a RAISE) there is nothing to test, and no path from the
+         FINALLY clause to the statement after the TRY. *)
+      IF (Outcome.FallThrough IN oc) THEN
+        CG.Load_addr (info, M3RT.EA_exception, Target.Address.align);
+        CG.Load_nil ();
+        CG.If_compare (CG.Type.Addr, CG.Cmp.EQ, lab+3, CG.Always);
+      END;
 
       IF (exitSeen) THEN
         xx := CG.Next_label ();

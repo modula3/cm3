@@ -92,8 +92,10 @@ T = M3CG_DoNothing.T OBJECT
         param_count := 0;
         static_link_id := M3ID.NoID;
         RTException_Raise_id := M3ID.NoID;
+        RTException_ResumeRaise_id := M3ID.NoID;
         RTHooks_AssertFailed_id := M3ID.NoID;
         RTHooks_Raise_id := M3ID.NoID;
+        RTHooks_ResumeRaise_id := M3ID.NoID;
         RTHooks_ReportFault_id := M3ID.NoID;
         RTHooks_ReportFault_imported_or_declared := FALSE;
         RTStack_ThrowM3Exc_id := M3ID.NoID;
@@ -2566,6 +2568,7 @@ VAR name := proc.name;
                                AND parameter_count = 3;
     is_setjmp := is_common_not_void AND parameter_count = 1 AND name = self.setjmp_id;
     is_alloca := is_common_not_void AND parameter_count = 1 AND name = self.alloca_id;
+    is_ResumeRaise := FALSE;
 BEGIN
     (* Omit a few prototypes that the frontend might have slightly wrong,
        e.g. alloca(unsigned int vs. unsigned long vs. unsigned long long)
@@ -2589,7 +2592,16 @@ BEGIN
     IF is_RTHooks_ReportFault THEN
         self.RTHooks_ReportFault_imported_or_declared := TRUE;
     END;
-    proc.no_return := is_RTHooks_AssertFailed OR is_RTHooks_ReportFault OR proc.is_RTException_Raise OR proc.is_RTHooks_Raise;
+    (* ResumeRaise re-raises an exception from a FINALLY clause, or from
+       the handlers of a TRY EXCEPT none of which matched it, and does not
+       return, as Raise does not.  Without that the C compiler sees a path
+       from every such TRY to the end of its function ("control reaches
+       end of non-void function" where the function returns from inside
+       the TRY). *)
+    is_ResumeRaise := is_common_void AND parameter_count = 1
+                      AND (name = self.RTHooks_ResumeRaise_id
+                           OR name = self.RTException_ResumeRaise_id);
+    proc.no_return := is_RTHooks_AssertFailed OR is_RTHooks_ReportFault OR proc.is_RTException_Raise OR proc.is_RTHooks_Raise OR is_ResumeRaise;
     IF proc.no_return THEN
         no_return(self);
     END;
@@ -3322,6 +3334,8 @@ BEGIN
     self.RTHooks_ReportFault_id := M3ID.Add("RTHooks__ReportFault");
     self.RTHooks_Raise_id := M3ID.Add("RTHooks__Raise");
     self.RTException_Raise_id := M3ID.Add("RTException__Raise");
+    self.RTHooks_ResumeRaise_id := M3ID.Add("RTHooks__ResumeRaise");
+    self.RTException_ResumeRaise_id := M3ID.Add("RTException__ResumeRaise");
     self.RTHooks_AssertFailed_id := M3ID.Add("RTHooks__AssertFailed");
     self.RTStack_ThrowM3Exc_id := M3ID.Add("RTStack__ThrowM3Exc");
     SuppressLineDirective(self, 1, "begin_unit");
