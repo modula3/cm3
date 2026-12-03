@@ -69,6 +69,27 @@ PROCEDURE TestBasic (): BOOLEAN =
     END;
     <* ASSERT B.Equal(B.Mod(x, y), x) *>
 
+    (* DIV and MOD as Modula-3 defines them, for every combination of
+       signs, and no negative zero from DivMod, Div, Mul or Neg. *)
+    FOR i := -9 TO 9 DO
+      FOR j := -4 TO 4 DO
+        IF j # 0 THEN
+          x := B.FromInteger(i);
+          y := B.FromInteger(j);
+          WITH qr = B.DivMod(x, y) DO
+            <* ASSERT B.Equal(qr.quot, B.FromInteger(i DIV j)) *>
+            <* ASSERT B.Equal(qr.rem, B.FromInteger(i MOD j)) *>
+          END;
+          <* ASSERT B.Equal(B.Mod(x, y), B.FromInteger(i MOD j)) *>
+          <* ASSERT B.Equal(B.Mul(x, y), B.FromInteger(i * j)) *>
+          IF i MOD j = 0 THEN
+            <* ASSERT B.Equal(B.Div(x, y), B.FromInteger(i DIV j)) *>
+          END;
+        END;
+      END;
+    END;
+    <* ASSERT B.Equal(B.Neg(B.Zero), B.Zero) *>
+
     RETURN result;
   END TestBasic;
 
