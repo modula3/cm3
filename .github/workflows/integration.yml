@@ -77,6 +77,14 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/amd64_nt.yml
 
+  # ARM64 Windows, on GitHub's windows-11-arm runner, from the bootstrap
+  # cross-compiled to C like every other target's.  Advisory, as the other
+  # Windows jobs are.
+  ARM64_NT:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/arm64_nt.yml
+
   I386_LINUX:
     needs: changes
     if: needs.changes.outputs.code == 'true'

@@ -59,6 +59,37 @@ PROCEDURE TestBasic (): BOOLEAN =
                B.FromInteger(16_8e1d));
     <* ASSERT B.Equal(B.Mod(x, y), B.Sub(x, y)) *>
 
+    (* A dividend two or more words shorter than the divisor: DivModU once
+       asked NEW for a quotient of negative length. *)
+    x := B.FromInteger(12345);
+    y := B.One;
+    FOR i := 1 TO 3 DO y := B.Mul(y, B.FromInteger(LAST(INTEGER))); END;
+    WITH qr = B.DivMod(x, y) DO
+      <* ASSERT B.IsZero(qr.quot) AND B.Equal(qr.rem, x) *>
+    END;
+    <* ASSERT B.Equal(B.Mod(x, y), x) *>
+
+    (* DIV and MOD as Modula-3 defines them, for every combination of
+       signs, and no negative zero from DivMod, Div, Mul or Neg. *)
+    FOR i := -9 TO 9 DO
+      FOR j := -4 TO 4 DO
+        IF j # 0 THEN
+          x := B.FromInteger(i);
+          y := B.FromInteger(j);
+          WITH qr = B.DivMod(x, y) DO
+            <* ASSERT B.Equal(qr.quot, B.FromInteger(i DIV j)) *>
+            <* ASSERT B.Equal(qr.rem, B.FromInteger(i MOD j)) *>
+          END;
+          <* ASSERT B.Equal(B.Mod(x, y), B.FromInteger(i MOD j)) *>
+          <* ASSERT B.Equal(B.Mul(x, y), B.FromInteger(i * j)) *>
+          IF i MOD j = 0 THEN
+            <* ASSERT B.Equal(B.Div(x, y), B.FromInteger(i DIV j)) *>
+          END;
+        END;
+      END;
+    END;
+    <* ASSERT B.Equal(B.Neg(B.Zero), B.Zero) *>
+
     RETURN result;
   END TestBasic;
 
