@@ -68,7 +68,7 @@ BEGIN
   c1500 := F.T{n := BI.FromInteger(1500), d := BI.FromInteger(1)};
   c108  := F.T{n := BI.FromInteger(108),  d := BI.FromInteger(1)};
   
-  steps := 110;
+  steps := 147;
 
   IO.Put("0: "); PrintRatFast(xPrev); IO.Put("\n");
   IO.Put("1: "); PrintRatFast(xCurr); IO.Put("\n");
@@ -81,7 +81,7 @@ BEGIN
       EXIT;
     END;
     
-    IF n <= 26 THEN
+    IF n <= 13 THEN
       IO.Put(Fmt.Int(n) & ": "); PrintRatFast(xNext); IO.Put("\n");
     ELSE
       PrintRatPrecise(xNext, n);
