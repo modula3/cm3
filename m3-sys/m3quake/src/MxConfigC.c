@@ -144,6 +144,7 @@ MxConfigC__HOST(void)
     BOOL irix = FALSE;
     BOOL linux_ = FALSE;
     BOOL mips = FALSE;
+    BOOL msys_nt = FALSE;
     BOOL m68k = FALSE;
     BOOL netbsd = FALSE;
     BOOL openbsd = FALSE;
@@ -222,6 +223,7 @@ MxConfigC__HOST(void)
     (darwin = !! strstr(uname_system, "DARWIN")) ||
     (solaris = !! strstr(uname_system, "SUNOS")) ||
     (freebsd = !! strstr(uname_system, "FREEBSD")) ||
+    (msys_nt = !! strstr(uname_system, "MSYS_NT")) ||
     (netbsd = !! strstr(uname_system, "NETBSD")) ||
     (openbsd = !! strstr(uname_system, "OPENBSD")) ||
     (hpux = !! strstr(uname_system, "HPUX")) ||
@@ -242,6 +244,7 @@ MxConfigC__HOST(void)
         uname_system = "SOLARIS"; // instead of SunOS
     else if (osf)
         uname_system = "OSF"; // instead of OSF1 with the 1
+    else if (msys_nt) uname_system = "MINGW";
 
     // AMD64_SOLARIS is i86pc; we must use local sizeof(void*).
     if (size32 && (amd64 || x86)) // x86 => i386
