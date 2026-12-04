@@ -2534,6 +2534,19 @@ CONST
   M3Main = "_m3main";
 VAR M3MainId: M3ID.T; (* CONST after init. *)
 
+(* Is the generated main compiled with debugger information?  As the
+   program's own units are: -g0 turns it off for them, and so for the main
+   too.  If any of them has it, so does the main. *)
+PROCEDURE MainDebug (s: State): BOOLEAN =
+  VAR u := s.units.head;
+  BEGIN
+    WHILE u # NIL DO
+      IF NOT u.imported AND u.debug THEN RETURN TRUE END;
+      u := u.next;
+    END;
+    RETURN FALSE;
+  END MainDebug;
+
 PROCEDURE GenerateCMain (s: State;  Main_O: TEXT) =
   VAR
     Main_CPP := M3Path.Join (NIL, M3Main, UK.CPP);
@@ -2575,7 +2588,8 @@ PROCEDURE GenerateCMain (s: State;  Main_O: TEXT) =
         Utils.Remove (Main_XX);
       END;
       Msg.Debug ("compiling ", Main_CPP, " ...", Wr.EOL);
-      EVAL RunCC (s, Main_CPP, Main_O, debug := TRUE, optimize := FALSE, include_path := s.include_path_empty);
+      EVAL RunCC (s, Main_CPP, Main_O, debug := MainDebug (s), optimize := FALSE,
+                   include_path := s.include_path_empty);
       IF (s.compile_failed) THEN
         Msg.FatalError (NIL, "cc ", Main_CPP, " failed!!");
       END;
@@ -2647,9 +2661,9 @@ PROCEDURE GenerateCGMain (s: State;  Main_O: TEXT) =
           END;
           Msg.Debug ("compiling ", Main_MC, " ...", Wr.EOL);
           IF mode = Mode_t.ExternalObject THEN
-            EVAL RunM3Back (s, Main_MC, Main_O, debug := TRUE, optimize := FALSE);
+            EVAL RunM3Back (s, Main_MC, Main_O, debug := MainDebug (s), optimize := FALSE);
           ELSE
-            IF  RunM3Back (s, Main_MC, Main_MS, debug := TRUE, optimize := FALSE)
+            IF  RunM3Back (s, Main_MC, Main_MS, debug := MainDebug (s), optimize := FALSE)
             AND RunAsm (s, Main_MS, Main_O) THEN
             END;
             IF (NOT s.keep_files) THEN Utils.Remove (Main_MS); END;
