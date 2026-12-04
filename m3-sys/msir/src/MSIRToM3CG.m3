@@ -3712,6 +3712,48 @@ PROCEDURE PlanFrees (p: MSIR.Proc;  uses: TextRefTbl.T) =
     END;
   END PlanFrees;
 
+(* The locals of the values that live across blocks, declared before any
+   code, as the CG walk declares a block's locals at its start.  A local
+   lives for the whole body (M3CG_Ops.declare_local), but the integrated
+   back end gives one declared in the body the slot of any temp freed
+   before it, as if nothing earlier could run again while the local is
+   live.  That holds for the CG walk's structured code, not for blocks
+   placed in any order: a block-local temp freed in a block placed earlier
+   that runs while the local is live (a loop) overwrites it (QScanner.Init
+   on I386_NT, CI 47252492340).  Declared first, no local shares a slot
+   with a temp.  These are the values Def gives a local: block parameters
+   and named results that are not dead, deferred, unused, allocas or
+   block-local. *)
+PROCEDURE DeclareCrossBlock (p: MSIR.Proc) =
+  VAR b: MSIR.Block;  i: MSIR.Insn;  r: REFANY;
+
+  PROCEDURE Declare (v: MSIR.Value) =
+    VAR name: TEXT;
+    BEGIN
+      IF v = NIL THEN RETURN END;
+      name := MSIR.ValueName (v);
+      IF name = NIL OR MSIR.ValueType (v) = NIL
+         OR MSIR.Kind (MSIR.ValueType (v)) = TypeKind.Void
+         OR IsDead (v) OR IsDeferred (v) OR blockTemp.get (name, r)
+         OR (unused # NIL AND unused.get (name, r)) THEN
+        RETURN;
+      END;
+      EVAL Loc0 (v);
+    END Declare;
+
+  BEGIN
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR k := 0 TO MSIR.BlockParamCount (b) - 1 DO
+        Declare (MSIR.BlockParamValue (b, k));
+      END;
+      FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, j);
+        IF MSIR.InsnOp (i) # Op.Alloca THEN Declare (MSIR.InsnResult (i)) END;
+      END;
+    END;
+  END DeclareCrossBlock;
+
 (* Free the temporaries whose values were last read by b's instruction j,
    now generated. *)
 PROCEDURE FreeTemps (bi, j: INTEGER) =
@@ -4680,6 +4722,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
         END;
       END;
     END;
+    IF freeAfter # NIL THEN DeclareCrossBlock (p) END;
     IF exFrame AND MSIR.ProcChecksRaises (p) THEN PushRaisesFrame (p) END;
     IF SetupScopes (p) THEN
       <* ASSERT MSIR.BlockScope (MSIR.ProcBlock (p, 0)) = MSIR.ProcScope (p) *>
