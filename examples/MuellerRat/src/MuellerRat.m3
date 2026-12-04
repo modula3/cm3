@@ -38,9 +38,14 @@ MODULE MuellerRat EXPORTS Main;
 IMPORT IO, Fmt, BigIntegerFraction AS F, BigInteger AS BI,
        Arithmetic, BigIntegerFmtLex AS BIFmt;
 
-PROCEDURE PrintRat(r: F.T; step: INTEGER) =
+PROCEDURE PrintRat(r: F.T; step: INTEGER; fpVal: LONGREAL) =
   BEGIN
     IO.Put(Fmt.Int(step) & ": ");
+
+    IO.Put(Fmt.LongReal(fpVal));
+
+    IO.Put(" | ");
+
     IO.Put(BIFmt.Fmt(r.n));
 
     IF BI.Compare(r.d, BI.FromInteger(1)) # 0 THEN
@@ -53,6 +58,7 @@ PROCEDURE PrintRat(r: F.T; step: INTEGER) =
 
 VAR
   xPrev, xCurr, xNext: F.T;
+  fpPrev, fpCurr, fpNext: LONGREAL;
   steps: INTEGER;
   c815, c1500, c108: F.T;
 
@@ -60,14 +66,17 @@ BEGIN
   xPrev := F.T{n := BI.FromInteger(4),  d := BI.FromInteger(1)};
   xCurr := F.T{n := BI.FromInteger(17), d := BI.FromInteger(4)};
 
+  fpPrev := 4.0D0;
+  fpCurr := 4.25D0;
+
   c815  := F.T{n := BI.FromInteger(815),  d := BI.FromInteger(1)};
   c1500 := F.T{n := BI.FromInteger(1500), d := BI.FromInteger(1)};
   c108  := F.T{n := BI.FromInteger(108),  d := BI.FromInteger(1)};
 
   steps := 147;
 
-  IO.Put("0: "); PrintRat(xPrev, 0);
-  IO.Put("1: "); PrintRat(xCurr, 1);
+  IO.Put("0: "); PrintRat(xPrev, 0, fpPrev);
+  IO.Put("1: "); PrintRat(xCurr, 1, fpCurr);
 
   FOR n := 2 TO steps DO
     TRY
@@ -77,9 +86,13 @@ BEGIN
       EXIT;
     END;
 
-    PrintRat(xNext, n);
+    fpNext := 108.0D0 - (815.0D0 - 1500.0D0 / fpPrev) / fpCurr;
+
+    PrintRat(xNext, n, fpNext);
 
     xPrev := xCurr;
     xCurr := xNext;
+    fpPrev := fpCurr;
+    fpCurr := fpNext;
   END;
 END MuellerRat.
