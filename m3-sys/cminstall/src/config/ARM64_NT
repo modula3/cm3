@@ -5,5 +5,6 @@ readonly WORD_SIZE = "64BITS"       % { "32BITS" or "64BITS" }
 USE_MSVCRT = FALSE % Some problem with ARM C runtime .dlls?
 
 M3_BACKEND_MODE = "C"
+M3_USE_STACK_WALKER = TRUE
 
 include("NT.common")
