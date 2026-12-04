@@ -4914,6 +4914,21 @@ declaration; what remains is 87/88 and 89/90, whose initializers are
 record and array constructors (lPk, lArr, lArrC, lPkArr): the audit's
 item 2, the constructor temporaries, is next.
 
+*The rest is M3C's, not MSIR's (2026-12-04).*  87/88 and 89/90 have the
+same cause as the narrow-slot case: lPk's packed fields are an
+`m3_insert` of an `m3_extract`, and M3C builds those, as it builds calls,
+`m3_div`/`m3_mod`, `m3_min`/`m3_max`, `m3_abs`, compares, xor, set
+operations, `memcpy` and range checks, with newlines inside the
+expression.  `print` re-emits `#line` only after a piece of output that
+ends in a newline, so clang numbers the continuation lines N+1, N+2, ...
+and the line table has rows for later source lines inside statement N.
+Folding more in MSIR would only hide it, and the CG walk can meet it
+too, so the fix is in M3C: each generated expression on one physical
+line (branch `m3c-one-line` off master; 25 builders).  With it, `next`
+goes 72, 74, 75, ... 99, one stop per declaration.  Constructor
+temporaries as such (the audit's item 2) are then only a matter of how
+many locals a debugger lists, which is gate 1's.
+
 
 The LLVM path (DWARF from MSIR's debug types) is the best of the three
 and is not 6b.2's, but the audit found: a formal read at a procedure's
