@@ -95,6 +95,7 @@ VAR
   noCalls   := FALSE;        (* @M3nomsircalltrees: every call result a temporary *)
   noFree    := FALSE;        (* @M3nomsirfreetemps: every temporary a local, never freed *)
   blockTemp : TextRefTbl.T;   (* SSA name -> its Insn, if read only in its own block *)
+  insnTemps := NEW (RefSeq.T).init ();  (* temps of the current instruction *)
   freeAfter : REF ARRAY OF REF ARRAY OF FreeList;
                               (* [block][insn]: temporaries to free after the
                                  instruction is generated, per procedure *)
@@ -2068,11 +2069,11 @@ PROCEDURE Loc0 (v: MSIR.Value): ValLoc =
     IF vals.get (name, r) THEN RETURN r END;
     <* ASSERT NOT IsDeferred (v) *>  (* no local: reached only by Push (B59) *)
     l := NEW (ValLoc, kind := ValKind.Temp, t := MSIR.ValueType (v));
+    l.temp := blockTemp # NIL AND blockTemp.get (name, r);
     IF IsAgg (l.t) THEN
       l.kind := ValKind.AddrOf;
-      l.var := AggTemp (l.t);
+      l.var := AggTemp (l.t, l.temp);
     ELSE
-      l.temp := blockTemp # NIL AND blockTemp.get (name, r);
       l.var := TempFor (l.t, l.temp);
     END;
     IF stats THEN CountTemp (v, IsAgg (l.t)) END;
@@ -2080,9 +2081,14 @@ PROCEDURE Loc0 (v: MSIR.Value): ValLoc =
     RETURN l;
   END Loc0;
 
-PROCEDURE AggTemp (t: MSIR.T): M3CG.Var =
+(* An aggregate's temporary, in memory: a temp or a local, as TempFor. *)
+PROCEDURE AggTemp (t: MSIR.T;  temp: BOOLEAN): M3CG.Var =
   VAR a: INTEGER;  sz := Size (t, a);
   BEGIN
+    IF temp THEN
+      RETURN cg.declare_temp (RoundUp (MAX (sz, 1), a), a, M3CG.Type.Struct,
+                              TRUE);
+    END;
     RETURN cg.declare_local (M3ID.NoID, RoundUp (MAX (sz, 1), a), a,
                              M3CG.Type.Struct, 0, TRUE, FALSE, M3CG.Maybe);
   END AggTemp;
@@ -2365,10 +2371,13 @@ PROCEDURE WideWord (READONLY v: Target.Int;  k: INTEGER): Target.Int =
     RETURN TInt.Zero;
   END WideWord;
 
-(* Push the address of a fresh temporary holding the constant v of type t. *)
+(* Push the address of a fresh temporary holding the constant v of type t.
+   Only the instruction being generated reads it, so where temporaries are
+   shared it is freed once that instruction is (FreeTemps). *)
 PROCEDURE PushWideConst (READONLY v: Target.Int;  t: MSIR.T) =
-  VAR tmp := AggTemp (t);
+  VAR tmp := AggTemp (t, freeAfter # NIL);
   BEGIN
+    IF freeAfter # NIL THEN insnTemps.addhi (tmp) END;
     FOR k := 0 TO SetBytes (t) DIV Target.Integer.bytes - 1 DO
       PushIntT (WideWord (v, k), Int);
       cg.store (tmp, k * Target.Integer.bytes, Int, Int);
@@ -3609,7 +3618,7 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
     END;
   END ChooseDeferred;
 
-(* Temporaries that can be shared.  A scalar SSA value whose every reader
+(* Temporaries that can be shared.  An SSA value whose every reader
    is in the block that defines it lives only while that block's code is
    generated, which is contiguous (each block is placed once), so its
    temporary is a declare_temp, freed once the instruction that reads it
@@ -3618,9 +3627,11 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
    deferred instruction is generated inside its user's, so its reads count
    as its outermost user's.  At that point nothing generated from the
    value is left on the M3CG stack: a call left there for its user (a call
-   tree) has been made, and its operands with it.  A value read in another
-   block, a block parameter or an aggregate keeps a local of its own (an
-   aggregate's address may be kept beyond its last read). *)
+   tree) has been made, and its operands with it.  An aggregate's readers
+   use its address only while they are generated: Store, Load, Ret and the
+   set operations copy or combine it, and a call passes a VALUE aggregate's
+   address to a callee that copies it on entry.  A value read in another
+   block and a block parameter keep a local of their own. *)
 
 TYPE DefAt = REF RECORD blk: INTEGER;  last := -1;  cross := FALSE END;
 
@@ -3651,8 +3662,7 @@ PROCEDURE PlanFrees (p: MSIR.Proc;  uses: TextRefTbl.T) =
         i := MSIR.BlockInsn (b, j);
         res := MSIR.InsnResult (i);
         IF res # NIL AND MSIR.ValueName (res) # NIL
-           AND MSIR.InsnOp (i) # Op.Alloca
-           AND NOT IsAgg (MSIR.ValueType (res)) THEN
+           AND MSIR.InsnOp (i) # Op.Alloca THEN
           EVAL defs.put (MSIR.ValueName (res), NEW (DefAt, blk := bi));
         END;
       END;
@@ -3720,6 +3730,7 @@ PROCEDURE FreeTemps (bi, j: INTEGER) =
       END;
       f := f.next;
     END;
+    WHILE insnTemps.size () > 0 DO cg.free_temp (insnTemps.remhi ()) END;
   END FreeTemps;
 
 (* @M3msircgstats: a temporary has been made for v.  Count it under the
