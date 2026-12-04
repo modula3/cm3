@@ -52,7 +52,7 @@ jobs:
         scripts/concierge.py make-dist --target ARM64_LINUX
 
     - name: Upload artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: dist-linux
         path: |
@@ -101,7 +101,7 @@ jobs:
         scripts/concierge.py make-dist --target AMD64_DARWIN
 
     - name: Upload artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: dist-macos
         path: |
@@ -129,7 +129,7 @@ jobs:
 
     steps:
     - name: Download artifacts
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v7
       with:
         name: ${{ matrix.artifact }}
         path: ../dl
@@ -185,17 +185,17 @@ jobs:
 
     steps:
     - name: Download Linux artifacts
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v7
       with:
         name: dist-linux
 
     - name: Download macOS artifacts
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v7
       with:
         name: dist-macos
 
     - name: Create release
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@v3
       with:
         draft: true
         files: |
