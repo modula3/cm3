@@ -4781,6 +4781,32 @@ of these LLVM 22's DIBuilder emits (standalone `DISubrangeType` is
 recent).  The language tag stays C99 until lldb can take a Modula-3
 plugin (MSIR-ROADMAP.md §3 item 3).
 
+*What DWARF cannot say, or says only awkwardly (recorded 2026-12-04).*
+The pass above covers what DWARF has tags for.  These have none, and
+while a process is live `RTDebug.Format` covers them from the typecode
+and typecell (MSIR-ROADMAP.md §3 item 2); a core file has only the
+DWARF, so there they show:
+- tracedness and brands: no DWARF notion of a collected pointer or a
+  brand; at most a vendor annotation, as `m3.uid` is, which lldb ignores;
+- dynamic type: the referent's type is the typecode in its header; DWARF
+  cannot say "look in the header" (C++ debuggers use vtable symbols, a
+  convention outside DWARF);
+- partial revelations (`T <: Public`) have no counterpart; a full
+  revelation is C's incomplete type completed by name in another unit,
+  which works now that names are qualified;
+- an object's fields under an opaque supertype lie at a run-time offset
+  (the typecell's `dataOffset`): expressible only as a location
+  expression for the member offset, as C++ does for virtual bases;
+  unchecked what MSIRToLLVM emits for it;
+- methods and method suites map only loosely onto C++'s vtable
+  description;
+- closures (a nested procedure's value) have no form;
+- exceptions have no construct; RAISES could use `DW_TAG_thrown_type`;
+- structural type equivalence: DWARF types are nominal, hence the fragile
+  dedup by name and field count (deferred review item 3).  *To try:*
+  DWARF type units keyed by a 64-bit signature, which M3's fingerprints
+  are, so that a type is one description however many units use it.
+
 **Also on the agenda (Tony, 2026-12-03): CASE jump tables and SSA values
 through M3CG.**
 - *CASE jump tables (B54).*  CASE lowers to a chain of compares, so a
