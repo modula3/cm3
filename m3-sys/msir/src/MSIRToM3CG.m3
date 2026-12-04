@@ -65,7 +65,9 @@ TYPE
     kind : ValKind;
     var  : M3CG.Var;
     t    : MSIR.T;
+    temp := FALSE;  (* var is a declare_temp, freed after the value's last use *)
   END;
+  FreeList = REF RECORD name: TEXT;  next: FreeList END;
 
   ProcRef = REF RECORD p: M3CG.Proc END;
   LabelRef = REF RECORD l: M3CG.Label END;
@@ -85,12 +87,18 @@ VAR
   discard   : ARRAY M3CG.ZType OF M3CG.Var;  (* per procedure: where unused results go *)
   stats     := FALSE;         (* @M3msircgstats[=FILE]: why values have temporaries *)
   whyTemp   : TextRefTbl.T;   (* SSA name -> TEXT, the reason, per procedure *)
+  crossBlk  : TextRefTbl.T;   (* @M3msircgstats: SSA names used outside their block *)
   statTbl   : TextRefTbl.T := NIL;  (* reason -> REF INTEGER, per compiler run *)
   inlineVal : MSIR.Value := NIL;  (* the deferred value being built *)
   noTrees   := FALSE;        (* @M3nomsirtrees *)
   noDead    := FALSE;        (* @M3nomsirdead: a temporary for every value, used or not *)
   noCalls   := FALSE;        (* @M3nomsircalltrees: every call result a temporary *)
-  noTypes   := FALSE;        (* @M3nomsirtypes: no type declarations (B52) *)
+  noFree    := FALSE;        (* @M3nomsirfreetemps: every temporary a local, never freed *)
+  blockTemp : TextRefTbl.T;   (* SSA name -> its Insn, if read only in its own block *)
+  freeAfter : REF ARRAY OF REF ARRAY OF FreeList;
+                              (* [block][insn]: temporaries to free after the
+                                 instruction is generated, per procedure *)
+  noTypes  := FALSE;        (* @M3nomsirtypes: no type declarations (B52) *)
   noChecks  := FALSE;        (* @M3nomsirchecks: expand every check (B57) *)
   trace     := FALSE;        (* @M3msircgtrace: name each procedure *)
   blocks    : TextRefTbl.T;   (* block label -> LabelRef, per procedure *)
@@ -1869,6 +1877,7 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
     noTrees := RTParams.IsPresent ("nomsirtrees");
     noDead := RTParams.IsPresent ("nomsirdead");
     noCalls := RTParams.IsPresent ("nomsircalltrees");
+    noFree := RTParams.IsPresent ("nomsirfreetemps");
     noTypes := RTParams.IsPresent ("nomsirtypes");
     noChecks := RTParams.IsPresent ("nomsirchecks");
     tinfos := NIL;  refPtrs := NIL;  opaques := NIL;
@@ -2037,13 +2046,16 @@ PROCEDURE GenBinder (modeVar: M3CG.Var) =
 
 (*--------------------------------------------------------------- values *)
 
-PROCEDURE TempFor (t: MSIR.T): M3CG.Var =
+(* A scalar's temporary: a temp, which the back end may share with others
+   once it is freed, or a local of its own. *)
+PROCEDURE TempFor (t: MSIR.T;  temp: BOOLEAN): M3CG.Var =
   VAR z := ZType (t);  sz: INTEGER;
   BEGIN
     CASE z OF
     | M3CG.Type.XReel => sz := 16;
     ELSE sz := TargetMap.CG_Bytes[z];
     END;
+    IF temp THEN RETURN cg.declare_temp (sz, sz, z, FALSE) END;
     RETURN cg.declare_local (M3ID.NoID, sz, sz, z, 0, FALSE, FALSE,
                              M3CG.Maybe);
   END TempFor;
@@ -2060,7 +2072,8 @@ PROCEDURE Loc0 (v: MSIR.Value): ValLoc =
       l.kind := ValKind.AddrOf;
       l.var := AggTemp (l.t);
     ELSE
-      l.var := TempFor (l.t);
+      l.temp := blockTemp # NIL AND blockTemp.get (name, r);
+      l.var := TempFor (l.t, l.temp);
     END;
     IF stats THEN CountTemp (v, IsAgg (l.t)) END;
     EVAL vals.put (name, l);
@@ -2425,6 +2438,7 @@ PROCEDURE Push (v: MSIR.Value) =
       END;
       VAR l := Loc0 (v);
       BEGIN
+        <* ASSERT l.var # NIL *>  (* not read after FreeTemps freed it *)
         CASE l.kind OF
         | ValKind.AddrOf => cg.load_address (l.var, 0);
         | ValKind.Param => cg.load (l.var, 0, MType (l.t), ZType (l.t));
@@ -2719,7 +2733,7 @@ PROCEDURE SetupScopes (p: MSIR.Proc): BOOLEAN =
     FOR k := 0 TO n - 1 DO returns := returns OR eh[k].returns END;
     IF returns AND rt # NIL AND MSIR.Kind (rt) # TypeKind.Void
        AND NOT IsAgg (rt) THEN
-      retSlot := TempFor (rt);
+      retSlot := TempFor (rt, FALSE);
     END;
     placedBlk := NEW (REF ARRAY OF BOOLEAN, MSIR.ProcBlockCount (p));
     FOR k := 0 TO LAST (placedBlk^) DO placedBlk[k] := FALSE END;
@@ -2798,7 +2812,7 @@ PROCEDURE PlaceBlock (p: MSIR.Proc;  bi: INTEGER;  label := TRUE) =
     curScope := MSIR.BlockScope (b);
     curPad := PadOf (curScope);
     FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
-      GenInsn (MSIR.BlockInsn (b, ii));
+      GenInsn (MSIR.BlockInsn (b, ii));  FreeTemps (bi, ii);
     END;
   END PlaceBlock;
 
@@ -3385,6 +3399,7 @@ TYPE Use = REF RECORD n := 0;  blk: MSIR.Block := NIL;  idx, k := -1 END;
 PROCEDURE ChooseDeferred (p: MSIR.Proc) =
   VAR
     uses := NEW (TextRefTbl.Default).init ();
+    defBlk := NEW (TextRefTbl.Default).init ();
     raises := exFrame AND MSIR.ProcChecksRaises (p);
     b: MSIR.Block;  i: MSIR.Insn;  r: REFANY;  u: Use;
 
@@ -3392,6 +3407,9 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
     (* a use of v by b's instruction j, operand k (-1: not an operand) *)
     BEGIN
       IF v = NIL OR MSIR.ValueDefInsn (v) = NIL THEN RETURN END;
+      IF stats AND defBlk.get (MSIR.ValueName (v), r) AND r # b THEN
+        EVAL crossBlk.put (MSIR.ValueName (v), r);
+      END;
       IF uses.get (MSIR.ValueName (v), r) THEN u := r
       ELSE u := NEW (Use);  EVAL uses.put (MSIR.ValueName (v), u);
       END;
@@ -3402,7 +3420,22 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
     deferred := NEW (TextRefTbl.Default).init ();
     dead := NEW (TextRefTbl.Default).init ();
     unused := NEW (TextRefTbl.Default).init ();
+    blockTemp := NIL;  freeAfter := NIL;
     IF noTrees THEN RETURN END;  (* @M3nomsirtrees: every value a local *)
+    IF stats THEN
+      crossBlk := NEW (TextRefTbl.Default).init ();
+      FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+        b := MSIR.ProcBlock (p, bi);
+        FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+          VAR res := MSIR.InsnResult (MSIR.BlockInsn (b, j));
+          BEGIN
+            IF res # NIL AND MSIR.ValueName (res) # NIL THEN
+              EVAL defBlk.put (MSIR.ValueName (res), b);
+            END;
+          END;
+        END;
+      END;
+    END;
     FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
       b := MSIR.ProcBlock (p, bi);
       FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
@@ -3532,6 +3565,7 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
         END;
       END;
     END;
+    IF NOT noFree THEN PlanFrees (p, uses) END;
     IF stats THEN
       (* why each value that is neither deferred, dead nor unused is not
          left on the stack *)
@@ -3575,6 +3609,119 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
     END;
   END ChooseDeferred;
 
+(* Temporaries that can be shared.  A scalar SSA value whose every reader
+   is in the block that defines it lives only while that block's code is
+   generated, which is contiguous (each block is placed once), so its
+   temporary is a declare_temp, freed once the instruction that reads it
+   last is generated; the integrated back end then reuses the slot, as it
+   does the CG walk's temps.  "Last" is in the order of generation: a
+   deferred instruction is generated inside its user's, so its reads count
+   as its outermost user's.  At that point nothing generated from the
+   value is left on the M3CG stack: a call left there for its user (a call
+   tree) has been made, and its operands with it.  A value read in another
+   block, a block parameter or an aggregate keeps a local of its own (an
+   aggregate's address may be kept beyond its last read). *)
+
+TYPE DefAt = REF RECORD blk: INTEGER;  last := -1;  cross := FALSE END;
+
+PROCEDURE PlanFrees (p: MSIR.Proc;  uses: TextRefTbl.T) =
+  VAR
+    defs := NEW (TextRefTbl.Default).init ();
+    b: MSIR.Block;  i: MSIR.Insn;  r: REFANY;  res: MSIR.Value;
+    genAt: REF ARRAY OF INTEGER;
+
+  PROCEDURE Read (v: MSIR.Value;  bi, g: INTEGER) =
+    VAR r: REFANY;  d: DefAt;
+    BEGIN
+      IF v = NIL OR MSIR.ValueDefInsn (v) = NIL OR MSIR.ValueName (v) = NIL
+         OR NOT defs.get (MSIR.ValueName (v), r) THEN RETURN END;
+      d := r;
+      IF d.blk # bi THEN d.cross := TRUE ELSE d.last := MAX (d.last, g) END;
+    END Read;
+
+  BEGIN
+    blockTemp := NEW (TextRefTbl.Default).init ();
+    freeAfter := NEW (REF ARRAY OF REF ARRAY OF FreeList,
+                      MSIR.ProcBlockCount (p));
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      freeAfter[bi] := NEW (REF ARRAY OF FreeList, MSIR.BlockInsnCount (b));
+      FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        freeAfter[bi][j] := NIL;
+        i := MSIR.BlockInsn (b, j);
+        res := MSIR.InsnResult (i);
+        IF res # NIL AND MSIR.ValueName (res) # NIL
+           AND MSIR.InsnOp (i) # Op.Alloca
+           AND NOT IsAgg (MSIR.ValueType (res)) THEN
+          EVAL defs.put (MSIR.ValueName (res), NEW (DefAt, blk := bi));
+        END;
+      END;
+    END;
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      (* genAt[j]: the instruction inside whose generation j's is *)
+      genAt := NEW (REF ARRAY OF INTEGER, MSIR.BlockInsnCount (b));
+      FOR j := MSIR.BlockInsnCount (b) - 1 TO 0 BY -1 DO
+        i := MSIR.BlockInsn (b, j);
+        res := MSIR.InsnResult (i);
+        genAt[j] := j;
+        IF res # NIL AND MSIR.ValueName (res) # NIL
+           AND deferred.get (MSIR.ValueName (res), r)
+           AND uses.get (MSIR.ValueName (res), r) THEN
+          WITH u = NARROW (r, Use) DO
+            <* ASSERT u.idx > j *>  (* its one user, later in b *)
+            genAt[j] := genAt[u.idx];
+          END;
+        END;
+      END;
+      FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, j);
+        FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
+          Read (MSIR.InsnOperand (i, k), bi, genAt[j]);
+        END;
+        IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr, Op.UnwindTo} THEN
+          FOR t := 0 TO ORD (MSIR.InsnOp (i) = Op.CondBr) DO
+            FOR a := 0 TO MSIR.InsnBrArgCount (i, t) - 1 DO
+              Read (MSIR.InsnBrArg (i, t, a), bi, genAt[j]);
+            END;
+          END;
+        END;
+      END;
+    END;
+    VAR it := defs.iterate ();  name: TEXT;
+    BEGIN
+      WHILE it.next (name, r) DO
+        WITH d = NARROW (r, DefAt) DO
+          IF NOT d.cross AND d.last >= 0 THEN
+            EVAL blockTemp.put (name, d);
+            freeAfter[d.blk][d.last] :=
+              NEW (FreeList, name := name, next := freeAfter[d.blk][d.last]);
+          END;
+        END;
+      END;
+    END;
+  END PlanFrees;
+
+(* Free the temporaries whose values were last read by b's instruction j,
+   now generated. *)
+PROCEDURE FreeTemps (bi, j: INTEGER) =
+  VAR f: FreeList;  r: REFANY;
+  BEGIN
+    IF freeAfter = NIL THEN RETURN END;
+    f := freeAfter[bi][j];
+    WHILE f # NIL DO
+      IF vals.get (f.name, r) THEN
+        WITH l = NARROW (r, ValLoc) DO
+          IF l.temp AND l.var # NIL THEN
+            cg.free_temp (l.var);
+            l.var := NIL;
+          END;
+        END;
+      END;
+      f := f.next;
+    END;
+  END FreeTemps;
+
 (* @M3msircgstats: a temporary has been made for v.  Count it under the
    reason ChooseDeferred recorded, or as a block parameter. *)
 PROCEDURE CountTemp (v: MSIR.Value;  agg: BOOLEAN) =
@@ -3585,6 +3732,12 @@ PROCEDURE CountTemp (v: MSIR.Value;  agg: BOOLEAN) =
     ELSE why := "other | " & MSIRPrinter.OpText (MSIR.InsnOp (MSIR.ValueDefInsn (v)));
     END;
     IF agg THEN why := "aggregate | " & why END;
+    IF MSIR.ValueDefInsn (v) = NIL
+       OR crossBlk # NIL AND crossBlk.get (MSIR.ValueName (v), r) THEN
+      why := "cross-block | " & why;
+    ELSE
+      why := "block-local | " & why;
+    END;
     IF statTbl.get (why, r) THEN n := r ELSE n := NEW (REF INTEGER);  n^ := 0;  EVAL statTbl.put (why, n) END;
     INC (n^);
   END CountTemp;
@@ -4526,12 +4679,12 @@ PROCEDURE GenProc (p: MSIR.Proc) =
         b := MSIR.ProcBlock (p, bi);
         IF bi > 0 THEN cg.set_label (LabelOf (b)) END;
         FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
-          GenInsn (MSIR.BlockInsn (b, ii));
+          GenInsn (MSIR.BlockInsn (b, ii));  FreeTemps (bi, ii);
         END;
       END;
     END;
     cg.end_procedure (q);
-    vals := NIL;
+    vals := NIL;  blockTemp := NIL;  freeAfter := NIL;
     deferred := NIL;
     blocks := NIL;
     eh := NIL;  placedBlk := NIL;  retSlot := NIL;  raisesFrame := NIL;
