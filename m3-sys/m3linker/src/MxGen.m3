@@ -96,6 +96,7 @@ CONST Prefix = ARRAY OF TEXT {
 "//correct, but workaround hash collisions in ProcType",
 "//void __cdecl RTLinker__AddUnitImports(void* (__cdecl*)(void));",
 "void __cdecl RTLinker__AddUnitImports(M3PROC);",
+"void __cdecl RTProcess__InvokeExitors(void);",
 "",
 "//correct, but void __cdecl RTLinker__AddUnit(void* (__cdecl*)(void));",
 "void __cdecl RTLinker__AddUnit(M3PROC);",
@@ -385,7 +386,7 @@ PROCEDURE GenerateCEntry (VAR s: State) =
     GenAddUnits(s.top_units);
     GenAddUnits(s.main_units);
 
-    Out (s, "  RTProcess__Exit (0);", EOL);
+    Out (s, "  RTProcess__InvokeExitors ();", EOL);
     Out (s, "  return 0;", EOL);
     Out (s, "}", EOL, EOL);
   END GenerateCEntry;
@@ -455,9 +456,8 @@ PROCEDURE GenerateCGEntry (VAR s: State) =
       EVAL DeclareParam (s, "m", addr_t);
     END;
 
-    exit_proc := s.cg.import_procedure (M3ID.Add ("RTProcess__Exit"), 1,
+    exit_proc := s.cg.import_procedure (M3ID.Add ("RTProcess__InvokeExitors"), 0,
                                        Target.CGType.Void, Target.DefaultCall);
-    EVAL DeclareParam (s, "n", int_t);
 
     IF (s.gui) THEN
       (*
@@ -541,11 +541,9 @@ PROCEDURE GenerateCGEntry (VAR s: State) =
     GenAddUnits(s.top_units);
     GenAddUnits(s.main_units);
 
-    (*  RTProcess.Exit (0); *)
+    (*  RTProcess.InvokeExitors (); *)
     s.cg.set_source_line (src_line);  INC (src_line);
     s.cg.start_call_direct (exit_proc, 0, Target.CGType.Void);
-    s.cg.load_integer (int_t, TInt.Zero);
-    s.cg.pop_param (int_t);
     s.cg.call_direct (exit_proc, Target.CGType.Void);
 
     (*  return 0; *)
