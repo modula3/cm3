@@ -2,7 +2,16 @@ readonly TARGET_ENDIAN = "LITTLE"   % { "BIG" OR "LITTLE" }
 readonly TARGET_ARCH = "ARM32"
 readonly WORD_SIZE = "32BITS"       % { "32BITS" or "64BITS" }
 
-USE_MSVCRT = FALSE % Some problem with ARM C runtime .dlls?
+%
+% Static C runtime leads to stdout not being flushed
+% if main (RTOS.ExitProcess) calls ExitProcess instead of exit.
+%
+% ARM32_NT is obsolete and this change is not tested.
+%
+%USE_MSVCRT = FALSE % Some problem with ARM C runtime .dlls?
+%
+% https://github.com/modula3/cm3/pull/1586
+%
 
 M3_BACKEND_MODE = "C"
 
