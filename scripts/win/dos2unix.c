@@ -8,7 +8,7 @@ Build it with:
 
 #include <windows.h>
 
-/* These are globals just to sleazily avoid -GS and memset dependencies. */
+/* These are globals to avoid -GS and memset dependencies. */
 
 CHAR Executable[] = "C:\\cygwin\\bin\\dos2unix.exe";
 CHAR SystemDrive[3];
