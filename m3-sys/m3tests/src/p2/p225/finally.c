@@ -17,6 +17,7 @@ void finally__F1(void)
 #endif
     {
         printf("finally\n");
+        fflush(stdout);
     }
 }
 
