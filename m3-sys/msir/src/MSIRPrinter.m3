@@ -223,6 +223,7 @@ PROCEDURE OpText(op: MSIR.Op): TEXT =
     | MSIR.Op.Narrow             => RETURN "narrow";
     | MSIR.Op.Istype             => RETURN "istype";
     | MSIR.Op.Typecase           => RETURN "typecase";
+    | MSIR.Op.Case             => RETURN "case";
     | MSIR.Op.Raise              => RETURN "raise";
     | MSIR.Op.LandingPad         => RETURN "landingpad";
     | MSIR.Op.ExtractValue       => RETURN "extractvalue";
@@ -470,6 +471,25 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
         Wr.PutText(wr, ", uid 0x" & Fmt.Unsigned(MSIR.InsnTypeUid(i)));
         IF op = MSIR.Op.Narrow THEN
           Wr.PutText(wr, ", code " & Fmt.Int(MSIR.InsnCheckCode(i)));
+        END;
+    | MSIR.Op.Case =>
+        VAR lo, hi: INTEGER;
+        BEGIN
+          MSIR.InsnCaseBounds(i, lo, hi);
+          Wr.PutText(wr, " ");
+          NameRef(wr, MSIR.InsnOperand(i, 0));
+          Wr.PutText(wr, " in [" & Fmt.Int(lo) & ".." & Fmt.Int(hi)
+                         & "], default " & MSIR.BlockLabel(MSIR.InsnCaseDefault(i))
+                         & " {\n");
+          FOR k := 0 TO MSIR.InsnCaseLabelCount(i) - 1 DO
+            VAR cs := MSIR.InsnCaseLabel(i, k);
+            BEGIN
+              Wr.PutText(wr, "    | " & Fmt.Int(cs.lo));
+              IF cs.hi # cs.lo THEN Wr.PutText(wr, ".." & Fmt.Int(cs.hi)) END;
+              Wr.PutText(wr, " => " & MSIR.BlockLabel(cs.block) & "\n");
+            END;
+          END;
+          Wr.PutText(wr, "  }");
         END;
     | MSIR.Op.Typecase =>
         Wr.PutText(wr, " ");

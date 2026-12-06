@@ -521,7 +521,7 @@ CONST
     Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr, Op.IAShr, Op.IRotL, Op.IRotR,
     Op.Select,
     Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.FNeg, Op.FPAbs,
-    Op.FPFloor, Op.FPCeil, Op.FPRound, Op.Typecase,
+    Op.FPFloor, Op.FPCeil, Op.FPRound, Op.Typecase, Op.Case,
     Op.SetUnion, Op.SetIntersect, Op.SetDifference, Op.SetSymDifference,
     Op.SetMember, Op.SetSingleton, Op.SetRange,
     Op.ICmp, Op.FCmp,
@@ -5205,6 +5205,116 @@ PROCEDURE GenCheck (i: MSIR.Insn) =
     END;
   END GenCheck;
 
+(* CASE.  A jump table (case_jump) where the CG walk's
+   CaseStmt.ShouldBeIndexed would build one, and otherwise a chain of
+   compares as its GenIfTable makes, each label's tests at the label's
+   line.  The selector is not deferred (PushesOnce), so it is pushed from
+   its variable as often as needed, as the CG walk pushes its saved value. *)
+PROCEDURE GenCase (i: MSIR.Insn) =
+  VAR
+    sel := MSIR.InsnOperand (i, 0);
+    z := StackZ (MSIR.ValueType (sel));
+    n := MSIR.InsnCaseLabelCount (i);
+    def := LabelOf (MSIR.InsnCaseDefault (i));
+    selMin, selMax, minL, maxL: INTEGER;
+  BEGIN
+    MSIR.InsnCaseBounds (i, selMin, selMax);
+    IF n = 0 THEN cg.jump (def);  RETURN END;
+    minL := MSIR.InsnCaseLabel (i, 0).lo;
+    maxL := MSIR.InsnCaseLabel (i, n - 1).hi;
+    IF z = Target.Integer.cg_type AND ShouldBeIndexed (i, minL, maxL) THEN
+      VAR labels := NEW (REF ARRAY OF M3CG.Label, maxL - minL + 1);
+      BEGIN
+        FOR j := 0 TO LAST (labels^) DO labels[j] := def END;
+        FOR k := 0 TO n - 1 DO
+          VAR cs := MSIR.InsnCaseLabel (i, k);  l := LabelOf (cs.block);
+          BEGIN
+            FOR x := cs.lo - minL TO cs.hi - minL DO labels[x] := l END;
+          END;
+        END;
+        (* the range checks the selector's type leaves *)
+        IF selMin < minL THEN
+          Push (sel);  PushInt (minL, z);
+          cg.if_compare (z, M3CG.CompareOp.LT, def, M3CG.Never);
+        END;
+        IF selMax > maxL THEN
+          Push (sel);  PushInt (maxL, z);
+          cg.if_compare (z, M3CG.CompareOp.GT, def, M3CG.Never);
+        END;
+        Push (sel);
+        IF minL # 0 THEN PushInt (minL, z);  cg.subtract (z) END;
+        cg.case_jump (z, labels^);
+      END;
+    ELSE
+      (* adjacent ranges to the same block as one, as GenIfTable's
+         CollapseTree *)
+      VAR k := 0;  next := selMin;  covered := FALSE;
+          lo, hi, line, lastInt: INTEGER;  blk: MSIR.Block;
+      BEGIN
+        EVAL TInt.ToInt (Target.Integer.max, lastInt);
+        WHILE k < n DO
+          WITH cs = MSIR.InsnCaseLabel (i, k) DO
+            lo := cs.lo;  hi := cs.hi;  blk := cs.block;  line := cs.line;
+          END;
+          INC (k);
+          WHILE k < n AND MSIR.InsnCaseLabel (i, k).block = blk
+                AND MSIR.InsnCaseLabel (i, k).lo = hi + 1 DO
+            hi := MSIR.InsnCaseLabel (i, k).hi;  INC (k);
+          END;
+          IF line > 0 AND line # curLine AND inlineVal = NIL THEN
+            cg.set_source_line (line);  curLine := line;
+          END;
+          IF next < lo THEN
+            Push (sel);  PushInt (lo, z);
+            cg.if_compare (z, M3CG.CompareOp.LT, def, M3CG.Never);
+          END;
+          covered := hi >= selMax;
+          IF k = n AND covered THEN
+            (* every value of the type is in a range: this one holds it *)
+            cg.jump (LabelOf (blk));
+          ELSE
+            Push (sel);  PushInt (hi, z);
+            cg.if_compare (z, M3CG.CompareOp.LE, LabelOf (blk), M3CG.Maybe);
+          END;
+          IF hi >= lastInt THEN next := hi ELSE next := hi + 1 END;
+        END;
+        IF NOT covered THEN cg.jump (def) END;
+      END;
+    END;
+  END GenCase;
+
+(* The CG walk's CaseStmt.ShouldBeIndexed: a table if the labels as
+   written need at least 8 tests, and their range is small or at least 5%
+   covered by the CASE's arms. *)
+PROCEDURE ShouldBeIndexed (i: MSIR.Insn;  minL, maxL: INTEGER): BOOLEAN =
+  VAR
+    n := MSIR.InsnCaseLabelCount (i);
+    nTests := 0;  nArms := 0;  firstInt: INTEGER;
+    last: INTEGER;
+    arms := NEW (REF ARRAY OF MSIR.Block, n);
+    blk: MSIR.Block;  seen: BOOLEAN;
+  BEGIN
+    EVAL TInt.ToInt (Target.Integer.min, firstInt);
+    last := firstInt;
+    FOR k := 0 TO n - 1 DO
+      WITH cs = MSIR.InsnCaseLabel (i, k) DO
+        IF cs.lo > firstInt AND last < cs.lo - 1 THEN INC (nTests) END;
+        INC (nTests);
+        last := cs.hi;
+        blk := cs.block;
+      END;
+      seen := FALSE;
+      FOR a := 0 TO nArms - 1 DO
+        IF arms[a] = blk THEN seen := TRUE;  EXIT END;
+      END;
+      IF NOT seen THEN arms[nArms] := blk;  INC (nArms) END;
+    END;
+    IF nTests < 8 THEN RETURN FALSE END;
+    IF maxL - minL < 0 THEN RETURN FALSE END;  (* wider than half INTEGER: wrapped *)
+    IF maxL - minL <= 256 THEN RETURN TRUE END;
+    RETURN nArms * 20 > maxL - minL;
+  END ShouldBeIndexed;
+
 (* A procedure's line, before its begin_procedure, as the CG walk gives
    it: the integrated back end's COFF writer takes a procedure's first line
    from the last line before it, and marks its symbol a function only if
@@ -5612,30 +5722,25 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
         ELSE GenRet (MSIR.InsnOperand (i, 0));
         END;
     | Op.Typecase =>
-        (* idx := ScanTypecase (ref, table); jump to clause idx, the last
-           (ELSE) clause by default. *)
+        (* case_jump on ScanTypecase (ref, table), as the CG walk's
+           TypeCaseStmt: the index of the first clause whose type the
+           referent has, or of the last, ELSE, when none has it *)
         VAR q := ProcFor (MSIR.ModuleRtHook(mod, MSIR.RtHook.ScanTypecase));
             n := MSIR.InsnTypecaseClauseCount (i);
-            idx := cg.declare_temp (Target.Integer.bytes, Target.Integer.bytes,
-                                    Int, FALSE);
+            labels := NEW (REF ARRAY OF M3CG.Label, n);
         BEGIN
+          FOR k := 0 TO n - 1 DO
+            labels[k] := LabelOf (MSIR.InsnTypecaseClause (i, k).block);
+          END;
           cg.start_call_direct (q, 0, Int);
           PassArgList (ARRAY OF Arg {
             Arg {kind := ArgKind.Val, v := MSIR.InsnOperand (i, 0), t := Addr},
             Arg {kind := ArgKind.AddrOf, var := dseg.var, n := TypecaseOff (i),
                  t := Addr}});
           CallDirect (q, Int);
-          cg.store (idx, 0, Int, Int);
-          FOR k := 0 TO n - 2 DO
-            cg.load (idx, 0, Int, Int);
-            PushInt (k);
-            cg.if_compare (Int, M3CG.CompareOp.EQ,
-                           LabelOf (MSIR.InsnTypecaseClause (i, k).block),
-                           M3CG.Maybe);
-          END;
-          cg.free_temp (idx);
-          cg.jump (LabelOf (MSIR.InsnTypecaseClause (i, n - 1).block));
+          cg.case_jump (Int, labels^);
         END;
+    | Op.Case => GenCase (i);
     | Op.UnwindTo =>
         Leave (curScope, MSIR.InsnBrTarget (i, 0), i, FALSE, NIL);
     | Op.RetThroughEnvelope =>

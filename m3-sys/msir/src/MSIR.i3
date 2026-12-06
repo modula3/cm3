@@ -844,6 +844,7 @@ TYPE Op = {
   Call, Invoke, New,
   (* M3 object/RTTI intrinsics *)
   Method, Narrow, Istype, Typecase,
+  Case,         (* CASE: a multi-way branch on an integer (terminator) *)
   (* exception *)
   Raise,
   LandingPad,   (* LLVM landingpad instruction; cleanup or catch _ZTI6_M3Exc *)
@@ -1136,6 +1137,31 @@ PROCEDURE BuildTypecase(b: Block;  value: Value;
 
 PROCEDURE InsnTypecaseClauseCount(i: Insn): INTEGER;
 PROCEDURE InsnTypecaseClause(i: Insn;  k: INTEGER): TypecaseClause;
+
+(* CASE is a structured terminator op: a branch on an integer value to the
+   block of the case whose range [lo..hi] holds it, or to the default block
+   when none does.  The cases are in increasing order of lo and do not
+   overlap; they are the CASE's labels as written, adjacent ranges with the
+   same block not merged, so a lowering can decide as the CG walk's
+   CaseStmt.ShouldBeIndexed does.  line is the label's source line, where
+   a chain of compares tests it.  selMin and selMax are the selector's
+   static bounds (Expr.GetBounds), so a lowering need not test what the
+   type rules out.  None of the blocks takes parameters.  MSIRToM3CG
+   lowers it to a jump table (case_jump) or a chain of compares, as the CG
+   walk would; MSIRToLLVM to LLVM's switch, which chooses for itself. *)
+TYPE CaseLabel = RECORD
+  lo, hi: INTEGER;
+  block:  Block;
+  line:   INTEGER;
+END;
+
+PROCEDURE BuildCase(b: Block;  value: Value;  selMin, selMax: INTEGER;
+                    default: Block;  cases: REF ARRAY OF CaseLabel);
+
+PROCEDURE InsnCaseDefault(i: Insn): Block;
+PROCEDURE InsnCaseLabelCount(i: Insn): INTEGER;
+PROCEDURE InsnCaseLabel(i: Insn;  k: INTEGER): CaseLabel;
+PROCEDURE InsnCaseBounds(i: Insn;  VAR selMin, selMax: INTEGER);
 
 (*--------------------------------------------------- EH builders / control *)
 

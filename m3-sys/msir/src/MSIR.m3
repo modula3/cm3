@@ -526,6 +526,8 @@ REVEAL Insn = BRANDED "MSIR.Insn" REF RECORD
   targetType: T    := NIL;        (* Alloca, New, Narrow, Istype, Convert *)
   selector:   TEXT := NIL;        (* method: the method's name *)
   typecaseClauses: REF ARRAY OF TypecaseClause := NIL;
+  caseLabels: REF ARRAY OF CaseLabel := NIL;  (* Case; br0Tgt is the default *)
+  caseMin, caseMax: INTEGER := 0;           (* Case: the selector's bounds *)
   extractIdx: INTEGER := 0;       (* ExtractValue: field index *)
   isCleanup:  BOOLEAN := FALSE;   (* LandingPad: cleanup vs. catch *)
   memOrder:  MemOrder    := MemOrder.SeqCst;   (* atomic ops *)
@@ -657,6 +659,17 @@ PROCEDURE InsnTypecaseClauseCount(i: Insn): INTEGER =
   END InsnTypecaseClauseCount;
 PROCEDURE InsnTypecaseClause(i: Insn;  k: INTEGER): TypecaseClause =
   BEGIN RETURN i.typecaseClauses[k] END InsnTypecaseClause;
+PROCEDURE InsnCaseDefault(i: Insn): Block =
+  BEGIN RETURN i.br0Tgt END InsnCaseDefault;
+PROCEDURE InsnCaseLabelCount(i: Insn): INTEGER =
+  BEGIN
+    IF i.caseLabels = NIL THEN RETURN 0 END;
+    RETURN NUMBER(i.caseLabels^);
+  END InsnCaseLabelCount;
+PROCEDURE InsnCaseLabel(i: Insn;  k: INTEGER): CaseLabel =
+  BEGIN RETURN i.caseLabels[k] END InsnCaseLabel;
+PROCEDURE InsnCaseBounds(i: Insn;  VAR selMin, selMax: INTEGER) =
+  BEGIN selMin := i.caseMin;  selMax := i.caseMax END InsnCaseBounds;
 
 (*------------------------------------------------------------------ Block *)
 
@@ -2458,6 +2471,27 @@ PROCEDURE BuildTypecase(b: Block;  value: Value;
     addInsn(b, i);
   END BuildTypecase;
 
+PROCEDURE BuildCase(b: Block;  value: Value;  selMin, selMax: INTEGER;
+                    default: Block;  cases: REF ARRAY OF CaseLabel) =
+  VAR
+    i := NEW(Insn);
+    ops := NEW(REF ARRAY OF Value, 1);
+  BEGIN
+    <* ASSERT default # NIL AND cases # NIL *>
+    FOR k := 0 TO LAST(cases^) DO
+      <* ASSERT cases[k].lo <= cases[k].hi AND cases[k].block # NIL *>
+      <* ASSERT k = 0 OR cases[k-1].hi < cases[k].lo *>
+    END;
+    i.op := Op.Case;
+    ops[0] := value;
+    i.operands := ops;
+    i.br0Tgt := default;
+    i.caseLabels := cases;
+    i.caseMin := selMin;
+    i.caseMax := selMax;
+    addInsn(b, i);
+  END BuildCase;
+
 (*--------------------------------------------------- EH builders / control *)
 
 PROCEDURE BuildInvoke(b: Block;  name: TEXT;  callee: Proc;
@@ -2929,7 +2963,7 @@ PROCEDURE BlockIsTerminated(b: Block): BOOLEAN =
     CASE ri.op OF
     | Op.Ret, Op.Br, Op.CondBr, Op.Unreachable, Op.Fault, Op.Raise,
       Op.UnwindTo, Op.RetThroughEnvelope, Op.EndFinally, Op.Typecase,
-      Op.Resume, Op.Invoke, Op.InvokeIndirect =>
+      Op.Case, Op.Resume, Op.Invoke, Op.InvokeIndirect =>
         RETURN TRUE;
     ELSE
       RETURN FALSE;

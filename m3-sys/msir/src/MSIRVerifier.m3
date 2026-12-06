@@ -33,7 +33,7 @@ PROCEDURE IsTerminator(op: MSIR.Op): BOOLEAN =
     CASE op OF
     | MSIR.Op.Br, MSIR.Op.CondBr, MSIR.Op.Ret, MSIR.Op.Unreachable,
       MSIR.Op.Fault, MSIR.Op.UnwindTo, MSIR.Op.RetThroughEnvelope, MSIR.Op.EndFinally,
-      MSIR.Op.Raise, MSIR.Op.Typecase,
+      MSIR.Op.Raise, MSIR.Op.Typecase, MSIR.Op.Case,
       MSIR.Op.Invoke, MSIR.Op.InvokeIndirect, MSIR.Op.Resume => RETURN TRUE;
     ELSE RETURN FALSE
     END;
@@ -235,6 +235,42 @@ PROCEDURE CheckTypecase(c: Ctx;  i: MSIR.Insn) =
       Err(c, "typecase missing mandatory ELSE clause");
     END;
   END CheckTypecase;
+
+PROCEDURE CheckCase(c: Ctx;  i: MSIR.Insn) =
+  CONST Ints = SET OF MSIR.TypeKind {
+    MSIR.TypeKind.I1, MSIR.TypeKind.I8, MSIR.TypeKind.I16, MSIR.TypeKind.I32,
+    MSIR.TypeKind.I64, MSIR.TypeKind.W8, MSIR.TypeKind.W16, MSIR.TypeKind.W32,
+    MSIR.TypeKind.W64, MSIR.TypeKind.Enum};
+  VAR n := MSIR.InsnCaseLabelCount(i);
+  BEGIN
+    IF MSIR.InsnOperandCount(i) # 1 THEN
+      Err(c, "case: wrong operand count"); RETURN;
+    END;
+    IF NOT MSIR.Kind(MSIR.ValueType(MSIR.InsnOperand(i, 0))) IN Ints THEN
+      Err(c, "case: the selector must be an integer");
+    END;
+    IF MSIR.InsnCaseDefault(i) = NIL THEN
+      Err(c, "case has no default block");
+    ELSIF MSIR.BlockParamCount(MSIR.InsnCaseDefault(i)) # 0 THEN
+      Err(c, "case: the default block takes parameters");
+    END;
+    FOR k := 0 TO n - 1 DO
+      VAR cs := MSIR.InsnCaseLabel(i, k);
+      BEGIN
+        IF cs.block = NIL THEN
+          Err(c, "case label " & Fmt.Int(k) & " has NIL block");
+        ELSIF MSIR.BlockParamCount(cs.block) # 0 THEN
+          Err(c, "case label " & Fmt.Int(k) & ": its block takes parameters");
+        END;
+        IF cs.lo > cs.hi THEN
+          Err(c, "case label " & Fmt.Int(k) & ": empty range");
+        END;
+        IF k > 0 AND MSIR.InsnCaseLabel(i, k - 1).hi >= cs.lo THEN
+          Err(c, "case label " & Fmt.Int(k) & ": out of order or overlapping");
+        END;
+      END;
+    END;
+  END CheckCase;
 
 PROCEDURE CheckRet(c: Ctx;  i: MSIR.Insn;  resultT: MSIR.T) =
   BEGIN
@@ -528,6 +564,8 @@ PROCEDURE CheckInsn(c: Ctx;  i: MSIR.Insn;  resultT: MSIR.T) =
         END;
     | MSIR.Op.Typecase =>
         CheckTypecase(c, i);
+    | MSIR.Op.Case =>
+        CheckCase(c, i);
     | MSIR.Op.Ret =>
         CheckRet(c, i, resultT);
     | MSIR.Op.Load =>
@@ -749,6 +787,11 @@ PROCEDURE CheckBlockScope(c: Ctx;  b: MSIR.Block) =
     | MSIR.Op.Typecase =>
         FOR k := 0 TO MSIR.InsnTypecaseClauseCount(i) - 1 DO
           CheckEdge(c, b, MSIR.InsnTypecaseClause(i, k).block, FALSE);
+        END;
+    | MSIR.Op.Case =>
+        CheckEdge(c, b, MSIR.InsnCaseDefault(i), FALSE);
+        FOR k := 0 TO MSIR.InsnCaseLabelCount(i) - 1 DO
+          CheckEdge(c, b, MSIR.InsnCaseLabel(i, k).block, FALSE);
         END;
     | MSIR.Op.UnwindTo => CheckEdge(c, b, MSIR.InsnBrTarget(i, 0), TRUE);
     | MSIR.Op.Ret =>

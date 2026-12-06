@@ -568,25 +568,28 @@ PROCEDURE SortedCopy (t, tail: Tree): Tree =
   END SortedCopy;
 
 PROCEDURE CompileMSIR (p: P) =
+  (* One case instruction on the selector, with the labels as written; MSIRToM3CG
+     makes it a jump table or a chain of compares as Compile would, and
+     MSIRToLLVM gives it to LLVM's switch (B54). *)
   VAR
     selVal:     MSIR.Value;
     selType:    MSIR.T;
     t:          Tree;
-    minI, maxI: INTEGER;
-    minVal,
-    maxVal,
-    cond:       MSIR.Value;
-    inRangeBlk,
-    nextBlk:    MSIR.Block;
+    nRanges:    INTEGER;
+    cases:      REF ARRAY OF MSIR.CaseLabel;
+    e_min,
+    e_max:      Target.Int;
+    selMin,
+    selMax:     INTEGER;
     bodyBlks:   REF ARRAY OF MSIR.Block;
     elseBlk:    MSIR.Block;
     mergeBlk:   MSIR.Block;
     ranges:     Tree;
   BEGIN
-    (* The labels in order, adjacent ranges with the same body merged.  A copy:
-       the C walk owns p.tree (in the parallel mode it may compile this CASE
-       after the MSIR walk, for a nested procedure). *)
-    ranges := CollapseTree (SortedCopy (p.tree, NIL));
+    (* The labels in order.  A copy: the C walk owns p.tree (in the parallel
+       mode it may compile this CASE after the MSIR walk, for a nested
+       procedure). *)
+    ranges := SortedCopy (p.tree, NIL);
 
     selType := MSIRType.Translate (Expr.TypeOf (p.expr));
     IF selType = NIL THEN
@@ -596,7 +599,6 @@ PROCEDURE CompileMSIR (p: P) =
 
     selVal := Expr.CompileMSIR (p.expr);
     IF selVal = NIL THEN RETURN END;
-    selType := MSIR.ValueType (selVal);  (* use actual computation type, not storage type *)
 
     bodyBlks := NEW (REF ARRAY OF MSIR.Block, p.nCases);
     FOR i := 0 TO p.nCases - 1 DO
@@ -605,43 +607,30 @@ PROCEDURE CompileMSIR (p: P) =
     elseBlk  := MSIRBuilder.NewBlock ("case.else");
     mergeBlk := MSIRBuilder.NewBlock ("case.merge");
 
-    IF ranges = NIL THEN
-      MSIR.BuildBr (MSIRBuilder.CurrentBlock (), elseBlk, ARRAY OF MSIR.Value{});
-    ELSE
-      t := ranges;
-      WHILE t # NIL DO
-        IF NOT TInt.ToInt (t.min, minI) OR NOT TInt.ToInt (t.max, maxI) THEN
-          MSIRBuilder.Abandon ("CASE label out of INTEGER range");
-          RETURN;
-        END;
-        minVal := MSIR.ConstInt (selType, minI);
-        maxVal := MSIR.ConstInt (selType, maxI);
-
-        (* sel < min → else (tree is sorted, so no later node can match) *)
-        inRangeBlk := MSIRBuilder.NewBlock ("case.inrange");
-        cond := MSIR.BuildICmp (MSIRBuilder.CurrentBlock (), "",
-                                MSIR.CmpPred.Slt, selVal, minVal);
-        MSIR.BuildCondBr (MSIRBuilder.CurrentBlock (), cond,
-                          elseBlk,    ARRAY OF MSIR.Value{},
-                          inRangeBlk, ARRAY OF MSIR.Value{});
-        MSIRBuilder.SetCurrentBlock (inRangeBlk);
-
-        (* sel <= max → body[t.body]; otherwise continue to next range *)
-        IF t.greater # NIL
-          THEN nextBlk := MSIRBuilder.NewBlock ("case.next")
-          ELSE nextBlk := elseBlk
-        END;
-        cond := MSIR.BuildICmp (MSIRBuilder.CurrentBlock (), "",
-                                MSIR.CmpPred.Sle, selVal, maxVal);
-        MSIR.BuildCondBr (MSIRBuilder.CurrentBlock (), cond,
-                          bodyBlks[t.body], ARRAY OF MSIR.Value{},
-                          nextBlk,          ARRAY OF MSIR.Value{});
-        MSIRBuilder.SetCurrentBlock (nextBlk);
-
-        t := t.greater;
+    nRanges := 0;
+    t := ranges;
+    WHILE t # NIL DO INC (nRanges);  t := t.greater END;
+    cases := NEW (REF ARRAY OF MSIR.CaseLabel, nRanges);
+    t := ranges;
+    FOR k := 0 TO nRanges - 1 DO
+      IF NOT TInt.ToInt (t.min, cases[k].lo)
+         OR NOT TInt.ToInt (t.max, cases[k].hi) THEN
+        MSIRBuilder.Abandon ("CASE label out of INTEGER range");
+        RETURN;
       END;
-      (* After the last node nextBlk = elseBlk, so current block is elseBlk *)
+      cases[k].block := bodyBlks[t.body];
+      cases[k].line := LineOf (t.origin);
+      t := t.greater;
     END;
+
+    (* the selector's bounds, so the lowering tests only what its type
+       allows *)
+    Expr.GetBounds (p.expr, e_min, e_max);
+    IF NOT TInt.ToInt (e_min, selMin) THEN selMin := FIRST (INTEGER) END;
+    IF NOT TInt.ToInt (e_max, selMax) THEN selMax := LAST (INTEGER) END;
+
+    MSIR.BuildCase (MSIRBuilder.CurrentBlock (), selVal, selMin, selMax,
+                      elseBlk, cases);
 
     (* generate body blocks *)
     FOR i := 0 TO p.nCases - 1 DO
@@ -666,6 +655,16 @@ PROCEDURE CompileMSIR (p: P) =
 
     MSIRBuilder.SetCurrentBlock (mergeBlk);
   END CompileMSIR;
+
+(* The source line of a scanner position. *)
+PROCEDURE LineOf (origin: INTEGER): INTEGER =
+  VAR save := Scanner.offset;  file: TEXT;  line: INTEGER;
+  BEGIN
+    Scanner.offset := origin;
+    Scanner.Here (file, line);
+    Scanner.offset := save;
+    RETURN line;
+  END LineOf;
 
 PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
   VAR oc := Stmt.Outcomes {};

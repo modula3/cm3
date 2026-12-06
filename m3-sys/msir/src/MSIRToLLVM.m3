@@ -137,6 +137,7 @@ TYPE
 VAR
   auxN:          INTEGER     := 0;
   tcN:           INTEGER     := 0;   (* module-level counter for TYPECASE tables *)
+  caseN:           INTEGER     := 0;   (* module-level counter for CASE instructions *)
   curEmitModule: MSIR.Module := NIL;
   pendingTC:     RefSeq.T    := NIL;   (* TCEntry list, built during EmitInsn *)
   pendingBlockMaps: RefSeq.T := NIL;   (* gc.load_block maps (GcMapBytes),
@@ -400,6 +401,21 @@ PROCEDURE LLWideMem(wr: Wr.T;  t: MSIR.T;  v: MSIR.Value) =
     END;
     Wr.PutText(wr, "]");
   END LLWideMem;
+
+(* A CASE label range too wide for LLVM's switch to list: tested by compares. *)
+PROCEDURE IsWide(READONLY cs: MSIR.CaseLabel): BOOLEAN =
+  CONST Wide = 64;
+  BEGIN
+    (* hi - lo wraps for a range wider than half of INTEGER's *)
+    RETURN cs.hi - cs.lo >= Wide OR cs.hi - cs.lo < 0;
+  END IsWide;
+
+PROCEDURE LLTypeText(t: MSIR.T): TEXT =
+  VAR tw := TextWr.New();
+  BEGIN
+    LLType(tw, t);
+    RETURN TextWr.ToText(tw);
+  END LLTypeText;
 
 PROCEDURE LLType(wr: Wr.T;  t: MSIR.T) =
   BEGIN
@@ -1986,6 +2002,57 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
             END;
             Wr.PutText(wr, "  ]\n");
           END;
+        END;
+
+    | MSIR.Op.Case =>
+        (* LLVM's switch takes single values, so a case whose range is
+           wide is tested first, by compares; the rest become the switch's
+           cases, and LLVM chooses a table or a search. *)
+        VAR
+          sel  := MSIR.InsnOperand(i, 0);
+          ty   := LLTypeText(MSIR.ValueType(sel));
+          sgn  := MSIR.IsSignedInt(MSIR.ValueType(sel));
+          n    := MSIR.InsnCaseLabelCount(i);
+          pfx  : TEXT;
+        BEGIN
+          INC(caseN);
+          pfx := "__case." & Fmt.Int(caseN) & ".";
+          FOR k := 0 TO n - 1 DO
+            VAR cs := MSIR.InsnCaseLabel(i, k);  v := "%" & pfx & Fmt.Int(k);
+            BEGIN
+              IF IsWide(cs) THEN
+                Wr.PutText(wr, "  " & v & ".ge = icmp ");
+                IF sgn THEN Wr.PutText(wr, "sge ") ELSE Wr.PutText(wr, "uge ") END;
+                Wr.PutText(wr, ty & " ");
+                LLOpVal(wr, sel);
+                Wr.PutText(wr, ", " & Fmt.Int(cs.lo) & "\n");
+                Wr.PutText(wr, "  " & v & ".le = icmp ");
+                IF sgn THEN Wr.PutText(wr, "sle ") ELSE Wr.PutText(wr, "ule ") END;
+                Wr.PutText(wr, ty & " ");
+                LLOpVal(wr, sel);
+                Wr.PutText(wr, ", " & Fmt.Int(cs.hi) & "\n");
+                Wr.PutText(wr, "  " & v & ".in = and i1 " & v & ".ge, " & v & ".le\n");
+                Wr.PutText(wr, "  br i1 " & v & ".in, label %" & MSIR.BlockLabel(cs.block)
+                               & ", label %" & pfx & Fmt.Int(k) & ".no\n");
+                Wr.PutText(wr, pfx & Fmt.Int(k) & ".no:\n");
+              END;
+            END;
+          END;
+          Wr.PutText(wr, "  switch " & ty & " ");
+          LLOpVal(wr, sel);
+          Wr.PutText(wr, ", label %" & MSIR.BlockLabel(MSIR.InsnCaseDefault(i)) & " [\n");
+          FOR k := 0 TO n - 1 DO
+            VAR cs := MSIR.InsnCaseLabel(i, k);
+            BEGIN
+              IF NOT IsWide(cs) THEN
+                FOR x := cs.lo TO cs.hi DO
+                  Wr.PutText(wr, "    " & ty & " " & Fmt.Int(x) & ", label %"
+                                 & MSIR.BlockLabel(cs.block) & "\n");
+                END;
+              END;
+            END;
+          END;
+          Wr.PutText(wr, "  ]\n");
         END;
 
     ELSE
@@ -5399,6 +5466,7 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
     curEmitModule := m;
     auxN          := 0;
     tcN           := 0;
+    caseN           := 0;
     pendingTC     := NIL;
     pendingBlockMaps := NIL;
     needsEH       := ModuleHasEH(m);
