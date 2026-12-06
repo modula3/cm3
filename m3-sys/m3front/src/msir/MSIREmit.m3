@@ -41,8 +41,7 @@ PROCEDURE IsEnabled(): BOOLEAN =
 
 PROCEDURE LowersM3CG(): BOOLEAN =
   BEGIN
-    RETURN NOT RTParams.IsPresent("nomsircg")
-       AND NOT (Target.BackendMode IN Target.BackendMSIRSet)
+    RETURN NOT (Target.BackendMode IN Target.BackendMSIRSet)
        AND NOT (Target.BackendMode IN Target.BackendLlvmSet);
   END LowersM3CG;
 

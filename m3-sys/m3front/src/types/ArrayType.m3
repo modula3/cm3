@@ -11,7 +11,7 @@ MODULE ArrayType;
 IMPORT M3, CG, Type, TypeRep, Error, Token;
 IMPORT OpenArrayType, RecordType;
 IMPORT Word, Target, TInt, TipeMap, TipeDesc, ErrType;
-IMPORT MSIR, MSIRBuilder, MSIREmit;
+IMPORT MSIR, MSIRBuilder;
 FROM Scanner IMPORT Match, GetToken, cur;
 
 VAR MaxBitSize := LAST (INTEGER);
@@ -233,10 +233,6 @@ PROCEDURE RowsArePadded (t: Type.T;  depth: INTEGER): BOOLEAN =
 PROCEDURE PaddedRowsByElement (a, b: Type.T): BOOLEAN =
   VAR depth := MAX (OpenArrayType.OpenDepth (a), OpenArrayType.OpenDepth (b));
   BEGIN
-    IF NOT (MSIREmit.LowersM3CG ()
-            OR Target.BackendMode IN Target.BackendMSIRSet) THEN
-      RETURN FALSE;
-    END;
     (* the padded side must be a fixed array, of a shape known statically *)
     IF RowsArePadded (a, depth) AND OpenArrayType.OpenDepth (a) > 0 THEN
       RETURN FALSE;

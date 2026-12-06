@@ -65,11 +65,9 @@ PROCEDURE LayoutsDiffer (a, b: Type.T): BOOLEAN;
    PRE: a and b are Checked. *)
 
 PROCEDURE PaddedRowsByElement (a, b: Type.T): BOOLEAN;
-(* Whether this compilation's code generator compares and copies a and b,
-   whose layouts differ (LayoutsDiffer), element by element, each by its
-   own layout.  MSIR does (MSIR -> M3CG, or an MSIR mode of the LLVM
-   path), where the side with padded rows is a fixed array, whose shape it
-   knows; the CG walk copies and compares the bits as they stand.  Then
+(* Whether a and b, whose layouts differ (LayoutsDiffer), are compared and
+   copied element by element, each by its own layout.  MSIR does so where
+   the side with padded rows is a fixed array, whose shape it knows.  Then
    '=', assignment and a VALUE parameter are not restricted; a VAR or
    READONLY parameter, which is the actual's own storage seen through the
    formal's layout, still is, as is an open array of padded rows (ARRAY OF

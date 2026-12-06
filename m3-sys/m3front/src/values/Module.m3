@@ -1266,8 +1266,6 @@ PROCEDURE EmitDecl (x: InitBody) =
 PROCEDURE EmitBody (x: InitBody) =
   VAR t := x.self;  zz: Scope.T;   skip := CG.Next_label ();
       msirOk: BOOLEAN;
-      cg := (x.cg_proc # NIL) AND NOT MSIREmit.IsEnabled ();
-             (* the CG walk compiles the body: only without MSIR (6b.2) *)
   BEGIN
     (* MSIR: open the module init proc before the cg_proc guard, so the body
        is compiled for MSIR whatever the CG walk does. *)
@@ -1289,44 +1287,25 @@ PROCEDURE EmitBody (x: InitBody) =
     CG.Load_int (Target.Integer.cg_type, x.arg);
     CG.If_false (skip, CG.Never);
 
-    IF cg THEN
-      Scope.InitValues (t.importScope);
-      Scope.InitValues (t.localScope);
-      (* initialize my exported variables *)
-      External.InitGlobals (t.externals);
-      (* perform the main body *)
-      Tracer.Push (t.trace);
-      Jmpbufs.CompileProcAllocateJmpbufs (t.jmpbufs);
-      EVAL Stmt.Compile (t.block);
-      Tracer.Pop (t.trace);
-    END;
-
     IF msirOk THEN
-      (* The MSIR walk's own initialization of the unit's scopes.  The CG
-         walk above runs only without MSIR, so with MSIR its warnings are
-         the ones reported (Procedure.GenBody). *)
-      IF cg THEN Error.MuteWarnings () END;
+      (* The unit's scopes' initialization, then the main body. *)
       Coverage.RegisterMSIR ();
+      Scope.InitValuesMSIR (t.importScope);
+      Scope.InitValuesMSIR (t.localScope);
+      Tracer.Push (t.trace);
       TRY
-        Scope.InitValuesMSIR (t.importScope);
-        Scope.InitValuesMSIR (t.localScope);
-        Tracer.Push (t.trace);
-        TRY
-          Stmt.CompileMSIR (t.block);
-          (* Where the body falls through, the return EndProc adds is at
-             END, as a procedure's is (Procedure.EndBodyMSIR), so a
-             debugger stops there and not on the last statement. *)
-          IF NOT MSIRBuilder.CurrentBlockTerminated () THEN
-            Scanner.offset := t.end_origin;
-            MSIRBuilder.GenLocation ();
-          END;
-        EXCEPT ELSE
-          MSIRBuilder.Abandon ("uncaught exception in module body MSIR compilation");
+        Stmt.CompileMSIR (t.block);
+        (* Where the body falls through, the return EndProc adds is at
+           END, as a procedure's is (Procedure.EndBodyMSIR), so a
+           debugger stops there and not on the last statement. *)
+        IF NOT MSIRBuilder.CurrentBlockTerminated () THEN
+          Scanner.offset := t.end_origin;
+          MSIRBuilder.GenLocation ();
         END;
-        Tracer.Pop (t.trace);
-      FINALLY
-        IF cg THEN Error.UnmuteWarnings () END;
+      EXCEPT ELSE
+        MSIRBuilder.Abandon ("uncaught exception in module body MSIR compilation");
       END;
+      Tracer.Pop (t.trace);
       MSIRBuilder.EndProc ();
     END;
 

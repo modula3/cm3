@@ -10,11 +10,11 @@
 MODULE Procedure;
 
 IMPORT M3, M3ID, CG, Value, ValueRep, Type, Scope, Error, Host;
-IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage, M3RT;
+IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage;
 IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal, Jmpbufs;
 IMPORT Module, Int;
-IMPORT MSIRBuilder, MSIREmit, CaptureAnalysis;
+IMPORT MSIRBuilder, CaptureAnalysis;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
 VAR debug := FALSE;
@@ -953,15 +953,9 @@ PROCEDURE EmitBody (x: Body) =
 PROCEDURE GenBody (p: T) =
   VAR
     tresult  : Type.T;
-    oc       : Stmt.Outcomes;
     zz       : Scope.T;
-    fallThru : BOOLEAN;
-    l        : CG.Label;
-    frame    : CG.Var;
     cconv    : CG.CallingConvention;
     msirSkip : BOOLEAN;
-    cgCompiled := (p.cg_proc # NIL) AND NOT MSIREmit.IsEnabled ();
-                (* the CG walk compiles this body: only without MSIR *)
     outer    : Tracer.T := NIL;
   BEGIN
     IF (Host.inline_nested_procs)
@@ -1010,39 +1004,9 @@ PROCEDURE GenBody (p: T) =
     IF NOT msirSkip AND MSIRBuilder.InProc () THEN
       PreRegisterScopeCapturesMSIR (p.syms);  (* transitive captures to a fixpoint *)
     END;
-    (* The CG walk, only where MSIR is not enabled (6b.2). *)
-    IF cgCompiled THEN
-      Marker.PushProcedure (tresult, p.result, cconv);
-      Marker.AllocReturnTemp ();
-        StartRaises (p, l, frame);
-          Scope.InitValues (p.syms);
-          Scanner.offset := BlockStmt.BodyOffset (p.block);
-          Coverage.CountProcedure (p);
-          Jmpbufs.CompileProcAllocateJmpbufs (p.jmpbufs);
-          oc := Stmt.Compile (p.block);
-          fallThru := (Stmt.Outcome.FallThrough IN oc);
-        EndRaises (p, l, frame, fallThru);
-        IF (fallThru) THEN
-          CG.Gen_location (p.end_origin);
-          IF (tresult = NIL) THEN
-            Marker.EmitReturn (NIL, fromFinally := FALSE);
-          ELSE
-            Error.WarnID (1, p.name, "function may not return a value");
-            IF Host.doReturnChk THEN
-              CG.Abort (CG.RuntimeError.NoReturnValue);
-              oc := oc - Stmt.Outcomes {Stmt.Outcome.FallThrough};
-            END;
-          END;
-        END;
-      Marker.Pop ();
-    END;
-    (* The MSIR walk's own initialization of p's scope: nested procedures'
-       bodies and locals' initial values.  The CG walk above runs only
-       without MSIR (@M3nomsircg), and has then reported the warnings, so
-       what follows is muted; with MSIR its warnings are the ones reported. *)
-    IF cgCompiled THEN Error.MuteWarnings () END;
-    (* The MSIR walk's procedure frame on Marker, as the CG walk's above
-       (D29a). *)
+    (* The MSIR walk's initialization of p's scope (nested procedures'
+       bodies and locals' initial values), then its body, inside the
+       procedure's frame on Marker (D29a). *)
     Marker.PushProcedure (tresult, p.result, cconv);
     TRY
       IF NOT msirSkip AND MSIRBuilder.InProc () THEN
@@ -1061,7 +1025,6 @@ PROCEDURE GenBody (p: T) =
       END;
     FINALLY
       Marker.Pop ();
-      IF cgCompiled THEN Error.UnmuteWarnings () END;
     END;
     IF NOT msirSkip THEN
       MSIRBuilder.EndProc ();
@@ -1072,9 +1035,9 @@ PROCEDURE GenBody (p: T) =
     Tracer.Restore (outer);
   END GenBody;
 
-(* MSIR: p's RAISES clause is enforced when StartRaises would push a
-   frame for it, under ex_frame or ex_stack alike; the lowering decides
-   what that takes. *)
+(* p's RAISES clause is enforced when Host.doRaisesChk holds and p's body
+   can raise an exception the clause doesn't list (needs_raises), under
+   ex_frame or ex_stack alike; the lowering decides what that takes. *)
 PROCEDURE NoteRaisesMSIR (t: T) =
   VAR raises: ESet.T;  l: ESet.EList;  n := 0;
       excs: REF ARRAY OF Value.T;
@@ -1089,58 +1052,6 @@ PROCEDURE NoteRaisesMSIR (t: T) =
     FOR i := 0 TO n - 1 DO excs[i] := l.e;  l := l.next END;
     MSIRBuilder.SetProcRaises (excs^);
   END NoteRaisesMSIR;
-
-PROCEDURE StartRaises (t: T;  VAR(*OUT*)l: CG.Label; VAR(*OUT*)frame: CG.Var) =
-  VAR raises: ESet.T;  eset: CG.Var;  eoffset: INTEGER;  frame_size : INTEGER;
-  BEGIN
-    IF (NOT Host.doRaisesChk) OR (NOT t.needs_raises) THEN RETURN END;
-    raises := ProcType.Raises (t.signature);
-    IF ESet.RaisesAny (raises) THEN RETURN END;
-
-    IF Target.Has_stack_walker THEN
-      frame_size := 0;
-    ELSIF ESet.RaisesNone (raises) THEN
-      frame_size := M3RT.EF_SIZE;
-    ELSE
-      frame_size := M3RT.EF3_SIZE;
-    END;
-    frame := NIL;
-    IF frame_size # 0 THEN
-      frame := CG.Declare_local (M3ID.NoID, frame_size, Target.Address.align,
-                                 CG.Type.Struct, 0, in_memory := TRUE,
-                                 up_level := FALSE, f := CG.Never);
-    END;
-
-    l := CG.Next_label (2);
-    CG.Set_label (l, barrier := TRUE);
-    Marker.PushRaises (l, l+1, raises, frame);
-
-    IF Target.Has_stack_walker THEN
-      Marker.SaveFrame ();
-    ELSIF ESet.RaisesNone (raises) THEN
-      Marker.PushFrame (frame, M3RT.HandlerClass.RaisesNone);
-    ELSE
-      ESet.GetAddress (raises, eset, eoffset);
-      CG.Load_addr_of (eset, eoffset, Target.Address.align);
-      CG.Store_addr (frame, M3RT.EF3_raises);
-      Marker.PushFrame (frame, M3RT.HandlerClass.Raises);
-    END;
-  END StartRaises;
-
-PROCEDURE EndRaises (t: T;  l: CG.Label;  frame: CG.Var;  fallThru: BOOLEAN) =
-  VAR raises: ESet.T;
-  BEGIN
-    IF (NOT Host.doRaisesChk) OR (NOT t.needs_raises) THEN RETURN END;
-    raises := ProcType.Raises (t.signature);
-    IF ESet.RaisesAny (raises) THEN RETURN END;
-    CG.Set_label (l+1, barrier := TRUE);
-    Marker.Pop ();
-    IF Target.Has_stack_walker THEN
-      (* nothing to do on exit *)
-    ELSIF fallThru THEN
-      Marker.PopFrame (frame);
-    END;
-  END EndRaises;
 
 PROCEDURE StartCall (t: T) =
   VAR result := ProcType.CGResult (t.signature);
