@@ -1429,6 +1429,43 @@ libraries:
   personality.  It remains the fallback and the bootstrap (D27), not the
   model for the LLVM path.
 
+*Prior art: Peter McKinna's `ex_stack_llvm` (recorded 2026-12-06).*  Peter
+wrote zero-cost exceptions without the C++ runtime for the earlier LLVM
+back ends (`m3core/src/runtime/ex_stack_llvm`, restored in `7753dd157f`).
+The back end emits DWARF unwind tables and, per procedure, a
+`gcc_except_table` whose type table holds Modula-3 exception uids.
+`RTExStack.Raise` walks the stack with libunwind
+(`RTStack.CurrentFrame`/`PreviousFrame`); `RTEHScan.ScanEHTable` (about
+460 lines of Modula-3) reads each frame's LSDA for a handler of the uid;
+`ResumeRaise` walks to that frame again, sets the exception and the landing
+pad, and jumps there with `RTStack.Unwind`.  `__m3_personality_v0` is a stub
+(`walker/RTStackC.c`), since `RTEHScan` does the dispatch.  It does not
+build today: #1380 removed `RTStack.Unwind` (it would come back as
+`unw_set_reg` and `unw_resume`), and no configuration selects it.  Peter
+(2026-11-28) offered whatever parts MSIR can use; he wrote it to be "all M3
+and fast".
+- *Two designs.*  Peter's searches from Modula-3 over `unw_*` and resumes
+  with libunwind, so it needs `unw_*`'s register access on every target.
+  The end state above lets `_Unwind_RaiseException` run its two phases
+  (search, then cleanup) through `__m3_personality_v0`, which needs only the
+  base ABI, every target's, and keeps FINALLY's cleanups on the platform's
+  own path.  Either way the LSDA reader is the same work, and `RTEHScan` is
+  the starting point for the personality's.
+- *What MSIRToLLVM changes.*  Its landing pads catch `_ZTI6_M3Exc` (C++
+  type info) and RAISE throws through `__cxa_throw` (`RTStack__ThrowM3Exc`).
+  With the personality, the type table holds Modula-3 uids, as Peter's
+  back end wrote it, the raise allocates its own exception header and calls
+  `_Unwind_RaiseException`, and the personality matches the uid against
+  the exceptions the landing pad's EXCEPT clauses name.  `_M3Exc` and the
+  C++ type info go.
+
+*The C back end, if C++ goes everywhere.*  The C back end's zero-cost
+exceptions are C++ `try`/`catch` in the generated code; plain C has no
+zero-cost form.  So a cm3 with no C++ anywhere means LLVM where exceptions
+must be zero-cost and setjmp C (`ex_frame`, a cost on each TRY) as the
+portable fallback: O24's plain-C option.  The exemption above stands until
+that is chosen.
+
 ### O23. MSIRToLLVM as the preferred backend.
 **Recorded (Tony, 2026-11-29).**  What making MSIRToLLVM the default on a
 target needs.  C stays available everywhere, as the fallback and for the
@@ -4661,7 +4698,7 @@ and run under lldb (ARM64_DARWIN), gdb 15.1 and m3gdb (AMD64_LINUX).
 |---|---|---|
 | **C back end** (lldb, gdb) | Every variable typed: enumerations, subranges, sets and records by their typedefs, TEXT, REFANY, typed REF and VAR/READONLY pointers, `_static_link` to the parent's frame type, the WITH alias.  About 10 temporaries per procedure. | Locals of BOOLEAN, CHAR, WIDECHAR, enumeration, subrange, set, TEXT, REFANY and procedure types, and nested records, are raw words (`struct_8_t {a = {108}}`).  About 100 temporaries in one procedure, 50 in the module body.  VALUE formals listed twice (the parameter, then its spill).  VAR/READONLY formals `ADDRESS`.  Up-level variables `__cap_0`..`__cap_2`.  No WITH alias.  `_result` and a second `cl` in a thread's apply.  `next` through declarations goes 72, 73, 72, 73 (master 72, 74, 75, 76). |
 | **gcc back end** (m3gdb) | Everything in Modula-3's terms: TEXT contents, objects by field, sets as `{Green}`, records, open arrays, procedure values by name, the WITH alias. | m3gdb: "Debug info for file Main.mc not in stabs format"; it sets no breakpoint in Main and shows nothing.  gdb: nearly every local, `INTEGER` included, is `{<No data fields>}`; about 60 `L_N` temporaries. |
-| **Integrated back end** | Procedure names and line numbers only (`NTObjFile`: S_LPROC32/S_GPROC32 and line tables; no types or locals). | Not yet compared: the line tables must match. |
+| **Integrated back end** | Procedure names and line numbers only (`NTObjFile`: S_LPROC32/S_GPROC32 and line tables; no types or locals). | Not yet compared: the line tables must match.  (Compared 2026-12-06: see "The 6b.2 gates".) |
 | **Both** | Variables are `name_L_N` on the C path, `M3_xxxxxx_name` on gcc's, so lldb and gdb cannot find them by their Modula-3 names; m3gdb can. | Same. |
 
 Backtraces through RAISE, threads, line breakpoints and `finish` work
@@ -4928,6 +4965,85 @@ line (branch `m3c-one-line` off master; 25 builders).  With it, `next`
 goes 72, 74, 75, ... 99, one stop per declaration.  Constructor
 temporaries as such (the audit's item 2) are then only a matter of how
 many locals a debugger lists, which is gate 1's.
+
+**The 6b.2 gates (2026-12-06).**  The three gates of 2026-12-02, in the
+agreed order, are met; 6b.2's excision is next.
+
+*Gate 1, temporaries (2026-12-04).*  A scalar SSA value whose uses all lie
+in its defining block is a `declare_temp`, freed after its last use in
+generation order (`49e53af875`), and so are aggregates and wide-set
+constants (`23bc6183da`); only values live across blocks keep a
+procedure-wide local.  Locals over m3core, libm3 and m3front: 94,244 to
+37,983 (the CG walk's 18,805).  The integrated back end reuses a freed
+temporary's slot for a later `declare_local` (`get_temp_var`), so a
+cross-block value declared lazily, in the middle of the body, could share
+a slot with a temporary of a block placed earlier: the MSIR-built cm3
+faulted in `QScanner.Init` on I386_NT (msir CI 47252492340).
+`DeclareCrossBlock` now declares every cross-block value before any code,
+which is M3CG's contract for a body local (`0ae2373c20`).
+
+*Gate 2, stepping order.*  With #1580 (M3C writes each expression on one
+line; master `ce0408bb09`, merged into msir-6b at `8d9cf6d593`), `next`
+through `Main.Locals` stops once per declaration, in order: 71, 72, 74,
+75, ... 99, 101, 102, 108, as master.  Then the fixes found by stepping
+out of procedures and through the module body:
+- *A procedure's end.*  A procedure that falls off its end returned at
+  its last statement's line, so `next` from that statement went straight
+  to the caller.  `Procedure.EndBodyMSIR` puts the return at the END
+  line, as the CG walk's `Gen_location (p.end_origin)`, after the
+  "function may not return a value" warning, which stays where the CG
+  walk gives it (p350).  `Module.EmitBody` does the same for the module
+  body's END.
+- *The module binder.*  MSIRToM3CG makes the module body `M__M_M3` and
+  `M_M3` a binder that calls it; the binder had line 1, so stepping out
+  of the body stopped at line 1.  It takes the body's return line
+  (`ReturnLine`).
+- *Nested procedures.*  `GenBodyMSIR` is reached from the parent's scope
+  initialization, and `BeginProc` took the procedure's line from the
+  scanner, still at the parent's header: `Outer.Inner` began at 135,
+  `Outer`'s line, not 137.  `GenBodyMSIR` now sets the scanner to the
+  procedure's own origin first, and restores it after.
+- *Expanded runtime operations.*  `MSIRRuntime.Expand` builds a NEW's
+  allocator call, a check's test and fault, a RAISE and a method lookup
+  at expansion time, when the current source line is 0, so their code had
+  no line and took the previous one.  Each expansion is now built at the
+  line of the instruction it replaces.
+- *Allocas* are hoisted to the entry block and carry the line of the
+  statement that needed them; MSIRToM3CG set that line for each, though
+  an alloca generates no code, so the entry block's first code (line 190's
+  NEW) was attributed to line 197, the last alloca's.  An alloca no longer
+  sets the line.
+- *TYPECASE cases.*  A case's binding (`| RefPt (tc) =>`) had the
+  TYPECASE's line; it is now at the case's line, as `CompileCaseBody`'s
+  `Gen_location (c.origin)` puts it.  The audit probe's C now has line
+  154, the case, which it lacked; m3tests 560/560 through C and through
+  MSIRToM3CG.
+
+*Gate 3, the integrated back end's line tables.*  The probe built by
+master and by msir-6b with the integrated back end on I386_NT, compared
+procedure by procedure (`dumpbin /linenumbers`, COFF line numbers) and by
+stepping under cdb.  Stepping through `Main.Locals` and out through the
+module body: 71, 72, 74, ... 99, 101, 102, 108, 200, 203, ... 208, 209,
+master's sequence less 103 and with the module body's END (209), where
+master leaves the body at 208.  The line tables match master's, but for
+these, none a defect:
+- *Dead EVALs* (103, 120, 131): an EVAL of loads and arithmetic with no
+  check generates no code under MSIR, so it has no row; an EVAL with a
+  check keeps the check and its line.
+- *A VALUE open array* (115, `vOpen`'s line): the CG walk copies it in
+  the callee at the formal's line; MSIR copies it at the call, so the
+  callee has no code for it.
+- *Block placement*: `Bindings`'s rows come in a different address order,
+  and `Catcher` has a second 176, because MSIR places handlers and the
+  RAISE after the normal path.  Each row has its right line, and the
+  debugger steps in execution order.
+- *No `M__E_RAISE` helper*: the CG walk makes a raise procedure for each
+  exception with an argument; MSIR raises inline.  A breakpoint on the
+  runtime's raise serves both.
+- *`_MM_M_CRASH`'s line* is the last line set before it in both (24 in
+  master, 209 in MSIR); a fault's line is passed to it as an argument.
+The repeated first row that some procedures had (72 72, 135 135, 148
+148, 168 168) went with the alloca change.
 
 
 The LLVM path (DWARF from MSIR's debug types) is the best of the three

@@ -468,8 +468,11 @@ PROCEDURE CompileMSIR (p: P) =
     WHILE c # NIL DO
       (* cBlk is the block for this case — all tags in a case share one block. *)
       MSIRBuilder.SetCurrentBlock (clauses[cIdx].block);
+      (* the case's binding is at its line, as CompileCaseBody's
+         Gen_location puts it, so the debugger stops at the case *)
+      Scanner.offset := c.origin;
+      MSIRBuilder.GenLocation ();
       IF foundForSure THEN
-        Scanner.offset := c.origin;
         Error.Warn (1, "unreachable case");
       END;
 

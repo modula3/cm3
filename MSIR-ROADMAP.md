@@ -746,6 +746,28 @@ to the statepoint model than typical framings suggest — the to-space stack
 invariant already guarantees the collector never moves an object that a
 conservative interior pointer points into.
 
+### 7. Exceptions without the C++ runtime
+
+Decided 2026-12-04 (MSIR-design.md O22): an LLVM-built program should link
+no C++ library.  Today MSIRToLLVM's landing pads use `__gxx_personality_v0`
+and catch `_ZTI6_M3Exc`, and RAISE throws through `__cxa_throw`.  After LLVM
+is a target's default (O23):
+
+1. **A Modula-3 personality**, `__m3_personality_v0`, on the Itanium base
+   ABI (`_Unwind_RaiseException` and its two phases), reading the LSDA
+   tables LLVM emits.  Start from Peter McKinna's `RTEHScan` (the LSDA
+   reader of `ex_stack_llvm`, O22's prior art).
+2. **MSIRToLLVM and the raise:** the exception tables hold Modula-3
+   exception uids; RAISE allocates its own exception header and calls
+   `_Unwind_RaiseException`; `_M3Exc` and the C++ type info go.  One
+   unwinder per process, chosen deliberately (O22's caution about
+   AMD64_LINUX's two).
+3. **MSVC targets:** a Modula-3 handler on SEH instead of C++'s funclet
+   personality (O23).
+
+The C back end keeps C++ `try`/`catch` (O22's exemption) unless plain C with
+setjmp is chosen for it (O24).
+
 ---
 
 ## Known ABI Notes
@@ -753,7 +775,7 @@ conservative interior pointer points into.
 - **Struct-by-value return**: M3 procs with `ProcType.LargeResult` result (records, fixed arrays, large sets) use a hidden first `ptr` parameter — no `sret` attribute needed for M3-to-M3 calls.
 - **Nested procedure calling convention**: Lambda-lifted nested procs have capture-pointer arguments prepended before explicit parameters: `proc(%__cap_0: ptr, %__cap_1: ptr, …, arg0, arg1, …)`. Read-only scalar captures pass by value; GcRef captures always pass by pointer (conservative GC stack-scan requirement). Call sites reconstruct the capture arg list via `MSIRBuilder.GetProcCaptures`. For large-result nested procs the hidden result `ptr` is placed at arg 0 before the capture args. `PROCEDURE`-typed values of nested procs use a stack-allocated fat-pointer closure (see D15 in MSIR-design.md).
 - **Open-array wire format**: The dope vector is `{ ptr data, i64 nElts }` for rank-1, extended to `{ ptr data, i64 nElts, i64 dim0, … }` for rank-N. `data` points to the first element. VALUE open-array formals copy-in at the call site.
-- **EH personality — `ex_stack` platforms only**: MSIR uses the Itanium C++ personality (`@__gxx_personality_v0`, `invoke`/`landingpad`/`resume`). Linking MSIR-compiled modules against an `ex_frame` runtime is incorrect.
+- **EH personality — `ex_stack` platforms only**: MSIR uses the Itanium C++ personality (`@__gxx_personality_v0`, `invoke`/`landingpad`/`resume`). Linking MSIR-compiled modules against an `ex_frame` runtime is incorrect. To be replaced by a Modula-3 personality (item 7).
 - **READONLY and VALUE scalar formals are spilled to alloca**: `BindFormalMSIR` spills all non-aggregate-pointer formals to an alloca so that `ADR(formalParam)` is always valid — matching M3 semantics.
 - **procMap size**: `MaxProcMap = 2048` in `MSIRBuilder.m3`. For extremely large modules (>2000 unique external callees + internal procs), this could overflow. The safe fix is a dynamic table; increasing the constant is a stopgap.
 
