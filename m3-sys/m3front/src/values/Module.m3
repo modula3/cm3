@@ -40,6 +40,7 @@ REVEAL
         counter     : ARRAY [0..4] OF CHAR;
         fails       : ESet.T;
         body_origin : INTEGER;
+        end_origin  : INTEGER;  (* the body's END, for its fall-through return *)
         visit_age   : INTEGER;
         compile_age : INTEGER;
         globals     : ARRAY BOOLEAN (*const*) OF DataSeg;
@@ -213,6 +214,7 @@ PROCEDURE Create (name: M3ID.T): T =
     t.fails       := NIL;
     t.data_name   := NIL;
     t.body_origin := Scanner.offset;
+    t.end_origin  := Scanner.offset;
     t.visit_age   := 0;
     t.compile_age := compile_age;
     t.globals[FALSE].size := 0;
@@ -390,6 +392,7 @@ PROCEDURE Parse (interfaceOnly : BOOLEAN := FALSE): T =
           Match (TK.tBEGIN);
           t.trace := BlockStmt.ParseTrace ();
           t.block := Stmt.Parse ();
+          t.end_origin := Scanner.offset;  (* at END *)
         END;
         IF (topLevel) THEN
           ProcBody.Pop ();
@@ -1310,6 +1313,13 @@ PROCEDURE EmitBody (x: InitBody) =
         Tracer.Push (t.trace);
         TRY
           Stmt.CompileMSIR (t.block);
+          (* Where the body falls through, the return EndProc adds is at
+             END, as a procedure's is (Procedure.EndBodyMSIR), so a
+             debugger stops there and not on the last statement. *)
+          IF NOT MSIRBuilder.CurrentBlockTerminated () THEN
+            Scanner.offset := t.end_origin;
+            MSIRBuilder.GenLocation ();
+          END;
         EXCEPT ELSE
           MSIRBuilder.Abandon ("uncaught exception in module body MSIR compilation");
         END;

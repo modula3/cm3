@@ -805,27 +805,33 @@ PROCEDURE LangInitMSIR (p: T) =
     END;
   END LangInitMSIR;
 
-(* The end of p's body, as GenBody's CG walk: for a function whose body
-   falls through, the warning and the NoReturnValue fault.  The CG walk
-   knows from what Stmt.Compile returns; here from the statements'
-   outcomes, which agree with it.  Nothing if the code's end is closed. *)
+(* The end of p's body, as GenBody's CG walk: where the body falls
+   through, what follows is at the END line, so that the return EndProc
+   adds for a proper procedure is there and a debugger stops at END, not
+   on the last statement; for a function, the warning and the
+   NoReturnValue fault.  The CG walk knows from what Stmt.Compile returns;
+   here from the statements' outcomes, which agree with it.  Nothing if
+   the code's end is closed. *)
 PROCEDURE EndBodyMSIR (p: T) =
   BEGIN
-    IF ProcType.Result (p.signature) = NIL OR NOT MSIRBuilder.InProc ()
-       OR MSIRBuilder.CurrentBlockTerminated ()
+    IF NOT MSIRBuilder.InProc () OR MSIRBuilder.CurrentBlockTerminated ()
        OR NOT (Stmt.Outcome.FallThrough IN Stmt.GetOutcome (p.block)) THEN
       RETURN;
     END;
-    Error.WarnID (1, p.name, "function may not return a value");
-    IF Host.doReturnChk THEN
-      Scanner.offset := p.end_origin;
-      MSIRBuilder.GenLocation ();
+    (* the warning where the CG walk gives it: its Gen_location does not
+       move the scanner *)
+    IF ProcType.Result (p.signature) # NIL THEN
+      Error.WarnID (1, p.name, "function may not return a value");
+    END;
+    Scanner.offset := p.end_origin;
+    MSIRBuilder.GenLocation ();
+    IF ProcType.Result (p.signature) # NIL AND Host.doReturnChk THEN
       MSIRBuilder.EmitFault (ORD (CG.RuntimeError.NoReturnValue));
     END;
   END EndBodyMSIR;
 
 PROCEDURE GenBodyMSIR (p: T) =
-  VAR ca: CaptureAnalysis.T;  outerTraces: Tracer.Saved;
+  VAR ca: CaptureAnalysis.T;  outerTraces: Tracer.Saved;  save: INTEGER;
   BEGIN
     (* Guard against double-compilation: Scope.InitValues is called by both
        BlockStmt.Compile (CG path) and BlockStmt.CompileMSIR (MSIR path), so
@@ -850,12 +856,18 @@ PROCEDURE GenBodyMSIR (p: T) =
        BeginProc reconstruct a parent-prefixed name, which omitted the scope
        number and so diverged from the call site for shadowed nested procs (e.g.
        p035's repeated `bar`/`foo` in `coco`) — an MSIR-FAIL undefined symbol. *)
+    (* p's source position, as GenBody's: BeginProc takes the procedure's
+       line from the scanner, which is still at the enclosing procedure's
+       header (its scope's initialization reached p).  Restored at the end
+       for the rest of the enclosing scope. *)
+    save := Scanner.offset;
+    Scanner.offset := p.origin;
     IF NOT MSIRBuilder.BeginProc (
               Value.GlobalName (p, dots := FALSE),
               ProcType.Formals (p.signature),
               p.syms, ProcType.Result (p.signature),
               isExternal := TRUE,
-              captures := ca) THEN RETURN END;
+              captures := ca) THEN Scanner.offset := save;  RETURN END;
     MSIRBuilder.SetCallConv (p.signature);
     MSIRBuilder.RegisterProc (p, MSIRBuilder.CurrentProc ());
     SetCaptures (p, CaptureAnalysis.GetCaptures (ca));
@@ -898,6 +910,7 @@ PROCEDURE GenBodyMSIR (p: T) =
     END;
     Tracer.Resume (outerTraces);
     MSIRBuilder.EndProc ();
+    Scanner.offset := save;
   END GenBodyMSIR;
 
 PROCEDURE ToExpr (t: T): Expr.T =

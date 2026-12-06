@@ -2026,10 +2026,13 @@ VAR paramVars: TextRefTbl.T;
     resultVar: M3CG.Var;  (* the current procedure's "_result", or NIL *)
     curProc: MSIR.Proc;   (* the procedure being generated *)
 
+(* The binder calls the module body, which the CG walk compiles into the
+   binder itself.  Its code is at the body's END, where the body returns,
+   so that stepping out of the body does not stop at line 1. *)
 PROCEDURE GenBinder (modeVar: M3CG.Var) =
   VAR done: M3CG.Label;  body := BodyProc ();  q: M3CG.Proc;
   BEGIN
-    StartLine (1);
+    StartLine (ReturnLine (body));
     cg.begin_procedure (binder);
     IF body # NIL THEN
       done := cg.next_label ();
@@ -2044,6 +2047,23 @@ PROCEDURE GenBinder (modeVar: M3CG.Var) =
     cg.exit_proc (Addr);
     cg.end_procedure (binder);
   END GenBinder;
+
+(* The line of p's last return, or 1 if p is NIL or has none with a line. *)
+PROCEDURE ReturnLine (p: MSIR.Proc): INTEGER =
+  VAR b: MSIR.Block;  i: MSIR.Insn;  line := 1;
+  BEGIN
+    IF p = NIL THEN RETURN line END;
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, j);
+        IF MSIR.InsnOp (i) = Op.Ret THEN
+          line := MAX (line, MSIR.InsnSrcLine (i));
+        END;
+      END;
+    END;
+    RETURN line;
+  END ReturnLine;
 
 (*--------------------------------------------------------------- values *)
 
@@ -5263,7 +5283,9 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
     (* a deferred value is generated where its user pushes it (B59) *)
     IF IsDeferred (res) AND NOT Inlining (res) THEN RETURN END;
     IF IsDead (res) THEN RETURN END;
-    LineOf (i);
+    (* an alloca is a declaration, hoisted to the entry block: its line,
+       the statement that needed it, is not where the entry's code is *)
+    IF op # Op.Alloca THEN LineOf (i) END;
     IF res # NIL THEN rt := MSIR.ValueType (res) END;
     CASE op OF
     | Op.Alloca => (* declared in GenProc *)

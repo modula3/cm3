@@ -504,6 +504,10 @@ PROCEDURE ExpandProc (m: MSIR.Module;  p: MSIR.Proc;  keep: Keep) =
             FOR j := 0 TO LAST (insns^) DO
               VAR i := insns[j];
               BEGIN
+                (* the code that replaces i is at i's line, so that the
+                   debugger steps to it there: a NEW's allocator call, a
+                   check's test and its fault *)
+                MSIR.SetCurrentSrcLine (MSIR.InsnSrcLine (i));
                 IF MSIR.InsnOp (i) = Op.Fault THEN
                   (* a terminator: the call and unreachable end the block *)
                   CallHook (m, cur, i);
@@ -558,6 +562,7 @@ PROCEDURE ExpandProc (m: MSIR.Module;  p: MSIR.Proc;  keep: Keep) =
         INC (k);
       END;
     END;
+    MSIR.SetCurrentSrcLine (0);
   END ExpandProc;
 
 PROCEDURE Expand (m: MSIR.Module;  keep: Keep := NIL) =
