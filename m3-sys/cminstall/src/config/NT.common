@@ -928,6 +928,11 @@ UseWinConstants = M3coreObject ("WinConstants")
 %
 
 proc make_dll_ms(options, objects, imported_libs, lib_file, def_file, dll_file, LinkResponseFile) is
+    if equal (dll_file, "m3core.dll")
+      UseHand = ""
+      UseUconstants = ""
+      UseWinConstants = ""
+    end
     return try_exec(
         "@link.exe",
         "-nologo",  % no banner, and no echo of the response file
