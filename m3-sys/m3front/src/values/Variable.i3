@@ -108,7 +108,6 @@ PROCEDURE LocalCGName (t: T;  VAR unit: CG.Var;  VAR offset: INTEGER);
 (* return the back-end address of the non-imported variable 't'. *)
 
 PROCEDURE NeedGlobalInit (t: T): BOOLEAN;
-PROCEDURE InitGlobal (t: T);
 
 PROCEDURE GenGlobalMap (s: Scope.T): INTEGER;
 

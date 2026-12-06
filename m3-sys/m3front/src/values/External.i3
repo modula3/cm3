@@ -22,8 +22,6 @@ PROCEDURE LoadImports  (s: Set;  self: Module.T);
 PROCEDURE GenLinkInfo  (s: Set);
 PROCEDURE GenImports   (s: Set);
 
-PROCEDURE InitGlobals  (s: Set);
-
 PROCEDURE IsExportable (v: Value.T): BOOLEAN;
 PROCEDURE Redirect (intf, impl: Value.T);
 

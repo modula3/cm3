@@ -8,7 +8,7 @@
 
 MODULE Value EXPORTS Value, ValueRep;
 
-IMPORT M3, M3ID, Type, Expr, Error, M3Buf, Scope, M3FP, CG;
+IMPORT M3, M3ID, Type, Expr, Error, M3Buf, Scope, M3FP;
 IMPORT Scanner, Host, ErrType, TypeFP, Procedure;
 
 CONST NOT_CHECKED = -1;
@@ -260,31 +260,6 @@ PROCEDURE NeedsInit (t: T): BOOLEAN =
     RETURN t.need_init ();
   END NeedsInit;
 
-PROCEDURE LangInit (t: T) =
-  VAR save: INTEGER;
-  BEGIN
-    IF (t = NIL) THEN RETURN END;
-    IF (t.compiled) THEN RETURN END;
-    <* ASSERT t.checked *>
-    t.compiled := TRUE;
-    save := Scanner.offset;
-    Scanner.offset := t.origin;
-    t.lang_init ();
-    CG.Free_temps ();
-    Scanner.offset := save;
-  END LangInit;
-
-PROCEDURE UserInit (t: T) =
-  VAR save: INTEGER;
-  BEGIN
-    IF (t = NIL) THEN RETURN; END;
-    save := Scanner.offset;
-    Scanner.offset := t.origin;
-    t.user_init ();
-    CG.Free_temps ();
-    Scanner.offset := save;
-  END UserInit;
-
 PROCEDURE LangInitMSIR (t: T) =
   BEGIN
     IF (t # NIL) THEN t.lang_init_msir () END;
@@ -322,7 +297,6 @@ PROCEDURE Init (t: T;  name: M3ID.T;  c: Class) =
     t.used       := FALSE;
     t.declared   := FALSE;
     t.inited     := FALSE;
-    t.compiled   := FALSE;
     t.imported   := NOT Scanner.in_main;
     t.exported   := FALSE;
     t.exportable := FALSE;
@@ -393,7 +367,6 @@ PROCEDURE Reuse (t: T) =
       t.error      := FALSE;
       t.declared   := FALSE;
       t.inited     := FALSE;
-      t.compiled   := FALSE;
       t.imported   := (NOT Host.emitBuiltins);
       t.exported   := FALSE;
       t.exportable := FALSE;

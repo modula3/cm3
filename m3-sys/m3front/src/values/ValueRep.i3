@@ -33,7 +33,6 @@ REVEAL
     used       : M3.Flag; (* reset in each compilation *)
     declared   : M3.Flag; (* reset in each compilation *)
     inited     : M3.Flag; (* reset in each compilation *)
-    compiled   : M3.Flag; (* reset in each compilation *)
     imported   : M3.Flag; (* reset in each compilation *)
     exported   : M3.Flag; (* reset in each compilation *)
     exportable : M3.Flag; (* reset in each compilation *)
@@ -48,8 +47,6 @@ REVEAL
     declare     (): BOOLEAN               := Never;
     const_init  ()                        := NoInit;
     need_init   (): BOOLEAN               := Never;
-    lang_init   ()                        := NoInit;
-    user_init   ()                        := NoInit;
     lang_init_msir ()                     := NoInit;  (* MSIR walk's lang_init *)
     user_init_msir ()                     := NoInit;  (* MSIR walk's user_init *)
     toExpr      (): M3.Expr               := NoExpr;

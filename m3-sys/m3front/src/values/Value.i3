@@ -45,17 +45,13 @@ PROCEDURE ConstInit (t: T);
 PROCEDURE NeedsInit (t: T): BOOLEAN;
 (* returns TRUE if 't' needs runtime code to be initialized *)
 
-PROCEDURE LangInit (t: T);
-(* generate language required initialization for t if Declare & ConstInit
-   did nothing *)
-
-PROCEDURE UserInit (t: T);
-(* generate the user specified initialization for t *)
-
 PROCEDURE LangInitMSIR (t: T);
+(* The language-required initialization of t, if Declare and ConstInit did
+   none (lang_init_msir); a no-op by default. *)
+
 PROCEDURE UserInitMSIR (t: T);
-(* The MSIR walk's counterparts of LangInit and UserInit, dispatched to each
-   value class (lang_init_msir, user_init_msir); no-ops by default. *)
+(* The user-specified initialization of t (user_init_msir); a no-op by
+   default. *)
 
 
 PROCEDURE ClassOf          (t: T): Class;

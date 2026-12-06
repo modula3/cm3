@@ -27,8 +27,6 @@ TYPE
         declare     := ValueRep.Never;
         const_init  := ValueRep.NoInit;
         need_init   := ValueRep.Never;
-        lang_init   := Compile;
-        user_init   := ValueRep.NoInit;
         toExpr      := ValueRep.NoExpr;
         toType      := ValueRep.NoType;
         typeOf      := TypeOf;
@@ -164,11 +162,6 @@ PROCEDURE TypeOf (t: T): Type.T =
   BEGIN
     RETURN t.signature;
   END TypeOf;
-
-PROCEDURE Compile (t: T) =
-  BEGIN
-    Type.Compile (t.signature);
-  END Compile;
 
 PROCEDURE SetGlobals (<*UNUSED*> t: T) =
   BEGIN

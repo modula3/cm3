@@ -55,8 +55,6 @@ REVEAL
         declare     := Declarer;
         const_init  := ValueRep.NoInit;
         need_init   := NeedInit;
-        lang_init   := LangInit;
-        user_init   := ValueRep.NoInit;
         lang_init_msir := LangInitMSIR;
         toExpr      := ToExpr;
         toType      := ValueRep.NoType;
@@ -638,20 +636,6 @@ PROCEDURE NeedInit (t: T): BOOLEAN =
   BEGIN
     RETURN (t.body # NIL) AND (t.body.level > 0);
   END NeedInit;
-
-PROCEDURE LangInit (t: T) =
-  VAR x: Body := t.body;
-  BEGIN
-    IF (x = NIL) OR (x.level <= 0) THEN
-      (* outer-level proc => don't do anything *)
-    ELSIF (Host.inline_nested_procs) THEN
-      GenBody (t);
-    ELSE
-      CG.Note_procedure_origin (t.cg_proc);
-      (* MSIR compiles nested procedures inline from its own walk
-         (Scope.InitValuesMSIR -> lang_init_msir). *)
-    END;
-  END LangInit;
 
 PROCEDURE CaptureOwnScopeInits (p: T;  ca: CaptureAnalysis.T) =
   (* Walk the initializer expressions of p's own formals/locals so that an

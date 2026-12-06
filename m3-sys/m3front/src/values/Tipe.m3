@@ -25,8 +25,6 @@ TYPE
         declare     := Compile;
         const_init  := ValueRep.NoInit;
         need_init   := ValueRep.Never;
-        lang_init   := ValueRep.NoInit;
-        user_init   := ValueRep.NoInit;
         toExpr      := ValueRep.NoExpr;
         toType      := ToType;
         typeOf      := ValueRep.TypeVoid;

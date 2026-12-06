@@ -80,30 +80,6 @@ PROCEDURE Restore (saved: T) =
     t.next := saved;
   END Restore;
 
-PROCEDURE EmitPending () =
-  VAR t: T;
-  BEGIN
-    IF (emitting) THEN RETURN END;
-    emitting := TRUE;
-
-    (* generate the one-shot traces *)
-    WHILE (pending # NIL) DO
-      t := pending;
-      pending := t.next;
-      t.next := NIL;
-      t.apply ();
-    END;
-
-    (* generate the persistent traces *)
-    t := stack;
-    WHILE (t # NIL) DO
-      t.apply ();
-      t := t.next;
-    END;
-
-    emitting := FALSE;
-  END EmitPending;
-
 PROCEDURE EmitPendingMSIR () =
   VAR t: T;
   BEGIN

@@ -8,7 +8,7 @@
 MODULE External;
 
 IMPORT M3ID, Value, ValueRep, Token, Scope, Module, Error;
-IMPORT Type, Expr, Variable, Ident, Scanner, RunTyme, CG, Host;
+IMPORT Type, Expr, Ident, Scanner, RunTyme, CG, Host;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 FROM M3 IMPORT QID;
 
@@ -45,8 +45,6 @@ TYPE
     declare     := Declare;
     const_init  := ConstInit;
     need_init   := NeedInit;
-    lang_init   := LangInit;
-    user_init   := UserInit;
     lang_init_msir := LangInitMSIR;
     user_init_msir := UserInitMSIR;
     toExpr      := ToExpr;
@@ -366,24 +364,6 @@ PROCEDURE GenImports (s: Set) =
 
 (*---------------------------------------------------------------------------*)
 
-PROCEDURE InitGlobals (s: Set) =
-  VAR x := s.exports;
-  BEGIN
-    WHILE (x # NIL) DO InitExports (x.module); x := x.next;  END;
-  END InitGlobals;
-
-PROCEDURE InitExports (interface: Module.T) =
-  VAR o: Value.T;
-  BEGIN
-    o := Scope.ToList (Module.ExportScope (interface));
-    WHILE (o # NIL) DO
-      IF (o.exported) AND (Value.ClassOf (o) = Value.Class.Var) THEN
-        Variable.InitGlobal (o);
-      END;
-      o := o.next;
-    END;
-  END InitExports;
-
 PROCEDURE Visit (s: Set;  v: Module.Visitor) =
   VAR p := s.exports;
   BEGIN
@@ -432,16 +412,6 @@ PROCEDURE NeedInit (t: T): BOOLEAN =
   BEGIN
     RETURN Value.NeedsInit (t.obj);
   END NeedInit;
-
-PROCEDURE LangInit (t: T) =
-  BEGIN
-    Value.LangInit (t.obj);
-  END LangInit;
-
-PROCEDURE UserInit  (t: T) =
-  BEGIN
-    Value.UserInit (t.obj);
-  END UserInit;
 
 PROCEDURE LangInitMSIR (t: T) =
   BEGIN

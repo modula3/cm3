@@ -66,11 +66,8 @@ REVEAL
         global      : M3.Flag   := FALSE; (* Declared in outermost scope. *)
         initDone    : M3.Flag   := FALSE;
         initZero    : M3.Flag   := FALSE; (* Initial value is all binary zeros. *)
-        initPending : M3.Flag   := FALSE; (* Initialization is postponed. *)
         msirInitDone: M3.Flag   := FALSE; (* MSIR init has been emitted. *)
         msirLangDone: M3.Flag   := FALSE; (* MSIR language init emitted *)
-        cgInitDone  : M3.Flag   := FALSE; (* initDone set by the CG walk's
-                                             UserInit, not at declaration *)
         initStatic  : M3.Flag   := FALSE; (* Needs RT initialization to a value
                                              from the static constant area. *)
         allocated     : M3.Flag := FALSE;
@@ -84,8 +81,6 @@ REVEAL
         declare     := Declare;
         const_init  := ConstInit;
         need_init   := NeedInit;
-        lang_init   := LangInit;
-        user_init   := UserInit;
         lang_init_msir := LangInitMethodMSIR;
         user_init_msir := UserInitMethodMSIR;
         toExpr      := ValueRep.NoExpr;
@@ -848,7 +843,6 @@ PROCEDURE Load (t: T) =
   BEGIN
     t.used := TRUE;
     Value.Declare (t);
-    IF (t.initPending) THEN ForceInit (t); END;
     IF Type.IsStructured (t.type) THEN
       (* The runtime representation is an address *)
       IF (t.bss_var # NIL) THEN
@@ -898,7 +892,6 @@ PROCEDURE LoadLValue (t: T) =
   BEGIN
     t.used := TRUE;
     Value.Declare (t);
-    IF (t.initPending) THEN ForceInit (t); END;
     EVAL Type.CheckInfo (t.type, type_info);
     IF (t.bss_var # NIL) THEN
       CG.Load_addr_of (t.bss_var, 0, type_info.alignment);
@@ -965,7 +958,6 @@ PROCEDURE SetLValue (t: T) =
   BEGIN
     t.used := TRUE;
     Value.Declare (t);
-    IF (t.initPending) THEN t.initPending := FALSE; END;
     v := t.cg_var;
     align := t.cg_align;
     IF (v = NIL) THEN
@@ -982,7 +974,6 @@ PROCEDURE LocalCGName (t: T;  VAR unit: CG.Var;  VAR offset: INTEGER) =
   BEGIN
     t.used := TRUE;
     Value.Declare (t);
-    IF (t.initPending) THEN ForceInit (t); END;
     <*ASSERT NOT t.imported*>
     IF (t.cg_var = NIL)
       THEN unit := Module.GlobalData (FALSE);  offset := t.offset;
@@ -1307,63 +1298,6 @@ PROCEDURE NeedInit (t: T): BOOLEAN =
     END;
   END NeedInit;
   
-(* Externally dispatched-to *)
-PROCEDURE LangInit (t: T) =
-  VAR refType: Type.T;
-  BEGIN
-    IF (t.imported) OR (t.external) THEN
-      t.initDone := TRUE;
-    ELSIF (t.formal # NIL) THEN
-      IF t.indirect
-         AND Formal.OpenArrayByVALUE (t.formal, (*VAR*) refType) THEN
-        (* a by-value open array! *)
-        CG.Gen_location (t.origin);
-        Load(t);
-        CopyOpenArray (t.type, refType);
-        (* ^Change the formal parameter to refer to the new storage. *)
-        CG.Store_addr (t.cg_var);
-      END;
-      (* formal parameters don't need any further initialization *)
-      Tracer.Schedule (t.trace);
-      t.initDone := TRUE;
-    ELSIF (t.indirect) AND (NOT t.global) THEN
-      (* is a WITH variable bound to a designator *)
-      Tracer.Schedule (t.trace);
-      t.initDone := TRUE;
-    END;
-
-    IF (t.initDone) THEN RETURN END;
-
-    (* initialize the value *)
-    IF (t.initExpr # NIL) AND (NOT t.up_level) AND (NOT t.imported) THEN
-      (* variable has a user specified initExpr value and isn't referenced
-         by any nested procedures => try to avoid the language defined
-         init and wait until we get to the user defined initialization. *)
-      t.initPending := TRUE;
-    ELSE
-      IF Type.InitCost (t.type, FALSE) > 0 THEN
-        CG.Gen_location (t.origin);
-        LoadLValue (t);
-        Type.InitValue (t.type, FALSE);
-      END;
-      IF (t.trace # NIL) AND (NOT t.imported) THEN
-        IF (t.initExpr = NIL) OR (t.initDone) THEN
-          (* there's no explicit user init => might as well trace it now *)
-          CG.Gen_location (t.origin);
-          Tracer.Schedule (t.trace);
-        END;
-      END;
-    END;
-  END LangInit;
-
-PROCEDURE ForceInit (t: T) =
-  BEGIN
-    t.initPending := FALSE;
-    CG.Gen_location (t.origin);
-    LoadLValue (t);
-    Type.InitValue (t.type, FALSE);
-  END ForceInit;
-
 (*--------------------------------------------------- MSIR initialization *)
 
 (* lang_init_msir and user_init_msir: the MSIR walk's initialization of t,
@@ -1379,11 +1313,11 @@ PROCEDURE UserInitMethodMSIR (t: T) =
   END UserInitMethodMSIR;
 
 (* initDone was set when t was declared (a formal, a global whose static
-   storage or constant initializer is its value, ...), not by the CG walk,
-   which also sets it: t needs no initialization at run time. *)
+   storage or constant initializer is its value, ...): t needs no
+   initialization at run time. *)
 PROCEDURE DoneAtDeclaration (t: T): BOOLEAN =
   BEGIN
-    RETURN t.initDone AND NOT t.cgInitDone;
+    RETURN t.initDone;
   END DoneAtDeclaration;
 
 (* MSIR counterpart of LangInit: the local's alloca, and the language-defined
@@ -1580,64 +1514,6 @@ PROCEDURE CopyOpenArray (arrayType: Type.T;  refType: Type.T) =
     CG.Free (newDopePtr); (* It's now safely on the stack, so this is OK. *) 
   END CopyOpenArray;
 
-(* Externally dispatched-to *)
-PROCEDURE UserInit (t: T) =
-  VAR constInitExpr: Expr.T;
-  VAR initRepType: Type.T;
-  VAR openEltAlign: INTEGER;
-  BEGIN
-    IF (t.initExpr # NIL) AND (NOT t.initDone) AND (NOT t.imported) THEN
-      CG.Gen_location (t.origin);
-      IF (t.initZero) THEN
-        t.initPending := FALSE;
-        LoadLValue (t);
-        Type.Zero (t.type);
-      ELSIF t.initAllocated THEN
-        t.initPending := FALSE;
-        IF Expr.CheckUseFailure (t.initExpr) THEN
-          LoadLValue (t);
-          Module.LoadGlobalAddr
-            (Scope.ToUnit (t), t.initValOffset, is_const := TRUE);
-          constInitExpr := Expr.ConstValue (t.initExpr);
-          <* ASSERT constInitExpr # NIL *>
-          initRepType := Expr.RepTypeOf (constInitExpr);
-          IF OpenArrayType.Is (initRepType) THEN
-            openEltAlign
-              := MAX (OpenArrayType.EltAlign(initRepType), Target.Word8.align);
-            CG.Open_elt_ptr (openEltAlign);
-          END;
-          CG.Copy (t.size, overlap := FALSE);
-        ELSE
-          (* Expr.CheckUseFailure will have generated an unconditional RT error. *)
-        END;
-      ELSE
-        t.initPending := FALSE;
-        ArrayExpr.NoteUseTargetVar (t.initExpr);
-        AssignStmt.PrepForEmit (t.type, t.initExpr, initializing := TRUE);
-        (* CG init emission.  Skipped where MSIR is authoritative (the MSIR
-           modes, and MSIR -> M3CG), where M3CG output is discarded and the
-           MSIR emission below is the code.  Beyond being wasteful, the CG DoEmit here trips
-           front-end invariants that only hold for a full CG build — e.g. an
-           imported structured constant initializer (VAR e := I.b) reaches
-           ArrayExpr.InnerCompile -> Module.LoadGlobalAddr(foreignUnit,
-           is_const:=TRUE), whose <*ASSERT NOT is_const*> then fires (p205). *)
-        IF NOT MSIREmit.Authoritative () THEN
-          LoadLValue (t);
-          AssignStmt.DoEmit (t.type, t.initExpr, t.cg_align, initializing := TRUE);
-        END;
-      END;
-      t.initDone := TRUE;
-      t.cgInitDone := TRUE;
-      Tracer.Schedule (t.trace);
-    END;
-    (* NOTE: module-global CONSTANT initializers are NOT emitted here.  In MSIRObj
-       mode DeclareGlobalMSIR records them in the early @MSIR_InitGlobals ctor
-       (runs before RTLinker, like the C backend's static data); in the C-
-       authoritative diagnostic path CG's ConstInit does the static init.  A late
-       module-body store here would run AFTER RTLinker.FixTypes and clobber
-       runtime-populated tables (RTType's InfoMap: cnt 131 -> 0 -> MissingType). *)
-  END UserInit;
-
 (* EXPORTED *)
 PROCEDURE GenGlobalMap (s: Scope.T): INTEGER =
   (* generate the garbage collector's map-proc for the variables of s *)
@@ -1724,15 +1600,6 @@ PROCEDURE NeedGlobalInit (t: T): BOOLEAN =
     RETURN (NOT t.initDone) AND (NOT t.external);
   END NeedGlobalInit;
 
-(* EXPORTED *)
-PROCEDURE InitGlobal (t: T) =
-  BEGIN
-    IF (NOT t.initDone) AND (NOT t.external) THEN
-      LoadLValue (t);
-      Type.InitValue (t.type, TRUE);
-    END;
-  END InitGlobal;
-
 (* Externally dispatched-to *)
 PROCEDURE AddFPTag (t: T;  VAR x: M3.FPInfo): CARDINAL =
   BEGIN
@@ -1746,7 +1613,6 @@ TYPE TraceNode = Tracer.T OBJECT
                    handler : Expr.T := NIL;
                    call    : Expr.T := NIL;
                  OVERRIDES
-                   apply      := DoTrace;
                    msir_apply := DoTraceMSIR;
                  END;
 
@@ -1787,12 +1653,6 @@ PROCEDURE BindTrace (t: T;  xx: Tracer.T) =
     <*ASSERT t.trace = NIL*>
     t.trace := x;
   END BindTrace;
-
-PROCEDURE DoTrace (x: TraceNode) =
-  BEGIN
-    Expr.Prep (x.call);
-    Expr.Compile (x.call);
-  END DoTrace;
 
 PROCEDURE DoTraceMSIR (x: TraceNode) =
   BEGIN

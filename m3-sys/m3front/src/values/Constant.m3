@@ -37,8 +37,6 @@ REVEAL
         declare     := Declarer;
         const_init  := ConstInit;
         need_init   := ValueRep.Never;
-        lang_init   := ValueRep.NoInit;
-        user_init   := ValueRep.NoInit;
         toExpr      := ToExpr;
         toType      := ValueRep.NoType;
         typeOf      := TypeOf;

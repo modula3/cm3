@@ -44,9 +44,8 @@ PROCEDURE TypeCheck  (t: T;  VAR cs: Value.CheckState);
 PROCEDURE WarnUnused (t: T);
 
 PROCEDURE Enter      (t: T);
-PROCEDURE InitValues (t: T);
 PROCEDURE InitValuesMSIR (t: T);
-(* The MSIR walk's InitValues: Value.LangInitMSIR for every value of t
+(* Value.LangInitMSIR for every value of t
    (locals' allocas and language-defined values, nested procedure bodies),
    then Value.UserInitMSIR. *)
 PROCEDURE Exit       (t: T);
