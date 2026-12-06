@@ -4,7 +4,7 @@
 
 GENERIC MODULE Times (Rep);
 
-IMPORT CG, CallExpr, Expr, ExprRep, Procedure, Type, ProcType;
+IMPORT CallExpr, Expr, ExprRep, Procedure, Type, ProcType;
 IMPORT IntegerExpr, Value, Formal, Target, TWord, TInt;
 IMPORT MSIR, MSIRBuilder;
 FROM Rep IMPORT T;
@@ -19,13 +19,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     EVAL Formal.CheckArgs (cs, ce.args, formals, ce.proc);
     ce.type := T;
   END Check;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  BEGIN
-    Expr.Compile (ce.args[0]);
-    Expr.Compile (ce.args[1]);
-    CG.Multiply (Word_types[rep].cg_type);
-  END Compile;
 
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
   VAR
@@ -88,12 +81,6 @@ PROCEDURE Initialize (r: INTEGER) =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 CallExpr.PrepArgs,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

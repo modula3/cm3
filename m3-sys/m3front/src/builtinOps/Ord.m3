@@ -35,11 +35,6 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
     END;
   END Check;
 
-PROCEDURE Compile (ce: CallExpr.T) =
-  BEGIN
-    Expr.Compile (ce.args[0]);
-  END Compile;
-
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR e: Expr.T;  i: Target.Int;  t: Type.T;
   BEGIN
@@ -77,12 +72,6 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 CallExpr.PrepArgs,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  GetBounds,
                                  CallExpr.IsNever, (* writable *)

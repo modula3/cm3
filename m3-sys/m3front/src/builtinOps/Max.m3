@@ -8,7 +8,7 @@
 
 MODULE Max;
 
-IMPORT CG, CallExpr, Expr, ExprRep, Type, Procedure, Error, Target, TInt;
+IMPORT CallExpr, Expr, ExprRep, Type, Procedure, Error, Target, TInt;
 IMPORT Int, LInt, Reel, LReel, EReel, IntegerExpr, EnumExpr, ReelExpr;
 IMPORT MSIR, MSIRBuilder;
 
@@ -42,13 +42,6 @@ PROCEDURE DoCheck (name: TEXT;  ce: CallExpr.T) =
     END;
     ce.type := ta;
   END DoCheck;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  BEGIN
-    Expr.Compile (ce.args[0]);
-    Expr.Compile (ce.args[1]);
-    CG.Max (Type.CGType (Type.Base (Expr.TypeOf (ce.args[0]))));
-  END Compile;
 
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR e1, e2, e3: Expr.T;  i1, i2: Target.Int;  t: Type.T;
@@ -143,12 +136,6 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 CallExpr.PrepArgs,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.PrepNoBranch,
-                                 CallExpr.NoBranch,
                                  Fold,
                                  GetBounds,
                                  CallExpr.IsNever, (* writable *)

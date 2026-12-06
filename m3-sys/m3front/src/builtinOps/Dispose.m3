@@ -8,8 +8,8 @@
 
 MODULE Dispose;
 
-IMPORT CG, CallExpr, Expr, ExprRep, Type, Procedure, RunTyme;
-IMPORT Addr, Reff, Module, Error, ObjectRef, ObjectAdr, Target;
+IMPORT CallExpr, Expr, ExprRep, Type, Procedure, RunTyme;
+IMPORT Addr, Reff, Module, Error, ObjectRef, ObjectAdr;
 IMPORT MSIR, MSIRBuilder;
 
 VAR Z: CallExpr.MethodList;
@@ -35,36 +35,6 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
     END;
     ce.type := NIL;
   END Check;
-
-PROCEDURE Prep (ce: CallExpr.T) =
-  CONST PHook = ARRAY BOOLEAN OF RunTyme.Hook { RunTyme.Hook.DisposeRef,
-                                                RunTyme.Hook.DisposeObj };
-  VAR
-    e := ce.args[0];
-    t := Type.Base (Expr.TypeOf (e));
-    proc: Procedure.T;
-    info: Type.Info;
-  BEGIN
-    Expr.PrepLValue (e, traced := FALSE);
-    t := Type.CheckInfo (t, info);
-    IF info.isTraced THEN
-      Expr.CompileLValue (e, traced := FALSE);
-      CG.Load_nil ();
-      CG.Store_indirect (CG.Type.Addr, 0, Target.Address.size);
-    ELSE
-      proc := RunTyme.LookUpProc (PHook [Type.IsSubtype (t, ObjectAdr.T)]);
-      Procedure.StartCall (proc);
-      Expr.CompileAddress (e, traced := FALSE);
-      CG.Pop_param (CG.Type.Addr);
-      Procedure.EmitCall (proc);
-    END;
-    Expr.NoteWrite (e);
-  END Prep;
-
-PROCEDURE Compile (<*UNUSED*> ce: CallExpr.T) =
-  BEGIN
-    (* all the work was done by Prep *)
-  END Compile;
 
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
   (* Mirrors Prep: for a traced ref, store NIL into the reference; for an
@@ -111,12 +81,6 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

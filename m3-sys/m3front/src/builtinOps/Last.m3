@@ -8,9 +8,9 @@
 
 MODULE Last;
 
-IMPORT CG, CallExpr, Expr, Type, Procedure, First, ArrayType;
+IMPORT CallExpr, Expr, Type, Procedure, First, ArrayType;
 IMPORT TypeExpr, IntegerExpr, EnumExpr, Int, LInt, ArrayExpr;
-IMPORT Reel, LReel, EReel, ReelExpr, Target, TInt;
+IMPORT Reel, LReel, EReel, ReelExpr, Target;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 
 VAR Z: CallExpr.MethodList;
@@ -19,69 +19,6 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
   BEGIN
     First.DoCheck ("LAST", ce);
   END Check;
-
-(* The index type of the array e as it is represented: NIL if that is an
-   open array, whose length is in its dope.  An array constructor of an
-   open array type whose length is known is represented as a fixed array,
-   with no dope. *)
-PROCEDURE RepIndex (e: Expr.T): Type.T =
-  VAR index, element: Type.T;
-  BEGIN
-    IF ArrayType.Split (Expr.RepTypeOf (e), index, element) THEN
-      RETURN index;
-    END;
-    RETURN NIL;
-  END RepIndex;
-
-PROCEDURE Prep (ce: CallExpr.T) =
-  VAR
-    e := ce.args[0];
-    t, index, element: Type.T;
-  BEGIN
-    IF NOT TypeExpr.Split (e, t) THEN t := Expr.TypeOf (e) END;
-    Type.Compile (t);
-    IF ArrayType.Split (t, index, element) THEN
-      t := index;
-      IF (t = NIL) THEN t := RepIndex (e) END;
-    END;
- 
-    IF (t = NIL) THEN (* open array *)
-      Expr.Prep (e);
-    END;
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR
-    e := ce.args[0];
-    t, index, element: Type.T;
-    min, max: Target.Int;
-  BEGIN
-    IF NOT TypeExpr.Split (e, t) THEN t := Expr.TypeOf (e) END;
-    IF ArrayType.Split (t, index, element) THEN
-      t := index;
-      IF (t = NIL) THEN t := RepIndex (e) END;
-    END;
- 
-    IF (t = NIL) THEN (* open array *)
-      Expr.Compile (e);
-      CG.Open_size (0);
-      CG.Load_integer (Target.Integer.cg_type, TInt.One);
-      CG.Subtract (Target.Integer.cg_type);
-    ELSIF Type.GetBounds (t, min, max) THEN (* ordinal type *)
-      IF Type.IsSubtype (t, LInt.T)
-        THEN CG.Load_integer (Target.Longint.cg_type, max);
-        ELSE CG.Load_integer (Target.Integer.cg_type, max);
-      END;
-    ELSIF Type.IsEqual (t, Reel.T, NIL) THEN
-      CG.Load_float (Target.Real.max);
-    ELSIF Type.IsEqual (t, LReel.T, NIL) THEN
-      CG.Load_float (Target.Longreal.max);
-    ELSIF Type.IsEqual (t, EReel.T, NIL) THEN
-      CG.Load_float (Target.Extended.max);
-    ELSE
-      <* ASSERT FALSE *>
-    END;
-  END Compile;
 
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR t, index, elem: Type.T;  e: Expr.T;  min, max: Target.Int;
@@ -177,12 +114,6 @@ PROCEDURE Initialize () =
                                  First.TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.PrepNoBranch,
-                                 CallExpr.NoBranch,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

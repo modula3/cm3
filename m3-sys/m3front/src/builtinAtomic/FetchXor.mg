@@ -41,29 +41,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := Rep.T;
   END Check;
 
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    Expr.PrepLValue (ce.args[0], traced := TRUE);
-    Expr.Prep (ce.args[1]);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR order: Target.Int;  t: Type.T;  z: INTEGER;
-  BEGIN
-    IF Module.Name (Module.Current ()) = M3ID.Add ("AtomicRefany") THEN
-      (* generate a run-time error *)
-      CG.Abort (CG.RuntimeError.ValueOutOfRange);
-    END;
-    Expr.CompileAddress (ce.args[0], traced := TRUE);
-    Expr.Compile (ce.args[1]);
-    EVAL EnumExpr.Split (ce.args[2], order, t);
-    EVAL TInt.ToInt (order, z);
-    CG.Fetch_and_op (CG.AtomicOp.Xor,
-                     Type.CGType(Rep.T, in_memory := TRUE),
-                     order := VAL(z, CG.MemoryOrder));
-    Expr.NoteWrite (ce.args[0]);
-  END Compile;
-
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
   VAR
     ptr   := Expr.LValueMSIR (ce.args[0]);
@@ -117,12 +94,6 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

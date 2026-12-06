@@ -52,28 +52,6 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
     ce.type := dest;
   END Check;
 
-PROCEDURE Prep (ce: CallExpr.T) =
-  VAR t: Type.T;
-  BEGIN
-    EVAL TypeExpr.Split (ce.args[1], t);
-    Type.Compile (t);
-    Expr.Prep (ce.args[0]);
-    Expr.Compile (ce.args[0]);
-    ce.tmp := EmitCore (t, Expr.TypeOf (ce.args[0]));
-    IF (ce.tmp = NIL) THEN
-      (* capture the ref value *)
-      ce.tmp := CG.Pop_temp ();
-    END;
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  BEGIN
-    (* all the work was done by Prep *)
-    CG.Push (ce.tmp);
-    CG.Free (ce.tmp);
-    ce.tmp := NIL;
-  END Compile;
-
 PROCEDURE Emit (tlhs, trhs: Type.T) =
   VAR tmp := EmitCore (tlhs, trhs);
   BEGIN
@@ -261,12 +239,6 @@ PROCEDURE Initialize () =
                                  RepTypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

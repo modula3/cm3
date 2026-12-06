@@ -30,14 +30,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := NIL;
   END Check;
 
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR order: Target.Int;  t: Type.T;  z: INTEGER;
-  BEGIN
-    EVAL EnumExpr.Split (ce.args[0], order, t);
-    EVAL TInt.ToInt (order, z);
-    CG.Fence (order := VAL(z, CG.MemoryOrder));
-  END Compile;
-
 PROCEDURE CompileMSIR (<*UNUSED*> ce: CallExpr.T): MSIR.Value =
   BEGIN
     MSIR.BuildAtomicFence(MSIRBuilder.CurrentBlock(), MSIR.MemOrder.SeqCst);
@@ -59,12 +51,6 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 CallExpr.PrepArgs,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

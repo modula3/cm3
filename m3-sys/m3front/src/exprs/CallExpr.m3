@@ -13,7 +13,7 @@ MODULE CallExpr;
          calls on builtin procedures.
 *)
 
-IMPORT CG, Expr, ExprRep, Error, ProcType, Type, UserProc;
+IMPORT Expr, ExprRep, Error, ProcType, Type, UserProc;
 IMPORT KeywordExpr, ESet, QualifyExpr, ErrType, Value, Target;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, CaptureAnalysis;
 
@@ -29,12 +29,6 @@ REVEAL
                  repTypeOf    : Typer;
                  need_addr    : Visitor;
                  checker      : TypeChecker;
-                 prep         : Compiler;
-                 compiler     : Compiler;
-                 prepLV       : CompilerLV;
-                 compilerLV   : CompilerLV;
-                 prepBR       : CompilerBR;
-                 compilerBR   : CompilerBR;
                  evaluator    : Evaluator;
                  bounder      : Bounder;
                  isWritable   : Predicate;
@@ -57,12 +51,6 @@ REVEAL
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := NeedsAddress;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := PrepLV;
-        compileLV    := CompileLV;
-        prepBR       := PrepBR;
-        compileBR    := CompileBR;
         evaluate     := Fold;
         isEqual      := ExprRep.NeverEq;
         getBounds    := GetBounds;
@@ -87,7 +75,6 @@ PROCEDURE New (proc: Expr.T;  args: Expr.List): Expr.T =
     ExprRep.Init (p);
     p.proc      := proc;
     p.args      := args;
-    p.tmp       := NIL;
     p.methods   := NIL;
     p.proc_type := NIL;
     p.directAssignableType := TRUE;
@@ -121,12 +108,6 @@ PROCEDURE NewMethodList (minArgs, maxArgs: INTEGER;
                          repTypeOf    : Typer;
                          need_addr    : Visitor;
                          checker      : TypeChecker;
-                         prep         : Compiler;
-                         compiler     : Compiler;
-                         prepLV       : CompilerLV;
-                         compilerLV   : CompilerLV;
-                         prepBR       : CompilerBR;
-                         compilerBR   : CompilerBR;
                          evaluator    : Evaluator;
                          bounder      : Bounder;
                          isWritable   : Predicate;
@@ -148,12 +129,6 @@ PROCEDURE NewMethodList (minArgs, maxArgs: INTEGER;
     m.repTypeOf    := repTypeOf;
     m.need_addr    := need_addr;
     m.checker      := checker;
-    m.prep         := prep;
-    m.compiler     := compiler;
-    m.prepLV       := prepLV;
-    m.compilerLV   := compilerLV;
-    m.prepBR       := prepBR;
-    m.compilerBR   := compilerBR;
     m.evaluator    := evaluator;
     m.bounder      := bounder;
     m.isWritable   := isWritable;
@@ -189,44 +164,6 @@ PROCEDURE NotAddressable (<*UNUSED*> t: T) =
     Error.Msg ("Internal compiler error CallExpr.NotAddressable");
     <* ASSERT FALSE *>
   END NotAddressable;
-
-PROCEDURE PrepArgs (t: T) =
-  BEGIN
-    FOR i := 0 TO LAST (t.args^) DO
-      Expr.Prep (t.args[i]);
-    END;
-  END PrepArgs;
-
-PROCEDURE NoLValue (<*UNUSED*> t: T; <*UNUSED*> traced: BOOLEAN) =
-  BEGIN
-    Error.Msg ("Internal compiler error CallExpr.NoLValue");
-    <*ASSERT FALSE*>
-  END NoLValue;
-
-PROCEDURE NotBoolean (<*UNUSED*> t: T;
-                      <*UNUSED*> true, false: CG.Label;
-                      <*UNUSED*> freq: CG.Frequency) =
-  BEGIN
-    Error.Msg ("Internal compiler error CallExpr.NotBoolean");
-    <*ASSERT FALSE*>
-  END NotBoolean;
-
-PROCEDURE PrepNoBranch (t: T;  true, false: CG.Label;  freq: CG.Frequency) =
-  BEGIN
-    t.prep ();
-    t.compile (StaticOnly := FALSE);
-    IF (true # CG.No_label)
-      THEN CG.If_true (true, freq);
-      ELSE CG.If_false (false, freq);
-    END;
-  END PrepNoBranch;
-
-PROCEDURE NoBranch (<*UNUSED*> t: T;
-                    <*UNUSED*> true, false: CG.Label;
-                    <*UNUSED*> freq: CG.Frequency) =
-  BEGIN
-    (* all the work was done by prep *)
-  END NoBranch;
 
 PROCEDURE NotWritable (<*UNUSED*> t: T)=
   BEGIN
@@ -398,36 +335,6 @@ PROCEDURE UsesAssignProtocol (<*UNUSED*>p: T): BOOLEAN =
   BEGIN
     RETURN FALSE
   END UsesAssignProtocol;
-
-PROCEDURE Prep (p: T) =
-  BEGIN
-    p.methods.prep (p);
-  END Prep;
-
-PROCEDURE Compile (p: T; <*UNUSED*> StaticOnly: BOOLEAN) =
-  BEGIN
-    p.methods.compiler (p);
-  END Compile;
-
-PROCEDURE PrepLV (p: T; traced: BOOLEAN) =
-  BEGIN
-    p.methods.prepLV (p, traced);
-  END PrepLV;
-
-PROCEDURE CompileLV (p: T; traced: BOOLEAN; <*UNUSED*> StaticOnly: BOOLEAN) =
-  BEGIN
-    p.methods.compilerLV (p, traced);
-  END CompileLV;
-
-PROCEDURE PrepBR (p: T;  true, false: CG.Label;  freq: CG.Frequency) =
-  BEGIN
-    p.methods.prepBR (p, true, false, freq);
-  END PrepBR;
-
-PROCEDURE CompileBR (p: T;  true, false: CG.Label;  freq: CG.Frequency) =
-  BEGIN
-    p.methods.compilerBR (p, true, false, freq);
-  END CompileBR;
 
 PROCEDURE NoteWrites (p: T) =
   BEGIN

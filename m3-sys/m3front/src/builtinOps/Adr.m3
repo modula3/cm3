@@ -8,7 +8,7 @@
 
 MODULE Adr;
 
-IMPORT CallExpr, Expr, ExprRep, Procedure, Error, Module, Addr, CG;
+IMPORT CallExpr, Expr, ExprRep, Procedure, Error, Module, Addr;
 IMPORT RefType, Type, Host, Target;
 IMPORT MSIR, MSIRBuilder, MSIRBitLoc, M3CG, QualifyExpr;
 
@@ -43,19 +43,6 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
       END;
     END;
   END Check;
-
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    IF ce.hasError THEN RETURN END;
-    Expr.PrepLValue (ce.args[0], traced := FALSE);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  BEGIN
-    IF ce.hasError THEN RETURN END;
-    Expr.CompileLValue (ce.args[0], traced := FALSE);
-    CG.Check_byte_aligned ();
-  END Compile;
 
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
   VAR lv: MSIR.Value;  loc: MSIRBitLoc.T;
@@ -93,12 +80,6 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

@@ -17,16 +17,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     BitSize.DoCheck ("ADRSIZE", ce, cs);
   END Check;
 
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    BitSize.DoPrep (ce.args[0]);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  BEGIN
-    BitSize.DoCompile (ce.args[0], Target.Byte);
-  END Compile;
-
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   BEGIN
     RETURN BitSize.DoFold (ce.args[0], Target.Byte);
@@ -41,12 +31,6 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

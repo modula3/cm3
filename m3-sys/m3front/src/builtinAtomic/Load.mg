@@ -34,21 +34,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := Rep.T;
   END Check;
 
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    Expr.PrepLValue (ce.args[0], traced := TRUE);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR order: Target.Int;  z: INTEGER;  t: Type.T;
-  BEGIN
-    Expr.CompileAddress (ce.args[0], traced := TRUE);
-    EVAL EnumExpr.Split (ce.args[1], order, t);
-    EVAL TInt.ToInt (order, z);
-    CG.Load_ordered (Type.CGType(Rep.T, in_memory := TRUE),
-                     order := VAL(z, CG.MemoryOrder));
-  END Compile;
-
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
   VAR
     ptr    := Expr.LValueMSIR (ce.args[0]);
@@ -93,12 +78,6 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

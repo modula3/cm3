@@ -8,7 +8,7 @@
 
 MODULE Floor;
 
-IMPORT CG, CallExpr, Expr, Type, Procedure, Ceiling, Int, ReelExpr, TypeExpr;
+IMPORT CallExpr, Expr, Type, Procedure, Ceiling, Int, ReelExpr, TypeExpr;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 
 VAR Z: CallExpr.MethodList;
@@ -28,18 +28,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
   BEGIN
     Ceiling.DoCheck ("FLOOR", ce, cs);
   END Check;
-
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    Expr.Prep (ce.args[0]);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR e := ce.args[0];  t := TypeOf (ce);
-  BEGIN
-    Expr.Compile (e);
-    CG.Cvt_int (Type.CGType (Expr.TypeOf (e)), Type.CGType (t), CG.Cvt.Floor);
-  END Compile;
 
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR e, x: Expr.T;  t := TypeOf (ce);
@@ -73,12 +61,6 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

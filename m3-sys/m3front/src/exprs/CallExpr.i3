@@ -12,7 +12,7 @@ INTERFACE CallExpr;
 (* NOTE: Notwithstanding its name, this interface handles only
          calls on builtin procedures.
 *)
-IMPORT CG, Expr, Type, Target, MSIR, MSIRBitLoc, CaptureAnalysis;
+IMPORT Expr, Type, Target, MSIR, MSIRBitLoc, CaptureAnalysis;
 
 PROCEDURE New (proc: Expr.T;  args: Expr.List): Expr.T;
 
@@ -23,8 +23,6 @@ TYPE
   T_ = Expr.T OBJECT
          proc   : Expr.T;
          args   : Expr.List;
-         tmp    : CG.Val;         (* for use by the Prep methods *)
-         align  : CG.Alignment;   (* for use by the Prep methods *)
          hasError : BOOLEAN := FALSE;
        END;
 
@@ -38,9 +36,6 @@ TYPE
   Evaluator    = PROCEDURE (t: T): Expr.T;
   Bounder      = PROCEDURE (t: T;  VAR min, max: Target.Int);
   Predicate    = PROCEDURE (t: T;  traced := FALSE): BOOLEAN;
-  Compiler     = PROCEDURE (t: T);
-  CompilerLV   = PROCEDURE (t: T;  traced: BOOLEAN);
-  CompilerBR   = PROCEDURE (t: T;  true, false: CG.Label;  freq: CG.Frequency);
   NoteWriter   = PROCEDURE (t: T);
   BuiltinAlign = PROCEDURE (t: T): Type.BitAlignT;
   Capturer            = PROCEDURE (t: T;  ca: CaptureAnalysis.T);
@@ -59,12 +54,6 @@ PROCEDURE NewMethodList
    repTypeOf    : Typer;
    need_addr    : Visitor;
    checker      : TypeChecker;
-   prep         : Compiler;
-   compiler     : Compiler;
-   prepLV       : CompilerLV;
-   compilerLV   : CompilerLV;
-   prepBR       : CompilerBR;
-   compilerBR   : CompilerBR;
    evaluator    : Evaluator;
    bounder      : Bounder;
    isWritable   : Predicate;
@@ -81,11 +70,6 @@ PROCEDURE IsAlways       (t: T): BOOLEAN;
 PROCEDURE NoValue        (t: T): Expr.T;
 PROCEDURE NoBounds       (t: T;  VAR min, max: Target.Int);
 PROCEDURE NotAddressable (t: T);
-PROCEDURE PrepArgs       (t: T);
-PROCEDURE NoLValue       (t: T;  traced: BOOLEAN);
-PROCEDURE NotBoolean     (t: T;  true, false: CG.Label;  freq: CG.Frequency);
-PROCEDURE PrepNoBranch   (t: T;  true, false: CG.Label;  freq: CG.Frequency);
-PROCEDURE NoBranch       (t: T;  true, false: CG.Label;  freq: CG.Frequency);
 PROCEDURE NotWritable    (t: T);
 PROCEDURE BuiltinAlignDefault (t: T): Type.BitAlignT;
 

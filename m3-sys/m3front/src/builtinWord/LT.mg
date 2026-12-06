@@ -4,7 +4,7 @@
 
 GENERIC MODULE LT (Rep);
 
-IMPORT CG, CallExpr, Expr, ExprRep, Procedure, Target, TWord;
+IMPORT CallExpr, Expr, ExprRep, Procedure, Target, TWord;
 IMPORT Bool, IntegerExpr, Value, Formal, Type, ProcType;
 IMPORT MSIR, MSIRBuilder;
 FROM Rep IMPORT T;
@@ -19,22 +19,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     EVAL Formal.CheckArgs (cs, ce.args, formals, ce.proc);
     ce.type := Bool.T;
   END Check;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  BEGIN
-    Expr.Compile (ce.args[0]);
-    Expr.Compile (ce.args[1]);
-    CG.Compare (Word_types[rep].cg_type, CG.Cmp.LT);
-  END Compile;
-
-PROCEDURE PrepBR (ce: CallExpr.T;  true, false: CG.Label;  freq: CG.Frequency)=
-  BEGIN
-    Expr.Prep (ce.args[0]);
-    Expr.Prep (ce.args[1]);
-    Expr.Compile (ce.args[0]);
-    Expr.Compile (ce.args[1]);
-    CG.If_then (Word_types[rep].cg_type, CG.Cmp.LT, true, false, freq);
-  END PrepBR;
 
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
   VAR
@@ -106,12 +90,6 @@ PROCEDURE Initialize (r: INTEGER) =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 CallExpr.PrepArgs,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 PrepBR,
-                                 CallExpr.NoBranch,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

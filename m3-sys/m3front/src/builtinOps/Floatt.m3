@@ -8,7 +8,7 @@
 
 MODULE Floatt;
 
-IMPORT CG, CallExpr, Expr, ExprRep, Type, Procedure, Reel, LReel, EReel;
+IMPORT CallExpr, Expr, ExprRep, Type, Procedure, Reel, LReel, EReel;
 IMPORT Int, LInt, Error, ReelExpr, TypeExpr;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 
@@ -51,21 +51,6 @@ PROCEDURE Check (ce: CallExpr.T;
 
     ce.type := u;
   END Check;
-
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    Expr.Prep (ce.args[0]);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR
-    e := ce.args[0];
-    t := Expr.TypeOf (e);
-    u := TypeOf (ce);
-  BEGIN
-    Expr.Compile (e);
-    CG.Cvt_float (Type.CGType (t), Type.CGType (u));
-  END Compile;
 
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR e, x: Expr.T;  t: Type.T;
@@ -132,12 +117,6 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

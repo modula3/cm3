@@ -63,30 +63,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := t;
   END Check;
 
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    Expr.Prep (ce.args[0]);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR t, u: Type.T;
-  BEGIN
-    u := Expr.TypeOf (ce.args[0]);
-    IF TypeExpr.Split (ce.args[1], t) THEN Type.Compile (t) END;
-    Expr.Compile (ce.args[0]);
-    IF Type.IsSubtype (t, LInt.T) THEN
-      (* definitely not an enumeration *)
-      IF Type.IsSubtype (u, Int.T) THEN
-        CG.Loophole (Target.Integer.cg_type, Target.Longint.cg_type);
-      END;
-    ELSE
-      (* base type Int.T or enumeration *)
-      IF Type.IsSubtype (u, LInt.T) THEN
-        CG.Loophole (Target.Longint.cg_type, Target.Integer.cg_type);
-      END;
-    END;
-  END Compile;
-
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR t: Type.T;  e: Expr.T;  x, min, max: Target.Int;
   BEGIN
@@ -155,12 +131,6 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.PrepNoBranch,
-                                 CallExpr.NoBranch,
                                  Fold,
                                  GetBounds,
                                  CallExpr.IsNever, (* writable *)

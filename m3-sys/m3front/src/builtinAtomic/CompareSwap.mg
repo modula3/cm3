@@ -49,31 +49,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := Bool.T;
   END Check;
 
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    Expr.PrepLValue (ce.args[0], traced := TRUE);
-    Expr.PrepLValue (ce.args[1], traced := TRUE);
-    Expr.Prep (ce.args[2]);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR order: Target.Int;  t: Type.T;  success, failure: INTEGER;
-  BEGIN
-    Expr.CompileAddress (ce.args[0], traced := TRUE);
-    CG.ForceStacked ();
-    Expr.CompileLValue (ce.args[1], traced := TRUE);
-    Expr.Compile (ce.args[2]);
-    EVAL EnumExpr.Split (ce.args[3], order, t);
-    EVAL TInt.ToInt (order, success);
-    EVAL EnumExpr.Split (ce.args[4], order, t);
-    EVAL TInt.ToInt (order, failure);
-    CG.Compare_exchange (Type.CGType(Rep.T, in_memory := TRUE),
-                         success := VAL(success, CG.MemoryOrder),
-                         failure := VAL(failure, CG.MemoryOrder));
-    Expr.NoteWrite (ce.args[0]);
-    Expr.NoteWrite (ce.args[1]);
-  END Compile;
-
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
   VAR
     container : MSIR.Value;
@@ -144,12 +119,6 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

@@ -8,7 +8,7 @@
 
 MODULE First;
 
-IMPORT CG, CallExpr, Expr, ExprRep, Type, Procedure, Error, ArrayType;
+IMPORT CallExpr, Expr, ExprRep, Type, Procedure, Error, ArrayType;
 IMPORT Int, LInt, EnumType, IntegerExpr, EnumExpr, TypeExpr;
 IMPORT Reel, LReel, EReel, ReelExpr, Target, TInt;
 IMPORT MSIR, MSIRBuilder, MSIRType;
@@ -68,39 +68,6 @@ PROCEDURE DoCheck (name: TEXT;  ce: CallExpr.T) =
     END;
     ce.type := Type.Base (index);
   END DoCheck;
-
-PROCEDURE Prep (<*UNUSED*> ce: CallExpr.T) =
-  BEGIN
-    (* skip *)
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR
-    e := ce.args[0];
-    min, max: Target.Int;
-    t, index, element: Type.T;
-  BEGIN
-    IF NOT TypeExpr.Split (e, t) THEN t := Expr.TypeOf (e) END;
-    Type.Compile (t);
-    IF ArrayType.Split (t, index, element) THEN t := index END;
-
-    IF (t = NIL) THEN (* open array *)
-      CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
-    ELSIF Type.GetBounds (t, min, max) THEN (* ordinal type *)
-      IF Type.IsSubtype (t, LInt.T)
-        THEN CG.Load_integer (Target.Longint.cg_type, min);
-        ELSE CG.Load_integer (Target.Integer.cg_type, min);
-      END;
-    ELSIF Type.IsEqual (t, Reel.T, NIL) THEN
-      CG.Load_float (Target.Real.min);
-    ELSIF Type.IsEqual (t, LReel.T, NIL) THEN
-      CG.Load_float (Target.Longreal.min);
-    ELSIF Type.IsEqual (t, EReel.T, NIL) THEN
-      CG.Load_float (Target.Extended.min);
-    ELSE
-      <* ASSERT FALSE *>
-    END;
-  END Compile;
 
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR t, index, elem: Type.T;  e: Expr.T;
@@ -175,12 +142,6 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.PrepNoBranch,
-                                 CallExpr.NoBranch,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

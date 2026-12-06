@@ -46,68 +46,6 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
     ce.type := Card.T;
   END Check;
 
-(* The index type of the array e as it is represented: NIL if that is an
-   open array, whose length is in its dope.  An array constructor of an
-   open array type whose length is known is represented as a fixed array,
-   with no dope. *)
-PROCEDURE RepIndex (e: Expr.T): Type.T =
-  VAR index, element: Type.T;
-  BEGIN
-    IF ArrayType.Split (Expr.RepTypeOf (e), index, element) THEN
-      RETURN index;
-    END;
-    RETURN NIL;
-  END RepIndex;
-
-PROCEDURE Prep (ce: CallExpr.T) =
-  VAR
-    e := ce.args[0];
-    t, index, element: Type.T;
-  BEGIN
-    IF NOT TypeExpr.Split (e, t) THEN t := Expr.TypeOf (e) END;
-    Type.Compile (t);
-    IF ArrayType.Split (t, index, element) THEN
-      t := index;
-      IF (t = NIL) THEN t := RepIndex (e) END;
-    END;
-
-    IF (t = NIL) THEN (* open array *)
-      Expr.Prep (e);
-    END;
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR
-    e := ce.args[0];
-    t, index, element: Type.T;
-    min, max, tmp, num: Target.Int;
-  BEGIN
-    IF NOT TypeExpr.Split (e, t) THEN t := Expr.TypeOf (e) END;
-    IF ArrayType.Split (t, index, element) THEN
-      t := index;
-      IF (t = NIL) THEN t := RepIndex (e) END;
-    END;
-
-    IF (t = NIL) THEN (* open array *)
-      Expr.Compile (e);
-      CG.Open_size (0);
-    ELSE
-      EVAL Type.GetBounds (t, min, max);
-      IF TInt.LT (max, min) THEN
-        CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
-      ELSIF TInt.Subtract (max, min, tmp)
-        AND TInt.Add (tmp, TInt.One, num)
-        AND NOT TInt.LT (Target.Integer.max, num) THEN
-        CG.Load_integer (Target.Integer.cg_type, num);
-      ELSE
-        Error.Warn (2, "result of NUMBER too large");
-        CG.Load_integer (Target.Integer.cg_type, Target.Integer.max);
-        CG.Check_hi (Target.Integer.cg_type, TInt.Zero,
-                     CG.RuntimeError.ValueOutOfRange);
-      END;
-    END;
-  END Compile;
-
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR min, max, tmp, num: Target.Int;  t, index, elem: Type.T;  e: Expr.T;
   BEGIN
@@ -197,12 +135,6 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

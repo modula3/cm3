@@ -52,26 +52,6 @@ PROCEDURE LoopholeExprAlign (ce: CallExpr.T): Type.BitAlignT =
     RETURN Expr.Alignment(ce.args[0]);
   END LoopholeExprAlign;
 
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    Expr.Prep (ce.args[0]);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  BEGIN
-    Expr.Compile (ce.args[0]);
-  END Compile;
-
-PROCEDURE PrepLV (ce: CallExpr.T; traced: BOOLEAN) =
-  BEGIN
-    Expr.PrepLValue (ce.args[0], traced);
-  END PrepLV;
-
-PROCEDURE CompileLV (ce: CallExpr.T; traced: BOOLEAN) =
-  BEGIN
-    Expr.CompileLValue (ce.args[0], traced);
-  END CompileLV;
-
 PROCEDURE IsWritable (ce: CallExpr.T;  lhs: BOOLEAN): BOOLEAN =
   BEGIN
     RETURN Expr.IsWritable (ce.args[0], lhs);
@@ -118,12 +98,6 @@ PROCEDURE Initialize () =
                                  RepTypeOf,
                                  NeedsAddress,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 PrepLV,
-                                 CompileLV,
-                                 CallExpr.PrepNoBranch,
-                                 CallExpr.NoBranch,
                                  CallExpr.NoValue, (*fold*)
                                  CallExpr.NoBounds,
                                  IsWritable,

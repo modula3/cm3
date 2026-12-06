@@ -19,14 +19,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := Bool.T;
   END Check;
 
-PROCEDURE Compile (<*UNUSED*> ce: CallExpr.T) =
-  BEGIN
-    IF Target.Atomic_lock_free[Type.CGType(Rep.T, in_memory := TRUE)]
-      THEN Value.Load (Bool.True);
-      ELSE Value.Load (Bool.False);
-    END;
-  END Compile;
-
 PROCEDURE Fold (<*UNUSED*> ce: CallExpr.T): Expr.T =
   VAR bool := Target.Atomic_lock_free[Type.CGType(Rep.T, in_memory := TRUE)];
   BEGIN
@@ -49,12 +41,6 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 CallExpr.PrepArgs,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.PrepNoBranch,
-                                 CallExpr.NoBranch,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

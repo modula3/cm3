@@ -8,7 +8,7 @@ GENERIC MODULE FetchDec (Rep, Atomic);
 
 IMPORT CG, CallExpr, Expr, ExprRep, Procedure, Target, TInt, M3ID;
 IMPORT Value, Formal, Type, ProcType, Error, EnumExpr, Addr, Module;
-IMPORT IntegerExpr, Int, LInt;
+IMPORT IntegerExpr, Int;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 
 VAR Z: CallExpr.MethodList;
@@ -41,33 +41,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     END;
     ce.type := Rep.T;
   END Check;
-
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    Expr.PrepLValue (ce.args[0], traced := TRUE);
-    Expr.Prep (ce.args[1]);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR order: Target.Int;  t: Type.T;  z: INTEGER;
-  BEGIN
-    IF Module.Name (Module.Current ()) = M3ID.Add ("AtomicRefany") THEN
-      (* generate a run-time error *)
-      CG.Abort (CG.RuntimeError.ValueOutOfRange);
-    END;
-    Expr.CompileAddress (ce.args[0], traced := TRUE);
-    Expr.Compile (ce.args[1]);
-    t := Type.Base (Rep.T);
-    IF Type.IsSubtype (t, LInt.T) OR NOT Type.IsOrdinal (t) THEN
-      CG.Loophole (Target.Integer.cg_type, Type.CGType(Rep.T));
-    END;
-    EVAL EnumExpr.Split (ce.args[2], order, t);
-    EVAL TInt.ToInt (order, z);
-    CG.Fetch_and_op (CG.AtomicOp.Sub,
-                     Type.CGType(Rep.T, in_memory := TRUE),
-                     order := VAL(z, CG.MemoryOrder));
-    Expr.NoteWrite (ce.args[0]);
-  END Compile;
 
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
   VAR
@@ -131,12 +104,6 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

@@ -8,7 +8,7 @@
 
 MODULE BitSize;
 
-IMPORT CG, CallExpr, Expr, ExprRep, Type, Procedure, IntegerExpr;
+IMPORT CallExpr, Expr, ExprRep, Type, Procedure, IntegerExpr;
 IMPORT TypeExpr, OpenArrayType, Error, Card, Target, TInt, Int;
 IMPORT MSIR, MSIRBuilder;
 
@@ -18,16 +18,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
   BEGIN
     DoCheck ("BITSIZE", ce, cs);
   END Check;
-
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    DoPrep (ce.args[0]);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  BEGIN
-    DoCompile (ce.args[0], 1);
-  END Compile;
 
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   BEGIN
@@ -50,60 +40,6 @@ PROCEDURE DoCheck (name: TEXT;  ce: CallExpr.T;
     END;
     ce.type := Card.T;
   END DoCheck;
-
-PROCEDURE DoPrep (e: Expr.T) =
-  VAR t: Type.T;  info: Type.Info;
-  BEGIN
-    IF TypeExpr.Split (e, t) THEN RETURN; END;
-
-    t := Type.CheckInfo (Expr.TypeOf (e), info);
-    IF (info.class # Type.Class.OpenArray) THEN RETURN; END;
-
-    (* ELSE, open array *)
-    Expr.Prep (e);
-  END DoPrep;
-
-PROCEDURE DoCompile (e: Expr.T;  unit: INTEGER) =
-  VAR t: Type.T;  sz, align: INTEGER;  t_array: CG.Val;  info: Type.Info;
-  BEGIN
-    IF TypeExpr.Split (e, t) THEN
-      Type.Compile (t);
-      EVAL Type.CheckInfo (t, info);
-      <* ASSERT info.size >= 0 *>  (* RECORD END has size 0 (c120) *)
-      CG.Load_intt ((info.size + unit - 1) DIV unit);
-      RETURN;
-    END;
-
-    t := Type.CheckInfo (Expr.TypeOf (e), info);
-    IF (info.class # Type.Class.OpenArray) THEN
-      CG.Load_intt ((info.size + unit - 1) DIV unit);
-      RETURN;
-    END;
-
-    (* ELSE, open array *)
-    align := info.alignment;
-    Expr.Compile (e);
-    t_array := CG.Pop ();
-    FOR i := 0 TO OpenArrayType.OpenDepth (t) - 1 DO
-      CG.Push (t_array);
-      CG.Open_size (i);
-      IF (i # 0) THEN CG.Multiply (Target.Integer.cg_type) END;
-    END;
-    CG.Free (t_array);
-
-    sz := OpenArrayType.EltPack (t);
-    IF (sz MOD unit) = 0 THEN
-      CG.Load_intt (sz DIV unit);
-      CG.Multiply (Target.Integer.cg_type);
-    ELSE (* array elements aren't "unit"-aligned *)
-      CG.Load_intt (sz);
-      CG.Multiply (Target.Integer.cg_type);
-      CG.Load_intt (unit - 1);
-      CG.Add (Target.Integer.cg_type);
-      CG.Load_intt (unit);
-      CG.Div (Target.Integer.cg_type, CG.Sign.Positive, CG.Sign.Positive);
-    END;
-  END DoCompile;
 
 PROCEDURE DoCompileMSIR (e: Expr.T;  unit: INTEGER): MSIR.Value =
   VAR
@@ -188,12 +124,6 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

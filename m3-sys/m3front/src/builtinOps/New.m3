@@ -9,11 +9,11 @@
 
 MODULE New;
 
-IMPORT CG, CallExpr, Expr, ExprRep, Type, Procedure, Error;
+IMPORT CallExpr, Expr, ExprRep, Type, Procedure, Error;
 IMPORT RefType, ObjectType, OpaqueType, KeywordExpr, Value;
 IMPORT Field, Method, Int, ProcType, AssignStmt, OpenArrayType;
 IMPORT Scope, RecordType, TypeExpr, Null, Revelation, Target;
-IMPORT ArrayExpr, M3ID, M3RT, RunTyme, ErrType;
+IMPORT ArrayExpr, M3ID, M3RT, ErrType;
 IMPORT MSIR, MSIRType, MSIRBuilder, PackedType, ArrayType;
 
 VAR Z: CallExpr.MethodList;
@@ -222,209 +222,6 @@ PROCEDURE CheckOpaque (t: Type.T; ce: CallExpr.T;  VAR cs: Expr.CheckState): Typ
     END;
     RETURN t;
   END CheckOpaque;
-
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    Gen (ce);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  BEGIN
-    (* all the work was done by Prep *)
-    CG.Push (ce.tmp);
-    CG.Boost_addr_alignment (ce.align);
-    CG.Free (ce.tmp);
-    ce.tmp := NIL;
-  END Compile;
-
-PROCEDURE Gen (ce: CallExpr.T) =
-  VAR t, r: Type.T;
-  BEGIN
-    VAR b := TypeExpr.Split (ce.args[0], t); BEGIN <* ASSERT b *> END;
-    Type.Compile (t);
-    t := Type.StripPacked (t); 
-    IF (RefType.Split (t, r)) THEN GenRef (t, Type.StripPacked (r), ce);
-    ELSIF (ObjectType.Is (t)) THEN GenObject (t, ce);
-    ELSIF (OpaqueType.Is (t)) THEN GenOpaque (t, ce);
-    ELSE Error.Msg ("NEW must name a reference type");
-    END;
-  END Gen;
-
-PROCEDURE GenRef (t, r: Type.T;  ce: CallExpr.T) =
-  CONST PHook = ARRAY BOOLEAN OF RunTyme.Hook { RunTyme.Hook.NewUntracedRef,
-                                                RunTyme.Hook.NewTracedRef };
-  VAR
-    base   := Type.Base (r);
-    fields : Value.T;
-    proc   : Procedure.T;
-    t_info : Type.Info;
-    r_info : Type.Info;
-  BEGIN
-    t := Type.CheckInfo (t, t_info);
-    r := Type.Check (r);
-    r := Type.StripPacked (r);
-    r := Type.CheckInfo (r, r_info);
-
-    IF (r_info.class = Type.Class.OpenArray) THEN
-      GenOpenArray (t, t_info.isTraced, r_info, ce);
-
-    ELSIF RecordType.Split (base, fields) THEN
-      GenRecord (t, base, t_info.isTraced, r_info, ce);
-
-    ELSE
-      proc := RunTyme.LookUpProc (PHook [t_info.isTraced]);
-      Procedure.StartCall (proc);
-      Type.LoadInfo (t, -1);
-      CG.Pop_param (CG.Type.Addr);
-      ce.tmp := Procedure.EmitValueCall (proc);
-      ce.align := r_info.alignment;
-    END;
-  END GenRef;
-
-PROCEDURE GenOpenArray (t: Type.T;  traced: BOOLEAN;
-                        READONLY r_info: Type.Info;  ce: CallExpr.T) =
-  CONST PHook = ARRAY BOOLEAN OF RunTyme.Hook { RunTyme.Hook.NewUntracedArray,
-                                                RunTyme.Hook.NewTracedArray };
-  VAR
-    n := LAST (ce.args^); (* number of open dimensions *)
-    sizesAlign := MAX(Target.Address.align, Target.Integer.align);
-    sizes := CG.Declare_temp (Target.Address.pack + (n+1)*Target.Integer.pack,
-(*TODO:                       ^RefType.InitTypecell and possibly other places
-                               handle possible alignment padding between the
-                               elements-address and the shape, in case Integer
-                               has higher alignment than Address. *)
-                              sizesAlign, CG.Type.Struct, in_memory := TRUE);
-    offset: INTEGER;
-    proc := RunTyme.LookUpProc (PHook [traced]);
-  BEGIN
-    (* initialize the pointer to the array sizes *)
-    CG.Load_addr_of (sizes, M3RT.OA_size_1, Target.Integer.align);
-    CG.Store_addr (sizes, M3RT.OA_elt_ptr);
-
-    (* initialize the count of array sizes *)
-    CG.Load_intt (n);
-    CG.Store_int (Target.Integer.cg_type, sizes, M3RT.OA_size_0);
-
-    (* initialize each array size *)
-    offset := M3RT.OA_size_1;
-    FOR i := 1 TO n DO
-      Expr.Prep (ce.args[i]);
-      Expr.Compile (ce.args[i]);
-      CG.Store_int (Target.Integer.cg_type, sizes, offset);
-      INC (offset, Target.Integer.pack);
-    END;
-
-    (* allocate the storage *)
-    Procedure.StartCall (proc);
-    IF Target.DefaultCall.args_left_to_right THEN
-      Type.LoadInfo (t, -1);
-      CG.Pop_param (CG.Type.Addr);
-      CG.Load_addr_of (sizes, 0, sizesAlign);
-      CG.Pop_param (CG.Type.Addr);
-    ELSE
-      CG.Load_addr_of (sizes, 0, sizesAlign);
-      CG.Pop_param (CG.Type.Addr);
-      Type.LoadInfo (t, -1);
-      CG.Pop_param (CG.Type.Addr);
-    END;
-    ce.tmp := Procedure.EmitValueCall (proc);
-    ce.align := r_info.alignment;
-
-    CG.Free_temp (sizes);
-  END GenOpenArray;
-
-PROCEDURE GenRecord (t, r: Type.T;  traced: BOOLEAN;
-                     READONLY r_info: Type.Info;  ce: CallExpr.T) =
-  CONST PHook = ARRAY BOOLEAN OF RunTyme.Hook { RunTyme.Hook.NewUntracedRef,
-                                                RunTyme.Hook.NewTracedRef };
-  VAR
-    key: M3ID.T;
-    value: Expr.T;
-    field: Field.Info;
-    v: Value.T;
-    align := r_info.alignment;
-    proc := RunTyme.LookUpProc (PHook [traced]);
-    b: BOOLEAN;
-  BEGIN
-    (* allocate the record's storage *)
-    Procedure.StartCall (proc);
-    Type.LoadInfo (t, -1);
-    CG.Pop_param (CG.Type.Addr);
-    ce.tmp := Procedure.EmitValueCall (proc);
-    ce.align := align;
-
-    (* do the user specified initialization *)
-    FOR i := 1 TO LAST (ce.args^) DO
-      b := KeywordExpr.Split (ce.args[i], key, value); <*ASSERT b*>
-      AssignStmt.PrepForEmit (field.type, value, initializing := TRUE);
-      EVAL RecordType.LookUp (r, key, v);
-      Field.Split (v, field);
-      CG.Push (ce.tmp);
-      CG.Boost_addr_alignment (align);
-      CG.Add_offset (field.offset);
-      AssignStmt.DoEmit (field.type, value, initializing := TRUE);
-    END;
-  END GenRecord;
-
-PROCEDURE GenObject (t: Type.T;  ce: CallExpr.T) =
-  CONST PHook = ARRAY BOOLEAN OF RunTyme.Hook { RunTyme.Hook.NewUntracedObj,
-                                                RunTyme.Hook.NewTracedObj };
-  VAR
-    key: M3ID.T;
-    value: Expr.T;
-    field: Field.Info;
-    v: Value.T;
-    visible: Type.T;
-    obj_offset: INTEGER;
-    obj_align: INTEGER;
-    proc: Procedure.T;
-    info: Type.Info;
-    b: BOOLEAN;
-  BEGIN
-    t := Type.CheckInfo (t, info);
-    proc := RunTyme.LookUpProc (PHook [info.isTraced]);
-
-    (* allocate the object's storage *)
-    Procedure.StartCall (proc);
-    Type.LoadInfo (t, -1);
-    CG.Pop_param (CG.Type.Addr);
-    ce.tmp := Procedure.EmitValueCall (proc);
-    ce.align := info.alignment;
-
-    (* do the user specified initialization *)
-    FOR i := 1 TO LAST (ce.args^) DO
-      IF (ce.args[i] # NIL) THEN
-        b := KeywordExpr.Split (ce.args[i], key, value); <*ASSERT b*>
-        b := ObjectType.LookUp (t, key, v, visible); <*ASSERT b*>
-        Field.Split (v, field);
-        AssignStmt.PrepForEmit (field.type, value, initializing := TRUE);
-        CG.Push (ce.tmp);
-        ObjectType.GetFieldsOffsetAndAlign (visible, obj_offset, obj_align);
-        IF (obj_offset >= 0) THEN
-          INC (field.offset, obj_offset);
-        ELSE
-          Type.LoadInfo (visible, M3RT.OTC_dataOffset);
-          CG.Index_bytes (Target.Byte);
-        END;
-        CG.Add_offset (field.offset);
-        CG.Boost_addr_alignment (obj_align);
-        AssignStmt.DoEmit (field.type, value, initializing := TRUE);
-      END;
-    END;
-  END GenObject;
-
-PROCEDURE GenOpaque (t: Type.T;  ce: CallExpr.T) =
-  VAR x := Revelation.LookUp (t);  r: Type.T;
-  BEGIN
-    IF (x = NIL) THEN
-      <* ASSERT FALSE *>
-    ELSIF RefType.Split (x, r) THEN
-      (* full revelation => t is a REF *)
-      GenRef (x, Type.StripPacked (r), ce);
-    ELSE
-      <* ASSERT FALSE *>
-    END;
-  END GenOpaque;
 
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
   VAR t, r: Type.T;
@@ -694,12 +491,6 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

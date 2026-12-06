@@ -18,18 +18,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     BitSize.DoCheck ("BYTESIZE", ce, cs);
   END Check;
 
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    BitSize.DoPrep (ce.args[0]);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  BEGIN
-    BitSize.DoCompile (ce.args[0], 8);
-    (* Note: the language defines "8 bit bytes" otherwise, we'd use
-       Target.ByteSize or Target.Char.size as a byte... *)
-  END Compile;
-
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   BEGIN
     RETURN BitSize.DoFold (ce.args[0], 8);
@@ -46,12 +34,6 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

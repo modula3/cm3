@@ -33,29 +33,6 @@ PROCEDURE CheckR (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := T;
   END CheckR;
 
-PROCEDURE Compile (ce: CallExpr.T) =
-  BEGIN
-    Expr.Compile (ce.args[0]);
-    Expr.Compile (ce.args[1]);
-    CG.Shift (Word_types[rep].cg_type);
-  END Compile;
-
-PROCEDURE CompileL (ce: CallExpr.T) =
-  BEGIN
-    Expr.Compile (ce.args[0]);
-    CheckExpr.EmitChecks (ce.args[1], TInt.Zero, max,
-                          CG.RuntimeError.ValueOutOfRange);
-    CG.Shift_left (Word_types[rep].cg_type);
-  END CompileL;
-
-PROCEDURE CompileR (ce: CallExpr.T) =
-  BEGIN
-    Expr.Compile (ce.args[0]);
-    CheckExpr.EmitChecks (ce.args[1], TInt.Zero, max,
-                          CG.RuntimeError.ValueOutOfRange);
-    CG.Shift_right (Word_types[rep].cg_type);
-  END CompileR;
-
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR e0, e1: Expr.T;  w0, result: Target.Int;  i1: INTEGER;  t: Type.T;
   BEGIN
@@ -240,12 +217,6 @@ PROCEDURE Initialize (r: INTEGER) =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 CallExpr.PrepArgs,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
@@ -260,12 +231,6 @@ PROCEDURE Initialize (r: INTEGER) =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  CheckL,
-                                 CallExpr.PrepArgs,
-                                 CompileL,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  FoldL,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
@@ -280,12 +245,6 @@ PROCEDURE Initialize (r: INTEGER) =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  CheckR,
-                                 CallExpr.PrepArgs,
-                                 CompileR,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  FoldR,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

@@ -8,7 +8,7 @@
 
 MODULE Abs;
 
-IMPORT CG, CallExpr, Expr, ExprRep, Type, Procedure, Error;
+IMPORT CallExpr, Expr, ExprRep, Type, Procedure, Error;
 IMPORT Target, TInt, Int, LInt, Reel, LReel, EReel, IntegerExpr, ReelExpr;
 IMPORT MSIR, MSIRBuilder;
 IMPORT Host, OverflowChk;
@@ -31,17 +31,6 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
       Error.Msg ("ABS: wrong argument type");
     END;
   END Check;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR e := ce.args[0];  t: CG.Type;
-  BEGIN
-    Expr.Compile (e);
-    t := Type.CGType (Expr.TypeOf (e));
-    IF Host.doOverflowChk AND OverflowChk.Signed (t)
-      THEN OverflowChk.Abs (t);
-      ELSE CG.Abs (t);
-    END;
-  END Compile;
 
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR e, x: Expr.T;
@@ -117,12 +106,6 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 CallExpr.PrepArgs,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  GetBounds,
                                  CallExpr.IsNever, (* writable *)

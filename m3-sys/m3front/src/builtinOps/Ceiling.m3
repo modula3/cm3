@@ -8,7 +8,7 @@
 
 MODULE Ceiling;
 
-IMPORT CG, CallExpr, Expr, ExprRep, Type, Procedure, Int, LInt;
+IMPORT CallExpr, Expr, ExprRep, Type, Procedure, Int, LInt;
 IMPORT Reel, LReel, EReel, Error, ReelExpr, TypeExpr, Text;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 
@@ -75,18 +75,6 @@ PROCEDURE WarnOutOfRange (name: TEXT;  arg: Expr.T;  t: Type.T) =
     END;
   END WarnOutOfRange;
 
-PROCEDURE Prep (ce: CallExpr.T) =
-  BEGIN
-    Expr.Prep (ce.args[0]);
-  END Prep;
-
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR e := ce.args[0];  t := TypeOf (ce);
-  BEGIN
-    Expr.Compile (e);
-    CG.Cvt_int (Type.CGType (Expr.TypeOf (e)), Type.CGType (t), CG.Cvt.Ceiling);
-  END Compile;
-
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR e, x: Expr.T;  t := TypeOf (ce);
   BEGIN
@@ -119,12 +107,6 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 Prep,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

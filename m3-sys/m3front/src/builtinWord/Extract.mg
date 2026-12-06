@@ -27,73 +27,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     END;
   END Check;
 
-PROCEDURE Compile (ce: CallExpr.T) =
-  VAR
-    t1, t2: CG.Val;
-    max: Target.Int;
-    b, x1, x2: BOOLEAN;
-    i1, i2: INTEGER;
-  BEGIN
-    x1 := GetBitIndex (ce.args[1], i1);
-    x2 := GetBitIndex (ce.args[2], i2);
-
-    IF x1 AND x2 THEN
-      (* we can use the extract_mn operator *)
-      IF (i1 + i2 > Word_types[rep].size) THEN
-        CG.Load_integer (Target.Integer.cg_type, TInt.One);
-        CG.Check_hi (Target.Integer.cg_type, TInt.Zero,
-                     CG.RuntimeError.ValueOutOfRange);
-      ELSE
-        Expr.Compile (ce.args[0]);
-        CG.Extract_mn (Word_types[rep].cg_type, FALSE, i1, i2);
-      END;
-
-    ELSIF x2 THEN
-      (* we can use the extract_n operator *)
-      b := TInt.FromInt (Word_types[rep].size - i2, max);  <*ASSERT b*>
-      Expr.Compile (ce.args[0]);
-      CheckExpr.EmitChecks (ce.args[1], TInt.Zero, max,
-                            CG.RuntimeError.ValueOutOfRange);
-      CG.Extract_n (Word_types[rep].cg_type, FALSE, i2);
-
-    ELSIF x1 THEN
-      (* we need the general purpose extract operator, but can simplify
-         the range checking code *)
-      b := TInt.FromInt (Word_types[rep].size - i1, max);  <*ASSERT b*>
-      Expr.Compile (ce.args[0]);
-      CG.ForceStacked ();
-      CG.Load_intt (i1);
-      CheckExpr.EmitChecks (ce.args[2], TInt.Zero, max,
-                            CG.RuntimeError.ValueOutOfRange);
-      CG.Extract (Word_types[rep].cg_type, sign := FALSE);
-
-    ELSE
-      (* we need the general purpose extract operator *)
-      CheckExpr.EmitChecks (ce.args[1], TInt.Zero, Target.Integer.max,
-                            CG.RuntimeError.ValueOutOfRange);
-      t1 := CG.Pop ();
-      CheckExpr.EmitChecks (ce.args[2], TInt.Zero, Target.Integer.max,
-                            CG.RuntimeError.ValueOutOfRange);
-      t2 := CG.Pop ();
-      IF Host.doRangeChk THEN
-        b := TInt.FromInt (Word_types[rep].size, max);  <*ASSERT b*>
-        CG.Push (t1);
-        CG.Push (t2);
-        CG.Add (Target.Integer.cg_type);
-        CG.Check_hi (Target.Integer.cg_type, max,
-                     CG.RuntimeError.ValueOutOfRange);
-        CG.Discard (Target.Integer.cg_type);
-      END;
-      Expr.Compile (ce.args[0]);
-      CG.ForceStacked ();
-      CG.Push (t1);
-      CG.Push (t2);
-      CG.Extract (Word_types[rep].cg_type, sign := FALSE);
-      CG.Free (t1);
-      CG.Free (t2);
-    END;
-  END Compile;
-
 PROCEDURE GetBitIndex (e: Expr.T;  VAR i: INTEGER): BOOLEAN =
   BEGIN
     e := Expr.ConstValue (e);
@@ -218,12 +151,6 @@ PROCEDURE Initialize (r: INTEGER;  intf: TEXT) =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 CallExpr.PrepArgs,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  GetBounds,
                                  CallExpr.IsNever, (* writable *)

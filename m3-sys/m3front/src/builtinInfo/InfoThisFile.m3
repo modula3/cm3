@@ -17,13 +17,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := Textt.T;
   END Check;
 
-PROCEDURE Compile (<*UNUSED*> ce: CallExpr.T) =
-  BEGIN
-    GetValue ();
-    Expr.Prep (value);
-    Expr.Compile (value);
-  END Compile;
-
 PROCEDURE Fold (<*UNUSED*> ce: CallExpr.T): Expr.T =
   BEGIN
     GetValue ();
@@ -37,12 +30,6 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 CallExpr.PrepArgs,
-                                 Compile,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
