@@ -39,8 +39,11 @@ PROCEDURE Compile (ce: CallExpr.T) =
     IF x1 AND x2 THEN
       (* we can use the extract_mn operator *)
       IF (i1 + i2 > Word_types[rep].size) THEN
-        CG.Load_integer (Target.Integer.cg_type, TInt.One);
-        CG.Check_hi (Target.Integer.cg_type, TInt.Zero,
+        (* Always fails at run time; the value stands for the result, so it
+           has the result's type (LONGINT is wider than INTEGER on 32-bit
+           targets). *)
+        CG.Load_integer (Word_types[rep].cg_type, TInt.One);
+        CG.Check_hi (Word_types[rep].cg_type, TInt.Zero,
                      CG.RuntimeError.ValueOutOfRange);
       ELSE
         Expr.Compile (ce.args[0]);
