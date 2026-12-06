@@ -668,7 +668,9 @@ proc compile_c_ms(source, object, options, optimize, debug) is
 
     % Put type information in .objs/.libs instead of shared in vc80.pdb, etc.
     % vc80.pdb can be renamed with /Fd, we'd need the target name.
-    % This is bigger/slower but has advantages too.
+    % -Z7 is bigger/slower but has advantages too, in terms of determinism
+    % and ability to copy objs/libs to other machines, i.e. without the pdb.
+    %
     % Debug information does not inhibit optimization, so it is generated
     % unless -g0 turns it off (m3_debug).
     %
@@ -787,7 +789,7 @@ end
 %------------------------------------------------------------------------------
 
 %
-% Quake can't do math, or generate unique temp files,
+% Quake cannot do math, or historically generate unique enough temp files,
 % at least not that it cleans up.
 %
 % Uniqueness is not critical here, it is merely useful
@@ -811,8 +813,8 @@ readonly proc GetResponseFileName() is
 end
 
 %
-% mklib wants newlines, so a direct write doesn't work
-% I couldn't get anything with write to work, nothing would handle
+% mklib wants newlines, so a direct write does not work.
+% I could not get anything with write to work, nothing would handle
 % plain parameters and lists
 %
 readonly proc WriteResponseFile(File, Divider, Args) is
