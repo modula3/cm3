@@ -323,6 +323,13 @@ readonly TARGET_NAMING = "2"
 %  2=Windows                       =>  .obj .i3.obj .m3.obj  XX.lib
 %  3=C++ backend with Automake     =>  .o   .i3.o   .m3.o    libXX.a
 
+if defined ("SupportBulkC") % i.e. longer lived temporary files and new naming convention
+  M3_PARALLEL_BACK = 1 % bulk helps far more than parallel, and compile_c has internal parallelism
+  M3_COMPILE_C_BULK = TRUE
+else % older cm3
+  M3_COMPILE_C_BULK = FALSE
+end
+
 readonly LibOutPrefix = ""
 readonly LibOutSuffix = ".lib"
 readonly Obj          = ".obj"
@@ -647,9 +654,15 @@ end % if not defined("llvm_opt")
 % is only called if your program or library explicitly includes C source
 % code, the system distributed by Critical Mass does not.
 
-proc compile_c_ms(source, object, options, optimize, debug) is
-    local args =
-    [
+% This is a hash to deduplicate because some files are requested to be compiled multiple times.
+% That is another optimization of bulk compilation, such files are only compiled once.
+g_sources = { }
+g_compile_options = { } % hash to dedup
+g_optimize = FALSE
+g_debug = FALSE
+
+proc compile_c_ms_internal (options, optimize, debug) is
+    local args = [ "@cl.exe",
 % Be quiet. Remove this if response file are used, since it
 % inhibits the compiler dumping the response file, which is useful
 % in any log.
@@ -663,7 +676,9 @@ proc compile_c_ms(source, object, options, optimize, debug) is
 % Let the linker remove unused functions. Most build systems do this most of the time.
 %
         SeparateFunctions,
-        options
+        "-c",  % compile only, do not link
+        "-MP", % multiprocessor helps by about 2x, running compiler once for all files helps more
+        escape(subst_chars(options, "\\", "/"))
     ]
 
     % Put type information in .objs/.libs instead of shared in vc80.pdb, etc.
@@ -727,12 +742,87 @@ proc compile_c_ms(source, object, options, optimize, debug) is
     if optimize
         args += "-Ox"
     end
+
     args += "-Oi"
 
-    local readonly Command = ["cl.exe", escape(subst_chars(args, "\\", "/")), "-c", escape(source), "-Fo" & object]
-    local ret = try_exec("@" & Command)
+    return args
+end
 
-    return ret
+proc compile_c_ms_flush(target) is
+  if equal (g_sources & "", "")
+    return 0
+  end
+  % write ("bulk compiling C/C++\n") % This also upsets m3tests.
+  %
+  % When the compiler is given multiple files, it outputs more that is a little noisy,
+  % and upsets tests. This output is the leaf file name of everything compiled
+  % and the string "Generating Code..."
+  %
+  % We can just about win with
+  % cl -nolog @response | findstr /b /e /v /g:response
+  %
+  % This misses two pieces:
+  %  response has paths like ../src/foo.c, though not much in tests (deliberate shortage of hand written C/C++)
+  %  "Generating Code..." (every few files, does not always occur)
+  %
+  % We could make that file instead.
+  % Here we redirect to a log and upon error, dump it.
+  % Findstr is still useful to trim that.
+  %
+  % Retry would also be reasonable. Especially if we could limit it to the failed cases.
+  % Note that errors in generated .c are rare, due to m3back/M3C.m3 bugs.
+  % Hand written .c is rare also, therefore rarely has errors, but designs that favor/assume
+  % success are bound to fail or give non-detail results in the inevitably common failing cases.
+  %
+  % Findstr on "Generating Code..." is a good idea also, for that specific string,
+  % and given lack of hand written C, nearly reaches goals of tests passing and light output.
+  %
+  % Spending a process is unfortunate, so is saving the log upon success.
+  %
+  local args = compile_c_ms_internal (g_compile_options, g_optimize, g_debug)
+
+  % Fault injection.
+  % Fault injection can/should also be done in hand written .c e.g. in m3core.
+  % exec ("@echo>>Text.i3.cpp")
+
+  local response_file = GetResponseFileName ()
+  local ret = try_exec(args, WriteResponseFile2 (response_file, subst_chars (g_sources, " ", "\n") & "\n"), ">cl.log")
+  if not equal (ret, 0)
+    % Possibly better, simpler, will not miss anything: exec ("@type cl.log")
+    exec ("@findstr /b /e /v /g:" & response_file & " cl.log")
+    error ("C/C++ compiler failed => not building:" & target)
+  end
+  g_sources = { }
+  return ret
+end
+
+proc compile_c_ms(source, object, options, optimize, debug) is
+
+    source = subst_chars (source, "\\", "/")
+
+    % Save globals for later bulk compilation.
+    g_optimize = optimize
+    g_debug = debug
+
+    % Build common command line.
+    local args = compile_c_ms_internal (options, optimize, debug)
+
+    if not M3_COMPILE_C_BULK
+      local Command = [args, source, "-Fo" & object]
+      local ret = try_exec (Command)
+      return ret
+    end
+
+    % Defer compile we can run compiler just once, which is much faster.
+
+    g_sources {source} = source
+
+    % Accumulate all options across all files, which is a little imprecise but OK.
+    %
+    if not equal (options, [ ])
+      g_compile_options {options} = options
+    end
+    return 0
 end
 
 %------------------------------------------------------------------------------
@@ -837,6 +927,14 @@ readonly proc WriteResponseFile(File, Divider, Args) is
     end
     MoveFile(Temp, File)
     DeleteFile(Temp)
+    return "@" & File
+end
+
+readonly proc WriteResponseFile2(File, Args) is
+    > File & ".tmp" in
+        write(Args)
+    end
+    MoveFile(File & ".tmp", File)
     return "@" & File
 end
 
@@ -1013,6 +1111,13 @@ proc make_lib(lib, options, objects, imported_libs, shared) is
     local ShipHand = equal (lib, "m3core") and FileExists("hand" & Obj)
     local ShipUconstants = equal (lib, "m3core") and FileExists("Uconstants" & Obj)
     local ShipWinConstants = equal (lib, "m3core") and FileExists("WinConstants" & Obj)
+
+    if equal(C_COMPILER, "MS")
+      ret_code = compile_c_ms_flush (lib_file)
+      if not equal (ret_code, 0)
+        return ret_code
+      end
+    end
 
     if ShipHand or not shared
         UseHand = ""
@@ -1222,6 +1327,12 @@ m3_link_flags =
 %------------------------------------------------------------------------------
 
 proc m3_link_ms(prog, options, objects, imported_libs, shared, pgm_file, LinkResponseFile) is
+
+    local ret_code = compile_c_ms_flush (prog)
+    if not equal (ret_code, 0)
+      return ret_code
+    end
+
     local entry = ["-subsystem:console", "-entry:mainCRTStartup"]
     if defined("M3_WINDOWS_GUI")
         if M3_WINDOWS_GUI

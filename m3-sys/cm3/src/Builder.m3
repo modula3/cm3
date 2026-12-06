@@ -1507,8 +1507,11 @@ PROCEDURE Temps_Remove (VAR temps: Temps_t; s: State) =
       IF s.delayBackend THEN
         s.machine.promises.addhi(NEW(RemovePromise, nam := name));
       ELSE
-        Utils.Remove (name);
-      END;
+        (* Preserve longer for compile_c that defers to lib/link-time. *)
+        (* Utils.Remove (name); *)
+        (*s.machine.promises.addhi(NEW(RemovePromise, nam := name));*)
+        (* Msg.Explain ("defer rm " & name) *)
+     END;
     END;
   END Temps_Remove;
 
