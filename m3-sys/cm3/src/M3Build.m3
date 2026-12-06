@@ -549,11 +549,11 @@ PROCEDURE InitBuiltins (t: T) =
       Quake.Define (t, "VISIBLE",  "");
       Quake.Define (t, "CR",       Wr.EOL);
       Quake.Define (t, "SL",       M3Path.SlashText);
-
       DefineArray (t, "intf_extensions", IntfExtensions);
       DefineArray (t, "impl_extensions", ImplExtensions);
       DefineArray (t, "c_extensions",    CExtensions);
       DefineArray (t, "s_extensions",    SExtensions);
+
       DefineArray (t, "no_extension",    NoExtension);
 
     EXCEPT Quake.Error (msg) =>

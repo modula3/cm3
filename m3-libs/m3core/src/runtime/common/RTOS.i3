@@ -27,9 +27,6 @@ PROCEDURE FreeMemory (addr: ADDRESS;  size: INTEGER);
    hold, so the collector may call it with the other threads suspended.
    Where GetMemory uses sbrk, the storage is not returned. *)
 
-<* EXTERNAL "RTOS__Cygwin"*>
-PROCEDURE Cygwin (): BOOLEAN;
-
 PROCEDURE LockHeap ();
 (* Enters an allocator/collector critical section; the same thread may
    enter the critical section multiple times.  *)

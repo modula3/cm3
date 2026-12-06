@@ -6,16 +6,6 @@
 extern "C" {
 #endif
 
-// TODO: Consolidate RTOSs.c
-BOOLEAN __cdecl RTOS__Cygwin(void)
-{
-#ifdef __CYGWIN__
-    return TRUE;
-#else
-    return FALSE;
-#endif
-}
-
 #ifndef _WIN32
 
 #if !defined(MAP_ANON) && defined(MAP_ANONYMOUS)
