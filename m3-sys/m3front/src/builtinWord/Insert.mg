@@ -13,11 +13,17 @@ FROM TargetMap IMPORT Word_types;
 VAR Z: CallExpr.MethodList;
 VAR formals: Value.T;
 VAR rep: [FIRST (Word_types) .. LAST (Word_types)];
+VAR name: TEXT;  (* "Word.Insert" or "Long.Insert" *)
 
 PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
+  VAR i, n: INTEGER;
   BEGIN
     EVAL Formal.CheckArgs (cs, ce.args, formals, ce.proc);
     ce.type := T;
+    IF GetBitIndex (ce.args[2], i) AND GetBitIndex (ce.args[3], n)
+      AND (i + n > Word_types[rep].size) THEN
+      Error.Warn (2, name & ": i+n value out of range");
+    END;
   END Check;
 
 PROCEDURE Compile (ce: CallExpr.T) =
@@ -33,7 +39,6 @@ PROCEDURE Compile (ce: CallExpr.T) =
     IF x2 AND x3 THEN
       (* we can use the insert_mn operator *)
       IF (i2 + i3 > Word_types[rep].size) THEN
-        Error.Warn (2, "Word.Insert: i+n value out of range");
         CG.Load_integer (Target.Integer.cg_type, TInt.One);
         CG.Check_hi (Target.Integer.cg_type, TInt.Zero,
                      CG.RuntimeError.ValueOutOfRange);
@@ -121,7 +126,7 @@ PROCEDURE Fold (ce: CallExpr.T): Expr.T =
     RETURN IntegerExpr.New (T, result);
   END Fold;
 
-PROCEDURE Initialize (r: INTEGER) =
+PROCEDURE Initialize (r: INTEGER;  intf: TEXT) =
   VAR
     f0 := Formal.NewBuiltin ("x", 0, T);
     f1 := Formal.NewBuiltin ("y", 1, T);
@@ -130,6 +135,7 @@ PROCEDURE Initialize (r: INTEGER) =
     t  := ProcType.New (T, f0, f1, f2, f3);
   BEGIN
     rep := r;
+    name := intf & ".Insert";
     Z := CallExpr.NewMethodList (4, 4, TRUE, TRUE, TRUE, T,
                                  NIL, NIL,
                                  CallExpr.NotAddressable,

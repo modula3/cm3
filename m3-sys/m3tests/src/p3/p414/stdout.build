@@ -1,0 +1,5 @@
+"../Main.m3", line 21: warning: Word.Extract: i+n value out of range
+"../Main.m3", line 22: warning: Word.Insert: i+n value out of range
+"../Main.m3", line 23: warning: Long.Extract: i+n value out of range
+"../Main.m3", line 24: warning: Long.Insert: i+n value out of range
+4 warnings encountered
