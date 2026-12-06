@@ -17,4 +17,8 @@ readonly WORD_SIZE = "32BITS"       % { "32BITS" or "64BITS" }
 
 include("NT.common")
 
+if defined ("cpp_source") and equal (M3_BACKEND_MODE, "C") and not defined ("M3_USE_STACK_WALKER")
+  M3_USE_STACK_WALKER = TRUE
+end
+
 %-------------------------------------------------------------------

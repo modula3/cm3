@@ -1,15 +1,1 @@
-# ARM64_NT, C backend, on GitHub's windows-11-arm runner (first run,
-# 2026-12-03, from the bootstrap made from master after d5.12.2).
-#
-# p225: an MSVC __try/__finally in C around a Modula-3 procedure that
-# raises. The __finally block is not running, with either longjmp
-# or C++ throw. Windows longjmp has safe and unsafe forms.
-# Safe is the default. Safe means to run finally blocks, C++ destructors
-# etc. The obvious thing it should do, but which some other systems
-# might not, due to non-cooperating runtimes (Windows has only one
-# runtime). Even on AMD64, unsafe does not seem to work -- it is safe.
-# You are supposed to trigger unsafe by including setjmpex.h or such.
-# This ARM64_NT test failure suggests a bug in Visual C++ or Windows,
-# unrelated to Modula-3 and merits further investigation but should not
-# block Modula-3.
-p225
+# ARM64_NT, C backend.
