@@ -6837,7 +6837,7 @@ BEGIN
     END;
     pop(self, 2);
     print(self, "if(m3_" & CompareOpName[op] & "(" & cgtypeToText[ztype]
-        & ",\n " & s1.CText() & ",\n " & s0.CText()
+        & ", " & s1.CText() & ", " & s0.CText()
         & "))goto L" & LabelToText(label) & ";\n");
 END if_compare;
 
@@ -7384,7 +7384,7 @@ BEGIN
         cast2 := ")";
     END;
     IF TRUE (* AvoidGccTypeRangeWarnings *) THEN
-        push(self, itype, cast(CTextToExpr("m3_" & CompareOpName[op] & "(" & cgtypeToText[ztype] & ",\n " & cast1 & s1.CText() & cast2 & ",\n " & cast1 & s0.CText() & cast2 & ")"), itype));
+        push(self, itype, cast(CTextToExpr("m3_" & CompareOpName[op] & "(" & cgtypeToText[ztype] & ", " & cast1 & s1.CText() & cast2 & ", " & cast1 & s0.CText() & cast2 & ")"), itype));
     ELSE
         push(self, itype, cast(CTextToExpr(s1.CText() & CompareOpC[op] & s0.CText()), itype));
     END;
@@ -7427,7 +7427,7 @@ BEGIN
     IF ((a = b) AND (a # Sign.Unknown)) OR cgtypeIsUnsignedInt[type] THEN
         push(self, type, cast(CTextToExpr(s1.CText() & "/" & s0.CText()), type));
     ELSE
-        push(self, type, cast(CTextToExpr("m3_div_" & cgtypeToText[type] & "(\n " & s1.CText() & ",\n " & s0.CText() & ")"), type));
+        push(self, type, cast(CTextToExpr("m3_div_" & cgtypeToText[type] & "(" & s1.CText() & ", " & s0.CText() & ")"), type));
     END;
 END div;
 
@@ -7443,7 +7443,7 @@ BEGIN
     IF ((a = b) AND (a # Sign.Unknown)) OR cgtypeIsUnsignedInt[type] THEN
         push(self, type, cast(CTextToExpr(s1.CText() & "%" & s0.CText()), type));
     ELSE
-        push(self, type, cast(CTextToExpr("m3_mod_" & cgtypeToText[type] & "(\n " & s1.CText() & ",\n " & s0.CText() & ")"), type));
+        push(self, type, cast(CTextToExpr("m3_mod_" & cgtypeToText[type] & "(" & s1.CText() & ", " & s0.CText() & ")"), type));
     END;
 END mod;
 
@@ -7461,7 +7461,7 @@ BEGIN
       self.comment("abs");
     END;
     pop(self);
-    push(self, type, CTextToExpr("m3_abs_" & cgtypeToText[type] & "(\n " & s0.CText() & ")"));
+    push(self, type, CTextToExpr("m3_abs_" & cgtypeToText[type] & "(" & s0.CText() & ")"));
 END abs;
 
 PROCEDURE max(self: T; type: ZType) =
@@ -7473,7 +7473,7 @@ BEGIN
       self.comment("max");
     END;
     pop(self, 2);
-    push(self, type, CTextToExpr("m3_max_" & cgtypeToText[type] & "(\n " & s0.CText() & ",\n " & s1.CText() & ")"));
+    push(self, type, CTextToExpr("m3_max_" & cgtypeToText[type] & "(" & s0.CText() & ", " & s1.CText() & ")"));
 END max;
 
 PROCEDURE min(self: T; type: ZType) =
@@ -7485,7 +7485,7 @@ BEGIN
       self.comment("min");
     END;
     pop(self, 2);
-    push(self, type, CTextToExpr("m3_min_" & cgtypeToText[type] & "(\n " & s0.CText() & ",\n " & s1.CText() & ")"));
+    push(self, type, CTextToExpr("m3_min_" & cgtypeToText[type] & "(" & s0.CText() & ", " & s1.CText() & ")"));
 END min;
 
 PROCEDURE cvt_int(self: T; from_float_type: RType; to_integer_type: IType; op: ConvertOp) =
@@ -7496,7 +7496,7 @@ BEGIN
       self.comment("cvt_int");
     END;
     pop(self);
-    push(self, to_integer_type, cast(CTextToExpr("m3_" & ConvertOpName[op] & "(\n " & s0.CText() & ")"), to_integer_type));
+    push(self, to_integer_type, cast(CTextToExpr("m3_" & ConvertOpName[op] & "(" & s0.CText() & ")"), to_integer_type));
 END cvt_int;
 
 PROCEDURE cvt_float(self: T; from_arithmetic_type: AType; to_float_type: RType) =
@@ -7523,7 +7523,7 @@ BEGIN
     self.comment(op);
     <* ASSERT (byte_size MOD target_word_bytes) = 0 *>
     pop(self, 3);
-    print(self, "m3_" & op & "(\n " & IntToDec(byte_size DIV target_word_bytes) & ",(WORD_T*)" & s0.CText() & ",(WORD_T*)" & s1.CText() & ",(WORD_T*)" & s2.CText() & ");\n");
+    print(self, "m3_" & op & "(" & IntToDec(byte_size DIV target_word_bytes) & ",(WORD_T*)" & s0.CText() & ",(WORD_T*)" & s1.CText() & ",(WORD_T*)" & s2.CText() & ");\n");
 END set_op3;
 
 PROCEDURE set_union(self: T; byte_size: ByteSize) =
@@ -7559,7 +7559,7 @@ BEGIN
       self.comment("set_member");
     END;
     pop(self, 2);
-    push(self, type, cast(CTextToExpr("m3_set_member(" & s0.CText() & ",\n " & s1.CText() & ")"), type));
+    push(self, type, cast(CTextToExpr("m3_set_member(" & s0.CText() & ", " & s1.CText() & ")"), type));
 END set_member;
 
 PROCEDURE set_compare(self: T; byte_size: ByteSize; op: CompareOp; type: IType) =
@@ -7586,10 +7586,10 @@ BEGIN
         byte_size := byte_size DIV target_word_bytes;
         (* m3_set_le (n, b, a) is a <= b, as in m3core's hand.c: the right
            operand s0 comes first. *)
-        push(self, type, cast(CTextToExpr("m3_set_" & CompareOpName[op] & "(\n " & IntLiteral(self, Target.Word.cg_type, byte_size) & ",\n " & s0.CText() & ",\n " & s1.CText() & ")"), type));
+        push(self, type, cast(CTextToExpr("m3_set_" & CompareOpName[op] & "(" & IntLiteral(self, Target.Word.cg_type, byte_size) & ", " & s0.CText() & ", " & s1.CText() & ")"), type));
     ELSE
         <* ASSERT op IN SET OF CompareOp{CompareOp.EQ, CompareOp.NE} *>
-        push(self, type, cast(CTextToExpr("m3_memcmp(" & s1.CText() & ",\n " & s0.CText() & ",\n " & IntLiteral(self, Target.Word.cg_type, byte_size) & ")" & eq), type));
+        push(self, type, cast(CTextToExpr("m3_memcmp(" & s1.CText() & ", " & s0.CText() & ", " & IntLiteral(self, Target.Word.cg_type, byte_size) & ")" & eq), type));
     END;
 END set_compare;
 
@@ -7603,7 +7603,7 @@ BEGIN
       self.comment("set_range");
     END;
     pop(self, 3);
-    print(self, "m3_set_range(" & s0.CText() & ",\n " & s1.CText() & ",\n " & s2.CText() & ");\n");
+    print(self, "m3_set_range(" & s0.CText() & ", " & s1.CText() & ", " & s2.CText() & ");\n");
 END set_range;
 
 PROCEDURE set_singleton(self: T; <*UNUSED*>byte_size: ByteSize; type: IType) =
@@ -7615,7 +7615,7 @@ BEGIN
       self.comment("set_singleton");
     END;
     pop(self, 2);
-    print(self, "m3_set_singleton(" & s0.CText() & ",\n " & s1.CText() & ");\n");
+    print(self, "m3_set_singleton(" & s0.CText() & ", " & s1.CText() & ");\n");
 END set_singleton;
 
 (*------------------------------------------------- Word.T bit operations ---*)
@@ -7649,7 +7649,7 @@ BEGIN
         self.comment("xor");
     END;
     pop(self, 2);
-    push(self, type, CTextToExpr("m3_xor(" & cgtypeToText[type] & ",\n " & s1.CText() & ",\n " & s0.CText() & ")"));
+    push(self, type, CTextToExpr("m3_xor(" & cgtypeToText[type] & ", " & s1.CText() & ", " & s0.CText() & ")"));
 END xor;
 
 PROCEDURE shift_left_or_right(self: T; type: IType; name, op: TEXT) =
@@ -7714,7 +7714,7 @@ VAR s0 := cast(get(self, 0), count_type);
 BEGIN
     self.comment(which);
     pop(self, 2);
-    push(self, type, CTextToExpr("m3_" & which & "_" & cgtypeToText[type] & "(\n " & s1.CText() & ",\n " & s0.CText() & ")"));
+    push(self, type, CTextToExpr("m3_" & which & "_" & cgtypeToText[type] & "(" & s1.CText() & ", " & s0.CText() & ")"));
 END shift_or_rotate;
 
 PROCEDURE shift(self: T; type: IType) =
@@ -7767,7 +7767,7 @@ BEGIN
     END;
     <* ASSERT sign_extend = FALSE *>
     pop(self, 3);
-    push(self, type, CTextToExpr("m3_extract(\n " & cgtypeToText[typeToUnsigned[type]] & ",\n " & value.CText() & ",\n " & offset.CText() & ",\n " & count.CText() & ")"));
+    push(self, type, CTextToExpr("m3_extract(" & cgtypeToText[typeToUnsigned[type]] & ", " & value.CText() & ", " & offset.CText() & ", " & count.CText() & ")"));
 END extract;
 
 PROCEDURE extract_n(self: T; type: IType; sign_extend: BOOLEAN; count: CARDINAL) =
@@ -7793,7 +7793,7 @@ VAR count := cast(get(self, 0), Target.Word.cg_type);
     value := cast(get(self, 1), type);
 BEGIN
     pop(self, 2);
-    push(self, type, CTextToExpr("m3_sign_extend_" & cgtypeToText[type] & "(\n " & value.CText() & ",\n " & count.CText() & ")"));
+    push(self, type, CTextToExpr("m3_sign_extend_" & cgtypeToText[type] & "(" & value.CText() & ", " & count.CText() & ")"));
 END do_sign_extend;
 
 PROCEDURE extract_mn(self: T; type: IType; sign_extend: BOOLEAN; offset, count: CARDINAL) =
@@ -7823,7 +7823,7 @@ BEGIN
       self.comment("insert");
     END;
     pop(self, 4);
-    push(self, type, CTextToExpr("m3_insert_" & cgtypeToText[type] & "(\n " & to.CText() & ",\n " & from.CText() & ",\n " & offset.CText() & ",\n " & count.CText() & ")"));
+    push(self, type, CTextToExpr("m3_insert_" & cgtypeToText[type] & "(" & to.CText() & ", " & from.CText() & ", " & offset.CText() & ", " & count.CText() & ")"));
 END insert;
 
 PROCEDURE insert_n(self: T; type: IType; count: CARDINAL) =
@@ -7883,7 +7883,7 @@ BEGIN
       self.comment("copy_n");
     END;
     pop(self, 3);
-    print(self, MemCopyOrMove[ORD(overlap)] & "(\n " & s2.CText() & ",\n " & s1.CText() & ",\n " & IntToDec(CG_Bytes[mtype]) & "*(size_t)" & s0.CText() & ");\n");
+    print(self, MemCopyOrMove[ORD(overlap)] & "(" & s2.CText() & ", " & s1.CText() & ", " & IntToDec(CG_Bytes[mtype]) & "*(size_t)" & s0.CText() & ");\n");
 END copy_n;
 
 PROCEDURE copy(self: T; n: INTEGER; mtype: MType; overlap: BOOLEAN) =
@@ -7895,7 +7895,7 @@ BEGIN
       self.comment("copy");
     END;
     pop(self, 2);
-    print(self, MemCopyOrMove[ORD(overlap)] & "(\n " & s1.CText() & ",\n " & s0.CText() & ",\n " & IntToDec(CG_Bytes[mtype] * n) & ");\n");
+    print(self, MemCopyOrMove[ORD(overlap)] & "(" & s1.CText() & ", " & s0.CText() & ", " & IntToDec(CG_Bytes[mtype] * n) & ");\n");
 END copy;
 
 <*NOWARN*>PROCEDURE zero_n(self: T; itype: IType; mtype: MType) =
@@ -8058,7 +8058,7 @@ BEGIN
     END;
     self.store(t, 0, type, type);
     self.load(t, 0, type, type);
-    print(self, "if(m3_check_range(" & cgtypeToText[type] & ",\n" & get(self).CText() & ",\n " & low_expr.CText() & ",\n " & high_expr.CText() & "))");
+    print(self, "if(m3_check_range(" & cgtypeToText[type] & ", " & get(self).CText() & ", " & low_expr.CText() & ", " & high_expr.CText() & "))");
     reportfault(self, code);
 END check_range;
 
@@ -8307,7 +8307,7 @@ BEGIN
   IF abort_in_call THEN
     proc := " /* abort_in_call */ ";
   ELSE
-    proc := proc & "(\n ";
+    proc := proc & "(";
   END;
 
   WHILE values.size() > 0 DO
@@ -8342,9 +8342,9 @@ BEGIN
     ELSE
       proc := proc & comma & t1 & t2 & t3 & NARROW (values.remlo(), Expr_t).CText () & t4;
       IF abort_in_call THEN
-        comma := ";\n ";
+        comma := "; ";
       ELSE
-        comma := ",\n ";
+        comma := ", ";
       END;
     END;
   END;
