@@ -103,12 +103,12 @@ under the C backend.
 
 MSIR is structured *in its ops*, not in its control flow. The CFG is a
 graph of basic blocks with block parameters; ordinary control flow
-(`IF`/`WHILE`/`FOR`) lowers to `br`/`cond_br` terminators, just as in
-Swift SIL or Rust MIR. What carries Modula-3 language meaning are the
-*composite ops* — `typecase` with parameterized clause blocks,
-`try { … } except { … }` envelopes, `dispatch`, `narrow`, `subarray`,
-`range_check`, `gc.load`, and so on. Each is checked structurally by
-the verifier (A9).
+(`IF`/`WHILE`/`FOR`) lowers to `br`/`cond_br` terminators, and CASE to
+a `case` terminator (B54), just as in Swift SIL or Rust MIR. What
+carries Modula-3 language meaning are the *composite ops* — `typecase`
+with parameterized clause blocks, `try { … } except { … }` envelopes,
+`dispatch`, `narrow`, `subarray`, `range_check`, `gc.load`, and so on.
+Each is checked structurally by the verifier (A9).
 
 This split — graph CFG, structured ops — is what SIL and MIR actually
 are. It is *not* a tree IR (STG, Wasm text, MLIR's structured
@@ -3151,7 +3151,8 @@ their `.msir` and `.m3x`.
 **Progress (2026-11-21): MSIR to M3CG, small gaps.**
 - TYPECASE: a `RTHooks.TypecaseCell` table per `typecase` in the data
   segment (uids; defn filled lazily by `ScanTypecase`), the hook call, and a
-  compare chain to the clause blocks, ELSE last.
+  compare chain to the clause blocks, ELSE last.  (Since B54, a
+  `case_jump` on the hook's result, as `TypeCaseStmt` compiles it.)
 - `fpfloor`/`fpceil`/`fpround` (float to float): `cvt_int` with the matching
   rounding then `cvt_float`, as the CG path computes real MOD.
 - Large globals (size > `Max_zero_global`, MSIR's standalone backing
@@ -3529,7 +3530,7 @@ walk emits that MSIRToM3CG never does:
 |---|---|---|
 | Type declarations | `declare_formal` 95k, `declare_proctype` 49k, `declare_typename` 43k, `declare_field` 34k, `declare_enum_elt` 30k, `declare_method` 14k, `declare_opaque` 14k, `declare_record` 8k, `declare_indirect` 8k, `declare_pointer`, `declare_subrange`, `declare_open_array`, `declare_enum`, `declare_array`, `declare_packed`, `declare_set`, `declare_raises`, `reveal_opaque`, `declare_exception` | **Gap (B52).**  `Type.Compile`'s output.  M3C uses it for C type names and debug info; m3cc for DWARF. |
 | Checks | `check_nil` 15k, `check_index` 5k, `check_lo`/`check_hi`/`check_range` 6.6k, `check_eq` | Not a gap: MSIR makes checks explicit (D19); they reach M3CG as compares, branches and runtime-error calls. |
-| Control | `case_jump` 776, `if_ge`/`if_gt`/`if_le`/`if_lt` 8k | Not a gap in behaviour.  CASE becomes compare chains, so jump tables are lost (B54). |
+| Control | `case_jump` 776, `if_ge`/`if_gt`/`if_le`/`if_lt` 8k | Not a gap.  CASE and TYPECASE reach M3CG as `case_jump` where the CG walk makes one (B54, done 2026-12-06). |
 | Stack shuffles | `swap`, `pop`, `pop_struct`, `pop_static_link`, `load_static_link` | Not a gap: SSA values live in locals, and nested procedures are lambda-lifted (D15). |
 | Bit ops | `insert*`, `extract`, `extract_n`, `shift`, `rotate_*`, `not`, `min`, `max` | Not a gap: expressed with `and`/`or`/shifts or `extract_mn`. |
 | Units and blocks | `import_unit` 13k, `export_unit` 2k, `set_runtime_proc` 6.5k, `begin_block`/`end_block` 5.8k, `note_procedure_origin` | `import_unit`/`export_unit` are link information, which MSIR records through the same backend-neutral pass (D29).  `set_runtime_proc` and blocks only affect debug info and C scoping. |
@@ -3606,7 +3607,24 @@ can fall back to it):
   these either, fixed on master in #1471.  m3tests p343.
 - **B54. CASE jump tables.**  CASE lowers to compare chains; MSIR needs a
   switch op, lowered to `case_jump` here and `switch` in LLVM.  Performance
-  only.
+  only.  **Done (2026-12-06, `86bcfe627f`):** `Op.Case`, a terminator
+  named for the construct (an op takes its Modula-3 name; LLVM's names
+  are for plumbing with no Modula-3 counterpart): a value, the selector's
+  bounds, a default block, and sorted, disjoint label ranges, each with
+  its block and source line.  The verifier checks the operand kind, the
+  ranges and every edge.  `CaseStmt.CompileMSIR` builds one per CASE from
+  the uncollapsed labels.  MSIRToM3CG lowers it as `CaseStmt` does: a
+  `case_jump` table where `CaseStmt.ShouldBeIndexed` would choose one (at
+  least 8 tests; a range of at most 256, or else at least 5% dense),
+  range-checked against the selector's bounds; otherwise compares
+  collapsed into ranges, each at its label's line.  TYPECASE becomes
+  `case_jump` on `ScanTypecase`'s result, as `TypeCaseStmt` compiles it.
+  MSIRToLLVM lowers `case` to `switch`, listing each value of a narrow
+  range; a range of 64 or more values (including one so wide that
+  `hi - lo` overflows) is tested first with a pair of compares.  Built with
+  both walks in one compiler, before 6b.2 removes the CG walk, every unit
+  of the tree gives the CG walk's tables: 324 `case_jump`s in each, no
+  difference.
 - **B55. `MaxVarMap = 512`.**  MSIRBuilder's variable map is a fixed array;
   a procedure with more than 512 locals overflows it.  Make it grow.
   **Fixed (`a27629e912`).**  m3tests p344.
@@ -4846,7 +4864,8 @@ DWARF, so there they show:
 
 **Also on the agenda (Tony, 2026-12-03): CASE jump tables and SSA values
 through M3CG.**
-- *CASE jump tables (B54).*  CASE lowers to a chain of compares, so a
+- *CASE jump tables (B54).*  **Done 2026-12-06; see B54.**  CASE
+  lowered to a chain of compares, so a
   dense CASE loses master's jump table (`case_jump`, 776 in the tree's
   CG output).  An MSIR switch instruction (value, default, cases as
   ranges to blocks), made by `CaseStmt` and `TypecaseStmt` where they
@@ -5043,7 +5062,9 @@ these, none a defect:
 - *`_MM_M_CRASH`'s line* is the last line set before it in both (24 in
   master, 209 in MSIR); a fault's line is passed to it as an argument.
 The repeated first row that some procedures had (72 72, 135 135, 148
-148, 168 168) went with the alloca change.
+148, 168 168) went with the alloca change.  With the TYPECASE change,
+`Bindings` has a row for 154, the case, as master does: lines 151 to
+156 one row each, where 153 (the TYPECASE) had two and 154 none.
 
 
 The LLVM path (DWARF from MSIR's debug types) is the best of the three
