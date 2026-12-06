@@ -75,8 +75,8 @@ BEGIN
 
   steps := 147;
 
-  IO.Put("0: "); PrintRat(xPrev, 0, fpPrev);
-  IO.Put("1: "); PrintRat(xCurr, 1, fpCurr);
+  PrintRat(xPrev, 0, fpPrev);
+  PrintRat(xCurr, 1, fpCurr);
 
   FOR n := 2 TO steps DO
     TRY
