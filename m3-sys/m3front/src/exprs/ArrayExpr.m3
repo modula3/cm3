@@ -2615,7 +2615,7 @@ PROCEDURE DynOpenConstructorMSIR (p: T;  innerT: Type.T;
           END;
         END;
         blk := MSIRBuilder.CurrentBlock ();
-        VAR dstI := MSIR.BuildGepByte (blk, "", flat,
+        VAR dstI := MSIR.BuildPtrAddDyn (blk, "", flat,
                       MSIR.BuildIMul (blk, "", MSIR.ConstInt (intT, i),
                                       elemBytes));
             arg  := p.args^[MIN (i, LAST (p.args^))];
@@ -3038,7 +3038,7 @@ BEGIN
           BEGIN
             IF srcBits > 0 AND dstBits > 0 AND srcBits # dstBits THEN
               IF srcBits > dstBits
-                THEN elemVal := MSIR.BuildTrunc (b, "", elemVal, eltT);
+                THEN elemVal := MSIR.BuildINarrow (b, "", elemVal, eltT);
                 ELSE elemVal := MSIR.BuildZExt  (b, "", elemVal, eltT);
               END;
             END;
@@ -3534,7 +3534,7 @@ PROCEDURE FlatDataMSIR (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
     r := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, rows), l);
     IF r = NIL THEN RETURN NIL END;
     b := MSIRBuilder.CurrentBlock ();
-    src := MSIR.BuildGepByte (b, "", flat,
+    src := MSIR.BuildPtrAddDyn (b, "", flat,
              MSIR.BuildIMul (b, "", r, MSIR.ConstInt (intT, rowBytes)));
     pos := MSIR.BuildIMul (b, "", r, MSIR.ConstInt (intT, rowBits));
     IF full > 0 THEN
@@ -3581,7 +3581,7 @@ PROCEDURE UnflatDataMSIR (dst, src: MSIR.Value;
     r := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, rows), l);
     IF r = NIL THEN RETURN END;
     b := MSIRBuilder.CurrentBlock ();
-    row := MSIR.BuildGepByte (b, "", dst,
+    row := MSIR.BuildPtrAddDyn (b, "", dst,
              MSIR.BuildIMul (b, "", r, MSIR.ConstInt (intT, rowBytes)));
     pos := MSIR.BuildIMul (b, "", r, MSIR.ConstInt (intT, rowBits));
     IF full > 0 THEN

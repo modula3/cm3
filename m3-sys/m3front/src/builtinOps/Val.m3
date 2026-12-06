@@ -137,7 +137,7 @@ PROCEDURE ValMSIR (ce: CallExpr.T): MSIR.Value =
       srcW := MSIR.BitWidth (srcT);
       dstW := MSIR.BitWidth (resultT);
       IF srcW > 0 AND dstW > 0 AND srcW # dstW THEN
-        IF srcW > dstW THEN RETURN MSIR.BuildTrunc (blk, "", v, resultT) END;
+        IF srcW > dstW THEN RETURN MSIR.BuildINarrow (blk, "", v, resultT) END;
         IF Type.GetBounds (Type.StripPacked (Expr.TypeOf (ce.args[0])), lo, hi)
            AND TInt.LT (lo, TInt.Zero)
           THEN RETURN MSIR.BuildSExt (blk, "", v, resultT);

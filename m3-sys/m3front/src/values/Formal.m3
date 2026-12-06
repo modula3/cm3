@@ -1370,7 +1370,7 @@ PROCEDURE CoerceScalarArgMSIR (form: T;  actual: Expr.T;
       VAR tw := MSIR.TW (MSIR.BitWidth (formT));
       BEGIN
         IF MSIR.BitWidth (srcT) > MSIR.BitWidth (tw) THEN
-          v := MSIR.BuildTrunc (blk, "", v, tw);
+          v := MSIR.BuildINarrow (blk, "", v, tw);
         ELSIF MSIR.BitWidth (srcT) < MSIR.BitWidth (tw) THEN
           v := MSIR.BuildZExt (blk, "", v, tw);
         END;
@@ -1384,7 +1384,7 @@ PROCEDURE CoerceScalarArgMSIR (form: T;  actual: Expr.T;
     srcW := MSIR.BitWidth (srcT);
     dstW := MSIR.BitWidth (formT);
     IF srcW <= 0 OR dstW <= 0 OR srcW = dstW THEN RETURN v END;
-    IF srcW > dstW THEN RETURN MSIR.BuildTrunc (blk, "", v, formT) END;
+    IF srcW > dstW THEN RETURN MSIR.BuildINarrow (blk, "", v, formT) END;
     IF Type.GetBounds (Type.StripPacked (Expr.TypeOf (actual)), lo, hi)
        AND TInt.LT (lo, TInt.Zero)
       THEN RETURN MSIR.BuildSExt (blk, "", v, formT);

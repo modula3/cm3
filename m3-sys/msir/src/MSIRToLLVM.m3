@@ -1370,7 +1370,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
     | MSIR.Op.ILShr => EmitBinop(wr, "lshr", res, MSIR.InsnOperand(i,0), MSIR.InsnOperand(i,1));
     | MSIR.Op.IAShr => EmitBinop(wr, "ashr", res, MSIR.InsnOperand(i,0), MSIR.InsnOperand(i,1));
     | MSIR.Op.IUDiv => EmitBinop(wr, "udiv", res, MSIR.InsnOperand(i,0), MSIR.InsnOperand(i,1));
-    | MSIR.Op.IURem => EmitBinop(wr, "urem", res, MSIR.InsnOperand(i,0), MSIR.InsnOperand(i,1));
+    | MSIR.Op.IUMod => EmitBinop(wr, "urem", res, MSIR.InsnOperand(i,0), MSIR.InsnOperand(i,1));
 
     | MSIR.Op.IAddOverflows, MSIR.Op.ISubOverflows, MSIR.Op.IMulOverflows =>
         (* -OverflowChk's flag: the second field of
@@ -1690,7 +1690,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, ", " & ap & " " & Fmt.Int(idx) & "\n");
         END;
 
-    | MSIR.Op.GepByte =>
+    | MSIR.Op.PtrAddDyn =>
         (* getelementptr inbounds i8, ptr %base, i{AP} %offset — dynamic byte-offset ptr arith *)
         VAR
           baseV   := MSIR.InsnOperand(i, 0);
@@ -1927,7 +1927,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
 
     | MSIR.Op.SIToFP, MSIR.Op.FPToSI,
       MSIR.Op.FPExt,  MSIR.Op.FPTrunc,
-      MSIR.Op.ZExt,   MSIR.Op.SExt, MSIR.Op.Trunc =>
+      MSIR.Op.ZExt,   MSIR.Op.SExt, MSIR.Op.INarrow =>
         VAR
           src    := MSIR.InsnOperand(i, 0);
           dstT   := MSIR.ValueType(res);
@@ -1940,7 +1940,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           | MSIR.Op.FPTrunc => llop := "fptrunc";
           | MSIR.Op.ZExt    => llop := "zext";
           | MSIR.Op.SExt    => llop := "sext";
-          | MSIR.Op.Trunc   => llop := "trunc";
+          | MSIR.Op.INarrow   => llop := "trunc";
           ELSE                  llop := "bitcast";
           END;
           Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = " & llop & " ");

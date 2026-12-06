@@ -805,7 +805,7 @@ PROCEDURE ObjDataBaseMSIR (p: P;  obj: MSIR.Value): MSIR.Value =
                                             M3RT.OTC_dataOffset DIV Target.Byte);
     dynOff  := MSIR.BuildLoad (b, "", intT,
                                MSIR.RetypeValue (offSlot, MSIR.TPtr (intT)));
-    RETURN MSIR.BuildGepByte (b, "", obj, dynOff);
+    RETURN MSIR.BuildPtrAddDyn (b, "", obj, dynOff);
   END ObjDataBaseMSIR;
 
 PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
@@ -921,7 +921,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
             slotAddr := MSIRBuilder.BuildPtrByteOff(MSIRBuilder.CurrentBlock(), "", baseAddr, byteOff);
           ELSE
             (* Non-static: load dataOffset from the runtime type cell (OTC_dataOffset),
-               then GepByte(objBase, dataOffset) + fieldByteOff.  The offset
+               then PtrAddDyn(objBase, dataOffset) + fieldByteOff.  The offset
                may be large, so check for NIL first, as Compile does. *)
             slotAddr := MSIRBuilder.BuildPtrByteOff (
                           MSIRBuilder.CurrentBlock (), "",

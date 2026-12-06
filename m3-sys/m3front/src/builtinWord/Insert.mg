@@ -153,16 +153,16 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     ib := MSIR.BitWidth (MSIR.ValueType (i));
     nb := MSIR.BitWidth (MSIR.ValueType (n));
     IF xb > 0 AND xb # W THEN
-      IF xb > W THEN x := MSIR.BuildTrunc (b, "", x, wt) ELSE x := MSIR.BuildZExt (b, "", x, wt) END;
+      IF xb > W THEN x := MSIR.BuildINarrow (b, "", x, wt) ELSE x := MSIR.BuildZExt (b, "", x, wt) END;
     END;
     IF yb > 0 AND yb # W THEN
-      IF yb > W THEN y := MSIR.BuildTrunc (b, "", y, wt) ELSE y := MSIR.BuildZExt (b, "", y, wt) END;
+      IF yb > W THEN y := MSIR.BuildINarrow (b, "", y, wt) ELSE y := MSIR.BuildZExt (b, "", y, wt) END;
     END;
     IF ib > 0 AND ib # W THEN
-      IF ib > W THEN i := MSIR.BuildTrunc (b, "", i, wt) ELSE i := MSIR.BuildZExt (b, "", i, wt) END;
+      IF ib > W THEN i := MSIR.BuildINarrow (b, "", i, wt) ELSE i := MSIR.BuildZExt (b, "", i, wt) END;
     END;
     IF nb > 0 AND nb # W THEN
-      IF nb > W THEN n := MSIR.BuildTrunc (b, "", n, wt) ELSE n := MSIR.BuildZExt (b, "", n, wt) END;
+      IF nb > W THEN n := MSIR.BuildINarrow (b, "", n, wt) ELSE n := MSIR.BuildZExt (b, "", n, wt) END;
     END;
     ones        := MSIR.ConstInt (wt, -1);
     wConst      := MSIR.ConstInt (wt, W);

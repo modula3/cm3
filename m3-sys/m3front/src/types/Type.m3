@@ -1110,7 +1110,7 @@ PROCEDURE StoreScalarMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
     ELSIF IsIntKind (MSIR.Kind (vt)) AND IsIntKind (MSIR.Kind (st))
           AND MSIR.BitWidth (vt) # MSIR.BitWidth (st) THEN
       IF MSIR.BitWidth (vt) > MSIR.BitWidth (st) THEN
-        v := MSIR.BuildTrunc (b, "", v, st);
+        v := MSIR.BuildINarrow (b, "", v, st);
       ELSIF GetBounds (t, min, max) AND TInt.LT (min, TInt.Zero) THEN
         v := MSIR.BuildSExt (b, "", v, st);
       ELSE

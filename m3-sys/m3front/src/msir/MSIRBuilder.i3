@@ -522,7 +522,7 @@ PROCEDURE BuildPtrByteOff(b: MSIR.Block;  name: TEXT;  base: MSIR.Value;  off: I
 
 PROCEDURE BuildAddrAdd (b: MSIR.Block;  a, n: MSIR.Value): MSIR.Value;
 (* ADDRESS + n as Modula-3 defines it: the address's bits plus n, modulo
-   the word.  Not a pointer sum (GepByte): C and LLVM take a pointer sum
+   the word.  Not a pointer sum (PtrAddDyn): C and LLVM take a pointer sum
    not to wrap, and gcc folds "a + n < a" to FALSE on that ground. *)
 PROCEDURE TFixedArrayI   (len: INTEGER;  elt: MSIR.T): MSIR.T;
 

@@ -39,13 +39,13 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     yb := MSIR.BitWidth (MSIR.ValueType (y));
     IF xb > 0 AND xb # Word_types[rep].size THEN
       IF xb > Word_types[rep].size
-        THEN x := MSIR.BuildTrunc (b, "", x, wt)
+        THEN x := MSIR.BuildINarrow (b, "", x, wt)
         ELSE x := MSIR.BuildZExt  (b, "", x, wt)
       END;
     END;
     IF yb > 0 AND yb # Word_types[rep].size THEN
       IF yb > Word_types[rep].size
-        THEN y := MSIR.BuildTrunc (b, "", y, wt)
+        THEN y := MSIR.BuildINarrow (b, "", y, wt)
         ELSE y := MSIR.BuildZExt  (b, "", y, wt)
       END;
     END;

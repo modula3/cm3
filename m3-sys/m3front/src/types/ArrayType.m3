@@ -571,7 +571,7 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
           idx := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, full), l);
           IF idx = NIL THEN RETURN END;
           b := MSIRBuilder.CurrentBlock ();
-          grp := MSIR.BuildGepByte (b, "", base,
+          grp := MSIR.BuildPtrAddDyn (b, "", base,
                    MSIR.BuildIMul (b, "", idx,
                      MSIR.ConstInt (intT, per * p.elt_pack DIV Target.Byte)));
           FOR k := 0 TO per - 1 DO
@@ -594,7 +594,7 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
       idx := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, p.n_elts), l);
       IF idx = NIL THEN RETURN END;
       b := MSIRBuilder.CurrentBlock ();
-      elt := MSIR.BuildGepByte (b, "", arr,
+      elt := MSIR.BuildPtrAddDyn (b, "", arr,
                MSIR.BuildIMul (b, "", idx,
                  MSIR.ConstInt (intT, p.elt_pack DIV Target.Byte)));
       Type.InitValueMSIR (p.elementType, elt, 0, zeroed);

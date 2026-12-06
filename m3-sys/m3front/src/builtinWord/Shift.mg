@@ -126,14 +126,14 @@ PROCEDURE ShiftMSIR (ce: CallExpr.T): MSIR.Value =
     nb := MSIR.BitWidth (MSIR.ValueType (n));
     W  := Word_types[rep].size;
     IF xb > 0 AND xb # W THEN
-      IF xb > W THEN x := MSIR.BuildTrunc (b, "", x, wt)
+      IF xb > W THEN x := MSIR.BuildINarrow (b, "", x, wt)
       ELSE x := MSIR.BuildZExt (b, "", x, wt) END;
     END;
     IF nb > 0 AND nb # W THEN
       (* n is a signed INTEGER count: sign-extend it to a LONGINT's width
          (Long.Shift on a 32-bit target), or a negative count would become
          a huge positive one. *)
-      IF nb > W THEN n := MSIR.BuildTrunc (b, "", n, wt)
+      IF nb > W THEN n := MSIR.BuildINarrow (b, "", n, wt)
       ELSE n := MSIR.BuildSExt (b, "", n, wt) END;
     END;
     xt     := MSIR.ValueType (x);
@@ -174,11 +174,11 @@ PROCEDURE ShiftLeftMSIR (ce: CallExpr.T): MSIR.Value =
     xb := MSIR.BitWidth (MSIR.ValueType (x));
     nb := MSIR.BitWidth (MSIR.ValueType (n));
     IF xb > 0 AND xb # Word_types[rep].size THEN
-      IF xb > Word_types[rep].size THEN x := MSIR.BuildTrunc (b, "", x, wt)
+      IF xb > Word_types[rep].size THEN x := MSIR.BuildINarrow (b, "", x, wt)
       ELSE x := MSIR.BuildZExt (b, "", x, wt) END;
     END;
     IF nb > 0 AND nb # Word_types[rep].size THEN
-      IF nb > Word_types[rep].size THEN n := MSIR.BuildTrunc (b, "", n, wt)
+      IF nb > Word_types[rep].size THEN n := MSIR.BuildINarrow (b, "", n, wt)
       ELSE n := MSIR.BuildZExt (b, "", n, wt) END;
     END;
     wm1    := MSIR.ConstInt (wt, Word_types[rep].size - 1);
@@ -205,11 +205,11 @@ PROCEDURE ShiftRightMSIR (ce: CallExpr.T): MSIR.Value =
     xb := MSIR.BitWidth (MSIR.ValueType (x));
     nb := MSIR.BitWidth (MSIR.ValueType (n));
     IF xb > 0 AND xb # Word_types[rep].size THEN
-      IF xb > Word_types[rep].size THEN x := MSIR.BuildTrunc (b, "", x, wt)
+      IF xb > Word_types[rep].size THEN x := MSIR.BuildINarrow (b, "", x, wt)
       ELSE x := MSIR.BuildZExt (b, "", x, wt) END;
     END;
     IF nb > 0 AND nb # Word_types[rep].size THEN
-      IF nb > Word_types[rep].size THEN n := MSIR.BuildTrunc (b, "", n, wt)
+      IF nb > Word_types[rep].size THEN n := MSIR.BuildINarrow (b, "", n, wt)
       ELSE n := MSIR.BuildZExt (b, "", n, wt) END;
     END;
     wm1    := MSIR.ConstInt (wt, Word_types[rep].size - 1);

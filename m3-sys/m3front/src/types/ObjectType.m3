@@ -880,7 +880,7 @@ PROCEDURE GenInitProcMSIR (p: P;  desc: MSIR.TypeDesc) =
           off := MSIR.BuildLoad (b, "", MSIR.TI (Target.Integer.size),
                    MSIR.BuildPtrAdd (b, "", tcPtr,
                      M3RT.OTC_dataOffset DIV Target.Char.size));
-          fieldBase := MSIR.BuildGepByte (b, "", objParam, off);
+          fieldBase := MSIR.BuildPtrAddDyn (b, "", objParam, off);
         END;
       END;
 

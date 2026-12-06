@@ -55,7 +55,7 @@ NARROW/TYPECASE/ISTYPE, sets + subrange, packed/compact fields,
 open-array equality, struct-by-value return,
 BITS-N-FOR-T bitfield read/write (ByteArrayFallback + shift/mask helpers),
 sub-byte packed-element array subscript (ExtractBitFieldDyn/InsertBitFieldDyn),
-packed integer subrange return widening (ZExt/SExt/Trunc in ReturnStmt.CompileMSIR),
+packed integer subrange return widening (ZExt/SExt/INarrow in ReturnStmt.CompileMSIR),
 compact subrange coercion in global/local init stores and ICmp/FOR loop contexts,
 LONGINT elimination (msir/src + m3front/src/msir — all INTEGER now),
 IByte-width type coercion in INC/DEC/MIN/MAX builtins,
@@ -3609,7 +3609,10 @@ can fall back to it):
   switch op, lowered to `case_jump` here and `switch` in LLVM.  Performance
   only.  **Done (2026-12-06, `86bcfe627f`):** `Op.Case`, a terminator
   named for the construct (an op takes its Modula-3 name; LLVM's names
-  are for plumbing with no Modula-3 counterpart): a value, the selector's
+  are for plumbing with no Modula-3 counterpart; three older ops were
+  renamed to match after B54: `Trunc` to `INarrow`, which no longer reads
+  as Modula-3's `TRUNC`; `GepByte` to `PtrAddDyn`, `ADDRESS + INTEGER`;
+  and `IURem` to `IUMod`, `Word.Mod`): a value, the selector's
   bounds, a default block, and sorted, disjoint label ranges, each with
   its block and source line.  The verifier checks the operand kind, the
   ranges and every edge.  `CaseStmt.CompileMSIR` builds one per CASE from
@@ -5190,14 +5193,14 @@ coerces before the `ret`:
 - Narrower expression → wider result: ZExt (if lower bound ≥ 0) or SExt (< 0),
   determined by `Type.GetBounds` on the expression's M3 type.
 - Wider expression → narrower result (e.g. `INTEGER` i64 returned into
-  `[-1..+1]` i8): Trunc.
-Same-width casts are suppressed in `MSIR.BuildZExt/SExt/Trunc`.
+  `[-1..+1]` i8): INarrow.
+Same-width casts are suppressed in `MSIR.BuildZExt/SExt/INarrow`.
 
 **Compact subrange coercion at store sites**: any `MSIR.BuildStore` that writes
 a compact subrange value (e.g. i8 from `foo=[0..255]`) into a wider slot (e.g.
 i64) must explicitly coerce.  Three sites require this:
 - `Variable.UserInit` global init path (lines ~1142–1165): `initVal` from
-  `Expr.CompileMSIR(initExpr)` may be narrower than the global slot type; Trunc
+  `Expr.CompileMSIR(initExpr)` may be narrower than the global slot type; INarrow
   or ZExt to `MSIR.EltType(MSIR.ValueType(addr))` before `BuildStore`.
 - `Variable.UserInit` local init path (lines ~1121–1133): same coercion for
   local variables with constant initializers (e.g. `VS4: S4 := 16_FFFFFFFF`

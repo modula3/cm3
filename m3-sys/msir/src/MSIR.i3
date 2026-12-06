@@ -827,7 +827,7 @@ TYPE Op = {
   Load, Store, GcLoad, GcStore, GcDirty, GcLoadBlock,
   (* integer arithmetic *)
   IAdd, ISub, IMul, IDiv, IMod,
-  IUDiv, IURem,                          (* unsigned divide / remainder *)
+  IUDiv, IUMod,                          (* Word.Divide / Word.Mod *)
   IAnd, IOr, IXor, IShl, ILShr, IAShr,  (* bitwise / shift *)
   IRotL, IRotR,                          (* rotate left/right → llvm.fshl/fshr *)
   Select,                                (* conditional select: select i1, T, T → T *)
@@ -870,7 +870,7 @@ TYPE Op = {
   FPTrunc,    (* float truncation (wider → narrower) *)
   ZExt,       (* zero-extend integer *)
   SExt,       (* sign-extend integer *)
-  Trunc,      (* integer truncation *)
+  INarrow,    (* integer narrowing to a smaller width (VAL, stores, results) *)
   FPFloor,    (* floor(x): round toward -inf; lowers to llvm.floor.* *)
   FPCeil,     (* ceil(x):  round toward +inf; lowers to llvm.ceil.* *)
   FPRound,    (* round-half-to-even (FloatMode.RoundDefault=NearestElseEven); lowers to llvm.roundeven.* *)
@@ -880,7 +880,7 @@ TYPE Op = {
   SetSymDifference, SetSingleton, SetRange,
   (* indirect dispatch *)
   PtrAdd,         (* getelementptr ptr, ptr %base, i64 N  — vtable slot address *)
-  GepByte,        (* getelementptr i8, ptr %base, i64 %offset — dynamic byte-offset ptr arith *)
+  PtrAddDyn,      (* ADDRESS + INTEGER: base plus a run-time byte offset *)
   CallIndirect,   (* call via function-pointer value (no static Proc target) *)
   InvokeIndirect, (* invoke via function-pointer value, with normal/unwind targets *)
   (* atomic memory operations *)
@@ -971,7 +971,7 @@ PROCEDURE BuildIShl(b: Block;  name: TEXT;  x, y: Value): Value;
 PROCEDURE BuildILShr(b: Block; name: TEXT;  x, y: Value): Value;
 PROCEDURE BuildIAShr(b: Block; name: TEXT;  x, y: Value): Value;
 PROCEDURE BuildIUDiv(b: Block; name: TEXT;  x, y: Value): Value;
-PROCEDURE BuildIURem(b: Block; name: TEXT;  x, y: Value): Value;
+PROCEDURE BuildIUMod(b: Block; name: TEXT;  x, y: Value): Value;
 PROCEDURE BuildIRotL(b: Block; name: TEXT;  x, y: Value): Value;
 PROCEDURE BuildIRotR(b: Block; name: TEXT;  x, y: Value): Value;
 PROCEDURE BuildSelect(b: Block; name: TEXT;  cond, ifTrue, ifFalse: Value): Value;
@@ -1003,7 +1003,7 @@ PROCEDURE BuildFPExt  (b: Block;  name: TEXT;  x: Value;  dstType: T): Value;
 PROCEDURE BuildFPTrunc(b: Block;  name: TEXT;  x: Value;  dstType: T): Value;
 PROCEDURE BuildZExt       (b: Block;  name: TEXT;  x: Value;  dstType: T): Value;
 PROCEDURE BuildSExt       (b: Block;  name: TEXT;  x: Value;  dstType: T): Value;
-PROCEDURE BuildTrunc      (b: Block;  name: TEXT;  x: Value;  dstType: T): Value;
+PROCEDURE BuildINarrow    (b: Block;  name: TEXT;  x: Value;  dstType: T): Value;
 (* Float rounding — result type = input type; lower to llvm.floor/ceil/roundeven *)
 PROCEDURE BuildFPFloor    (b: Block;  name: TEXT;  x: Value): Value;
 PROCEDURE BuildFPCeil     (b: Block;  name: TEXT;  x: Value): Value;
@@ -1320,9 +1320,10 @@ PROCEDURE BuildSetRange     (b: Block;  name: TEXT;  t: T;  lo, hi: Value): Valu
    and for heap object field access (pass idx = total byte offset). *)
 PROCEDURE BuildPtrAdd(b: Block;  name: TEXT;  base: Value;  idx: INTEGER): Value;
 
-(* Dynamic byte-offset GEP: getelementptr inbounds i8, ptr %base, i64 %offset.
-   Used for ADDRESS arithmetic (INC/DEC on ADDRESS variables). *)
-PROCEDURE BuildGepByte(b: Block;  name: TEXT;  base, offset: Value): Value;
+(* ADDRESS + INTEGER: base plus a run-time byte offset; result type = same
+   as base.  Used for ADDRESS arithmetic (+, -, INC/DEC on ADDRESS).  Lowers
+   to getelementptr inbounds i8, ptr %base, i64 %offset. *)
+PROCEDURE BuildPtrAddDyn(b: Block;  name: TEXT;  base, offset: Value): Value;
 
 (* Call through a function-pointer value.  fn must have ptr type.
    rtype is the MSIR return type (NIL for void).  Like BuildCall but the

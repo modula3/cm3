@@ -157,7 +157,7 @@ PROCEDURE Method (b: MSIR.Block;  i: MSIR.Insn): MSIR.Value =
                     MSIR.BuildPtrAdd (b, "", cell,
                                       M3RT.OTC_methodOffset DIV Target.Byte));
       BEGIN
-        slot := MSIR.BuildGepByte (b, "", suite,
+        slot := MSIR.BuildPtrAddDyn (b, "", suite,
                   MSIR.BuildIAdd (b, "", base, MSIR.ConstInt (intT, off)));
       END;
     ELSIF off = 0 THEN

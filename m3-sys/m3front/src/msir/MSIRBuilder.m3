@@ -2335,7 +2335,7 @@ PROCEDURE CoerceToMSIR(blk: MSIR.Block;  v: MSIR.Value;  rt: MSIR.T): MSIR.Value
         ELSE RETURN MSIR.BuildZExt (blk, "", v, rt);
       END;
     END;
-    RETURN MSIR.BuildTrunc (blk, "", v, rt);
+    RETURN MSIR.BuildINarrow (blk, "", v, rt);
   END CoerceToMSIR;
 
 PROCEDURE ConstInt(t: MSIR.T;  READONLY v: Target.Int): MSIR.Value =
@@ -2772,7 +2772,7 @@ PROCEDURE BitsToValue (extracted: MSIR.Value;  wordBits, bitWidth: INTEGER;
             END;
             FOR j := 0 TO nB - 1 DO
               MSIR.BuildStore (b,
-                MSIR.BuildTrunc (b, "",
+                MSIR.BuildINarrow (b, "",
                   MSIR.BuildILShr (b, "", extracted,
                     MSIR.ConstInt (wordT, j * 8)),
                   MSIR.TI (8)),
@@ -2808,7 +2808,7 @@ PROCEDURE BitsToValue (extracted: MSIR.Value;  wordBits, bitWidth: INTEGER;
         BEGIN
           (* First widen or narrow extracted to naturalT width. *)
           IF srcBits > dstBits
-            THEN inNat := MSIR.BuildTrunc (b, "", extracted, naturalT)
+            THEN inNat := MSIR.BuildINarrow (b, "", extracted, naturalT)
           ELSIF srcBits < dstBits
             THEN inNat := MSIR.BuildZExt  (b, "", extracted, naturalT)
           ELSE       inNat := extracted
@@ -2849,7 +2849,7 @@ PROCEDURE SpanAt (base, pos: MSIR.Value;  width: INTEGER;
     acc, byte: MSIR.Value;
   BEGIN
     odd   := MSIR.BuildIAnd (b, "", pos, MSIR.ConstInt (intT, 7));
-    first := MSIR.BuildGepByte (b, "", base,
+    first := MSIR.BuildPtrAddDyn (b, "", base,
                MSIR.BuildIAShr (b, "", pos, MSIR.ConstInt (intT, 3)));
     last  := MSIR.BuildILShr (b, "",
                MSIR.BuildIAdd (b, "", odd, MSIR.ConstInt (intT, width - 1)),
@@ -2872,7 +2872,7 @@ PROCEDURE SpanLoad (first, rel: MSIR.Value): MSIR.Value =
   BEGIN
     RETURN MSIR.BuildZExt (b, "",
              MSIR.BuildLoad (b, "", MSIR.TI (8),
-                             MSIR.BuildGepByte (b, "", first, rel)),
+                             MSIR.BuildPtrAddDyn (b, "", first, rel)),
              MSIR.TI (64));
   END SpanLoad;
 
@@ -2955,7 +2955,7 @@ PROCEDURE InsertBitsAt (base, pos: MSIR.Value;  width: INTEGER;
     odd := To64 (odd);
     vb := MSIR.BitWidth (MSIR.ValueType (rhs));
     IF vb < 64 THEN v := MSIR.BuildZExt (b, "", rhs, i64T);
-    ELSIF vb > 64 THEN v := MSIR.BuildTrunc (b, "", rhs, i64T);
+    ELSIF vb > 64 THEN v := MSIR.BuildINarrow (b, "", rhs, i64T);
     ELSE v := rhs;
     END;
     mask := WidthMask (width);
@@ -2969,7 +2969,7 @@ PROCEDURE InsertBitsAt (base, pos: MSIR.Value;  width: INTEGER;
     FOR k := 0 TO MIN ((width + 14) DIV 8, 8) - 1 DO
       rel := SpanByte (k, last);
       MSIR.BuildStore (b, SpanPart (acc, rel),
-                       MSIR.BuildGepByte (b, "", first, rel));
+                       MSIR.BuildPtrAddDyn (b, "", first, rel));
     END;
     IF ninth # NIL THEN
       (* the bits of the value from 64 - odd up, into the ninth byte; or,
@@ -2990,8 +2990,8 @@ PROCEDURE InsertBitsAt (base, pos: MSIR.Value;  width: INTEGER;
                                 MSIR.ConstInt (intT, 8)),
                 SpanPart (acc, MSIR.BuildIAnd (b, "", rel,
                                                MSIR.ConstInt (intT, 7))),
-                MSIR.BuildTrunc (b, "", ninth, i8T));
-      MSIR.BuildStore (b, byte, MSIR.BuildGepByte (b, "", first, rel));
+                MSIR.BuildINarrow (b, "", ninth, i8T));
+      MSIR.BuildStore (b, byte, MSIR.BuildPtrAddDyn (b, "", first, rel));
     END;
   END InsertBitsAt;
 
@@ -2999,7 +2999,7 @@ PROCEDURE InsertBitsAt (base, pos: MSIR.Value;  width: INTEGER;
 PROCEDURE SpanPart (acc, rel: MSIR.Value): MSIR.Value =
   VAR b := curBlock;  i64T := MSIR.TI (64);
   BEGIN
-    RETURN MSIR.BuildTrunc (b, "",
+    RETURN MSIR.BuildINarrow (b, "",
              MSIR.BuildILShr (b, "", acc,
                MSIR.BuildIShl (b, "", To64 (rel), MSIR.ConstInt (i64T, 3))),
              MSIR.TI (8));
@@ -3042,7 +3042,7 @@ PROCEDURE ExtractWide (base, pos: MSIR.Value;  bitOff, width: INTEGER;
         wordBits := 64;
       END;
       b := curBlock;
-      IF wordBits > 8 THEN v := MSIR.BuildTrunc (b, "", v, MSIR.TI (8)) END;
+      IF wordBits > 8 THEN v := MSIR.BuildINarrow (b, "", v, MSIR.TI (8)) END;
       MSIR.BuildStore (b, v, MSIR.BuildPtrAdd (b, "", tmp, j));
     END;
     RETURN MSIR.BuildLoad (curBlock, "", t, tmp);
@@ -3098,7 +3098,7 @@ PROCEDURE BitsAsFloat (bits: MSIR.Value;  fT: MSIR.T): MSIR.Value =
   VAR w := MSIR.BitWidth (fT);  iT := MSIR.TI (w);
       have := MSIR.BitWidth (MSIR.ValueType (bits));  slot: MSIR.Value;
   BEGIN
-    IF have > w THEN bits := MSIR.BuildTrunc (curBlock, "", bits, iT);
+    IF have > w THEN bits := MSIR.BuildINarrow (curBlock, "", bits, iT);
     ELSIF have < w THEN bits := MSIR.BuildZExt (curBlock, "", bits, iT);
     END;
     slot := MSIR.BuildAlloca (curBlock, "", iT);
@@ -3256,7 +3256,7 @@ PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
           merged  : MSIR.Value;
         BEGIN
           IF rhsBits > 8
-            THEN val8 := MSIR.BuildTrunc (b, "", rhs, i8T)
+            THEN val8 := MSIR.BuildINarrow (b, "", rhs, i8T)
           ELSIF rhsBits < 8
             THEN val8 := MSIR.BuildZExt  (b, "", rhs, i8T)
           ELSIF MSIR.Equal (MSIR.ValueType (rhs), i8T)
@@ -3294,7 +3294,7 @@ PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
           merged    : MSIR.Value;
         BEGIN
           IF rhsBitsX > bitWidth
-            THEN valTrunc := MSIR.BuildTrunc (b, "", rhs, bwT)
+            THEN valTrunc := MSIR.BuildINarrow (b, "", rhs, bwT)
           ELSIF rhsBitsX < bitWidth
             THEN valTrunc := MSIR.BuildZExt  (b, "", rhs, bwT)
           ELSE       valTrunc := rhs
@@ -3304,8 +3304,8 @@ PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
                           MSIR.ConstInt (MSIR.TI (16), bitInByte));
           merged   := MSIR.BuildIOr (b, "",
                           MSIR.BuildIAnd (b, "", word, notMask16), shiftedV);
-          MSIR.BuildStore (b, MSIR.BuildTrunc (b, "", merged, MSIR.TI (8)), p0);
-          MSIR.BuildStore (b, MSIR.BuildTrunc (b, "",
+          MSIR.BuildStore (b, MSIR.BuildINarrow (b, "", merged, MSIR.TI (8)), p0);
+          MSIR.BuildStore (b, MSIR.BuildINarrow (b, "",
                                 MSIR.BuildILShr (b, "", merged,
                                     MSIR.ConstInt (MSIR.TI (16), 8)),
                                 MSIR.TI (8)), p1);
@@ -3330,7 +3330,7 @@ PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
         RETURN NIL;
       END;
       VAR wideT    := MSIR.TI (containerBits);
-          voidBase := MSIR.BuildGepByte (b, "", base, MSIR.ConstInt (intT, 0));
+          voidBase := MSIR.BuildPtrAddDyn (b, "", base, MSIR.ConstInt (intT, 0));
           loaded   := MSIR.BuildLoad (b, "", wideT, voidBase);
           idxW     := idx;
           maskV    : INTEGER := 1;
@@ -3338,7 +3338,7 @@ PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
       BEGIN
         IF idxBitsW # containerBits THEN
           IF idxBitsW > containerBits
-            THEN idxW := MSIR.BuildTrunc (b, "", idx, wideT)  (* e.g. i64→i32 *)
+            THEN idxW := MSIR.BuildINarrow (b, "", idx, wideT)  (* e.g. i64→i32 *)
             ELSE idxW := MSIR.BuildZExt  (b, "", idx, wideT)  (* e.g. i8→i32  *)
           END;
         END;
@@ -3368,14 +3368,14 @@ PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
         (* byteOff = idx >> logEPB  (byte containing element idx) *)
         VAR byteOff    := MSIR.BuildILShr (b, "", idxW,
                               MSIR.ConstInt (intT, logEPB));
-            bytePtr    := MSIR.BuildGepByte (b, "", base, byteOff);
+            bytePtr    := MSIR.BuildPtrAddDyn (b, "", base, byteOff);
             loaded     := MSIR.BuildLoad (b, "", i8T, bytePtr);
             (* bitInByte = (idx AND (elemsPerByte-1)) * eltPack *)
             modMask    := MSIR.ConstInt (intT, elemsPerByte - 1);
             bitInByteW := MSIR.BuildIMul (b, "",
                               MSIR.BuildIAnd (b, "", idxW, modMask),
                               MSIR.ConstInt (intT, eltPack));
-            bitInByte8 := MSIR.BuildTrunc (b, "", bitInByteW, i8T);
+            bitInByte8 := MSIR.BuildINarrow (b, "", bitInByteW, i8T);
             shifted    := MSIR.BuildILShr (b, "", loaded, bitInByte8);
             maskVal    : INTEGER := 1;
             extracted  : MSIR.Value;
@@ -3411,7 +3411,7 @@ PROCEDURE InsertBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
         RETURN;
       END;
       VAR wideT    := MSIR.TI (containerBits);
-          voidBase := MSIR.BuildGepByte (b, "", base, MSIR.ConstInt (intT, 0));
+          voidBase := MSIR.BuildPtrAddDyn (b, "", base, MSIR.ConstInt (intT, 0));
           loaded   := MSIR.BuildLoad (b, "", wideT, voidBase);
           idxW     := idx;
           rhsW     := rhs;
@@ -3420,12 +3420,12 @@ PROCEDURE InsertBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
           rhsBitsW := MSIR.BitWidth (MSIR.ValueType (rhs));
       BEGIN
         IF idxBitsW > containerBits THEN
-          idxW := MSIR.BuildTrunc (b, "", idx, wideT);
+          idxW := MSIR.BuildINarrow (b, "", idx, wideT);
         ELSIF idxBitsW < containerBits THEN
           idxW := MSIR.BuildZExt (b, "", idx, wideT);
         END;
         IF rhsBitsW > containerBits THEN
-          rhsW := MSIR.BuildTrunc (b, "", rhs, wideT);
+          rhsW := MSIR.BuildINarrow (b, "", rhs, wideT);
         ELSIF rhsBitsW < containerBits THEN
           rhsW := MSIR.BuildZExt (b, "", rhs, wideT);
         END;
@@ -3459,13 +3459,13 @@ PROCEDURE InsertBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
         WHILE tmp > 1 DO logEPB := logEPB + 1; tmp := tmp DIV 2 END;
         VAR byteOff    := MSIR.BuildILShr (b, "", idxW,
                               MSIR.ConstInt (intT, logEPB));
-            bytePtr    := MSIR.BuildGepByte (b, "", base, byteOff);
+            bytePtr    := MSIR.BuildPtrAddDyn (b, "", base, byteOff);
             b0         := MSIR.BuildLoad (b, "", i8T, bytePtr);
             modMask    := MSIR.ConstInt (intT, elemsPerByte - 1);
             bitInByteW := MSIR.BuildIMul (b, "",
                               MSIR.BuildIAnd (b, "", idxW, modMask),
                               MSIR.ConstInt (intT, eltPack));
-            bitInByte8 := MSIR.BuildTrunc (b, "", bitInByteW, i8T);
+            bitInByte8 := MSIR.BuildINarrow (b, "", bitInByteW, i8T);
             maskVal    : INTEGER := 1;
         BEGIN
           FOR i := 1 TO eltPack DO maskVal := maskVal * 2 END;
@@ -3475,7 +3475,7 @@ PROCEDURE InsertBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
             shiftedMask := MSIR.BuildIShl  (b, "", mask8, bitInByte8);
             notMask8    := MSIR.BuildIXor  (b, "", shiftedMask,
                                MSIR.ConstInt (i8T, 255));
-            val8        := MSIR.BuildTrunc (b, "", rhs, i8T);
+            val8        := MSIR.BuildINarrow (b, "", rhs, i8T);
             (* only the element's bits (a negative value is all ones) *)
             positioned  := MSIR.BuildIShl  (b, "",
                              MSIR.BuildIAnd (b, "", val8, mask8), bitInByte8);
@@ -3534,7 +3534,7 @@ PROCEDURE LocIndex (READONLY loc: MSIRBitLoc.T): MSIR.Value =
     IF bits < Target.Integer.size THEN
       RETURN MSIR.BuildZExt (b, "", loc.idx, intT);
     ELSIF bits > Target.Integer.size THEN
-      RETURN MSIR.BuildTrunc (b, "", loc.idx, intT);
+      RETURN MSIR.BuildINarrow (b, "", loc.idx, intT);
     ELSE
       RETURN loc.idx;
     END;
@@ -3572,7 +3572,7 @@ PROCEDURE ByteStride (READONLY loc: MSIRBitLoc.T;  VAR at: MSIR.Value): BOOLEAN 
     IF scale # 8 THEN
       off := MSIR.BuildIMul (b, "", off, MSIR.ConstInt (intT, scale DIV 8));
     END;
-    at := MSIR.BuildGepByte (b, "", loc.base, off);
+    at := MSIR.BuildPtrAddDyn (b, "", loc.base, off);
     RETURN TRUE;
   END ByteStride;
 
@@ -3591,7 +3591,7 @@ PROCEDURE BitLocAddr (READONLY loc: MSIRBitLoc.T;  errCode: INTEGER): MSIR.Value
     EmitShapeCheck (MSIR.BuildIAnd (b, "", pos, MSIR.ConstInt (intT, 7)),
                     MSIR.ConstInt (intT, 0), errCode);
     b := curBlock;
-    RETURN MSIR.BuildGepByte (b, "", loc.base,
+    RETURN MSIR.BuildPtrAddDyn (b, "", loc.base,
              MSIR.BuildILShr (b, "", pos, MSIR.ConstInt (intT, 3)));
   END BitLocAddr;
 

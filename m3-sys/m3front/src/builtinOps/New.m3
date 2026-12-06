@@ -478,7 +478,7 @@ PROCEDURE NarrowFieldStoreMSIR (b: MSIR.Block;  valV: MSIR.Value;
     EVAL Type.CheckInfo (fieldType, fti);
     vw := MSIR.BitWidth (MSIR.ValueType (valV));
     IF fti.size > 0 AND vw > 0 AND fti.size < vw THEN
-      valV := MSIR.BuildTrunc (b, "", valV, MSIR.TI (fti.size));
+      valV := MSIR.BuildINarrow (b, "", valV, MSIR.TI (fti.size));
     END;
     MSIR.BuildStore (b, valV, fieldAddr);
   END NarrowFieldStoreMSIR;
@@ -652,7 +652,7 @@ PROCEDURE GenObjectMSIR (t: Type.T;  ce: CallExpr.T): MSIR.Value =
                 dynOff := MSIR.BuildLoad (b, "", i64T,
                             MSIR.RetypeValue (offSlot, MSIR.TPtr (i64T)));
             BEGIN
-              base := MSIR.BuildGepByte (b, "", objVal, dynOff);
+              base := MSIR.BuildPtrAddDyn (b, "", objVal, dynOff);
             END;
             fieldBitOff := fieldInfo.offset;
           END;

@@ -715,7 +715,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
                             MSIR.ConstInt (intT, 3));
             END;
             VAR rowOff := MSIR.BuildIMul (blk, "", idxVal, rowBytes);
-                rowPtr := MSIR.BuildGepByte (blk, "", dataPtr, rowOff);
+                rowPtr := MSIR.BuildPtrAddDyn (blk, "", dataPtr, rowOff);
                 dopeT  := MSIR.TOpenArray (msirRank - 1,
                             MSIR.OpenArrayElt (MSIR.ValueType (oa)));
                 dopeA  := MSIR.BuildAlloca (blk, "", dopeT);
@@ -1158,7 +1158,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
           ELSE RETURN MSIR.BuildZExt (blk, "", loaded, ty);
         END;
       ELSE
-        RETURN MSIR.BuildTrunc (blk, "", loaded, ty);
+        RETURN MSIR.BuildINarrow (blk, "", loaded, ty);
       END;
     END;
     RETURN MSIR.BuildLoad (blk, "", ty, addr);

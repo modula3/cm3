@@ -86,7 +86,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     incrT := MSIR.ValueType(incr);
     IF NOT MSIR.Equal(incrT, atomT) THEN
       IF MSIR.BitWidth(incrT) > MSIR.BitWidth(atomT) THEN
-        incr := MSIR.BuildTrunc(b, "", incr, atomT);
+        incr := MSIR.BuildINarrow(b, "", incr, atomT);
       ELSE
         incr := MSIR.BuildZExt(b, "", incr, atomT);
       END;
@@ -97,7 +97,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     END;
     old := MSIR.BuildAtomicRMW(b, "", MSIR.AtomicRMWOp.Add, ptr, incr, ord);
     IF atomT # elemT THEN
-      RETURN MSIR.BuildTrunc(b, "", old, elemT);
+      RETURN MSIR.BuildINarrow(b, "", old, elemT);
     END;
     RETURN old;
   END CompileMSIR;

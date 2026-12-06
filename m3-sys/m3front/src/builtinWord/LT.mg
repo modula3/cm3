@@ -53,11 +53,11 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     xb := MSIR.BitWidth (MSIR.ValueType (x));
     yb := MSIR.BitWidth (MSIR.ValueType (y));
     IF xb > 0 AND xb # W THEN
-      IF xb > W THEN x := MSIR.BuildTrunc (b, "", x, wt)
+      IF xb > W THEN x := MSIR.BuildINarrow (b, "", x, wt)
       ELSE            x := MSIR.BuildZExt  (b, "", x, wt) END;
     END;
     IF yb > 0 AND yb # W THEN
-      IF yb > W THEN y := MSIR.BuildTrunc (b, "", y, wt)
+      IF yb > W THEN y := MSIR.BuildINarrow (b, "", y, wt)
       ELSE            y := MSIR.BuildZExt  (b, "", y, wt) END;
     END;
     (* Widen the i1 result to the ZType BOOLEAN width (i64), the convention for

@@ -373,7 +373,7 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
     idx := MSIRBuilder.BeginCountedLoop (total, l);
     IF idx = NIL THEN RETURN END;
     b := MSIRBuilder.CurrentBlock ();
-    eltA := MSIR.BuildGepByte (b, "", data,
+    eltA := MSIR.BuildPtrAddDyn (b, "", data,
               MSIR.BuildIMul (b, "", idx,
                 MSIR.ConstInt (intT, p.NonopenEltPack DIV Target.Byte)));
     Type.InitValueMSIR (elt, eltA, 0, zeroed);

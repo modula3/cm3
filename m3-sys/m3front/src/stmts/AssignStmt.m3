@@ -1196,7 +1196,7 @@ PROCEDURE CompileMSIR (p: P) =
           IF dstBits > srcBits THEN
             rhsVal := MSIR.BuildZExt (MSIRBuilder.CurrentBlock(), "", rhsVal, eltT);
           ELSIF dstBits < srcBits THEN
-            rhsVal := MSIR.BuildTrunc (MSIRBuilder.CurrentBlock(), "", rhsVal, eltT);
+            rhsVal := MSIR.BuildINarrow (MSIRBuilder.CurrentBlock(), "", rhsVal, eltT);
           END;
         END;
       END;

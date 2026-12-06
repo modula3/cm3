@@ -197,7 +197,7 @@ PROCEDURE OpText(op: MSIR.Op): TEXT =
     | MSIR.Op.ILShr              => RETURN "ilshr";
     | MSIR.Op.IAShr              => RETURN "iashr";
     | MSIR.Op.IUDiv              => RETURN "iudiv";
-    | MSIR.Op.IURem              => RETURN "iurem";
+    | MSIR.Op.IUMod              => RETURN "iumod";
     | MSIR.Op.IRotL              => RETURN "irotl";
     | MSIR.Op.IRotR              => RETURN "irotr";
     | MSIR.Op.Select             => RETURN "select";
@@ -244,7 +244,7 @@ PROCEDURE OpText(op: MSIR.Op): TEXT =
     | MSIR.Op.FPTrunc            => RETURN "fptrunc";
     | MSIR.Op.ZExt               => RETURN "zext";
     | MSIR.Op.SExt               => RETURN "sext";
-    | MSIR.Op.Trunc              => RETURN "trunc";
+    | MSIR.Op.INarrow              => RETURN "inarrow";
     | MSIR.Op.FPFloor            => RETURN "fpfloor";
     | MSIR.Op.FPCeil             => RETURN "fpceil";
     | MSIR.Op.FPRound            => RETURN "fpround";
@@ -259,7 +259,7 @@ PROCEDURE OpText(op: MSIR.Op): TEXT =
     | MSIR.Op.OpenArrayNew       => RETURN "openarray.new";
     | MSIR.Op.ArrayElemAddr      => RETURN "array.elem_addr";
     | MSIR.Op.PtrAdd             => RETURN "ptr.add";
-    | MSIR.Op.GepByte            => RETURN "gep.byte";
+    | MSIR.Op.PtrAddDyn            => RETURN "ptr.add_dyn";
     | MSIR.Op.CallIndirect       => RETURN "call.indirect";
     | MSIR.Op.InvokeIndirect     => RETURN "invoke.indirect";
     | MSIR.Op.AtomicFence        => RETURN "atomic.fence";
@@ -316,7 +316,7 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
         NameRef(wr, MSIR.InsnOperand(i, 1));
     | MSIR.Op.IAdd, MSIR.Op.ISub, MSIR.Op.IMul,
       MSIR.Op.IDiv, MSIR.Op.IMod,
-      MSIR.Op.IUDiv, MSIR.Op.IURem,
+      MSIR.Op.IUDiv, MSIR.Op.IUMod,
       MSIR.Op.IAddOvf, MSIR.Op.ISubOvf, MSIR.Op.IMulOvf,
       MSIR.Op.IAddOverflows, MSIR.Op.ISubOverflows, MSIR.Op.IMulOverflows,
       MSIR.Op.IAnd, MSIR.Op.IOr, MSIR.Op.IXor,
@@ -589,7 +589,7 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
         Type(wr, MSIR.InsnTargetType(i));
     | MSIR.Op.SIToFP, MSIR.Op.FPToSI,
       MSIR.Op.FPExt,  MSIR.Op.FPTrunc,
-      MSIR.Op.ZExt,   MSIR.Op.SExt, MSIR.Op.Trunc =>
+      MSIR.Op.ZExt,   MSIR.Op.SExt, MSIR.Op.INarrow =>
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, " to ");
@@ -625,7 +625,7 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, ", " & Fmt.Int(MSIR.InsnExtractIdx(i)));
-    | MSIR.Op.GepByte =>
+    | MSIR.Op.PtrAddDyn =>
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, ", ");

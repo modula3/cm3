@@ -187,7 +187,7 @@ PROCEDURE UpdateMSIR (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
     old := MSIR.BuildLoad (blk, "", mt, addr);
     IF MSIR.Kind (mt) = MSIR.TypeKind.Ptr THEN
       (* ADDRESS arithmetic: the delta is a byte count at Integer width (so
-         DEC's negation and GepByte see a full-width value, not, say, the i8
+         DEC's negation and PtrAddDyn see a full-width value, not, say, the i8
          of DEC (adr, aByte)).  No range check, as on the CG path. *)
       VAR intT := MSIR.TI (Target.Integer.size);
       BEGIN

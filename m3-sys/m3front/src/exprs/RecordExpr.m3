@@ -704,7 +704,7 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
                     IF dstBits > srcBits THEN
                       fieldVal := MSIR.BuildZExt (b, "", fieldVal, ft);
                     ELSIF dstBits < srcBits THEN
-                      fieldVal := MSIR.BuildTrunc (b, "", fieldVal, ft);
+                      fieldVal := MSIR.BuildINarrow (b, "", fieldVal, ft);
                     END;
                   END;
                   MSIR.BuildStore (b, fieldVal, fieldPtr);
@@ -790,7 +790,7 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
               IF dstBits > srcBits THEN
                 fieldVal := MSIR.BuildZExt (b, "", fieldVal, ft);
               ELSIF dstBits < srcBits THEN
-                fieldVal := MSIR.BuildTrunc (b, "", fieldVal, ft);
+                fieldVal := MSIR.BuildINarrow (b, "", fieldVal, ft);
               END;
             END;
             MSIR.BuildStore (b, fieldVal, fieldPtr);

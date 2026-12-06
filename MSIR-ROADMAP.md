@@ -47,7 +47,7 @@ The end-to-end path is live: MSIR emission → LLVM IR lowering → native objec
 - [x] WIDECHAR text literals: encoded as little-endian bytes (`Target.WideCharSize()` per char); `[wcharBytes*len + wcharBytes x i8]` struct; negative `cnt` distinguishes from ASCII
 - [x] TEXT library calls (`Fmt.Bool`, `Text.Length`, etc.): external calls emit correctly; calling convention matches C backend
 - [x] Procedure values: `ProcExpr.CompileMSIR` → `MSIR.ConstProcRef(proc)` (`ptr @procname`); `NamedExpr.CompileMSIR` handles `Value.Class.Procedure` by folding to `ProcExpr`; auto-registers extern variables on demand for `FROM X IMPORT y` names; `EqualExpr.CompileMSIR` handles procedure equality as `icmp eq ptr`
-- [x] Float type conversions: `FLOAT()` builtin via `SIToFP` (int→float) or `FPExt`/`FPTrunc` (float→float); cast ops `ZExt`/`SExt`/`Trunc` for integer widening/narrowing
+- [x] Float type conversions: `FLOAT()` builtin via `SIToFP` (int→float) or `FPExt`/`FPTrunc` (float→float); cast ops `ZExt`/`SExt`/`INarrow` for integer widening/narrowing
 - [x] EVAL, ASSERT, LOOP statements: `CompileMSIR` implementations
 - [x] Non-constant `FOR` step: step expression compiled once and spilled to alloca; direction analysis via `Expr.GetBounds` — single header when sign is statically known, three-block runtime dispatch (`for.header → for.pos_test / for.neg_test`) for unknown-sign steps
 - [x] `BITSIZE`/`BYTESIZE` of open array: `BuildOpenArraySize` per dimension, multiply dims, scale by `EltPack`; rounding-up division when `EltPack` not a multiple of `unit`
@@ -69,9 +69,9 @@ The end-to-end path is live: MSIR emission → LLVM IR lowering → native objec
 - [x] TYPECASE-with-var: binding variable tied to tested expression; block variable resolved from MSIR locals
 - [x] TYPECODE: `TypecodeExpr.CompileMSIR` for both type forms and ref forms; type-link load via `MSIRBuilder.TypeLinkValue*`
 - [x] SET type: constructor, arithmetic (`+`,`-`,`*`,`/`), comparison, equality; all widths via IWide `iN`; stored as `TI(info.size)` for ≤ 64 bits, `IWide(info.size)` for > 64 bits
-- [x] Packed byte-array (BITS N FOR T): storage/natural-type width mismatch → ZExt/SExt/Trunc on load; Trunc on store to narrower slot
-- [x] Compact subrange arrays (`[0..255]`, `[0..65535]`, BOOLEAN): `ArrayType.EltPack` detects reduced storage width; element type uses storage width; ZExt/SExt/Trunc on load
-- [x] Records with compact/packed fields: `MSIRType.TranslateRecord` uses `fti.size` (storage bits) when it differs from natural `Translate` result; `BitWidth > 0` guard prevents traced-ref fields from being collapsed; `QualifyExpr.CompileMSIR` ZExt/SExt/Trunc via `LoadFieldValue`
+- [x] Packed byte-array (BITS N FOR T): storage/natural-type width mismatch → ZExt/SExt/INarrow on load; INarrow on store to narrower slot
+- [x] Compact subrange arrays (`[0..255]`, `[0..65535]`, BOOLEAN): `ArrayType.EltPack` detects reduced storage width; element type uses storage width; ZExt/SExt/INarrow on load
+- [x] Records with compact/packed fields: `MSIRType.TranslateRecord` uses `fti.size` (storage bits) when it differs from natural `Translate` result; `BitWidth > 0` guard prevents traced-ref fields from being collapsed; `QualifyExpr.CompileMSIR` ZExt/SExt/INarrow via `LoadFieldValue`
 - [x] Struct-by-value return (records, fixed arrays, large sets): hidden first `ptr` parameter (`_result_ptr`) — callee stores result through it and returns void; caller allocas result slot, prepends to args, loads after call
 - [x] Sub-byte BITS-N-FOR-T packed fields: `MSIRType.ByteArrayFallback` (`[N x i1]` sentinel); field reads via `MSIRBuilder.ExtractBitField`; writes via `MSIRBuilder.InsertBitField` (read-modify-write on one or two bytes); `QualifyExpr.LValueMSIR` returns NIL silently for sub-byte fields
 - [x] Packed record constructors: `RecordExpr.CompileMSIR` detects `[N x i1]` ByteArrayFallback, zero-fills, inserts each field via `InsertBitField` or byte-aligned store

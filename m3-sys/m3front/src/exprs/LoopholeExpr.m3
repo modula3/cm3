@@ -722,7 +722,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
             BEGIN
               IF srcW > 0 AND dstW > 0 AND srcW # dstW THEN
                 IF srcW > dstW
-                  THEN RETURN MSIR.BuildTrunc (blk, "", v, dstT)
+                  THEN RETURN MSIR.BuildINarrow (blk, "", v, dstT)
                   ELSE RETURN MSIR.BuildZExt  (blk, "", v, dstT)
                 END;
               END;

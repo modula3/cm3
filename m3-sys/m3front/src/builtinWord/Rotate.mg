@@ -113,14 +113,14 @@ PROCEDURE CoerceWordOperands (b: MSIR.Block;  W: INTEGER;  wt: MSIR.T;
     xb := MSIR.BitWidth (MSIR.ValueType (x));
     nb := MSIR.BitWidth (MSIR.ValueType (n));
     IF xb > 0 AND xb # W THEN
-      IF xb > W THEN x := MSIR.BuildTrunc (b, "", x, wt)
+      IF xb > W THEN x := MSIR.BuildINarrow (b, "", x, wt)
       ELSE            x := MSIR.BuildZExt  (b, "", x, wt) END;
     END;
     IF nb > 0 AND nb # W THEN
       (* n is a signed INTEGER count (widened for Long.Rotate on a 32-bit
          target); zero extension happens to give the same rotation mod 64,
          but sign extension keeps its value. *)
-      IF nb > W THEN n := MSIR.BuildTrunc (b, "", n, wt)
+      IF nb > W THEN n := MSIR.BuildINarrow (b, "", n, wt)
       ELSE            n := MSIR.BuildSExt  (b, "", n, wt) END;
     END;
   END CoerceWordOperands;

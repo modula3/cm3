@@ -66,7 +66,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     END;
     loaded := MSIR.BuildAtomicLoad(b, "", atomT, ptr, ord);
     IF atomT # elemT THEN
-      RETURN MSIR.BuildTrunc(b, "", loaded, elemT);
+      RETURN MSIR.BuildINarrow(b, "", loaded, elemT);
     END;
     RETURN loaded;
   END CompileMSIR;

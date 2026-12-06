@@ -1942,8 +1942,8 @@ PROCEDURE BuildIAShr(b: Block; name: TEXT; x, y: Value): Value =
   BEGIN RETURN buildBin(b, Op.IAShr, name, x, y) END BuildIAShr;
 PROCEDURE BuildIUDiv(b: Block; name: TEXT; x, y: Value): Value =
   BEGIN RETURN buildBin(b, Op.IUDiv, name, x, y) END BuildIUDiv;
-PROCEDURE BuildIURem(b: Block; name: TEXT; x, y: Value): Value =
-  BEGIN RETURN buildBin(b, Op.IURem, name, x, y) END BuildIURem;
+PROCEDURE BuildIUMod(b: Block; name: TEXT; x, y: Value): Value =
+  BEGIN RETURN buildBin(b, Op.IUMod, name, x, y) END BuildIUMod;
 PROCEDURE BuildIRotL(b: Block; name: TEXT; x, y: Value): Value =
   BEGIN RETURN buildBin(b, Op.IRotL, name, x, y) END BuildIRotL;
 PROCEDURE BuildIRotR(b: Block; name: TEXT; x, y: Value): Value =
@@ -2133,12 +2133,12 @@ PROCEDURE BuildSExt   (b: Block; name: TEXT; x: Value; dstType: T): Value =
     IF BitWidth(x.type) = BitWidth(dstType) THEN RETURN RetypeValue(x, dstType) END;
     RETURN buildCast(b, Op.SExt,    name, x, dstType)
   END BuildSExt;
-PROCEDURE BuildTrunc  (b: Block; name: TEXT; x: Value; dstType: T): Value =
+PROCEDURE BuildINarrow  (b: Block; name: TEXT; x: Value; dstType: T): Value =
   BEGIN
     IF Equal(x.type, dstType) THEN RETURN x END;
     IF BitWidth(x.type) = BitWidth(dstType) THEN RETURN RetypeValue(x, dstType) END;
-    RETURN buildCast(b, Op.Trunc,   name, x, dstType)
-  END BuildTrunc;
+    RETURN buildCast(b, Op.INarrow,   name, x, dstType)
+  END BuildINarrow;
 
 PROCEDURE BuildFPFloor    (b: Block; name: TEXT; x: Value): Value =
   BEGIN RETURN buildCast(b, Op.FPFloor,     name, x, x.type) END BuildFPFloor;
@@ -2213,7 +2213,7 @@ PROCEDURE BuildCondBr(b: Block; cond: Value;
     condI1 := cond;
   BEGIN
     IF Kind(ValueType(cond)) # TypeKind.I1 THEN
-      condI1 := BuildTrunc(b, "", cond, TI1());
+      condI1 := BuildINarrow(b, "", cond, TI1());
     END;
     i.op := Op.CondBr;
     ops[0] := condI1;
@@ -2565,18 +2565,18 @@ PROCEDURE BuildPtrAdd(b: Block;  name: TEXT;  base: Value;  idx: INTEGER): Value
     RETURN i.result;
   END BuildPtrAdd;
 
-PROCEDURE BuildGepByte(b: Block;  name: TEXT;  base, offset: Value): Value =
+PROCEDURE BuildPtrAddDyn(b: Block;  name: TEXT;  base, offset: Value): Value =
   VAR i := NEW(Insn);
       ops := NEW(REF ARRAY OF Value, 2);
   BEGIN
-    i.op := Op.GepByte;
+    i.op := Op.PtrAddDyn;
     ops[0] := base;
     ops[1] := offset;
     i.operands := ops;
     i.result   := makeResult(b, TPtr(TVoid()), name, i);
     addInsn(b, i);
     RETURN i.result;
-  END BuildGepByte;
+  END BuildPtrAddDyn;
 
 PROCEDURE BuildCallIndirect(b: Block;  name: TEXT;  fn: Value;  rtype: T;
                              READONLY args: ARRAY OF Value;

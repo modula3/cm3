@@ -624,7 +624,7 @@ PROCEDURE TranslateResult(t: Type.T): MSIR.T =
     (* CG-faithful: a procedure result is the type's NATURAL (MType) width with
        signedness, exactly like CG's ProcType.CGResult = CGType(in_memory).  The
        callee's ReturnStmt narrows the i64 (ZType) computation value to this
-       width (its Trunc branch), and every call site widens the result back to
+       width (its INarrow branch), and every call site widens the result back to
        ZType (CoerceToMSIR, SExt/ZExt by the MType kind) — the same MType<->ZType
        discipline as memory stores/loads.  This is required for correctness of
        calls to <*EXTERNAL*> C functions returning sub-word ints (int8_t etc.),

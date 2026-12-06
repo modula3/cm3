@@ -148,7 +148,7 @@ PROCEDURE LoadMSIR (object: Type.T;  method: Value.T;  holder: Type.T): MSIR.Val
                    M3RT.OTC_methodOffset DIV Target.Char.size)),
                MSIR.ConstInt (intT, m.offset DIV Target.Char.size));
     END;
-    RETURN MSIR.BuildLoad (b, "", ptrT, MSIR.BuildGepByte (b, "", defaults, off));
+    RETURN MSIR.BuildLoad (b, "", ptrT, MSIR.BuildPtrAddDyn (b, "", defaults, off));
   END LoadMSIR;
 
 PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =

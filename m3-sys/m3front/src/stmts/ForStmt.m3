@@ -633,7 +633,7 @@ PROCEDURE FitToSlot (v: MSIR.Value;  slotT: MSIR.T): MSIR.Value =
       it := MSIR.TW (MSIR.BitWidth (slotT));
     END;
     IF MSIR.BitWidth (MSIR.ValueType (v)) > MSIR.BitWidth (it) THEN
-      v := MSIR.BuildTrunc (blk, "", v, it);
+      v := MSIR.BuildINarrow (blk, "", v, it);
     END;
     IF NOT MSIR.Equal (MSIR.ValueType (v), slotT) THEN
       v := MSIR.RetypeValue (v, slotT);

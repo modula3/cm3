@@ -514,7 +514,7 @@ CONST
   Supported = SET OF Op {
     Op.Alloca, Op.Load, Op.Store, Op.GcLoad, Op.GcStore, Op.GcDirty,
     Op.GcLoadBlock,
-    Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IURem,
+    Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IUMod,
     Op.IAddOvf, Op.ISubOvf, Op.IMulOvf,
     Op.IAddOverflows, Op.ISubOverflows, Op.IMulOverflows,
     Op.NilCheck, Op.SubscriptCheck, Op.RangeCheck,  (* kept: KeepCheck *)
@@ -529,8 +529,8 @@ CONST
     Op.UnwindTo, Op.RetThroughEnvelope, Op.EndFinally, Op.HandlerActivation,
     Op.Call, Op.CallIndirect,
     Op.Convert, Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc,
-    Op.ZExt, Op.SExt, Op.Trunc,
-    Op.PtrAdd, Op.GepByte, Op.ArrayElemAddr,
+    Op.ZExt, Op.SExt, Op.INarrow,
+    Op.PtrAdd, Op.PtrAddDyn, Op.ArrayElemAddr,
     Op.OpenArraySize, Op.OpenArrayElemAddr, Op.AllocaDyn };
 
 PROCEDURE CheckSigType (w: Why;  what: TEXT;  t: MSIR.T) =
@@ -3257,27 +3257,27 @@ PROCEDURE CallIndirect (t: M3CG.Type;  cc: Target.CallingConvention) =
 
 CONST
   DeferrableOps = SET OF Op {
-    Op.Load, Op.PtrAdd, Op.GepByte, Op.ArrayElemAddr, Op.OpenArraySize,
-    Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IURem,
+    Op.Load, Op.PtrAdd, Op.PtrAddDyn, Op.ArrayElemAddr, Op.OpenArraySize,
+    Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IUMod,
     Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr, Op.IRotL, Op.IRotR,
     Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.FNeg, Op.FPAbs,
     Op.FPFloor, Op.FPCeil, Op.FPRound, Op.ICmp, Op.FCmp, Op.SetMember,
-    Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc, Op.ZExt, Op.SExt, Op.Trunc,
+    Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc, Op.ZExt, Op.SExt, Op.INarrow,
     Op.Convert };
   (* no side effect: may lie between a deferred value and its user *)
   PureOps = DeferrableOps + SET OF Op {
     Op.Alloca, Op.OpenArrayElemAddr, Op.Select };
   (* users whose lowering pushes operands 0 and 1 once each *)
   BinaryUsers = SET OF Op {
-    Op.GepByte, Op.ArrayElemAddr,
-    Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IURem,
+    Op.PtrAddDyn, Op.ArrayElemAddr,
+    Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IUMod,
     Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr, Op.IRotL, Op.IRotR,
     Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.ICmp, Op.FCmp, Op.SetMember };
   (* users whose lowering pushes operand 0 once *)
   UnaryUsers = SET OF Op {
     Op.PtrAdd, Op.OpenArraySize, Op.FNeg, Op.FPAbs,
     Op.FPFloor, Op.FPCeil, Op.FPRound, Op.SIToFP, Op.FPToSI,
-    Op.FPExt, Op.FPTrunc, Op.ZExt, Op.SExt, Op.Trunc, Op.Convert,
+    Op.FPExt, Op.FPTrunc, Op.ZExt, Op.SExt, Op.INarrow, Op.Convert,
     Op.CondBr, Op.Select };
 
 (* Is i's result one that can be built at its use? *)
@@ -3349,12 +3349,12 @@ PROCEDURE FirstPushed (u: MSIR.Insn;  raises: BOOLEAN): INTEGER =
   VAR op := MSIR.InsnOp (u);  t: MSIR.T;
   BEGIN
     CASE op OF
-    | Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IURem,
+    | Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IUMod,
       Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr,
       Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.FNeg, Op.FPAbs, Op.ICmp,
-      Op.GepByte, Op.ArrayElemAddr, Op.PtrAdd, Op.OpenArraySize,
+      Op.PtrAddDyn, Op.ArrayElemAddr, Op.PtrAdd, Op.OpenArraySize,
       Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc, Op.ZExt, Op.SExt,
-      Op.Trunc, Op.Convert, Op.CondBr, Op.Select, Op.GcLoad =>
+      Op.INarrow, Op.Convert, Op.CondBr, Op.Select, Op.GcLoad =>
         RETURN 0;
     | Op.FCmp =>
         (* a < b and a <= b push b first *)
@@ -5512,7 +5512,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
           AddOffset (MSIR.InsnExtractIdx (i));
         END;
         Def (res);
-    | Op.GepByte =>
+    | Op.PtrAddDyn =>
         Push (MSIR.InsnOperand (i, 0));
         PushAs (MSIR.InsnOperand (i, 1), Int);
         cg.index_address (Int, 1);
@@ -5531,7 +5531,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
         Binop (i);
         cg.mod (StackZ (rt), M3CG.Sign.Unknown, M3CG.Sign.Unknown);
         Canon (rt);  Def (res);
-    | Op.IUDiv, Op.IURem =>
+    | Op.IUDiv, Op.IUMod =>
         Push (MSIR.InsnOperand (i, 0));  Mask (rt);
         Push (MSIR.InsnOperand (i, 1));  Mask (rt);
         IF op = Op.IUDiv
@@ -5903,7 +5903,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
           Restack (st, rt);
           Def (res);
         END;
-    | Op.Trunc =>
+    | Op.INarrow =>
         Push (MSIR.InsnOperand (i, 0));
         Restack (MSIR.ValueType (MSIR.InsnOperand (i, 0)), rt);
         Canon (rt);

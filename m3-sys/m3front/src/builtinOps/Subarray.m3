@@ -637,7 +637,7 @@ PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
       startOff := MSIR.BuildILShr (blk, "", startOff, MSIR.ConstInt (intT, 3));
     END;
     blk := MSIRBuilder.CurrentBlock ();
-    newEltPtr := MSIR.BuildGepByte (blk, "", basePtr, startOff);
+    newEltPtr := MSIR.BuildPtrAddDyn (blk, "", basePtr, startOff);
 
     IF src_depth > 0 THEN
       eltT := OpenArrayType.NonopenEltType (array);

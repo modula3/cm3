@@ -1119,12 +1119,12 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
             IF MSIR.BitWidth (MSIR.ValueType (loV)) < info.size THEN
               loV := MSIR.BuildZExt (blk, "", loV, ti);
             ELSIF MSIR.BitWidth (MSIR.ValueType (loV)) > info.size THEN
-              loV := MSIR.BuildTrunc (blk, "", loV, ti);
+              loV := MSIR.BuildINarrow (blk, "", loV, ti);
             END;
             IF MSIR.BitWidth (MSIR.ValueType (hiV)) < info.size THEN
               hiV := MSIR.BuildZExt (blk, "", hiV, ti);
             ELSIF MSIR.BitWidth (MSIR.ValueType (hiV)) > info.size THEN
-              hiV := MSIR.BuildTrunc (blk, "", hiV, ti);
+              hiV := MSIR.BuildINarrow (blk, "", hiV, ti);
             END;
             IF minOrd # 0 THEN
               VAR m := MSIR.ConstInt (ti, minOrd);
@@ -1169,7 +1169,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
           IF MSIR.BitWidth (MSIR.ValueType (elt)) < info.size THEN
             elt := MSIR.BuildZExt (blk, "", elt, ti);
           ELSIF MSIR.BitWidth (MSIR.ValueType (elt)) > info.size THEN
-            elt := MSIR.BuildTrunc (blk, "", elt, ti);
+            elt := MSIR.BuildINarrow (blk, "", elt, ti);
           END;
           (* A runtime element must lie in the set's domain [minI..maxI];
              otherwise it is a checked ValueOutOfRange error (the C backend

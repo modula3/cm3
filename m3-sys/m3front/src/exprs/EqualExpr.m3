@@ -1177,8 +1177,8 @@ PROCEDURE EqualBitsMSIR (pA, pB, dyn: MSIR.Value;  bitOff: INTEGER;  t: Type.T;
                  MSIR.BuildIMul (blk, "", i,
                    MSIR.ConstInt (intT, pack DIV Target.Byte)),
                  MSIR.ConstInt (intT, bitOff DIV Target.Byte));
-        IF NOT EqualBitsMSIR (MSIR.BuildGepByte (blk, "", pA, off),
-                              MSIR.BuildGepByte (blk, "", pB, off),
+        IF NOT EqualBitsMSIR (MSIR.BuildPtrAddDyn (blk, "", pA, off),
+                              MSIR.BuildPtrAddDyn (blk, "", pB, off),
                               NIL, 0, elt, failBlk) THEN
           RETURN FALSE;
         END;
@@ -1561,16 +1561,16 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
               (* Gaps between fields: compare component by component (B45);
                  EqualBlockMSIR branches to failBlk itself. *)
               IF NOT EqualBlockMSIR (
-                       MSIR.BuildGepByte (loopBodBlk, "", pA, byteOff),
-                       MSIR.BuildGepByte (loopBodBlk, "", pB, byteOff),
+                       MSIR.BuildPtrAddDyn (loopBodBlk, "", pA, byteOff),
+                       MSIR.BuildPtrAddDyn (loopBodBlk, "", pB, byteOff),
                        eltT, failBlk) THEN
                 RETURN NIL;
               END;
               bodCond := NIL;
             ELSIF eltK = MSIR.TypeKind.Struct OR eltK = MSIR.TypeKind.FixedArray THEN
               VAR cmp := MSIRBuilder.BuildMemcmp (loopBodBlk,
-                           MSIR.BuildGepByte (loopBodBlk, "", pA, byteOff),
-                           MSIR.BuildGepByte (loopBodBlk, "", pB, byteOff),
+                           MSIR.BuildPtrAddDyn (loopBodBlk, "", pA, byteOff),
+                           MSIR.BuildPtrAddDyn (loopBodBlk, "", pB, byteOff),
                            elemBytes);
               BEGIN
                 bodCond := MSIR.BuildICmp (loopBodBlk, "", MSIR.CmpPred.Eq,
@@ -1578,9 +1578,9 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
               END;
             ELSE
               eA      := MSIR.BuildLoad (loopBodBlk, "", eltMsir,
-                           MSIR.BuildGepByte (loopBodBlk, "", pA, byteOff));
+                           MSIR.BuildPtrAddDyn (loopBodBlk, "", pA, byteOff));
               eB      := MSIR.BuildLoad (loopBodBlk, "", eltMsir,
-                           MSIR.BuildGepByte (loopBodBlk, "", pB, byteOff));
+                           MSIR.BuildPtrAddDyn (loopBodBlk, "", pB, byteOff));
               IF eltK IN SET OF MSIR.TypeKind {MSIR.TypeKind.F32,
                                                MSIR.TypeKind.F64,
                                                MSIR.TypeKind.F128} THEN
@@ -1745,9 +1745,9 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
           idx1    := MSIR.BuildLoad (loopBodBlk, "", MSIR.TI (Target.Integer.size), idxSlot);
           byteOff := idx1;
           vA      := MSIR.BuildLoad (loopBodBlk, "", iT,
-                       MSIR.BuildGepByte (loopBodBlk, "", addrA, byteOff));
+                       MSIR.BuildPtrAddDyn (loopBodBlk, "", addrA, byteOff));
           vB      := MSIR.BuildLoad (loopBodBlk, "", iT,
-                       MSIR.BuildGepByte (loopBodBlk, "", addrB, byteOff));
+                       MSIR.BuildPtrAddDyn (loopBodBlk, "", addrB, byteOff));
           cmpVal  := MSIR.BuildICmp (loopBodBlk, "", MSIR.CmpPred.Eq, vA, vB);
           MSIR.BuildCondBr (loopBodBlk, cmpVal,
                             incrBlk, ARRAY OF MSIR.Value{},

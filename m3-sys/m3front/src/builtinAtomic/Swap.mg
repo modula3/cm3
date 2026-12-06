@@ -72,7 +72,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     old := MSIR.BuildAtomicRMW(b, "", MSIR.AtomicRMWOp.Xchg, ptr, val, ord,
                                 container);
     IF atomT # elemT THEN
-      RETURN MSIR.BuildTrunc(b, "", old, elemT);
+      RETURN MSIR.BuildINarrow(b, "", old, elemT);
     END;
     RETURN old;
   END CompileMSIR;
