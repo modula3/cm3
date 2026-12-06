@@ -8,14 +8,13 @@
 
 MODULE EvalStmt;
 
-IMPORT CG, Expr, Token, Scanner, Stmt, StmtRep, Error, Type, CaptureAnalysis;
+IMPORT Expr, Token, Scanner, Stmt, StmtRep, Error, CaptureAnalysis;
 
 TYPE
   P = Stmt.T OBJECT
         e       : Expr.T;
       OVERRIDES
         check       := Check;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
         capture  := Capture;
@@ -38,14 +37,6 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
       Error.Msg ("expression doesn\'t have a value");
     END;
   END Check;
-
-PROCEDURE Compile (p: P): Stmt.Outcomes =
-  BEGIN
-    Expr.Prep (p.e);
-    Expr.Compile (p.e);
-    CG.Discard (Type.CGType (Expr.TypeOf (p.e)));
-    RETURN Stmt.Outcomes {Stmt.Outcome.FallThrough};
-  END Compile;
 
 PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
   BEGIN

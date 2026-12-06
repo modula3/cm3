@@ -15,7 +15,6 @@ TYPE
         e       : Expr.T;
       OVERRIDES
         check       := Check;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
         capture  := Capture;
@@ -39,13 +38,6 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
       Error.Msg ("Expression is not a statement");
     END;
   END Check;
-
-PROCEDURE Compile (p: P): Stmt.Outcomes =
-  BEGIN
-    Expr.Prep (p.e);
-    Expr.Compile (p.e);
-    RETURN Stmt.Outcomes {Stmt.Outcome.FallThrough};
-  END Compile;
 
 PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
   BEGIN

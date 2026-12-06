@@ -14,7 +14,6 @@ REVEAL
     next   : M3.Stmt;
   METHODS
     check       (VAR cs: M3.CheckState);
-    compile     (): Stmt.Outcomes;
     outcomes    (): Stmt.Outcomes;
     compileMSIR ()                     := MSIRDefault;
     (* Emit MSIR for this statement. On encountering an unsupported

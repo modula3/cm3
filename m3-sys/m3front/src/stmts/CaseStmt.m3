@@ -9,7 +9,7 @@
 MODULE CaseStmt;
 
 IMPORT CG, Expr, Stmt, StmtRep, Type, Error, Target, TInt, Host;
-IMPORT EnumExpr, Token, IntegerExpr, Scanner, Word, ErrType;
+IMPORT EnumExpr, Token, IntegerExpr, Scanner, ErrType;
 FROM Scanner IMPORT Match, GetToken, Fail, cur;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
 
@@ -25,7 +25,6 @@ TYPE
         nCases   : INTEGER  := 0;
       OVERRIDES
         check       := Check;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
         capture  := Capture;
@@ -286,41 +285,6 @@ PROCEDURE CompleteTree (t: Tree;  min, max: Target.Int): BOOLEAN =
     RETURN TInt.LT (max, min);
   END CompleteTree;
 
-PROCEDURE Compile (p: P): Stmt.Outcomes =
-  VAR minL, maxL: Target.Int;  t: Tree;  oc: Stmt.Outcomes;
-      min_L, max_L: INTEGER;
-  BEGIN
-    (* find the smallest label *)
-    minL := Target.Integer.max;
-    t := p.tree;
-    WHILE (t # NIL) DO
-      minL := t.min;
-      t := t.less;
-    END;
-
-    (* find the largest label *)
-    maxL := Target.Integer.min;
-    t := p.tree;
-    WHILE (t # NIL) DO
-      maxL := t.max;
-      t := t.greater;
-    END;
-
-    (* collapse adjacent tree nodes *)
-    p.tree := FlattenTree (p.tree, NIL);
-
-    IF TInt.ToInt (minL, min_L) AND TInt.ToInt (maxL, max_L)
-      AND ShouldBeIndexed (p, max_L, min_L) THEN
-      (* generate an indexed table branch *)
-      oc := GenIndexedBranch (p, min_L, max_L, minL, maxL);
-    ELSE
-      (* generate an IF-ELSE structure *)
-      oc := GenIfTable (p);
- (* ELSE generate a binary search table... *)
-    END;
-    RETURN oc;
-  END Compile;
-
 PROCEDURE FlattenTree (t, tail: Tree): Tree =
   (* The search tree t, as a list in label order linked by greater and
      followed by tail.  Each node's less link is cleared, so the result is a
@@ -335,224 +299,6 @@ PROCEDURE FlattenTree (t, tail: Tree): Tree =
     t.less := NIL;
     RETURN FlattenTree (less, t);
   END FlattenTree;
-
-PROCEDURE ShouldBeIndexed (p: P;  maxL, minL: INTEGER): BOOLEAN =
-  VAR
-    t: Tree;
-    last, zz: Target.Int;
-    n_tests: INTEGER;
-    n_slots := Word.Minus (maxL, minL);
-  BEGIN
-    (* don't bother with huge tables *)
-    IF (n_slots > 4096) OR (n_slots < 0) THEN RETURN FALSE END;
-
-    (* don't bother with tiny tables *)
-    (* => count the number of IF tests that would be needed *)
-    n_tests := 0;
-    last := Target.Integer.min;
-    t := p.tree;
-    WHILE (t # NIL) DO
-      IF TInt.Subtract (t.min, TInt.One, zz)
-        AND TInt.LT (last, zz) THEN INC (n_tests) END;
-      INC (n_tests);
-      last := t.max;
-      t := t.greater;
-    END;
-    IF (n_tests < 8) THEN RETURN FALSE END;
-
-    (* always build small tables *)
-    IF (maxL - minL) <= 256 THEN RETURN TRUE END;
-
-    (* otherwise, use a table if the density is at least 0.05 *)
-    RETURN (p.nCases * 20) > (maxL - minL);
-  END ShouldBeIndexed;
-
-PROCEDURE GenIndexedBranch (p: P;  l_min, l_max: INTEGER;
-                            READONLY L_min, L_max: Target.Int): Stmt.Outcomes =
-  VAR
-    t: Tree;
-    x: CG.Val;
-    b: BOOLEAN;
-    oc, xc: Stmt.Outcomes;
-    e_min, e_max: Target.Int;
-    l_else, l_end, l_case, l_bodies: CG.Label;
-    labels: REF ARRAY OF CG.Label;
-    min, max, j: INTEGER;
-  BEGIN
-    Expr.GetBounds (p.expr, e_min, e_max);
-
-    (* allocate the label's we need *)
-    l_bodies := CG.Next_label (p.nCases);
-    l_else := CG.Next_label ();
-    labels := NEW (REF ARRAY OF CG.Label, l_max - l_min + 1);
-    FOR i := 0 TO LAST (labels^) DO labels[i] := l_else END;
-    l_end := CG.Next_label ();
-
-    (* initialize the label table *)
-    t := p.tree;
-    WHILE (t # NIL) DO
-      l_case := l_bodies + t.body;
-      b := TInt.ToInt (t.min, min); <*ASSERT b*>
-      b := TInt.ToInt (t.max, max); <*ASSERT b*>
-      j := min - l_min;
-      WHILE (j <= max - l_min) DO
-        labels [j] := l_case;
-        IF (j = max - l_min) THEN EXIT END;
-        INC (j);
-      END;
-      t := t.greater;
-    END;
-
-    (* compute the index and translate it to a zero base *)
-    Expr.Prep (p.expr);
-    Expr.Compile (p.expr);
-    IF (l_min # 0) THEN
-      (* translate  [l_min .. l_max] => [0 .. l_max - l_min] *)
-      CG.Load_intt (l_min);
-      CG.Subtract (Target.Integer.cg_type);
-    END;
-
-    (* range check the index expression *)
-    IF TInt.LE (L_min, e_min) AND TInt.LE (e_max, L_max) THEN
-      (* no range checking is required *)
-    ELSIF TInt.LE (L_min, e_min) THEN
-      (* lower bound is OK *)
-      x := CG.Pop ();
-      CG.Push (x);
-      CG.Load_intt (l_max - l_min);
-      CG.If_compare (Target.Integer.cg_type, CG.Cmp.GT, l_else, CG.Never);
-      CG.Push (x);
-      CG.Free (x);
-    ELSIF TInt.LE (e_max, L_max) THEN
-      (* upper bound is OK *)
-      x := CG.Pop ();
-      CG.Push (x);
-      CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
-      CG.If_compare (Target.Integer.cg_type, CG.Cmp.LT, l_else, CG.Never);
-      CG.Push (x);
-      CG.Free (x);
-    ELSE
-      (* need to check both bounds *)
-      x := CG.Pop ();
-      CG.Push (x);
-      CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
-      CG.If_compare (Target.Integer.cg_type, CG.Cmp.LT, l_else, CG.Never);
-      CG.Push (x);
-      CG.Load_intt (l_max - l_min);
-      CG.If_compare (Target.Integer.cg_type, CG.Cmp.GT, l_else, CG.Never);
-      CG.Push (x);
-      CG.Free (x);
-    END;
-
-    (* generate the branch *)
-    CG.Case_jump (labels^);
-
-    (* generate the table entries *)
-    oc := Stmt.Outcomes {};
-    FOR i := 0 TO p.nCases - 1 DO
-      CG.Set_label (l_bodies + i);
-      xc := Stmt.Compile (p.bodies[i]);
-      oc := oc + xc;
-      IF (Stmt.Outcome.FallThrough IN xc) THEN  CG.Jump (l_end)  END;
-    END;
-
-    (* generate the else clause *)
-    CG.Set_label (l_else);
-    IF (p.hasElse) THEN
-      oc := oc + Stmt.Compile (p.elseBody);
-    ELSIF (NOT p.complete) AND (Host.doCaseChk) THEN
-      CG.Abort (CG.RuntimeError.UnhandledCase);
-    END;
-
-    CG.Set_label (l_end);
-    RETURN oc;
-  END GenIndexedBranch;
-
-PROCEDURE GenIfTable (p: P): Stmt.Outcomes =
-  VAR
-    t: Tree;
-    x: CG.Val;
-    e_min, e_max: Target.Int;
-    next: Target.Int;
-    oc, xc: Stmt.Outcomes;
-    l_bodies, l_else, l_end: INTEGER;
-  BEGIN
-    p.tree := CollapseTree (p.tree);
-    l_bodies := CG.Next_label (p.nCases);
-    l_else   := CG.Next_label ();
-    l_end    := CG.Next_label ();
-    oc := Stmt.Outcomes {};
-
-    (* compile the tests & branches *)
-    Expr.Prep (p.expr);
-    Expr.Compile (p.expr);
-    x := CG.Pop ();
-
-    (* walk the list of labels generating the goto's *)
-    Expr.GetBounds (p.expr, e_min, e_max);
-    next := e_min;
-    t := p.tree;
-    WHILE (t # NIL) DO
-      CG.Gen_location (t.origin);
-      IF TInt.LT (next, t.min) THEN
-        CG.Push (x);
-        CG.Load_integer (Target.Integer.cg_type, t.min);
-        CG.If_compare (Target.Integer.cg_type, CG.Cmp.LT, l_else, CG.Never);
-      END;
-      CG.Push (x);
-      CG.Load_integer (Target.Integer.cg_type, t.max);
-      CG.If_compare (Target.Integer.cg_type, CG.Cmp.LE, l_bodies+t.body, CG.Maybe);
-      IF NOT TInt.Add (t.max, TInt.One, next)
-        OR TInt.LT (next, Target.Integer.min)
-        OR TInt.LT (Target.Integer.max, next) THEN
-        IF (t.greater # NIL) THEN Error.Msg ("case label too large") END;
-        next := t.max;
-      END;
-      t := t.greater;
-    END;
-    IF TInt.LE (next, e_max) THEN  CG.Jump (l_else)  END;
-    CG.Free (x);
-
-    (* generate the bodies *)
-    FOR i := 0 TO p.nCases - 1 DO
-      CG.Set_label (l_bodies + i);
-      xc := Stmt.Compile (p.bodies[i]);
-      oc := oc + xc;
-      IF (Stmt.Outcome.FallThrough IN xc) THEN  CG.Jump (l_end)  END;
-    END;
-
-    (* generate the else clause *)
-    CG.Set_label (l_else);
-    IF (p.hasElse) THEN
-      oc := oc + Stmt.Compile (p.elseBody);
-    ELSIF (NOT p.complete) AND (Host.doCaseChk) THEN
-      CG.Abort (CG.RuntimeError.UnhandledCase);
-    END;
-
-    CG.Set_label (l_end);
-    RETURN oc;
-  END GenIfTable;
-
-PROCEDURE CollapseTree (t: Tree): Tree =
-  VAR t1, t2: Tree;  c: INTEGER;  x, xx: Target.Int;
-  BEGIN
-    t1 := t;
-    WHILE (t1 # NIL) DO
-      c := t1.body;
-      x := t1.max;
-      t2 := t1.greater;
-      WHILE (t2 # NIL) AND (t2.body = c)
-        AND TInt.Add (x, TInt.One, xx)
-        AND TInt.EQ (xx, t2.min) DO
-        x := t2.max;
-        t2 := t2.greater;
-      END;
-      t1.greater := t2;
-      t1.max := x;
-      t1 := t2;
-    END;
-    RETURN t;
-  END CollapseTree;
 
 PROCEDURE SortedCopy (t, tail: Tree): Tree =
   (* Fresh nodes for t's ranges in label order, linked by greater and followed

@@ -15,7 +15,6 @@ TYPE
   P = Stmt.T OBJECT
       OVERRIDES
         check       := Check;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
       END;
@@ -35,12 +34,6 @@ PROCEDURE Check (<*UNUSED*> p: P;  <*UNUSED*> VAR cs: Stmt.CheckState) =
       Error.Msg ("EXIT not contained in a loop");
     END;
   END Check;
-
-PROCEDURE Compile (<*UNUSED*> p: P): Stmt.Outcomes =
-  BEGIN
-    Marker.EmitExit ();
-    RETURN Stmt.Outcomes {Stmt.Outcome.Exits};
-  END Compile;
 
 PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
   BEGIN

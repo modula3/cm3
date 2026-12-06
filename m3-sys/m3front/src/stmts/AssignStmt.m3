@@ -22,7 +22,6 @@ TYPE P = Stmt.T OBJECT
         rhs     : Expr.T;
       OVERRIDES
         check       := CheckMethod;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
         capture  := Capture;
@@ -889,21 +888,6 @@ PROCEDURE DoGenRTAbort ( Code: CG.RuntimeError ): BOOLEAN =
     ELSE RETURN FALSE;
     END;
   END DoGenRTAbort;
-
-(* Externally dispatched-to: *)
-PROCEDURE Compile (p: P): Stmt.Outcomes =
-  VAR
-    tlhs := Expr.RepTypeOf (p.lhs);
-    rhs_info: Type.Info;
-  BEGIN
-    EVAL Type.CheckInfo (Expr.TypeOf (p.rhs), rhs_info);
-    Expr.PrepLValue (p.lhs, traced := rhs_info.isTraced);
-    PrepForEmit (tlhs, p.rhs, initializing := FALSE);
-    Expr.CompileLValue (p.lhs, traced := rhs_info.isTraced);
-    DoEmit (tlhs, p.rhs, Expr.Alignment (p.lhs), initializing := FALSE);
-    Expr.NoteWrite (p.lhs);
-    RETURN Stmt.Outcomes {Stmt.Outcome.FallThrough};
-  END Compile;
 
 (* Externally dispatched-to: *)
 PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =

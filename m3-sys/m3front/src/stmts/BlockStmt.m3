@@ -20,7 +20,6 @@ TYPE
         trace   : TraceNode;
       OVERRIDES
         check       := Check;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
         capture  := Capture;
@@ -97,26 +96,6 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
     IF (new # NIL) THEN Scope.Pop (old) END;
   END Check;
 
-PROCEDURE Compile (p: P): Stmt.Outcomes =
-  VAR oc: Stmt.Outcomes;  zz: Scope.T;
-  BEGIN
-    IF (p.scope # NIL) THEN
-      zz := Scope.Push (p.scope);
-      Scope.Enter (p.scope);
-      Scope.InitValues (p.scope);
-      Tracer.Push (p.trace);
-      oc := Stmt.Compile (p.body);
-      Tracer.Pop (p.trace);
-      Scope.Exit (p.scope);
-      Scope.Pop (zz);
-    ELSE
-      Tracer.Push (p.trace);
-      oc := Stmt.Compile (p.body);
-      Tracer.Pop (p.trace);
-    END;
-    RETURN oc;
-  END Compile;
-
 PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
   BEGIN
     RETURN Stmt.GetOutcome (p.body);
@@ -141,7 +120,7 @@ PROCEDURE CompileMSIR (p: P) =
 (*------------------------------------------------------- tracing support ---*)
 
 TYPE TraceNode = Tracer.T OBJECT body: Stmt.T
-                 OVERRIDES apply := DoTrace;  msir_apply := DoTraceMSIR END;
+                 OVERRIDES msir_apply := DoTraceMSIR END;
 
 PROCEDURE ParseTrace (): Tracer.T =
   TYPE TK = Token.T;
@@ -154,11 +133,6 @@ PROCEDURE ParseTrace (): Tracer.T =
     IF (s = NIL) THEN RETURN NIL END;
     RETURN NEW (TraceNode, body := s);
   END ParseTrace;
-
-PROCEDURE DoTrace (x: TraceNode) =
-  BEGIN
-    EVAL Stmt.Compile (x.body);
-  END DoTrace;
 
 PROCEDURE DoTraceMSIR (x: TraceNode) =
   BEGIN

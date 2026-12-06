@@ -17,7 +17,6 @@ TYPE
         expr    : Expr.T;
       OVERRIDES
         check       := Check;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
         capture  := Capture;
@@ -55,12 +54,6 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
       AssignStmt.Check (t, p.expr, cs);
     END;
   END Check;
-
-PROCEDURE Compile (p: P): Stmt.Outcomes =
-  BEGIN
-    Marker.EmitReturn (p.expr, fromFinally := FALSE);
-    RETURN Stmt.Outcomes {Stmt.Outcome.Returns};
-  END Compile;
 
 PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
   BEGIN

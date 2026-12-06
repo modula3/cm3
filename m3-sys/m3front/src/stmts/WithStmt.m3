@@ -9,8 +9,8 @@
 
 MODULE WithStmt;
 
-IMPORT M3ID, CG, Expr, Scope, Value, Variable, OpenArrayType;
-IMPORT Type, Stmt, StmtRep, Token, M3RT, Target, Tracer, AssignStmt;
+IMPORT M3ID, Expr, Scope, Value, Variable, OpenArrayType;
+IMPORT Type, Stmt, StmtRep, Token, Tracer, AssignStmt;
 IMPORT ArrayExpr;
 FROM Scanner IMPORT Match, MatchID, GetToken, cur;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis;
@@ -26,7 +26,6 @@ TYPE
         kind    : Kind;
       OVERRIDES
         check       := Check;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
         capture  := Capture;
@@ -108,100 +107,6 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
     Scope.Pop (zz);
     Scope.WarnUnused (p.scope);
   END Check;
-
-PROCEDURE Compile (p: P): Stmt.Outcomes =
-  VAR
-    oc: Stmt.Outcomes;
-    zz: Scope.T;
-    info: Type.Info;
-    val: CG.Val;
-    bits: CG.Val := NIL;   (* designator: the dynamic bits past its base *)
-    static_bits := 0;      (* designator: the static bits past its base *)
-    base_align  : CG.Alignment;  (* designator: its base's alignment *)
-    dope_size: INTEGER;
-    t, tlhs: Type.T;
-    global, indirect, traced: BOOLEAN;
-  BEGIN
-    t := Type.CheckInfo (Value.TypeOf (p.var), info);
-
-    (* evaluate the expr outside the new scope and capture its value *)
-    EVAL Expr.CheckUseFailure (p.expr);
-    CASE p.kind OF
-    | Kind.designator =>
-        Variable.Split (p.var, tlhs, global, indirect, traced);
-        Expr.PrepLValue (p.expr, traced);
-        (* A packed field or element need not start on a byte: bind the alias
-           to the designator's base and keep the bits past it beside it. *)
-        Expr.CompileLValue (p.expr, traced);
-        IF CG.Split_bit_address (static_bits, base_align) THEN
-          bits := CG.Pop ();
-        END;
-        val := CG.Pop ();
-    | Kind.structure =>
-        tlhs := Value.TypeOf (p.var);
-        ArrayExpr.NoteUseTargetVar (p.expr);
-        AssignStmt.PrepForEmit (tlhs, p.expr, initializing := TRUE);
-    | Kind.openarray, Kind.other =>
-        Expr.Prep (p.expr);
-        Expr.Compile (p.expr);
-        val := CG.Pop ();
-    END;
-
-    (* open the new scope *)
-    zz := Scope.Push (p.scope);
-      Scope.Enter (p.scope);
-
-      (* initialize the variable *)
-      CASE p.kind OF
-      | Kind.designator =>
-          CG.Push (val);
-          Variable.SetLValue (p.var);
-          CG.Free (val);
-          IF (bits # NIL) THEN CG.Push (bits) END;
-          IF (static_bits # 0) OR (bits # NIL) THEN
-            Variable.SetBitLValue (p.var, static_bits, base_align, bits # NIL);
-          END;
-          IF (bits # NIL) THEN CG.Free (bits) END;
-      | Kind.openarray =>
-          (* Copy dope-only into p.var. *)
-          dope_size := OpenArrayType.OpenDepth(t) * Target.Integer.pack;
-          (* p.var will have been declared with independently-computed
-             size equal to dope_size.  See Variable.Declare. *)
-          INC (dope_size, M3RT.OA_sizes);
-          Variable.LoadLValue (p.var);
-          CG.Push (val);
-          CG.Copy (dope_size, overlap := FALSE);
-          CG.Free (val);
-
-(* CHECK: p.expr can, if it's a truly dynamic open array constructor, be
-          compiled as a heap-allocated temporary, complete with contiguous
-          dope.  This will keep a pointer only to its interior, i.e., its
-          elements.  Is this enough to protect it from CG? See heapTempPtr
-          in ArrayExpr.m3, which maintains a pointer to the dope, but it
-          will remain until the containing procedure is exited -- overly
-          long. *)
-          
-      | Kind.structure =>
-          Variable.LoadLValue (p.var);
-          AssignStmt.DoEmit (tlhs, p.expr, initializing := TRUE);
-      | Kind.other =>
-          (* The alias is a scalar variable, represented as its type less
-             any BITS FOR (Variable.Check), and is stored so.  Stored at
-             the packed size (WITH w = F ().s, s a field of five bits)
-             only those bits of it were written, and it read 25 for -7. *)
-          EVAL Type.CheckInfo (Type.StripPacked (t), info);
-          Variable.LoadLValue (p.var);
-          CG.Push (val);
-          CG.Store_indirect (info.stk_type, 0, info.size);
-          CG.Free (val);
-      END;
-      Variable.ScheduleTrace (p.var);
-
-      oc := Stmt.Compile (p.body);
-      Scope.Exit (p.scope);
-    Scope.Pop (zz);
-    RETURN oc;
-  END Compile;
 
 PROCEDURE CompileMSIR (p: P) =
   (* Every path that cannot bind the alias abandons the procedure; returning

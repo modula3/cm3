@@ -19,7 +19,6 @@ TYPE
         e_origin: INTEGER;
       OVERRIDES
         check       := Check;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
         capture  := Capture;
@@ -50,27 +49,6 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
       Error.Msg ("REPEAT condition must be a BOOLEAN");
     END;
   END Check;
-
-PROCEDURE Compile (p: P): Stmt.Outcomes =
-  VAR oc: Stmt.Outcomes;  top := CG.Next_label (2);
-  BEGIN
-    Marker.PushExit (top+1);
-      CG.Set_label (top);
-      oc := Stmt.Compile (p.body);
-      IF (Stmt.Outcome.FallThrough IN oc) THEN
-        CG.Gen_location (p.e_origin);
-        Expr.PrepBranch (p.expr, CG.No_label, top, CG.Likely);
-        Expr.CompileBranch (p.expr, CG.No_label, top, CG.Likely);
-      END;
-      CG.Set_label (top+1);
-    Marker.Pop ();
-
-    IF (Stmt.Outcome.Exits IN oc) THEN
-      oc := oc  + Stmt.Outcomes {Stmt.Outcome.FallThrough}
-                - Stmt.Outcomes {Stmt.Outcome.Exits};
-    END;
-    RETURN oc;
-  END Compile;
 
 PROCEDURE CompileMSIR (p: P) =
   VAR

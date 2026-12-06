@@ -18,7 +18,6 @@ TYPE
         body    : Stmt.T;
       OVERRIDES
         check       := Check;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
         capture  := Capture;
@@ -49,26 +48,6 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
     Stmt.TypeCheck (p.body, cs);
     Marker.Pop ();
   END Check;
-
-PROCEDURE Compile (p: P): Stmt.Outcomes =
-  VAR oc: Stmt.Outcomes;  top := CG.Next_label (3);
-  BEGIN
-    Marker.PushExit (top+2);
-      CG.Jump (top+1);
-      CG.Set_label (top);
-      oc := Stmt.Compile (p.body);
-      CG.Gen_location (p.origin);
-      CG.Set_label (top+1);
-      Expr.PrepBranch (p.cond, top, CG.No_label, CG.Likely);
-      Expr.CompileBranch (p.cond, top, CG.No_label, CG.Likely);
-      CG.Set_label (top+2);
-    Marker.Pop ();
-
-    (* A WHILE statement can always FallThrough; consider the case where 
-       the condition is initially FALSE *)
-    RETURN oc + Stmt.Outcomes {Stmt.Outcome.FallThrough}
-              - Stmt.Outcomes {Stmt.Outcome.Exits};
-  END Compile;
 
 PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
   BEGIN

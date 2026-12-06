@@ -10,7 +10,7 @@ MODULE TypeCaseStmt;
 
 IMPORT M3ID, CG, Expr, Stmt, StmtRep, Type, Variable, Scope;
 IMPORT Error, Token, ObjectAdr, Scanner;
-IMPORT Host, Reff, Target, Tracer, Module, RunTyme, Procedure;
+IMPORT Host, Reff, Tracer;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
 FROM Scanner IMPORT Match, MatchID, GetToken, Fail, cur;
 
@@ -24,7 +24,6 @@ TYPE
         elseOrigin : INTEGER;
       OVERRIDES
         check       := Check;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
         capture  := Capture;
@@ -214,171 +213,6 @@ PROCEDURE CheckCase (c: Case;  exprType: Type.T;
     END;
     RETURN complete;
   END CheckCase;
-
-PROCEDURE Compile (p: P): Stmt.Outcomes =
-  VAR
-    c: Case;
-    ref: CG.Var;
-    i: INTEGER;
-    oc: Stmt.Outcomes; 
-    foundForSure := FALSE;
-    type_tbl  : INTEGER;
-    addr_align: INTEGER;
-    n_cases   := CntCases (p.cases);
-    n_labels  := CntLabels (p.cases);
-    l_base    := CG.Next_label (n_cases);
-    l_else    := CG.Next_label ();
-    l_exit    := CG.Next_label ();
-    ref_type  := Type.Base (Expr.TypeOf (p.expr));
-    labels    := NEW (REF ARRAY OF CG.Label, n_labels+1);
-    cell_size := Target.Address.pack + Target.Address.pack;
-    proc      : Procedure.T;
-  BEGIN
-    (* build and intialize the type table *)
-    type_tbl := Module.Allocate ((n_labels + 1) * cell_size,
-                                 Target.Address.align, FALSE,
-                                 "TYPECASE type table");
-    VAR
-      label_cnt  := 0;
-      case_label := l_base;
-      uid_offset := type_tbl + Target.Address.size;
-      label_type : Type.T;
-    BEGIN
-      c := p.cases;
-      WHILE (c # NIL) DO
-        FOR z := 0 TO c.nTags - 1 DO
-          label_type := c.tags[z];
-          labels [label_cnt] := case_label;  INC (label_cnt);
-          CG.Init_intt (uid_offset, Target.Integer.size,
-                        Type.GlobalUID (label_type), FALSE);
-          INC (uid_offset, cell_size);
-        END;
-        c := c.next;
-        INC (case_label);
-      END;
-      labels[label_cnt] := l_else;
-    END;
-
-    (* capture the ref *)
-    Type.Compile (ref_type);
-    Expr.Prep (p.expr);
-    Expr.Compile (p.expr);
-    ref := CG.Declare_local (M3ID.NoID, Target.Address.size,
-                             Target.Address.align, CG.Type.Addr,
-                             Type.GlobalUID (ref_type),
-                             in_memory := FALSE, up_level := FALSE,
-                             f := CG.Never);
-    CG.Store_addr (ref);
-
-    (* let the runtime scan the table *)
-    proc := RunTyme.LookUpProc (RunTyme.Hook.ScanTypecase);
-    addr_align := Expr.Alignment (p.expr);
-    Procedure.StartCall (proc);
-    IF Target.DefaultCall.args_left_to_right THEN
-      CG.Load_addr (ref, 0, addr_align);
-      CG.Pop_param (CG.Type.Addr);
-      CG.Load_addr_of (Module.GlobalData (FALSE), type_tbl, CG.Max_alignment);
-      CG.Pop_param (CG.Type.Addr);
-    ELSE
-      CG.Load_addr_of (Module.GlobalData (FALSE), type_tbl, CG.Max_alignment);
-      CG.Pop_param (CG.Type.Addr);
-      CG.Load_addr (ref, 0, addr_align);
-      CG.Pop_param (CG.Type.Addr);
-    END;
-    Procedure.EmitCall (proc);
-    IF p.complete AND NOT p.hasElse THEN
-      (* An arm takes every value (foundForSure below), so ScanTypecase
-         never returns the no-match index and the jump has no l_else.  With
-         it, the C compiler saw a path from l_else, which has no fault here,
-         to the end of a function that ends in this TYPECASE ("control
-         reaches end of non-void function"). *)
-      CG.Case_jump (SUBARRAY (labels^, 0, n_labels));
-    ELSE
-      CG.Case_jump (labels^);
-    END;
-
-    (* compile the case bodies *)
-    oc := Stmt.Outcomes {};
-    c := p.cases;  i := 0;
-    WHILE (c # NIL) DO
-      oc := oc + CompileCaseBody (p, c, ref, l_base + i, l_exit, foundForSure);
-      c := c.next;
-      INC (i);
-    END;
-
-    (* generate the else clause *)
-    CG.Set_label (l_else);
-    IF (p.hasElse) THEN
-      IF foundForSure THEN
-        Scanner.offset := p.elseOrigin;
-        Error.Warn (1, "unreachable ELSE in TYPECASE");
-      END;
-      oc := oc + Stmt.Compile (p.elseBody);
-    ELSIF (NOT foundForSure) AND (Host.doTCaseChk) THEN
-      CG.Abort (CG.RuntimeError.UnhandledTypecase);
-    END;
-
-    CG.Set_label (l_exit);
-    RETURN oc;
-  END Compile;
-
-PROCEDURE CntCases (c: Case): INTEGER =
-  VAR n := 0;
-  BEGIN
-    WHILE (c # NIL) DO INC (n);  c := c.next END;
-    RETURN n;
-  END CntCases;
-
-PROCEDURE CntLabels (c: Case): INTEGER =
-  VAR n := 0;
-  BEGIN
-    WHILE (c # NIL) DO
-      INC (n, c.nTags);
-      c := c.next;
-    END;
-    RETURN n;
-  END CntLabels;
-
-PROCEDURE CompileCaseBody (p: P;  c: Case;  ref: CG.Var;
-                           case_label, exit_label: CG.Label;
-                           VAR done: BOOLEAN): Stmt.Outcomes =
-  VAR oc: Stmt.Outcomes;  zz: Scope.T;
-  BEGIN
-    CG.Gen_location (c.origin);
-    CG.Set_label (case_label);
-    IF (done) THEN Error.Warn (1, "unreachable case"); END;
-
-    IF (c.scope # NIL) THEN
-      zz := Scope.Push (c.scope);
-        Scope.Enter (c.scope);
-        Scope.InitValues (c.scope);
-        Variable.LoadLValue (c.var);
-        CG.Load_addr (ref, 0, Target.Address.align);
-        CG.Store_indirect (CG.Type.Addr, 0, Target.Address.size);
-        Variable.ScheduleTrace (c.var);
-        oc := Stmt.Compile (c.stmt);
-        IF (Stmt.Outcome.FallThrough IN oc) THEN CG.Jump (exit_label); END;
-        (* for the debugger's sake, this Jump should be inside the scope *)
-        Scope.Exit (c.scope);
-      Scope.Pop (zz);
-    ELSE
-      oc := Stmt.Compile (c.stmt);
-      IF (Stmt.Outcome.FallThrough IN oc) THEN CG.Jump (exit_label); END;
-    END;
-
-    (* check to see if this case handles all incoming types *)
-    IF NOT done THEN
-      VAR u := Expr.TypeOf (p.expr); BEGIN
-        FOR i := 0 TO c.nTags - 1 DO
-          IF Type.IsSubtype (u, c.tags[i]) THEN
-            done := TRUE; EXIT;
-          END;
-        END;
-      END;
-    END;
-
-    RETURN oc;
-  END CompileCaseBody;
 
 PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
   VAR c: Case;  oc := Stmt.Outcomes {};

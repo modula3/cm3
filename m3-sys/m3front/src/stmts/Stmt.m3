@@ -8,7 +8,7 @@
 
 MODULE Stmt EXPORTS Stmt, StmtRep;
 
-IMPORT CG, AssertStmt, AssignStmt, BlockStmt, CaseStmt, ExitStmt;
+IMPORT AssertStmt, AssignStmt, BlockStmt, CaseStmt, ExitStmt;
 IMPORT EvalStmt, ForStmt, IfStmt, LockStmt, LoopStmt, RepeatStmt;
 IMPORT ReturnStmt, RaiseStmt, TryStmt, TypeCaseStmt, WhileStmt, WithStmt;
 IMPORT Scanner, Token, Coverage, Error, Tracer, M3ID, DebugStmt;
@@ -101,37 +101,6 @@ PROCEDURE TypeCheck (t: T;  VAR cs: CheckState) =
       t := t.next;
     END;
   END TypeCheck;
-
-PROCEDURE Compile (t: T): Outcomes =
-  VAR oc, xc: Outcomes;  (**** x: T; ***)
-  BEGIN
-    (*** x := t; ****)
-    oc := Outcomes {Outcome.FallThrough};
-    WHILE (t # NIL) DO
-      CG.Free_temps ();
-      Scanner.offset := t.origin;
-      CG.Gen_location (t.origin);
-      Coverage.CountLine ();
-      Tracer.EmitPending ();
-      xc := t.compile ();
-      (**** DumpOutcome (t, xc); ****)
-      oc := oc + xc;
-      IF (Outcome.FallThrough IN xc) THEN
-        t := t.next;
-      ELSE
-        IF (t.next # NIL) THEN
-          Scanner.offset := t.next.origin;
-          Error.Warn (1, "unreachable statement");
-        END;
-        t := NIL;
-        oc := oc - Outcomes {Outcome.FallThrough};
-      END;
-    END;
-    Tracer.EmitPending ();
-    (*** DumpOutcome (x, oc); ****)
-    CG.Free_temps ();
-    RETURN oc;
-  END Compile;
 
 PROCEDURE GetOutcome (t: T): Outcomes =
   VAR oc, xc: Outcomes;  x: T;

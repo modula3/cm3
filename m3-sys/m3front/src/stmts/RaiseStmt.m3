@@ -22,7 +22,6 @@ TYPE
         arg     : Expr.T;
       OVERRIDES
         check       := Check;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
         capture  := Capture;
@@ -88,12 +87,6 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
       AssignStmt.Check (u, p.arg, cs);
     END;
   END Check;
-
-PROCEDURE Compile (p: P): Stmt.Outcomes =
-  BEGIN
-    Exceptionz.EmitRaise (p.except, p.arg);
-    RETURN Stmt.Outcomes {(* Raises *)};
-  END Compile;
 
 PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
   BEGIN

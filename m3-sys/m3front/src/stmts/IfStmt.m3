@@ -8,7 +8,7 @@
 
 MODULE IfStmt;
 
-IMPORT CG, Expr, Bool, Type, Error, Token, Stmt, StmtRep, Scanner, ErrType;
+IMPORT Expr, Bool, Type, Error, Token, Stmt, StmtRep, Scanner, ErrType;
 IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
 FROM Scanner IMPORT Match, GetToken, cur;
 
@@ -18,7 +18,6 @@ TYPE
         elseBody : Stmt.T;
       OVERRIDES
         check       := Check;
-        compile     := Compile;
         outcomes    := GetOutcome;
         compileMSIR := CompileMSIR;
         capture  := Capture;
@@ -86,44 +85,6 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
     END;
     Stmt.TypeCheck (p.elseBody, cs);
   END Check;
-
-PROCEDURE Compile (p: P): Stmt.Outcomes =
-  VAR
-    c       : Clause;
-    l_end   : CG.Label;
-    l_next  : CG.Label;
-    oc, xc  : Stmt.Outcomes;
-    gotoEnd := FALSE;
-  BEGIN
-    l_end := CG.Next_label ();
-
-    c := p.clauses;
-    oc := Stmt.Outcomes {};
-    WHILE (c # NIL) DO
-      l_next := CG.Next_label ();
-      Scanner.offset := c.origin;
-      CG.Gen_location (Scanner.offset);
-      Expr.PrepBranch (c.cond, CG.No_label, l_next, CG.Always - CG.Likely);
-      Expr.CompileBranch (c.cond, CG.No_label, l_next, CG.Always - CG.Likely);
-      xc := Stmt.Compile (c.body);
-      oc := oc + xc;
-      IF (Stmt.Outcome.FallThrough IN xc)
-        AND ((c.next # NIL) OR (p.elseBody # NIL)) THEN
-        CG.Jump (l_end);
-        gotoEnd := TRUE;
-      END;
-      CG.Set_label (l_next);
-      c := c.next;
-    END;
-
-    IF (p.elseBody = NIL)
-      THEN oc := oc + Stmt.Outcomes {Stmt.Outcome.FallThrough};
-      ELSE oc := oc + Stmt.Compile (p.elseBody);
-    END;
-
-    IF (gotoEnd) THEN CG.Set_label (l_end) END;
-    RETURN oc;
-  END Compile;
 
 PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
   VAR c: Clause;  oc := Stmt.Outcomes {};
