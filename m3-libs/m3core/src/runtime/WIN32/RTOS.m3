@@ -15,12 +15,11 @@ PROCEDURE Exit (n: INTEGER) =
   BEGIN
     (* ExitProcess is buggy under Cygwin.
      * https://cygwin.com/pipermail/cygwin/2022-January/250489.html
+     *
+     * ExitProcess also does not flush stdout, at least with static C runtime.
+     * https://github.com/modula3/cm3/pull/1583
      *)
-    IF Cygwin () THEN
-      Cstdlib.exit (n);
-    ELSE
-      WinBase.ExitProcess (n);
-    END;
+    Cstdlib.exit (n);
   END Exit;
 
 PROCEDURE Crash () =

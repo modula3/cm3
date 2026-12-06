@@ -10,16 +10,6 @@
 extern "C" {
 #endif
 
-// TODO: Consolidate RTOSs.c
-BOOLEAN __cdecl RTOS__Cygwin (void)
-{
-#ifdef __CYGWIN__
-    return TRUE;
-#else
-    return FALSE;
-#endif
-}
-
 #if defined (_WIN32) || defined (__CYGWIN__)
 
 #if 0
