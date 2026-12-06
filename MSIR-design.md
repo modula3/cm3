@@ -5079,6 +5079,53 @@ variables and the WITH alias are missing; subranges and sets show as
 `unsigned char`; internal names (`__dope_1`, `_te545939d`, `_result`)
 show; `m3 vRef` on a REF record gives no fields.
 
+**The 6b.2 inventory and plan (2026-12-06).**  An inventory of the CG
+walk in m3front, made on `1b7d8c5b00` with a call graph of the front
+end's methods and procedures and checked by hand where it was unsure.
+- *Size.*  435 procedures, about 9,900 lines, serve only the per-node CG
+  walk: exprs about 3,300, stmts 2,000, values 1,500, builtinOps 1,300,
+  misc 820 (610 of them in `CG.m3`, 63 procedures), types 510,
+  builtinWord 290, builtinAtomic 195, builtinInfo 23.  builtinTypes has
+  none (its `compile` methods are types', 6b.3's), and msir/ only the
+  flag logic.  About 1,900 more lines are CG code that the module-level
+  CG work (6b.3) also calls (an overestimate: `ArrayExpr.PrepRecurse`,
+  shared by `Prep` and `GenLiteral`, brings `AssignStmt.DoEmit` in).
+- *The walk still runs.*  `M3CG_DoNothing` returns non-NIL procedure
+  sentinels, so `cg_proc # NIL` holds and the CG halves of `GenBody` and
+  `Module.EmitBody` run in every mode; only their output is discarded.
+  The comment at `Procedure.GenBody` saying the CG path is skipped is
+  stale for that mode.  The MSIR walk's warnings are muted wherever
+  `cg_proc # NIL` (`Procedure.GenBody` and `GenBodyMSIR`, `Module.EmitBody`), which is
+  everywhere, so the warnings users see are the CG walk's (B74, wider).
+- *`@M3nomsircg`* is read only in `MSIREmit.LowersM3CG`.
+  `CaseStmt.ShouldBeIndexed` is the CG walk's alone: MSIRToM3CG has its
+  own, and m3-sys/msir imports no m3front interface.
+- *What removal needs first.*  (1) About ten errors and two warnings are
+  given only by CG code (CaseStmt's "case label too large", InExpr's
+  "set too large", `Formal.PrepArg`'s VAR/READONLY alignment checks,
+  `Procedure.Load`'s "builtin operation is not a procedure", the
+  `Word.Extract`/`Insert` warnings, ...) and move into `Check`.
+  (2) `Type.Compile` also records imported types for the linker, reached
+  from about 43 CG-walk call sites, so the linker information is
+  compared with the walk off, which 6b.1's rehearsal did not cover.
+  (3) Module-level code calls per-node CG methods: `GenInitProc` calls
+  `Type.InitValue`, `Variable.ConstInit` calls `GenLiteral` and the
+  emitting `CheckUseFailure`, `Formal.EmitDeclaration` (reached by the
+  MSIR walk through `Value.Declare`) calls `Formal.Compile`, and
+  `Exceptionz.EmitBody` keeps its helpers.  (4) `NewMethodList`'s six
+  CG parameters (66 calls) and Marker's, with D29a.
+- *Decided (Tony, 2026-12-06).*  The CG code that 6b.3's work also calls
+  stays until 6b.3.  The integrated LLVM modes (`BackendLlvmSet`), which
+  run only the CG walk, become an error with 6b.2; MSIRToLLVM is their
+  route later.
+- *Order.*  First, one change turns the walk off: the `cg_proc` branches
+  no longer run, the MSIR walk's warnings are unmuted, and the CG-only
+  diagnostics are in `Check`; it is checked by comparing warnings and
+  linker information over m3core, libm3 and m3tests with and without
+  it.  Then the dead code goes directory by directory, mechanically.
+  Deleting directory by directory with the walk still running would lose
+  its warnings piecemeal while the MSIR walk's are muted.
+
 ### Known Limitations
 
 All p0/p1/p2 test-suite procedures now compile without abandons.  The
