@@ -13,11 +13,17 @@ FROM TargetMap IMPORT Word_types;
 VAR Z: CallExpr.MethodList;
 VAR formals: Value.T;
 VAR rep: [FIRST (Word_types) .. LAST (Word_types)];
+VAR name: TEXT;  (* "Word.Extract" or "Long.Extract" *)
 
 PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
+  VAR i, n: INTEGER;
   BEGIN
     EVAL Formal.CheckArgs (cs, ce.args, formals, ce.proc);
     ce.type := T;
+    IF GetBitIndex (ce.args[1], i) AND GetBitIndex (ce.args[2], n)
+      AND (i + n > Word_types[rep].size) THEN
+      Error.Warn (2, name & ": i+n value out of range");
+    END;
   END Check;
 
 PROCEDURE Compile (ce: CallExpr.T) =
@@ -33,9 +39,11 @@ PROCEDURE Compile (ce: CallExpr.T) =
     IF x1 AND x2 THEN
       (* we can use the extract_mn operator *)
       IF (i1 + i2 > Word_types[rep].size) THEN
-        Error.Warn (2, "Word.Extract: i+n value out of range");
-        CG.Load_integer (Target.Integer.cg_type, TInt.One);
-        CG.Check_hi (Target.Integer.cg_type, TInt.Zero,
+        (* Always fails at run time; the value stands for the result, so it
+           has the result's type (LONGINT is wider than INTEGER on 32-bit
+           targets). *)
+        CG.Load_integer (Word_types[rep].cg_type, TInt.One);
+        CG.Check_hi (Word_types[rep].cg_type, TInt.Zero,
                      CG.RuntimeError.ValueOutOfRange);
       ELSE
         Expr.Compile (ce.args[0]);
@@ -127,7 +135,7 @@ PROCEDURE GetBounds (ce: CallExpr.T;  VAR min, max: Target.Int) =
     END;
   END GetBounds;
 
-PROCEDURE Initialize (r: INTEGER) =
+PROCEDURE Initialize (r: INTEGER;  intf: TEXT) =
   VAR
     f0 := Formal.NewBuiltin ("x", 0, T);
     f1 := Formal.NewBuiltin ("i", 1, Card.T);
@@ -135,6 +143,7 @@ PROCEDURE Initialize (r: INTEGER) =
     t  := ProcType.New (T, f0, f1, f2);
   BEGIN
     rep := r;
+    name := intf & ".Extract";
     Z := CallExpr.NewMethodList (3, 3, TRUE, TRUE, TRUE, T,
                                  NIL, NIL,
                                  CallExpr.NotAddressable,

@@ -54,8 +54,8 @@ PROCEDURE Initialize (name: TEXT) =
     Not.Initialize (rep);
     Shift.Initialize (rep);
     Rotate.Initialize (rep);
-    Extract.Initialize (rep);
-    Insert.Initialize (rep);
+    Extract.Initialize (rep, name);
+    Insert.Initialize (rep, name);
     Scope.Pop (zz);
   END Initialize;
 

@@ -4,6 +4,7 @@
 
 GENERIC INTERFACE Insert ();
 
-PROCEDURE Initialize (rep: INTEGER);
+PROCEDURE Initialize (rep: INTEGER;  intf: TEXT);
+(* "intf" names the interface, "Word" or "Long", for messages. *)
 
 END Insert.
