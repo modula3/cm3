@@ -14,7 +14,7 @@ IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage, M3RT;
 IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal, Jmpbufs;
 IMPORT Module, Int;
-IMPORT MSIRBuilder, CaptureAnalysis;
+IMPORT MSIRBuilder, MSIREmit, CaptureAnalysis;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
 VAR debug := FALSE;
@@ -891,7 +891,6 @@ PROCEDURE GenBodyMSIR (p: T) =
        now that round 1 has set the captures); pass 3 compiles the bodies. *)
     PreRegisterScopeCapturesMSIR (p.syms);  (* transitive captures to a fixpoint *)
     (* p's nested procedures, then its locals' initialization. *)
-    IF p.cg_proc # NIL THEN Error.MuteWarnings () END;  (* see GenBody *)
     (* p's procedure frame on Marker, as GenBody pushes it (D29a). *)
     Marker.PushProcedure (ProcType.Result (p.signature), p.result,
                           ProcType.CallConv (p.signature));
@@ -906,7 +905,6 @@ PROCEDURE GenBodyMSIR (p: T) =
       EndBodyMSIR (p);
     FINALLY
       Marker.Pop ();
-      IF p.cg_proc # NIL THEN Error.UnmuteWarnings () END;
     END;
     Tracer.Resume (outerTraces);
     MSIRBuilder.EndProc ();
@@ -962,7 +960,8 @@ PROCEDURE GenBody (p: T) =
     frame    : CG.Var;
     cconv    : CG.CallingConvention;
     msirSkip : BOOLEAN;
-    cgCompiled := (p.cg_proc # NIL);  (* the CG walk compiles this body *)
+    cgCompiled := (p.cg_proc # NIL) AND NOT MSIREmit.IsEnabled ();
+                (* the CG walk compiles this body: only without MSIR *)
     outer    : Tracer.T := NIL;
   BEGIN
     IF (Host.inline_nested_procs)
@@ -1011,8 +1010,8 @@ PROCEDURE GenBody (p: T) =
     IF NOT msirSkip AND MSIRBuilder.InProc () THEN
       PreRegisterScopeCapturesMSIR (p.syms);  (* transitive captures to a fixpoint *)
     END;
-    (* CG path: skip when cg_proc=NIL (M3CG_DoNothing / MSIRObj mode) *)
-    IF p.cg_proc # NIL THEN
+    (* The CG walk, only where MSIR is not enabled (6b.2). *)
+    IF cgCompiled THEN
       Marker.PushProcedure (tresult, p.result, cconv);
       Marker.AllocReturnTemp ();
         StartRaises (p, l, frame);
@@ -1038,9 +1037,9 @@ PROCEDURE GenBody (p: T) =
       Marker.Pop ();
     END;
     (* The MSIR walk's own initialization of p's scope: nested procedures'
-       bodies and locals' initial values.  The CG walk above emits only CG.
-       Where it compiled this body it has reported the warnings, so the MSIR
-       walk's are muted. *)
+       bodies and locals' initial values.  The CG walk above runs only
+       without MSIR (@M3nomsircg), and has then reported the warnings, so
+       what follows is muted; with MSIR its warnings are the ones reported. *)
     IF cgCompiled THEN Error.MuteWarnings () END;
     (* The MSIR walk's procedure frame on Marker, as the CG walk's above
        (D29a). *)

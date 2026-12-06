@@ -84,7 +84,14 @@ PROCEDURE Open (library (* or program *): TEXT;
           Msg.FatalError (NIL, "unable to write IR file: ", f_ir_name);
       END;
     ELSIF backend_mode IN Target.BackendLlvmSet THEN
-      (* LLVM backend: *)
+      (* LLVM backend: LLGen reads the front end's M3CG walk, which MSIR
+         has replaced (D25 6b.2), so it can no longer compile source. *)
+      IF fromFront THEN
+        Msg.FatalError (NIL, "M3_BACKEND_MODE ",
+          Target.BackendModeStrings[backend_mode],
+          ": the integrated LLVM back ends are no longer supported;",
+          " use the C back end (M3_BACKEND_MODE = \"C\")");
+      END;
       IF (Msg.level >= Msg.Level.Verbose) THEN
         log_name := target_name & "log";
         log_wr := Utils.OpenWriter (log_name, fatal := TRUE);

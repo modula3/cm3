@@ -1266,9 +1266,11 @@ PROCEDURE EmitDecl (x: InitBody) =
 PROCEDURE EmitBody (x: InitBody) =
   VAR t := x.self;  zz: Scope.T;   skip := CG.Next_label ();
       msirOk: BOOLEAN;
+      cg := (x.cg_proc # NIL) AND NOT MSIREmit.IsEnabled ();
+             (* the CG walk compiles the body: only without MSIR (6b.2) *)
   BEGIN
-    (* MSIR: open the module init proc — must happen before the cg_proc guard
-       so the body is compiled for MSIR even when DoNothing discards M3CG output. *)
+    (* MSIR: open the module init proc before the cg_proc guard, so the body
+       is compiled for MSIR whatever the CG walk does. *)
     msirOk := MSIRBuilder.BeginModuleInit (x.name);
     IF (x.cg_proc = NIL) AND NOT msirOk THEN RETURN END;
 
@@ -1287,14 +1289,12 @@ PROCEDURE EmitBody (x: InitBody) =
     CG.Load_int (Target.Integer.cg_type, x.arg);
     CG.If_false (skip, CG.Never);
 
-    Scope.InitValues (t.importScope);
-    Scope.InitValues (t.localScope);
-
-    (* initialize my exported variables *)
-    External.InitGlobals (t.externals);
-
-    (* perform the main body (CG path: skip when cg_proc=NIL/DoNothing) *)
-    IF x.cg_proc # NIL THEN
+    IF cg THEN
+      Scope.InitValues (t.importScope);
+      Scope.InitValues (t.localScope);
+      (* initialize my exported variables *)
+      External.InitGlobals (t.externals);
+      (* perform the main body *)
       Tracer.Push (t.trace);
       Jmpbufs.CompileProcAllocateJmpbufs (t.jmpbufs);
       EVAL Stmt.Compile (t.block);
@@ -1302,10 +1302,10 @@ PROCEDURE EmitBody (x: InitBody) =
     END;
 
     IF msirOk THEN
-      (* The MSIR walk's own initialization of the unit's scopes.  Where the
-         CG walk compiled the body it has reported the warnings, so the MSIR
-         walk's are muted (Procedure.GenBody). *)
-      IF x.cg_proc # NIL THEN Error.MuteWarnings () END;
+      (* The MSIR walk's own initialization of the unit's scopes.  The CG
+         walk above runs only without MSIR, so with MSIR its warnings are
+         the ones reported (Procedure.GenBody). *)
+      IF cg THEN Error.MuteWarnings () END;
       Coverage.RegisterMSIR ();
       TRY
         Scope.InitValuesMSIR (t.importScope);
@@ -1325,7 +1325,7 @@ PROCEDURE EmitBody (x: InitBody) =
         END;
         Tracer.Pop (t.trace);
       FINALLY
-        IF x.cg_proc # NIL THEN Error.UnmuteWarnings () END;
+        IF cg THEN Error.UnmuteWarnings () END;
       END;
       MSIRBuilder.EndProc ();
     END;

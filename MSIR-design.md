@@ -5125,6 +5125,29 @@ end's methods and procedures and checked by hand where it was unsure.
   it.  Then the dead code goes directory by directory, mechanically.
   Deleting directory by directory with the walk still running would lose
   its warnings piecemeal while the MSIR walk's are muted.
+- *Step 1, the walk off (2026-12-07).*  With MSIR enabled, the CG halves
+  of `Procedure.GenBody` and `Module.EmitBody` no longer run (including
+  the module body's CG-only `Scope.InitValues` and `External.InitGlobals`),
+  and the MSIR walk's warnings are not muted; `@M3nomsircg` still runs the
+  CG walk alone, as the reference, until its code goes.  Compared with the
+  walk on (AMD64_LINUX): m3core's and libm3's compiler output is the same,
+  their linker information (`.m3x`) has the same records once its name and
+  stamp numbering is resolved (the order of registration differs), and
+  m3tests is 560/560.  So `Type.Compile`'s `note_type` (B3 above) records
+  nothing that only the CG walk reached.  m3tests has no test of the
+  inventory's CG-only errors, so each was probed with both walks: `Check`
+  reports an error first for NEW of a non-reference type, a missing
+  argument, a set type too large and a packed VAR actual, identically in
+  both; "case label too large" cannot be reached (it needs a label after
+  `LAST(INTEGER)`); a non-byte-aligned READONLY actual and `Word.Plus` as
+  a procedure value compile in both.  The one loss was the
+  `Word.Extract`/`Word.Insert` warning "i+n value out of range", which
+  their `Check` now gives, as on master (#1597),
+  naming `Long` for `Long.Extract` and `Long.Insert`, which shared the
+  generics and said "Word." (m3tests p414).  The integrated LLVM modes stop
+  with an error when they compile source (cm3 `M3Backend.Open`).  With all
+  of this in, m3tests is 561/561 both through M3C and through MSIRToM3CG
+  (879 units lowered, none falling back).
 
 ### Known Limitations
 
