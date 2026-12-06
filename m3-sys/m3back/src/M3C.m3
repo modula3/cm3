@@ -2788,11 +2788,20 @@ CONST Prefix = ARRAY OF TEXT {
 "#define LONGREAL LONGREAL",
 "#define EXTENDED EXTENDED",
 
-"//#include <cmath>",
+(* Infinity and NaN, as floating-point constants print, are the
+   compilers' built-ins where they have them: what
+   std::numeric_limits<double> returns on gcc, clang and MSVC, without
+   <limits>, which MSVC took more than half its compile time to parse in
+   a typical unit. *)
+"#if defined(__GNUC__) || defined(__clang__) || (defined(_MSC_VER) && _MSC_VER >= 1920)",
+"#define INFINITY (__builtin_huge_val())",
+"#define NAN (__builtin_nan(\"0\"))",
+"#else",
 "#include <limits>",
 "#define INFINITY (std::numeric_limits<double>::infinity() )",
-"#define Infinity INFINITY",
 "#define NAN (std::numeric_limits<double>::quiet_NaN() )",
+"#endif",
+"#define Infinity INFINITY",
 "#define NaN NAN",
 
 "typedef float REAL;",
