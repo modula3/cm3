@@ -2008,7 +2008,10 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        `InitTypecell`, `Type.InitValueMSIR` → `Type.InitValue`, and so
        on for every `xxxMSIR`/`xxx_MSIR` name in the front end.  Done
        only after step 6, as one mechanical rename with no behaviour
-       change.
+       change.  So an MSIR name that stands for a CG-path one is that
+       name plus the suffix (or the `msir` prefix, for a field), and the
+       rename lands on master's name: `ForceInitMSIR` and
+       `msirInitPending` (task #40) for `ForceInit` and `initPending`.
     8. *Post-excise alignment review* (Tony, 2026-11-29).  The point is to
        minimize the shock to maintainers who know the front end through
        `Compile`, `Prep` and CG: the move should read as a translation, not
@@ -5178,7 +5181,7 @@ end's methods and procedures and checked by hand where it was unsure.
   now (task #40): a local with an initializer, not up-level, gets no
   default store (`DefersDefault`); a read of it before its initializer
   (an earlier initializer in its scope, or its own) stores the language
-  default there first (`Variable.NoteUseMSIR`, from `NamedExpr`), and
+  default there first (`Variable.ForceInitMSIR`, from `NamedExpr`), and
   the initializer's store ends the deferral.  It removes 382 of 11,759
   stores in m3core's MSIR and 705 of 17,715 in libm3's; m3tests pass
   561/561 on both paths.  One read differs from master: in
