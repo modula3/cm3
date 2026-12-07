@@ -65,6 +65,8 @@ REVEAL
         initZero    : M3.Flag   := FALSE; (* Initial value is all binary zeros. *)
         msirInitDone: M3.Flag   := FALSE; (* MSIR init has been emitted. *)
         msirLangDone: M3.Flag   := FALSE; (* MSIR language init emitted *)
+        msirDefaultPending: M3.Flag := FALSE; (* language default deferred:
+                                    the user initializer stores first *)
         initStatic  : M3.Flag   := FALSE; (* Needs RT initialization to a value
                                              from the static constant area. *)
         allocated     : M3.Flag := FALSE;
@@ -605,23 +607,60 @@ PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block;  force: BOOLEAN := FALSE): BOOLEAN
       END;
     END;
     IF Type.InitCost (t.type, FALSE) > 0 THEN
-      VAR initVal: MSIR.Value := NIL;  lo, hi: Target.Int;
-      BEGIN
-        IF Type.GetBounds (t.type, lo, hi)
-           AND (TInt.LT (TInt.Zero, lo) OR TInt.LT (hi, TInt.Zero)) THEN
-          VAR loI: INTEGER;
-          BEGIN
-            IF TInt.ToInt (lo, loI) THEN
-              initVal := MSIR.ConstInt (mt, loI);
-            END;
-          END;
-        END;
-        IF initVal = NIL THEN initVal := MSIR.ConstZero (mt) END;
-        IF initVal # NIL THEN MSIR.BuildStore (b, initVal, slotAddr) END;
+      IF DefersDefault (t) THEN
+        t.msirDefaultPending := TRUE;
+      ELSE
+        StoreDefaultMSIR (t, b, slotAddr, mt);
       END;
     END;
     RETURN TRUE;
   END AddLocalMSIR;
+
+(* A local whose own initializer stores it, and which no nested procedure
+   can read first: its language-defined value is stored only if something
+   reads it before the initializer does (an earlier initializer in its
+   scope; NoteUseMSIR).  The stack is scanned conservatively, so a traced
+   slot holding garbage until then is safe, as it is for the CG walk's
+   initPending. *)
+PROCEDURE DefersDefault (t: T): BOOLEAN =
+  BEGIN
+    RETURN (t.initExpr # NIL) AND NOT t.up_level AND NOT t.global
+           AND NOT t.imported AND NOT t.indirect AND (t.formal = NIL)
+           AND NOT DoneAtDeclaration (t) AND NOT t.msirInitDone;
+  END DefersDefault;
+
+(* Store t's language-defined value at its slot addr, of MSIR type mt: its
+   type's lower bound for a subrange that excludes zero (p143), else
+   zero. *)
+PROCEDURE StoreDefaultMSIR (t: T;  b: MSIR.Block;  addr: MSIR.Value;
+                            mt: MSIR.T) =
+  VAR initVal: MSIR.Value := NIL;  lo, hi: Target.Int;
+  BEGIN
+    IF Type.GetBounds (t.type, lo, hi)
+       AND (TInt.LT (TInt.Zero, lo) OR TInt.LT (hi, TInt.Zero)) THEN
+      VAR loI: INTEGER;
+      BEGIN
+        IF TInt.ToInt (lo, loI) THEN
+          initVal := MSIR.ConstInt (mt, loI);
+        END;
+      END;
+    END;
+    IF initVal = NIL THEN initVal := MSIR.ConstZero (mt) END;
+    IF initVal # NIL THEN MSIR.BuildStore (b, initVal, addr) END;
+  END StoreDefaultMSIR;
+
+(* EXPORTED *)
+PROCEDURE NoteUseMSIR (t: T) =
+  VAR addr: MSIR.Value;
+  BEGIN
+    IF NOT t.msirDefaultPending THEN RETURN END;
+    t.msirDefaultPending := FALSE;
+    addr := MSIRBuilder.LookupVarAddr (t);
+    IF addr # NIL THEN
+      (* the language-defined value, as LangInitMSIR stores it *)
+      Type.InitValueMSIR (StorageType (t), addr, 0, FALSE);
+    END;
+  END NoteUseMSIR;
 
 (* The line t is declared on, for its debug information. *)
 PROCEDURE DeclLine (t: T): INTEGER =
@@ -1211,6 +1250,7 @@ PROCEDURE UserInitMSIR (t: T) =
     IF addr = NIL THEN RETURN END;
     IF t.initZero THEN
       (* the slot's own type (i64 for ordinals); globals start zeroed *)
+      t.msirDefaultPending := FALSE;
       IF NOT t.global THEN
         VAR slotT := MSIR.EltType (MSIR.ValueType (addr));  zero: MSIR.Value;
         BEGIN
@@ -1231,6 +1271,7 @@ PROCEDURE UserInitMSIR (t: T) =
             byteCount := t.size DIV Target.Char.size;
         BEGIN
           IF lval # NIL AND byteCount > 0 THEN
+            t.msirDefaultPending := FALSE;
             MSIRBuilder.EmitMemcpy (addr, lval, byteCount);
           ELSIF lval = NIL
                 AND MSIR.Kind (MSIR.ValueType (addr)) # MSIR.TypeKind.GcSlot THEN
@@ -1243,12 +1284,15 @@ PROCEDURE UserInitMSIR (t: T) =
       StoreInitMSIR (t, addr, AssignStmt.EmitRTCheckMSIR (
                          t.type, t.initExpr, Expr.CompileMSIR (t.initExpr)));
     END;
+    (* no store above: the deferred default after all *)
+    NoteUseMSIR (t);
   END UserInitMSIR;
 
 (* Store initVal, the value of t's initializer, at t's slot addr. *)
 PROCEDURE StoreInitMSIR (t: T;  addr, initVal: MSIR.Value) =
   BEGIN
     IF initVal = NIL THEN RETURN END;
+    t.msirDefaultPending := FALSE;
     IF t.initExpr # NIL AND ArrayType.Is (Type.Base (t.type)) THEN
       (* an open array for a fixed array variable: its shape, as an
          assignment's *)

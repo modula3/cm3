@@ -60,6 +60,10 @@ PROCEDURE RegisterExternMSIR (t: T);
    and clears t.indirect so later reads treat the slot as a value. *)
 PROCEDURE AddLocalMSIR       (t: T;  b: MSIR.Block;  force: BOOLEAN := FALSE): BOOLEAN;
 PROCEDURE BindFormalMSIR     (t: T;  p: MSIR.Proc;  b: MSIR.Block);
+PROCEDURE NoteUseMSIR        (t: T);
+(* t is about to be read, or its address taken: if its language-defined
+   value was deferred to its initializer (AddLocalMSIR), and that has not
+   stored yet, store the default now, as the CG walk's ForceInit did. *)
 PROCEDURE HasClosure (t: T): BOOLEAN;
 
 PROCEDURE NeedsAddress (t: T);

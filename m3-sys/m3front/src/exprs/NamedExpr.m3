@@ -190,6 +190,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     IF p.value = NIL THEN Resolve (p) END;
     TYPECASE p.value OF
     | Variable.T(vv) =>
+        Variable.NoteUseMSIR (vv);
         (* A global or indirect record or array variable holding traced
            references: the block read barrier on its copy (#1388). *)
         IF Type.IsStructured (Value.TypeOf (vv))
@@ -255,6 +256,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
     IF p.value = NIL THEN Resolve (p) END;
     TYPECASE p.value OF
     | Variable.T(vv) =>
+        Variable.NoteUseMSIR (vv);
         (* Bit-field WITH alias has no plain lvalue; callers reach it
            through Expr.BitLocMSIR first. *)
         IF MSIRBuilder.IsBitFieldVar (vv) THEN RETURN NIL END;

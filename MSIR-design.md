@@ -1968,8 +1968,8 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        initialization routines (`Variable.LangInit`, `UserInit`,
        `ForceInit`, `Scope.InitValues`), the CG walk's deferral of a default
        value that an explicit initializer will overwrite (`initPending`;
-       the MSIR walk never made that economy, see *Step 2* of the 6b.2
-       plan below), and the
+       the MSIR walk makes the same economy, see *Initialization
+       economy* in the 6b.2 plan below), and the
        flag that tells the CG walk's setting of `initDone` from a
        declaration's (`Variable.cgInitDone`, `DoneAtDeclaration`):
        `initDone` then means initialized at declaration only.
@@ -5172,12 +5172,23 @@ end's methods and procedures and checked by hand where it was unsure.
   now, and `Variable.Declare`'s CG declarations, stay for 6b.3.
 - *Initialization economy.*  The CG walk's `initPending` deferred a
   scalar's default when an explicit initializer overwrote it before any
-  use (`ForceInit` stored it if a use came first).  The MSIR walk never
-  had this: `AddLocalMSIR` stores the default of every scalar with
-  `InitCost > 0`, then the initializer runs.  That is safe, since a use
-  before the initializer sees the default, but redundant.  A follow-up
-  skips the store when the variable is not up-level and no initializer
-  before its own in the scope mentions it.
+  use (`ForceInit` stored it if a use came first).  The MSIR walk had
+  lost this: `AddLocalMSIR` stored the default of every scalar with
+  `InitCost > 0`, then the initializer ran.  It does the same as master
+  now (task #40): a local with an initializer, not up-level, gets no
+  default store (`DefersDefault`); a read of it before its initializer
+  (an earlier initializer in its scope, or its own) stores the language
+  default there first (`Variable.NoteUseMSIR`, from `NamedExpr`), and
+  the initializer's store ends the deferral.  It removes 382 of 11,759
+  stores in m3core's MSIR and 705 of 17,715 in libm3's; m3tests pass
+  561/561 on both paths.  One read differs from master: in
+  `VAR f: [2..4] := f` master reads 0, outside the type, where the MSIR
+  walk reads the default, 2.  A traced slot then holds
+  garbage until its initializer, as on master; that is safe because the
+  stack is scanned conservatively.  Precise stack roots would have to
+  revisit it on both paths: a frame-wide root map needs each traced slot
+  NIL from entry (and from the GC strategy, not as a front-end store the
+  optimizer may delete), while liveness-based maps need nothing.
 - *Lines inside statements.*  Two origins the deletion left unread
   (`RepeatStmt.e_origin`, `TryStmt.h_origin`) showed that the MSIR walk
   marked no line where the CG walk had marked one inside a statement.
