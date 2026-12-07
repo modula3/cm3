@@ -655,6 +655,7 @@ p_test ("p3", "p389", "locals of records the C back end must declare at their fu
 p_test ("p3", "p390", "an ordinal packed into more bits than it needs, outside a record")
 p_test ("p3", "p399", "a field's default value is part of its record or object type")
 p_test ("p3", "p396", "locals, value formals, WITH aliases of values and exception arguments of a packed scalar type")
+p_test ("p3", "p382", "stores into an array held at a bit offset in a record")
 p_test ("p3", "p415", "a variable read by its own initializer sees its default value")
 p_test ("p2", "p299", "Initial values of packed fields, arrays and object fields")
 p_test ("p2", "p295", "Integrated backend crash in typecase")
