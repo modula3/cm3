@@ -35,8 +35,8 @@ TYPE
         need_addr    := NeedsAddress;
         prep         := Prep;
         compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
+        prepLV       := PrepLV;
+        compileLV    := CompileLV;
         prepBR       := ExprRep.NotBoolean;
         compileBR    := ExprRep.NotBoolean;
         evaluate     := Evaluate;
@@ -219,6 +219,22 @@ PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
   BEGIN
     Expr.Compile (p.base, StaticOnly);
   END Compile;
+
+(* Externally dispatched-to: *)
+PROCEDURE PrepLV (p: P;  traced: BOOLEAN) =
+  (* An array constructor has an address (SUBARRAY takes it). *)
+  VAR t: Type.T;
+  BEGIN
+    InnerSeal (p);
+    IF TypeExpr.Split (p.typeExpr, t) THEN Type.Compile (t) END;
+    Expr.PrepLValue (p.base, traced);
+  END PrepLV;
+
+(* Externally dispatched-to: *)
+PROCEDURE CompileLV (p: P;  traced: BOOLEAN;  StaticOnly: BOOLEAN) =
+  BEGIN
+    Expr.CompileLValue (p.base, traced, StaticOnly);
+  END CompileLV;
 
 (* Externally dispatched-to: *)
 PROCEDURE Evaluate (p: P): Expr.T =
