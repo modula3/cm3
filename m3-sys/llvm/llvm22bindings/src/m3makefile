@@ -58,6 +58,12 @@ proc llvm_system_libs() is
             end
           end end
         end
+        if defined ("M3_LLVM_BINDINGS_ADD_LIB_UNWIND")
+          import_lib("unwind", libdir)
+        end
+        if defined ("M3_LLVM_BINDINGS_ADD_LIB_CPP_ABI")
+          import_lib("c++abi", libdir)
+        end
       end
 end
 
