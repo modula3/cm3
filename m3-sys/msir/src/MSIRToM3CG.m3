@@ -5282,8 +5282,8 @@ PROCEDURE GenCase (i: MSIR.Insn) =
   END GenCase;
 
 (* The CG walk's rule for a jump table: a table if the labels as
-   written need at least 8 tests, and their range is small or at least 5%
-   covered by the CASE's arms. *)
+   written need at least 8 tests, and their range is at most 4096 slots
+   and either small or at least 5% covered by the CASE's arms. *)
 PROCEDURE ShouldBeIndexed (i: MSIR.Insn;  minL, maxL: INTEGER): BOOLEAN =
   VAR
     n := MSIR.InsnCaseLabelCount (i);
@@ -5309,6 +5309,7 @@ PROCEDURE ShouldBeIndexed (i: MSIR.Insn;  minL, maxL: INTEGER): BOOLEAN =
     END;
     IF nTests < 8 THEN RETURN FALSE END;
     IF maxL - minL < 0 THEN RETURN FALSE END;  (* wider than half INTEGER: wrapped *)
+    IF maxL - minL > 4096 THEN RETURN FALSE END;  (* no huge tables *)
     IF maxL - minL <= 256 THEN RETURN TRUE END;
     RETURN nArms * 20 > maxL - minL;
   END ShouldBeIndexed;
