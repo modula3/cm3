@@ -3,25 +3,18 @@
 
 MODULE NarrowExpr;
 
-IMPORT M3, Expr, ExprRep, Type, Narrow, CG, Host, Target, CaptureAnalysis;
+IMPORT M3, Expr, ExprRep, Type, Narrow, Host, CaptureAnalysis;
 IMPORT MSIR;
 
 TYPE
   P = Expr.T BRANDED "NarrowExpr" OBJECT
         expr : Expr.T;
         tipe : Type.T;
-        tmp  : CG.Val;
       OVERRIDES
         typeOf       := ExprRep.NoType;
         repTypeOf    := ExprRep.NoType;
         check        := Check;
         need_addr    := NeedsAddress;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.PrepNoBranch;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := Fold;
         isEqual      := EqCheck;
         getBounds    := ExprRep.NoBounds;
@@ -29,8 +22,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := NarrowExprAlign;
         capture      := Capture;
@@ -47,7 +38,6 @@ PROCEDURE New (a: Expr.T;  t: Type.T): Expr.T =
     p.tipe    := t;
     p.type    := t;
     p.repType := Type.StripPacked (t);
-    p.tmp     := NIL;
     RETURN p;
   END New;
 
@@ -78,24 +68,6 @@ PROCEDURE NarrowExprAlign (p: P): Type.BitAlignT =
   BEGIN
     RETURN Expr.Alignment(p.expr);
   END NarrowExprAlign;
-
-PROCEDURE Prep (p: P) =
-  BEGIN
-    Expr.Prep (p.expr);
-    Expr.Compile (p.expr);
-    IF Host.doNarrowChk THEN Narrow.Emit (p.tipe, Expr.TypeOf (p.expr)); END;
-    p.tmp := CG.Pop ();
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  (* all the work was done by "Prep" *)
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    CG.Push (p.tmp);
-    CG.Boost_addr_alignment (Target.Address.align);
-    CG.Free (p.tmp);
-    p.tmp := NIL;
-  END Compile;
 
 PROCEDURE Fold (p: P): Expr.T =
   VAR e: Expr.T;

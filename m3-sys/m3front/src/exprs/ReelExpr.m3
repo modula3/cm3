@@ -8,8 +8,8 @@
 
 MODULE ReelExpr;
 
-IMPORT M3, CG, Expr, ExprRep, Type, Target, TInt, TFloat;
-IMPORT M3Buf, Reel, LReel, EReel, IntegerExpr, LongFloat;
+IMPORT M3, Expr, ExprRep, Type, Target, TInt, TFloat;
+IMPORT M3Buf, Reel, LReel, EReel, IntegerExpr;
 IMPORT MSIR, MSIRType;
 
 TYPE
@@ -20,12 +20,6 @@ TYPE
         repTypeOf    := ExprRep.NoType;
         check        := ExprRep.NoCheck;
         need_addr    := ExprRep.NotAddressable;
-        prep         := ExprRep.NoPrep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         compileMSIR  := CompileMSIR;
         evaluate     := ExprRep.Self;
         isEqual      := EqCheck;
@@ -34,8 +28,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := GenLiteral;
         genLiteralMSIR := GenLiteralMSIR;
         note_write   := ExprRep.NotWritable;
       END;
@@ -66,12 +58,6 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  <*UNUSED*> x: M3.EqAssumption): BOOLEAN =
     ELSE      RETURN FALSE;
     END;
   END EqCheck;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    CG.Load_float (p.val);
-  END Compile;
 
 PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
 (* Static/global-initializer constant.  This expr's CompileMSIR returns a pure
@@ -305,12 +291,6 @@ PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
     M3Buf.PutFloat (buf, p.val);
     M3Buf.PutChar  (buf, '>');
   END GenFPLiteral;
-
-PROCEDURE GenLiteral (p: P;  offset: INTEGER;  <*UNUSED*>type: Type.T;
-                      is_const: BOOLEAN) =
-  BEGIN
-    CG.Init_float (offset, p.val, is_const);
-  END GenLiteral;
 
 BEGIN
 END ReelExpr.

@@ -19,12 +19,6 @@ TYPE
         repTypeOf    := TypeOf;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := ExprRep.NoPrep;
-        compile      := ExprRep.NoCompile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := ExprRep.Self;
         isEqual      := EqCheck;
         getBounds    := ExprRep.NoBounds;
@@ -32,8 +26,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := TypeExprAlign; 
       END;

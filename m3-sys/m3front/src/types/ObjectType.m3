@@ -13,7 +13,7 @@ IMPORT M3, M3ID, CG, Type, TypeRep, Scope, Expr, Host, TInt, UserProc;
 IMPORT Value, Error, RecordType, ProcType, OpaqueType, Revelation;
 IMPORT Field, Reff, Addr, Word, M3Buf, ErrType, Procedure, AddressExpr;
 IMPORT ObjectAdr, ObjectRef, Token, Module, Method, Brand;
-IMPORT AssignStmt, M3RT, Scanner, TipeMap, TipeDesc, TypeFP, Target;
+IMPORT M3RT, Scanner, TipeMap, TipeDesc, TypeFP, Target;
 IMPORT MSIR, MSIREmit, MSIRBuilder, MSIRType, Fmt, Text, Typecell;
 FROM Scanner IMPORT Match, GetToken, cur;
 
@@ -48,7 +48,6 @@ TYPE
         isSubtype   := Subtyper;
         compile     := Compiler;
         initCost    := InitCoster;
-        initValue   := TypeRep.InitToZeros;
         mapper      := TypeRep.GenRefMap;
         gen_desc    := TypeRep.GenRefDesc;
         fprint      := FPrinter;
@@ -660,8 +659,9 @@ PROCEDURE InitTypecell (t: Type.T;  offset, prev: INTEGER) =
     type_desc := TipeDesc.Emit (d.typeDesc, "type description for ",
                                 Type.Name (p));
     defaults  := GenMethodList (p);
-    initProc  := GenInitProc (p);
-    linkProc  := GenLinkProc (p, defaults);
+    (* MSIR registers its own (GenInitProcMSIR, GenLinkProcMSIR) *)
+    initProc  := NIL;
+    linkProc  := NIL;
 
     IF (d.name # NIL) THEN
       name_offs := CG.EmitText (d.name, is_const := TRUE);
@@ -1056,7 +1056,6 @@ PROCEDURE FillMethodNames (p: P;  VAR m: ARRAY OF TEXT): BOOLEAN =
     method : Method.Info;
     expr   : Expr.T;
     proc   : Value.T;
-    addr   : Target.Int;
     mOff   : INTEGER;
     tVis   : Type.T;
     mBase  : INTEGER;
@@ -1247,165 +1246,6 @@ PROCEDURE FillMethods (t: Type.T;  VAR m: ARRAY OF MethodValue): BOOLEAN =
 
     RETURN TRUE;
   END FillMethods;
-
-PROCEDURE GenInitProc (p: P): CG.Proc =
-  VAR
-    v     := Scope.ToList (p.fields);
-    field : Field.Info;
-    ptr   : CG.Val;
-    obj   : CG.Var;
-    done  : BOOLEAN := TRUE;
-    name  : TEXT    := NIL;
-    proc  : CG.Proc := NIL;
-    fieldExprAlign : INTEGER;
-  BEGIN
-    (* check to see if we need any initialization code *)
-    WHILE (v # NIL) DO
-      Field.Split (v, field);
-      IF (field.dfault = NIL) THEN
-        IF Type.InitCost (field.type, TRUE) # 0 THEN done := FALSE; EXIT; END;
-      ELSIF NOT Expr.IsZeroes (field.dfault) THEN
-        done := FALSE; EXIT;
-      END;
-      v := v.next;
-    END;
-    IF (done) THEN RETURN NIL; END;
-
-    (* generate the procedure body *)
-
-    name := Type.LinkName (p, "_INIT");
-    CG.Comment (-1, FALSE, name & " (ObjectType)");
-    Scanner.offset := p.origin;
-    CG.Gen_location (p.origin);
-    proc := CG.Declare_procedure (M3ID.Add (name), 1, CG.Type.Void,
-                                  0, Target.DefaultCall, exported:= FALSE,
-                                  parent := NIL);
-    obj := CG.Declare_param (M3ID.NoID, Target.Address.size,
-                             Target.Address.align, CG.Type.Addr,
-                             Type.GlobalUID (p),
-                             in_memory := FALSE, up_level := FALSE,
-                             f := CG.Always);
-    CG.Begin_procedure (proc);
-
-    (* allocate and initialize a pointer to the data fields *)
-    CG.Load_addr (obj, 0, p.fieldAlign);
-    IF (p.fieldOffset >= 0) THEN
-      (* the field offsets are constant *)
-      CG.Add_offset (p.fieldOffset);
-    ELSE
-      (* the field offsets are unknown *)
-      Type.LoadInfo (p, M3RT.OTC_dataOffset);
-      CG.Index_bytes (Target.Byte);
-    END;
-    ptr := CG.Pop ();
-
-    (* initialize each of the fields *)
-    v := Scope.ToList (p.fields);
-    WHILE (v # NIL) DO
-      Field.Split (v, field);
-      IF (field.dfault = NIL) THEN
-        IF Type.InitCost (field.type, TRUE) > 0 THEN
-          CG.Push (ptr);
-          CG.Boost_addr_alignment (p.fieldAlign);
-          CG.Add_offset (field.offset);
-          Type.InitValue (field.type, TRUE);
-        END;
-      ELSIF NOT Expr.IsZeroes (field.dfault) THEN
-        AssignStmt.PrepForEmit (field.type, field.dfault, initializing := TRUE);
-        CG.Push (ptr);
-        CG.Boost_addr_alignment (p.fieldAlign);
-        CG.Add_offset (field.offset);
-        fieldExprAlign := CG.GCD (p.fieldAlign, field.offset);
-        AssignStmt.DoEmit (field.type, field.dfault, fieldExprAlign, initializing := TRUE);
-      END;
-      v := v.next;
-    END;
-
-    CG.Free (ptr);
-    CG.Exit_proc (CG.Type.Void);
-    CG.End_procedure (proc);
-    RETURN proc;
-  END GenInitProc;
-
-PROCEDURE GenLinkProc (p: P;  defaults: INTEGER): CG.Proc =
-  VAR
-    v         := Scope.ToList (p.methods);
-    method    : Method.Info;
-    top       : Value.T;
-    tVisible  : Type.T;
-    t_default : Type.T;
-    ptr       : CG.Val;
-    b         : BOOLEAN;
-    m_offset  : INTEGER;
-    done      : BOOLEAN := TRUE;
-    name      : TEXT    := NIL;
-    proc      : CG.Proc := NIL;
-    defn      : CG.Var;
-  BEGIN
-    (* check for a statically initialized method list *)
-    IF (defaults >= 0) THEN RETURN NIL; END;
-      
-    (* check to see if we need any setup code *)
-    WHILE (v # NIL) DO
-      Method.SplitX (v, method);
-      IF (method.dfault # NIL) THEN done := FALSE; EXIT; END;
-      v := v.next;
-    END;
-    IF (done) THEN RETURN NIL; END;
-
-    Type.GenTag (p, "link-time setup code for ", -1);
-
-
-    (* get a pointer to my default method list *)
-    name := Type.LinkName (p, "_LINK");
-    CG.Comment (-1, FALSE, name);
-    Scanner.offset := p.origin;
-    CG.Gen_location (p.origin);
-    proc := CG.Declare_procedure (M3ID.Add (name), 1, CG.Type.Void,
-                                  0, Target.DefaultCall, exported:= FALSE,
-                                  parent := NIL);
-    defn := CG.Declare_param (M3ID.NoID, Target.Address.size,
-                             Target.Address.align, CG.Type.Addr,
-                             Type.GlobalUID (Addr.T),
-                             in_memory := FALSE, up_level := FALSE,
-                             f := CG.Always);
-    CG.Begin_procedure (proc);
-
-    (* grab the default methodlist pointer *)
-    CG.Load_addr (defn, 0 , Target.Address.align);
-    CG.Load_indirect (CG.Type.Addr, M3RT.OTC_defaultMethods, Target.Address.size);
-    ptr := CG.Pop ();
-
-    v := Scope.ToList (p.methods);
-    WHILE (v # NIL) DO
-      Method.SplitX (v, method);
-      IF (method.dfault # NIL) THEN
-        t_default := Expr.TypeOf (method.dfault);
-        b := LookUp (p, method.name, top, tVisible); <* ASSERT b *>
-
-        AssignStmt.PrepForEmit (t_default, method.dfault, initializing := TRUE);
-        CG.Push (ptr);
-        CG.Boost_addr_alignment (Target.Address.align);
-        CG.Add_offset (method.offset);
-        m_offset := MethodOffset (tVisible);
-        IF (m_offset >= 0) THEN
-          CG.Add_offset (m_offset);
-        ELSE
-          Type.LoadInfo (tVisible, M3RT.OTC_methodOffset);
-          CG.Index_bytes (Target.Byte);
-        END;
-        CG.Boost_addr_alignment (Target.Address.align);
-        AssignStmt.DoEmit
-          (t_default, method.dfault, Target.Address.align, initializing := TRUE);
-      END;
-      v := v.next;
-    END;
-
-    CG.Free (ptr);
-    CG.Exit_proc (CG.Type.Void);
-    CG.End_procedure (proc);
-    RETURN proc;
-  END GenLinkProc;
 
 (*Externally dispatched-to.*)
 PROCEDURE EqualChk (a: P;  t: Type.T;  x: Type.Assumption): BOOLEAN =

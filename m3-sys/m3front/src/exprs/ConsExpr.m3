@@ -34,12 +34,6 @@ TYPE
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := NeedsAddress;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := Evaluate;
         isEqual      := EqCheck;
         getBounds    := ExprRep.NoBounds;
@@ -47,8 +41,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         staticLength := StaticLength;
         usesAssignProtocol := UsesAssignProtocol;
@@ -69,7 +61,6 @@ PROCEDURE New (typeExpr: Expr.T;  args: Expr.List;  dots: BOOLEAN): Expr.T =
     p.dots      := dots;
     p.base      := NIL;
     p.kind      := Kind.Unknown;
-    p.directAssignableType := TRUE;
     RETURN p;
   END New;
 
@@ -209,21 +200,6 @@ PROCEDURE NeedsAddress (p: P) =
     InnerSeal (p);
     Expr.NeedsAddress (p.base);
   END NeedsAddress;
-
-(* Externally dispatched-to: *)
-PROCEDURE Prep (p: P) =
-  VAR t: Type.T;
-  BEGIN
-    InnerSeal (p);
-    IF TypeExpr.Split (p.typeExpr, t) THEN Type.Compile (t) END;
-    Expr.Prep (p.base);
-  END Prep;
-
-(* Externally dispatched-to: *)
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    Expr.Compile (p.base, StaticOnly);
-  END Compile;
 
 (* Externally dispatched-to: *)
 PROCEDURE Evaluate (p: P): Expr.T =

@@ -66,14 +66,6 @@ PROCEDURE SetGlobals (t: T) =
     t.set_globals ();
   END SetGlobals;
 
-PROCEDURE Load (t: T) =
-  BEGIN
-    IF (t = NIL) THEN RETURN END;
-    <* ASSERT t.checked *>
-    t.used := TRUE;
-    t.load ();
-  END Load;
-
 PROCEDURE NoteUsedMSIR (t: T) =
   BEGIN
     IF (t = NIL) THEN RETURN END;
@@ -318,11 +310,6 @@ PROCEDURE NoType (<*UNUSED*> t: T): Type.T =
     <* ASSERT FALSE *>
     RETURN NIL; <*NOWARN*>
   END NoType;
-
-PROCEDURE NoLoader (<*UNUSED*> t: T) =
-  BEGIN
-    <* ASSERT FALSE *>
-  END NoLoader;
 
 PROCEDURE Never (<*UNUSED*> t: T): BOOLEAN =
   BEGIN

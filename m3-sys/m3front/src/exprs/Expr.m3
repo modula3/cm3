@@ -9,11 +9,11 @@
 
 MODULE Expr EXPORTS Expr, ExprRep;
 
-IMPORT M3, M3ID, M3Buf, CG, Type, Scanner, ExprParse;
+IMPORT M3, M3ID, M3Buf, Type, Scanner, ExprParse;
 IMPORT Target, TInt, ErrType, Error;
 IMPORT NamedExpr, ConsExpr, OpenArrayType, ArrayType, Value;
 IMPORT Bool, Int;
-IMPORT CallExpr, SetExpr, RecordExpr, ArrayExpr;
+IMPORT SetExpr, RecordExpr, ArrayExpr;
 IMPORT Constant, RTTypeSRC, Host, Variable;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, CaptureAnalysis;
 
@@ -31,7 +31,6 @@ PROCEDURE Init (t: T) =
     t.type                 := NIL;
     t.align                := Target.UnknownAlign (* => uncached. *);
     t.checked              := FALSE;
-    t.directAssignableType := FALSE;
     t.doDirectAssign       := FALSE;
     t.isNamedConst         := FALSE;
   END Init;
@@ -101,19 +100,6 @@ PROCEDURE StaticLengthDefault (t: T): lengthTyp =
     ELSE RETURN lengthInvalid
     END
   END StaticLengthDefault;
-
-(* EXPORTED: *)
-PROCEDURE UsesAssignProtocol (rhs: T): BOOLEAN =
-BEGIN
-    IF rhs = NIL THEN RETURN FALSE END;
-    IF CallExpr.IsUserProc (rhs) THEN RETURN rhs.doDirectAssign END;
-
-(* TODO ^This one-liner is an easy temporary way to sidestep having to add
-        massive and widely scattered apparatus for three different levels of
-        dispatching, using two different mechanisms, just to get
-        rhs.usesAssignProtocol to handle this case.  *)
-    RETURN rhs.usesAssignProtocol ();
-  END UsesAssignProtocol;
 
 (* EXPORTED: (ExprRep)*)
 PROCEDURE UsesAssignProtocolDefault (<*UNUSED*>t: T): BOOLEAN =
@@ -248,17 +234,6 @@ PROCEDURE IsZeroes (t: T): BOOLEAN =
     RETURN t.isZeroes ()
   END IsZeroes;
 
-(* EXPORTED: *)
-PROCEDURE GetSign (t: T): CG.Sign =
-  VAR min, max: Target.Int;
-  BEGIN
-    GetBounds (t, min, max);
-    IF    TInt.LE (TInt.Zero, min) THEN  RETURN CG.Sign.Positive;
-    ELSIF TInt.LE (max, TInt.Zero) THEN  RETURN CG.Sign.Negative;
-    ELSE                                 RETURN CG.Sign.Unknown;
-    END;
-  END GetSign;
-
 (********************************************************************)
 
 (* EXPORTED: *)
@@ -270,33 +245,6 @@ PROCEDURE NeedsAddress (t: T) =
   END NeedsAddress;
 
 (********************************************************************)
-
-(* EXPORTED: *)
-PROCEDURE SupportsDirectAssignment (t: T): BOOLEAN =
-  VAR baseExpr: T;
-  BEGIN
-    IF t = NIL THEN RETURN FALSE END;
-    IF ConsExpr.Is (t)
-    THEN baseExpr := ConsExpr.Base (t);
-    ELSE baseExpr := t;
-    END; 
-
-    RETURN baseExpr # NIL AND baseExpr.directAssignableType;
-  END SupportsDirectAssignment;
-
-(* EXPORTED: *)
-PROCEDURE MarkForDirectAssignment (t: T) =
-(* If called, must be before Prep(t). *)
-  BEGIN
-    <*ASSERT t.directAssignableType*>
-    t.doDirectAssign := TRUE;
-  END MarkForDirectAssignment;
-
-(* EXPORTED: *)
-PROCEDURE IsMarkedForDirectAssignment (t: T): BOOLEAN =
-  BEGIN
-    RETURN (t # NIL) AND (t.doDirectAssign);
-  END IsMarkedForDirectAssignment;
 
 (* EXPORTED: *)
 PROCEDURE IsAnonConstructor (t: T): BOOLEAN =
@@ -421,70 +369,6 @@ PROCEDURE ExprAlignArg0 (e: Ta): Type.BitAlignT =
 (********************************************************************)
 
 (* EXPORTED: *)
-PROCEDURE Prep (t: T) =
-  BEGIN
-    IF (t = NIL) THEN RETURN END;
-    <* ASSERT t.checked *>
-    t.prep ();
-  END Prep;
-
-(* EXPORTED: *)
-PROCEDURE Compile (t: T; StaticOnly := FALSE) =
-  BEGIN
-    IF (t = NIL) THEN RETURN END;
-    <* ASSERT CG.IsInsideProc () OR StaticOnly *>
-    <* ASSERT t.checked *>
-    t.compile (StaticOnly);
-  END Compile;
-
-(* EXPORTED: *)
-PROCEDURE PrepLValue (t: T; traced: BOOLEAN) =
-  BEGIN
-    IF (t = NIL) THEN RETURN END;
-    Type.Compile (t.type);
-    <* ASSERT t.checked *>
-    t.prepLV (traced);
-  END PrepLValue;
-
-(* EXPORTED: *)
-PROCEDURE CompileLValue (t: T; traced: BOOLEAN; StaticOnly := FALSE) =
-  BEGIN
-    IF (t = NIL) THEN RETURN END;
-    <* ASSERT CG.IsInsideProc () OR StaticOnly *>
-    <* ASSERT t.checked *>
-    t.compileLV (traced, StaticOnly);
-  END CompileLValue;
-
-(* EXPORTED: *)
-PROCEDURE CompileAddress (t: T; traced: BOOLEAN; StaticOnly := FALSE) =
-  BEGIN
-    IF (t = NIL) THEN RETURN END;
-    <* ASSERT CG.IsInsideProc () OR StaticOnly *>
-    <* ASSERT t.checked *>
-    t.compileLV (traced, StaticOnly);
-    CG.Check_byte_aligned ();
-  END CompileAddress;
-
-(* EXPORTED: *)
-PROCEDURE PrepBranch (t: T;  true, false: CG.Label;  freq: CG.Frequency) =
-  BEGIN
-    IF (t = NIL) THEN RETURN END;
-    <* ASSERT t.checked *>
-    <* ASSERT (true = CG.No_label) OR (false = CG.No_label) *>
-    Type.Compile (t.type);
-    t.prepBR (true, false, freq);
-  END PrepBranch;
-
-(* EXPORTED: *)
-PROCEDURE CompileBranch (t: T;  true, false: CG.Label;  freq: CG.Frequency) =
-  BEGIN
-    IF (t = NIL) THEN RETURN END;
-    <* ASSERT t.checked *>
-    <* ASSERT (true = CG.No_label) OR (false = CG.No_label) *>
-    t.compileBR (true, false, freq);
-  END CompileBranch;
-
-(* EXPORTED: *)
 PROCEDURE NoteWrite (t: T) =
   BEGIN
     IF (t = NIL) THEN RETURN END;
@@ -498,24 +382,6 @@ PROCEDURE IsEqual (a, b: T;  x: M3.EqAssumption): BOOLEAN =
     IF (a = NIL) OR (b = NIL) THEN RETURN FALSE END;
     RETURN a.isEqual (b, x);
   END IsEqual;
-
-(* EXPORTED: *)
-PROCEDURE PrepLiteral (t: T;  type: Type.T;  is_const: BOOLEAN) =
-  BEGIN
-    IF (t = NIL) THEN RETURN END;
-    <* ASSERT t.checked *>
-    Type.Compile (t.type);
-    t.prepLiteral (type, is_const);
-  END PrepLiteral;
-
-(* EXPORTED: *)
-PROCEDURE GenLiteral (t: T;  offset: INTEGER;  type: Type.T;  is_const: BOOLEAN) =
-  BEGIN
-    IF (t = NIL) THEN RETURN END;
-    <* ASSERT t.checked *>
-    Type.Compile (t.type);
-    t.genLiteral (offset, type, is_const);
-  END GenLiteral;
 
 (* EXPORTED: *)
 PROCEDURE GenFPLiteral (t: T;  mbuf: M3Buf.T) =
@@ -591,64 +457,6 @@ PROCEDURE NeverEq (<*UNUSED*> a, b: T;
   BEGIN
     RETURN FALSE;
   END NeverEq;
-
-PROCEDURE NoPrepLiteral (<*UNUSED*> t: T;
-                         <*UNUSED*> type: Type.T;
-                         <*UNUSED*> is_const: BOOLEAN) =
-  BEGIN
-  END NoPrepLiteral;
-
-PROCEDURE NoLiteral (<*UNUSED*> t: T; 
-                     <*UNUSED*> offset: INTEGER;
-                     <*UNUSED*> type: Type.T;
-                     <*UNUSED*> is_const: BOOLEAN) =
-  BEGIN
-    <* ASSERT FALSE *>
-  END NoLiteral;
-
-PROCEDURE NoPrep (<*UNUSED*> t: T) =
-  BEGIN
-  END NoPrep;
-
-PROCEDURE NoCompile (<*UNUSED*> t: T; <*UNUSED*> StaticOnly: BOOLEAN) =
-  BEGIN
-    <*ASSERT FALSE*>
-  END NoCompile;
-
-PROCEDURE NotLValue (<*UNUSED*> t: T; <*UNUSED*> traced: BOOLEAN) =
-  BEGIN
-    <* ASSERT FALSE *>
-  END NotLValue;
-
-PROCEDURE NotLValueBool
-  (<*UNUSED*> t: T; <*UNUSED*> traced, StaticOnly: BOOLEAN) =
-  BEGIN
-    <* ASSERT FALSE *>
-  END NotLValueBool;
-
-PROCEDURE NotBoolean (<*UNUSED*> t: T;
-                      <*UNUSED*> true, false: CG.Label;
-                      <*UNUSED*> freq: CG.Frequency) =
-  BEGIN
-    <* ASSERT FALSE *>
-  END NotBoolean;
-
-PROCEDURE PrepNoBranch (t: T;  true, false: CG.Label;  freq: CG.Frequency) =
-  BEGIN
-    t.prep ();
-    t.compile (StaticOnly := FALSE);
-    IF (true = CG.No_label)
-      THEN CG.If_false (false, freq);
-      ELSE CG.If_true (true, freq);
-    END;
-  END PrepNoBranch;
-
-PROCEDURE NoBranch (<*UNUSED*> t: T;
-                    <*UNUSED*> true, false: CG.Label;
-                    <*UNUSED*> freq: CG.Frequency) =
-  BEGIN
-    (* prep did all the work *)
-  END NoBranch;
 
 PROCEDURE NotAddressable (<*UNUSED*> t: T) =
   BEGIN
@@ -775,24 +583,10 @@ PROCEDURE StripNamedCons (expr: T): T =
     RETURN resultExpr
   END StripNamedCons;
 
-PROCEDURE StaticSize (expr: T): INTEGER =
-(* < 0, if nonstatic.  Can be static, even if open array repType.
-   Does not include dope. *)
-  VAR stripped: T;
-  VAR info: Type.Info;
-  BEGIN
-    stripped := StripNamedCons (expr);
-    IF stripped # NIL AND OpenArrayType.Is (RepTypeOf (stripped))
-    THEN (* It's an array constructor. *)
-      RETURN ArrayExpr.StaticSize (stripped);
-    END;
-    EVAL Type.CheckInfo (RepTypeOf (expr), info);
-    RETURN info.size;
-  END StaticSize;
-
 PROCEDURE CheckUseFailure (t: T): BOOLEAN =
-(* Generate runtime actions prior to a use of t that does not call Compile.
-   Return TRUE IFF following code is reachable. *)
+(* FALSE if a use of t is a statically detected runtime error (a
+   constructor with an out-of-range element, say); emits nothing.  The
+   MSIR walk's CheckUseFailureMSIR emits the fault. *)
   VAR strippedExpr: T;
   BEGIN
     strippedExpr := StripNamedCons (t);

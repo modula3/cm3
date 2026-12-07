@@ -9,8 +9,7 @@
 MODULE Narrow;
 
 IMPORT CG, CallExpr, Expr, ExprRep, Type, Error, TypeExpr;
-IMPORT Procedure, ObjectType, Reff, Null, M3RT, RefType;
-IMPORT Target, RunTyme, TInt;
+IMPORT Procedure, ObjectType, Reff, Null, RefType;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 
 VAR Z: CallExpr.MethodList;
@@ -51,104 +50,6 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
 
     ce.type := dest;
   END Check;
-
-PROCEDURE Emit (tlhs, trhs: Type.T) =
-  VAR tmp := EmitCore (tlhs, trhs);
-  BEGIN
-    IF (tmp # NIL) THEN
-      (* reload the ref value on the stack *)
-      CG.Push (tmp);
-      CG.Free (tmp);
-    END;
-  END Emit;
-
-PROCEDURE EmitCore (tlhs, trhs: Type.T): CG.Val =
-  VAR
-    ok, tagged: CG.Label;
-    ref: CG.Val;
-    is_object := ObjectType.Is (tlhs);
-    target: Type.T;
-    align: INTEGER;
-    lhs_info, info: Type.Info;
-    proc: Procedure.T;
-  BEGIN
-    tlhs := Type.CheckInfo (tlhs, lhs_info);
-    IF is_object THEN
-      align := ObjectType.FieldAlignment (tlhs);
-      CG.Boost_addr_alignment (align);
-    ELSIF RefType.Split (tlhs, target) THEN
-      target := Type.CheckInfo (target, info);
-      align := info.alignment;
-      CG.Boost_addr_alignment (align);
-    END;
-
-    (* CT test for the no-check cases... *)
-    IF Type.IsSubtype (trhs, tlhs) THEN RETURN NIL; END;
-    IF (NOT is_object) AND (NOT lhs_info.isTraced)
-      AND NOT Type.IsEqual (tlhs, Null.T, NIL) THEN
-      (* no typecode to test; but NULL (untraced too) is checked below *)
-      RETURN NIL;
-    END;
-
-    (* capture the right-hand side *)
-    ref := CG.Pop ();
-    ok := CG.Next_label ();
-
-    (* RT check for ref = NIL *)
-    CG.Push (ref);
-    CG.Load_nil ();
-    CG.If_compare (CG.Type.Addr, CG.Cmp.EQ, ok, CG.Maybe);
-
-    IF NOT Type.IsEqual (tlhs, Null.T, NIL) THEN
-      tagged := CG.Next_label ();
-
-      (* RT check for ref is tagged. *) 
-      CG.Push (ref);
-      CG.Loophole (CG.Type.Addr, Target.Word.cg_type);
-      CG.Load_integer (Target.Word.cg_type, TInt.One);
-      CG.And (Target.Word.cg_type);
-      CG.If_true (tagged, CG.Maybe);
-
-      (* RT check for TYPECODE(ref) = TYPECODE(type) *)
-      CG.Push (ref);
-      CG.Ref_to_info (M3RT.RH_typecode_offset, M3RT.RH_typecode_size);
-      Type.LoadInfo (tlhs, M3RT.TC_typecode);
-      CG.If_compare (Target.Integer.cg_type, CG.Cmp.EQ, ok, CG.Always);
-
-      IF NOT RefType.Is (tlhs) THEN
-        (*Note: When T is unrevealed <: REFANY, both ObjectType(T) and 
-                RefType.Is(T) return FALSE.  We need to call the runtime in
-                in this case. *) 
-        (* finally, call the runtime to figure it out... *)
-        proc := RunTyme.LookUpProc (RunTyme.Hook.CheckIsType);
-        Procedure.StartCall (proc);
-        IF Target.DefaultCall.args_left_to_right THEN
-          CG.Push (ref);
-          CG.Pop_param (CG.Type.Addr);
-          Type.LoadInfo (tlhs, -1);
-          CG.Pop_param (CG.Type.Addr);
-        ELSE
-          Type.LoadInfo (tlhs, -1);
-          CG.Pop_param (CG.Type.Addr);
-          CG.Push (ref);
-          CG.Pop_param (CG.Type.Addr);
-        END;
-        Procedure.EmitCall (proc);
-        CG.If_true (ok, CG.Always);
-      END;
-      CG.Abort (CG.RuntimeError.NarrowFailed);
-
-      CG.Set_label (tagged);
-      CG.Load_intt (M3RT.REFANY_typecode);
-      Type.LoadInfo (tlhs, M3RT.TC_typecode);
-      CG.If_compare (Target.Integer.cg_type, CG.Cmp.EQ, ok, CG.Always);
-    END;
-
-    CG.Abort (CG.RuntimeError.NarrowFailed);
-    CG.Set_label (ok);
-
-    RETURN ref;
-  END EmitCore;
 
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   BEGIN

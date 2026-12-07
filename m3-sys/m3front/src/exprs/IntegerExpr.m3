@@ -9,7 +9,7 @@
 MODULE IntegerExpr;
 (* INTEGER and LONGINT *Literals* only. *)
 
-IMPORT M3, CG, Expr, ExprRep, Type, Int, LInt, Error, M3Buf, Target, TInt, TWord;
+IMPORT M3, Expr, ExprRep, Type, Int, LInt, Error, M3Buf, Target, TInt, TWord;
 IMPORT MSIR, MSIRType, MSIRBuilder;
 IMPORT Host;
 
@@ -21,12 +21,6 @@ TYPE
         repTypeOf    := ExprRep.NoType;
         check        := ExprRep.NoCheck;
         need_addr    := ExprRep.NotAddressable;
-        prep         := ExprRep.NoPrep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := ExprRep.Self;
         isEqual      := EqCheck;
         getBounds    := Bounder;
@@ -34,8 +28,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := GenLiteral;
         genLiteralMSIR := GenLiteralMSIR;
         note_write   := ExprRep.NotWritable;
         compileMSIR  := CompileMSIR;
@@ -79,12 +71,6 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  <*UNUSED*> x: M3.EqAssumption): BOOLEAN =
     ELSE      RETURN FALSE;
     END;
   END EqCheck;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    CG.Load_integer (Type.CGType (p.type), p.value);
-  END Compile;
 
 PROCEDURE GenLiteralMSIR (p: P;  ft: MSIR.T): MSIR.Value =
 (* Pure constant for a static/global initializer, honouring the field MSIR
@@ -316,13 +302,6 @@ PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
     M3Buf.PutIntt (buf, p.value);
     M3Buf.PutChar (buf, '>');
   END GenFPLiteral;
-
-PROCEDURE GenLiteral (p: P;  offset: INTEGER;  type: Type.T;  is_const: BOOLEAN) =
-  VAR info: Type.Info;
-  BEGIN
-    EVAL Type.CheckInfo (type, info);
-    CG.Init_int (offset, info.size, p.value, is_const);
-  END GenLiteral;
 
 BEGIN
 END IntegerExpr.

@@ -10,7 +10,7 @@ MODULE NamedExpr;
 
 IMPORT M3, M3ID, Expr, ExprRep, Value, Target;
 IMPORT Type, Variable, VarExpr, ProcExpr, Scanner;
-IMPORT Scope, Error, ErrType, TInt, CG, RunTyme;
+IMPORT Scope, Error, ErrType, TInt;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis;
 IMPORT ArrayExpr, Procedure;
 
@@ -23,18 +23,11 @@ TYPE
         inIsZeroes  : BOOLEAN := FALSE;
         inGetBounds : BOOLEAN := FALSE;
         inTypeOf    : BOOLEAN := FALSE;
-        tmp         : CG.Val  := NIL;
       OVERRIDES
         typeOf       := TypeOf;
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := NeedsAddress;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := PrepLV;
-        compileLV    := CompileLV;
-        prepBR       := ExprRep.PrepNoBranch;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := Fold;
         isEqual      := EqCheck;
         getBounds    := Bounder;
@@ -42,8 +35,6 @@ TYPE
         isDesignator := IsDesignator;
         isZeroes     := IsZeroes;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := NoteWrites;
         checkUseFailure := CheckUseFailure;
         checkUseFailureMSIR := CheckUseFailureMSIR;
@@ -193,30 +184,6 @@ PROCEDURE InFrame (p: P): BOOLEAN =
     RETURN Variable.InFrame (p.value);
   END InFrame;
 
-PROCEDURE Prep (p: P) =
-  BEGIN
-    IF (p.value = NIL) THEN Resolve (p) END;
-    IF Value.ClassOf (p.value) = Value.Class.Var
-       AND Expr.LoadNeedsBarrier (p, Value.TypeOf (p.value)) THEN
-      Variable.Load (p.value);
-      RunTyme.EmitCheckLoadTracedRef ();
-      p.tmp := CG.Pop ();
-    END
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    IF NOT StaticOnly THEN
-      IF p.tmp = NIL THEN
-        Value.Load (p.value);
-      ELSE
-        CG.Push (p.tmp);
-        CG.Free (p.tmp);
-        p.tmp := NIL;
-      END
-    END
-  END Compile;
-
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
   VAR constExpr: Expr.T;  folded: Expr.T;
   BEGIN
@@ -359,27 +326,6 @@ PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
     ELSE                 RETURN FALSE;
     END;
   END BitLocMSIR;
-
-PROCEDURE PrepLV (p: P; <*UNUSED*> traced: BOOLEAN) =
-  BEGIN
-    IF (p.value = NIL) THEN Resolve (p) END;
-  END PrepLV;
-
-PROCEDURE CompileLV (p: P; <*UNUSED*> traced: BOOLEAN; StaticOnly: BOOLEAN) =
-  BEGIN
-    IF StaticOnly THEN RETURN END;
-    IF p.tmp = NIL THEN
-      CASE Value.ClassOf (p.value) OF
-      | Value.Class.Expr => Value.Load (p.value);
-      | Value.Class.Var  => Variable.LoadLValue (p.value);
-      ELSE <*ASSERT FALSE*>
-      END;
-    ELSE
-      CG.Push (p.tmp);
-      CG.Free (p.tmp);
-      p.tmp := NIL;
-    END
-  END CompileLV;
 
 PROCEDURE Bounder (p: P;  VAR min, max: Target.Int) =
   BEGIN

@@ -8,8 +8,8 @@
 
 MODULE DivideExpr;
 
-IMPORT CG, Expr, ExprRep, Type, Reel, LReel, ErrType;
-IMPORT SetExpr, ReelExpr, SetType, EReel, Target;
+IMPORT Expr, ExprRep, Type, Reel, LReel, ErrType;
+IMPORT SetExpr, ReelExpr, SetType, EReel;
 IMPORT MSIR, MSIRBuilder;
 
 CONST
@@ -19,23 +19,14 @@ CONST
   cSET   = 3;
 
 CONST
-  CGType = ARRAY [0..2] OF CG.Type
-            { CG.Type.Reel, CG.Type.LReel, CG.Type.XReel };
 
 TYPE
   P = ExprRep.Tabc BRANDED "DivideExpr.P" OBJECT
-        tmp : CG.Var;
       OVERRIDES
         typeOf       := TypeOf;
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         compileMSIR  := CompileMSIR;
         evaluate     := Fold;
         isEqual      := ExprRep.EqCheckAB;
@@ -44,8 +35,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
       END;
 
@@ -56,7 +45,6 @@ PROCEDURE New (a, b: Expr.T): Expr.T =
     ExprRep.Init (p);
     p.a := a;
     p.b := b;
-    p.tmp := NIL;
     RETURN p;
   END New;
 
@@ -94,49 +82,6 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     END;
     p.type := ta;
   END Check;
-
-PROCEDURE Prep (p: P) =
-  VAR size: INTEGER;  info: Type.Info;
-  BEGIN
-    Expr.Prep (p.a);
-    Expr.Prep (p.b);
-    IF (p.class = cSET) THEN
-      EVAL Type.CheckInfo (p.type, info);
-      size := info.size;
-      IF (size > Target.Integer.size) THEN
-        p.tmp := CG.Declare_temp (size, Target.Integer.align,
-                                  CG.Type.Struct, in_memory := TRUE);
-        CG.Load_addr_of (p.tmp, 0, Target.Integer.align);
-        CG.ForceStacked ();
-        Expr.Compile (p.a);
-        Expr.Compile (p.b);
-        CG.Set_sym_difference (size);
-      END;
-    END;
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  VAR size: INTEGER;  info: Type.Info;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    IF (p.class # cSET) THEN
-      Expr.Compile (p.a);
-      Expr.Compile (p.b);
-      CG.Divide (CGType [p.class]);
-    ELSE
-      EVAL Type.CheckInfo (p.type, info);
-      size := info.size;
-      IF (size > Target.Integer.size) THEN
-        (* prep did all the real work *)
-        CG.Load_addr_of_temp (p.tmp, 0, Target.Integer.align);
-        p.tmp := NIL;
-      ELSE
-        Expr.Compile (p.a);
-        Expr.Compile (p.b);
-        CG.Set_sym_difference (size);
-      END;
-    END;
-  END Compile;
 
 PROCEDURE Fold (p: P): Expr.T =
   VAR e1, e2, e3: Expr.T;

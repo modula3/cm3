@@ -10,7 +10,6 @@ MODULE TryFinStmt;
 
 IMPORT M3ID, CG, Token, Scanner, Stmt, StmtRep, Marker, Target, Type, Addr;
 IMPORT ProcBody, Scope, Fmt, TryStmt, Module;
-IMPORT Jmpbufs;
 IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
 FROM Stmt IMPORT Outcome;
 
@@ -22,7 +21,6 @@ TYPE
         viaProc  : BOOLEAN;
         scope    : Scope.T;
         handler  : HandlerProc;
-        jmpbufs  : Jmpbufs.Try;
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
@@ -34,7 +32,6 @@ TYPE
   HandlerProc = ProcBody.T OBJECT
     self: P;
     activation: CG.Var;
-    jmpbufs : Jmpbufs.Proc;
   OVERRIDES
     gen_decl := EmitDecl;
     gen_body := EmitBody;
@@ -71,7 +68,6 @@ PROCEDURE Parse (body: Stmt.T;  ): Stmt.T =
 PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
   VAR zz: Scope.T;  oc: Stmt.Outcomes;  name: INTEGER;
   BEGIN
-    Jmpbufs.CheckTry (cs.jmpbufs, p.jmpbufs);
     Marker.PushFinally (CG.No_label, CG.No_label, CG.No_label, NIL);
     Stmt.TypeCheck (p.body, cs);
     Marker.Pop ();
@@ -95,11 +91,8 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
           next_uid := 0;
         END;
         zz := Scope.Push (p.scope);
-          p.handler.jmpbufs := Jmpbufs.CheckProcPush (cs.jmpbufs,
-                                                      M3ID.Add (p.handler.name));
           Scope.TypeCheck (p.scope, cs);
           Stmt.TypeCheck (p.finally, cs);
-          Jmpbufs.CheckProcPop (cs.jmpbufs, p.handler.jmpbufs);
         Scope.Pop (zz);
       END;
     END;

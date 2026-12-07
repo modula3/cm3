@@ -30,7 +30,6 @@ TYPE
         isSubtype  := Subtyper;
         compile    := Compiler;
         initCost   := InitCoster;
-        initValue  := GenInit;
         initValueMSIR := GenInitMSIR;
         mapper     := GenMap;
         gen_desc   := GenDesc;
@@ -352,21 +351,6 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
       ELSE RETURN 1;
     END;
   END InitCoster;
-
-PROCEDURE GenInit (p: P;  zeroed: BOOLEAN) =
-  VAR info: Type.Info;
-  BEGIN
-    EVAL Type.CheckInfo (p, info);
-    IF TInt.LT (TInt.Zero, p.min) OR TInt.LT (p.max, TInt.Zero) THEN
-      CG.Load_integer (info.stk_type, p.min);
-      CG.Store_indirect (info.stk_type, 0, info.size);
-    ELSIF zeroed THEN
-      CG.Discard (CG.Type.Addr);
-    ELSE
-      CG.Load_integer (info.stk_type, TInt.Zero);
-      CG.Store_indirect (info.stk_type, 0, info.size);
-    END;
-  END GenInit;
 
 PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                        zeroed: BOOLEAN) =

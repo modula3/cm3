@@ -9,7 +9,7 @@
 MODULE CheckExpr;
 
 IMPORT M3, CG, Expr, ExprRep, Type, IntegerExpr, EnumExpr, Host;
-IMPORT Target, TInt, Error, LInt, Word;
+IMPORT Target, TInt, Error, Word;
 IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
 
 TYPE
@@ -33,12 +33,6 @@ TYPE
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.PrepNoBranch;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := Fold;
         isEqual      := EqCheck;
         getBounds    := Bounder;
@@ -46,8 +40,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := CheckExprAlign;
         capture  := Capture;
@@ -119,59 +111,6 @@ PROCEDURE CheckExprAlign (p: P): Type.BitAlignT =
   BEGIN
     RETURN Expr.Alignment(p.expr);
   END CheckExprAlign;
-
-PROCEDURE Prep (p: P) =
-  BEGIN
-    Expr.Prep (p.expr);
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  VAR t := Expr.TypeOf (p.expr);  cg_type: CG.Type;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    IF Type.IsSubtype (t, LInt.T)
-      THEN cg_type := Target.Longint.cg_type;
-      ELSE cg_type := Target.Integer.cg_type;
-    END;
-    Expr.Compile (p.expr, StaticOnly);
-    CASE p.class OF
-    | Class.cLOWER => CG.Check_lo (cg_type, p.min, p.err);
-    | Class.cUPPER => CG.Check_hi (cg_type, p.max, p.err);
-    | Class.cBOTH  => CG.Check_range (cg_type, p.min, p.max, p.err);
-    END;
-  END Compile;
-
-PROCEDURE EmitChecks (e: Expr.T;  READONLY min, max: Target.Int;
-                      err: CG.RuntimeError) =
-(* Compiles 'e' and ensures that it's contained in [min..max].
-   Does not construct an expression node. *)
-  VAR minE, maxE: Target.Int;  x: Expr.T;
-      t := Expr.TypeOf (e);  cg_type: CG.Type;
-  BEGIN
-    IF Type.IsSubtype (t, LInt.T)
-      THEN cg_type := Target.Longint.cg_type;
-      ELSE cg_type := Target.Integer.cg_type;
-    END;
-    x := Expr.ConstValue (e);
-    IF (x # NIL) THEN e := x;  END;
-    Expr.Compile (e);
-    IF Host.doRangeChk THEN
-      Expr.GetBounds (e, minE, maxE);
-      IF TInt.LT (minE, min) AND TInt.LT (max, maxE) THEN
-        CG.Check_range (cg_type, min, max, err);
-      ELSIF TInt.LT (minE, min) THEN
-        IF TInt.LT (maxE, min) THEN
-          Error.Warn (2, "Value out of range--low.");
-        END;
-        CG.Check_lo (cg_type, min, err);
-      ELSIF TInt.LT (max, maxE) THEN
-        IF TInt.LT (max, minE) THEN
-          Error.Warn (2, "Value out of range--high.");
-        END;
-        CG.Check_hi (cg_type, max, err);
-      END;
-    END;
-  END EmitChecks;
 
 PROCEDURE Fold (p: P): Expr.T =
   VAR e: Expr.T;  i: Target.Int;  t: Type.T;

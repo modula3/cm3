@@ -15,7 +15,6 @@ TYPE T <: Value.T;
 PROCEDURE ParseDecl (READONLY att: Decl.Attributes;
                      headerOnly: BOOLEAN := FALSE);
 
-PROCEDURE Signature   (t: T): Type.T;
 PROCEDURE HasBody     (t: T): BOOLEAN;
 PROCEDURE IsNested    (t: T): BOOLEAN;
 PROCEDURE StaticLevel (t: T): INTEGER;
@@ -34,9 +33,6 @@ PROCEDURE NoteExport (impl, intf: Value.T);
 
 PROCEDURE CGName (t: T): CG.Proc;
 (* return a back-end reference to the procedure 't'. *)
-
-PROCEDURE LoadStaticLink (t: T);
-(* generate code to load the static link needed to call 't' *)
 
 PROCEDURE StartCall (t: T);
 (* generate code the start a procedure call *)

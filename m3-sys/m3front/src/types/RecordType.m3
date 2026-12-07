@@ -11,7 +11,7 @@ MODULE RecordType;
 
 IMPORT M3, M3ID, CG, Type, TypeRep, Scope, Expr, Value, Token;
 IMPORT Error, Field, Ident, PackedType, Target, TipeDesc;
-IMPORT Word, AssignStmt, M3Buf;
+IMPORT Word, M3Buf;
 IMPORT MSIR, MSIRBuilder;
 FROM Scanner IMPORT Match, GetToken, cur;
 
@@ -29,7 +29,6 @@ TYPE
         isSubtype  := TypeRep.NoSubtypes;
         compile    := Compiler;
         initCost   := InitCoster;
-        initValue  := GenInit;
         initValueMSIR := GenInitMSIR;
         mapper     := GenMap;
         gen_desc   := GenDesc;
@@ -397,34 +396,6 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
     END;
     RETURN cost;
   END InitCoster;
-
-PROCEDURE GenInit (p: P;  zeroed: BOOLEAN) =
-  VAR
-    field  : Field.Info;
-    v      := Scope.ToList (p.fields);
-    ptr    := CG.Pop (); (* capture the record's address *)
-  BEGIN
-    WHILE (v # NIL) DO
-      Field.Split (v, field);
-      IF (field.dfault = NIL) THEN
-        IF (Type.InitCost (field.type, zeroed) > 0) THEN
-          CG.Push (ptr);
-          CG.Boost_addr_alignment (p.align);
-          CG.Add_offset (field.offset);
-          Type.InitValue (field.type, zeroed);
-        END;
-      ELSIF (NOT zeroed) OR (NOT Expr.IsZeroes (field.dfault)) THEN
-        AssignStmt.PrepForEmit
-          (field.type, field.dfault, initializing := TRUE);
-        CG.Push (ptr);
-        CG.Boost_addr_alignment (p.align);
-        CG.Add_offset (field.offset);
-        AssignStmt.DoEmit (field.type, field.dfault, initializing := TRUE);
-      END;
-      v := v.next;
-    END;
-    CG.Free (ptr);
-  END GenInit;
 
 PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                        zeroed: BOOLEAN) =

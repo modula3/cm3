@@ -45,10 +45,6 @@ PROCEDURE OpenArrayByVALUE (formal: Value.T;  VAR refType: Type.T): BOOLEAN;
 PROCEDURE EmitDeclaration (formal: Value.T;  types_only, param: BOOLEAN);
 (* Only for a formal of a procedure type or an imported procedure. *)
 
-PROCEDURE GenCopy (t: Type.T;  barrier := FALSE);
-(* Load the address of a temporary that holds the value of type 't'
-   that is currently on top of the stack. *)
-
 
 (* Whereas method check handles only a formal, the following handle
    actual/formal matchups for single parameter or list of parameters,
@@ -58,10 +54,6 @@ PROCEDURE CheckArgs (VAR cs       : Value.CheckState;
                      VAR actuals  : Expr.List;
                          formals  : Value.T;
                          proc     : Expr.T): BOOLEAN;
-
-PROCEDURE PrepArg (formalValue: Value.T;  actual: Expr.T);
-PROCEDURE EmitArg (proc: Expr.T;  formalValue: Value.T;  actual: Expr.T);
-(* generate code to pass 'actual' as a 'formal'.  *)
 
 PROCEDURE EmitArgMSIR (formalValue: Value.T;  actual: Expr.T;
                        proc: Expr.T := NIL): MSIR.Value;

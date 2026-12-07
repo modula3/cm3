@@ -8,7 +8,7 @@
 
 MODULE EnumExpr;
 
-IMPORT M3, CG, Expr, ExprRep, Type, M3Buf, Target, TInt;
+IMPORT M3, Expr, ExprRep, Type, M3Buf, Target, TInt;
 IMPORT MSIR, MSIRType, MSIRBuilder;
 
 TYPE
@@ -19,12 +19,6 @@ TYPE
         repTypeOf    := ExprRep.NoType;
         check        := ExprRep.NoCheck;
         need_addr    := ExprRep.NotAddressable;
-        prep         := ExprRep.NoPrep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.PrepNoBranch;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := ExprRep.Self;
         isEqual      := EqCheck;
         getBounds    := Bounder;
@@ -32,8 +26,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := GenLiteral;
         genLiteralMSIR := GenLiteralMSIR;
         note_write   := ExprRep.NotWritable;
         compileMSIR  := CompileMSIR;
@@ -59,12 +51,6 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  <*UNUSED*> x: M3.EqAssumption): BOOLEAN =
     ELSE      RETURN FALSE;
     END;
   END EqCheck;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    CG.Load_integer (Target.Integer.cg_type, p.value);
-  END Compile;
 
 PROCEDURE Bounder (p: P;  VAR min, max: Target.Int) =
   BEGIN
@@ -149,13 +135,6 @@ PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
     M3Buf.PutIntt (buf, p.value);
     M3Buf.PutChar (buf, '>');
   END GenFPLiteral;
-
-PROCEDURE GenLiteral (p: P;  offset: INTEGER;  type: Type.T;  is_const: BOOLEAN) =
-  VAR info: Type.Info;
-  BEGIN
-    EVAL Type.CheckInfo (type, info);
-    CG.Init_int (offset, info.size, p.value, is_const);
-  END GenLiteral;
 
 BEGIN
 END EnumExpr.

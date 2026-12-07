@@ -37,7 +37,6 @@ TYPE
         isSubtype  := Subtyper;
         compile    := Compiler;
         initCost   := InitCoster;
-        initValue  := GenInit;
         initValueMSIR := GenInitMSIR;
         mapper     := GenMap;
         gen_desc   := GenDesc;
@@ -493,41 +492,6 @@ PROCEDURE InitCoster (p: P; zeroed: BOOLEAN): INTEGER =
     IF NOT TInt.ToInt (res, x) THEN RETURN LAST (INTEGER) END;
     RETURN x;
   END InitCoster;
-
-(* Externally dispatched-to: *) 
-PROCEDURE GenInit (p: P;  zeroed: BOOLEAN) =
-  VAR
-    top   : CG.Label;
-    cnt   : CG.Val;
-    array := CG.Pop ();  (* capture the array's l-value *)
-  BEGIN
-    (* put down a loop to initialize the additional elements *)
-    CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
-    cnt := CG.Pop_temp ();
-    top := CG.Next_label ();
-    CG.Set_label (top);
-
-    (* init ARRAY[cnt] *)
-    CG.Push (array);
-    CG.Push (cnt);
-    GenIndex (p);
-    Type.InitValue (p.elementType, zeroed);
-
-    (* cnt := cnt + 1 *)
-    CG.Push (cnt);
-    CG.Load_integer (Target.Integer.cg_type, TInt.One);
-    CG.Add (Target.Integer.cg_type);
-    CG.Store_temp (cnt);
-
-    (* IF (cnt < NUMBER(ARRAY) GOTO TOP-OF-LOOP *)
-    CG.Push (cnt);
-    CG.Load_intt (p.n_elts);
-    CG.If_compare (Target.Integer.cg_type, CG.Cmp.LT, top, CG.Likely);
-
-    (* release the temps *)
-    CG.Free (cnt);
-    CG.Free (array);
-  END GenInit;
 
 CONST MaxUnrolledInits = 4;      (* element inits emitted inline *)
       MaxSubByteInits  = 256;    (* likewise, of elements not on bytes *)

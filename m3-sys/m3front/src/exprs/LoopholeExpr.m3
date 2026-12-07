@@ -8,11 +8,10 @@
 
 MODULE LoopholeExpr;
 
-IMPORT M3Buf, CG, Expr, ExprRep, Type, Error, OpenArrayType;
-IMPORT M3, M3ID, M3RT, Target, TargetMap, TInt, Fmt;
+IMPORT M3Buf, Expr, ExprRep, Type, Error, OpenArrayType;
+IMPORT M3, M3RT, Target, TInt, Fmt;
 IMPORT CaptureAnalysis;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType;
-FROM Target IMPORT FloatType;
 
 TYPE
   Kind = {
@@ -33,19 +32,11 @@ TYPE
         kind    : Kind;
         expr    : Expr.T;
         tipe    : Type.T;
-        tmp     : CG.Var;
-        tmp_cnt : INTEGER;
       OVERRIDES
         typeOf       := ExprRep.NoType;
         repTypeOf    := ExprRep.NoType;
         check        := Check;
         need_addr    := NeedsAddress;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := PrepLV;
-        compileLV    := CompileLV;
-        prepBR       := ExprRep.PrepNoBranch;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := Fold;
         isEqual      := EqCheck;
         getBounds    := Bounder;
@@ -53,8 +44,6 @@ TYPE
         isDesignator := IsDesignator;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := GenFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := NoteWrites;
         exprAlign    := LoopholeExprAlign;
         capture      := Capture;
@@ -75,8 +64,6 @@ PROCEDURE New (a: Expr.T;  t: Type.T): Expr.T =
     p.tipe      := t;
     p.type      := t;
     p.repType   := Type.StripPacked(t);
-    p.tmp       := NIL;
-    p.tmp_cnt   := 0;
     RETURN p;
   END New;
 
@@ -212,70 +199,6 @@ PROCEDURE NeedsAddress (p: P) =
   END NeedsAddress;
 
 (* Dynamically dispatched-to: *)
-PROCEDURE Prep (p: P) =
-  VAR
-    e  := p.expr;
-    u  := Expr.TypeOf (e);
-    t  := p.tipe;
-    t1 : CG.Var;
-    sz, t_align, u_align, z_align: INTEGER;
-    u_info, t_info: Type.Info;
-  BEGIN
-    IF (p.tmp_cnt > 0) THEN  INC (p.tmp_cnt);  RETURN;  END;
-    u := Type.CheckInfo (u, u_info);
-    t := Type.CheckInfo (t, t_info);
-    t_align := t_info.alignment;
-    u_align := u_info.alignment;
-    sz := u_info.size;
-    Type.Compile (t);
-    Type.Compile (u);
-    z_align := MAX (t_align, u_align);
-
-    CASE p.kind OF
-    | Kind.Noop =>
-        Expr.Prep (e);
-    | Kind.D_to_A =>
-        INC (p.tmp_cnt);
-        Expr.PrepLValue (e, traced := FALSE);
-        Expr.CompileAddress (e, traced := FALSE);
-        p.tmp := BuildArray (p, sz);
-    | Kind.S_to_A =>
-        INC (p.tmp_cnt);
-        Expr.Prep (e);
-        Expr.Compile (e);
-        p.tmp := BuildArray (p, sz);
-    | Kind.V_to_A =>
-        (* copy the value to a temporary *)
-        INC (p.tmp_cnt);
-        Expr.Prep (e);
-        t1 := CG.Declare_local (M3ID.NoID, sz, z_align, CG.Type.Struct,
-                                Type.GlobalUID (u),
-                                in_memory := TRUE, up_level := FALSE,
-                                f := CG.Never);
-        Expr.Compile (e);
-        CG.Store (t1, 0, sz, z_align, u_info.stk_type);
-        CG.Load_addr_of (t1, 0, z_align);
-        p.tmp := BuildArray (p, sz);
-    | Kind.D_to_S =>
-        Expr.PrepLValue (e, traced := FALSE);
-    | Kind.S_to_S =>
-        Expr.Prep (e);
-    | Kind.V_to_S =>
-        INC (p.tmp_cnt);
-        Expr.Prep (e);
-        p.tmp := CG.Declare_temp (sz, z_align, CG.Type.Struct, in_memory := TRUE);
-        Expr.Compile (e);
-        CG.Store (p.tmp, 0, sz, z_align, u_info.stk_type);
-    | Kind.D_to_V =>
-        Expr.Prep (e);
-    | Kind.S_to_V =>
-        Expr.Prep (e);
-    | Kind.V_to_V =>
-        Expr.Prep (e);
-    END;
-  END Prep;
-
-(* Dynamically dispatched-to: *)
 PROCEDURE LoopholeExprAlign (p: P): Type.BitAlignT =
   VAR type: Type.T;
   VAR typeInfo: Type.Info; 
@@ -284,254 +207,6 @@ PROCEDURE LoopholeExprAlign (p: P): Type.BitAlignT =
     type := Type.CheckInfo (type, typeInfo);
     RETURN typeInfo.alignment;
   END LoopholeExprAlign;
-
-(* Dynamically dispatched-to: *)
-PROCEDURE Compile (p: P; <*UNUSED*> StaticOnly: BOOLEAN) =
-  VAR
-    e  := p.expr;
-    u  := Expr.TypeOf (e);
-    t  := p.tipe;
-    sz, t_align, u_align, z_align: INTEGER;
-    t_stk_type: CG.Type;
-    u_info, t_info: Type.Info;
-  BEGIN
-    u := Type.CheckInfo (u, u_info);
-    t := Type.CheckInfo (t, t_info);
-    t_stk_type := t_info.stk_type;  t_align := t_info.alignment;
-    u_align := u_info.alignment;
-    sz := u_info.size;
-    Type.Compile (t);
-    Type.Compile (u);
-    z_align := MAX (t_align, u_align);
-
-    CASE p.kind OF
-    | Kind.Noop =>
-        Expr.Compile (e);
-        CG.Boost_addr_alignment (t_align);
-    | Kind.D_to_A,
-      Kind.S_to_A,
-      Kind.V_to_A =>
-        PushTmp (p, z_align);
-    | Kind.D_to_S =>
-        Expr.CompileAddress (e, traced := FALSE);
-        CG.Boost_addr_alignment (t_align);
-    | Kind.S_to_S =>
-        Expr.Compile (e);
-        CG.Boost_addr_alignment (t_align);
-    | Kind.V_to_S =>
-        PushTmp (p, z_align);
-    | Kind.D_to_V =>
-        Expr.Compile (e);
-        LoopholeValue (u_info, t_info, sz, IsSigned (t));
-        (*** back-ends have problems with this because floating-point
-           variables may be in floating-point registers...
-        Expr.PrepLValue (e);
-        Expr.CompileLValue (e);
-        CG.Boost_addr_alignment (t_align);
-        CG.Load_indirect (t_stk_type, 0, sz, t_align);
-        ******)
-    | Kind.S_to_V =>
-        Expr.Compile (e);
-        CG.Boost_addr_alignment (t_align);
-        CG.Load_indirect (t_stk_type, 0, sz, t_align);
-    | Kind.V_to_V =>
-        Expr.Compile (e);
-        LoopholeValue (u_info, t_info, sz, IsSigned (t));
-    END;
-  END Compile;
-
-(* Reinterpret the sz-bit value on the stack, of type u, as a t.  The back
-   ends reinterpret the bits between a float and an integer only when the
-   two are the same size, and otherwise convert the value.  An integer of
-   sz bits may have a wider stack type (a BITS 32 FOR subrange of INTEGER
-   is an Int64 on a 64-bit target), so go through its memory type. *)
-PROCEDURE LoopholeValue (READONLY u_info, t_info: Type.Info;  sz: INTEGER;
-                         t_signed: BOOLEAN) =
-  VAR u := u_info.stk_type;  t := t_info.stk_type;
-  BEGIN
-    IF IsFloat (u) AND NOT IsFloat (t) AND TargetMap.CG_Size[t] # sz
-       AND TargetMap.CG_Size[t_info.mem_type] = sz THEN
-      CG.Loophole (u, t_info.mem_type);
-      CG.Loophole (t_info.mem_type, t);
-    ELSIF IsFloat (t) AND NOT IsFloat (u) AND TargetMap.CG_Size[u] # sz
-       AND TargetMap.CG_Size[u_info.mem_type] = sz THEN
-      CG.Loophole (u, u_info.mem_type);
-      CG.Loophole (u_info.mem_type, t);
-    ELSIF IsInt (u) AND IsInt (t) AND sz < TargetMap.CG_Size[t] THEN
-      (* An integer of fewer bits than its stack type is on the stack
-         extended as its own type extends it: a BITS 8 FOR [-128 .. 127]
-         that is -2 has ones above its eight bits, and a BITS 8 FOR
-         [0 .. 255] that is 254, the same eight bits, has zeros.  Taken as
-         it stood, the one LOOPHOLEd to the other was -2, which the type
-         does not have.  The result is those sz bits, extended as t is. *)
-      CG.Loophole (u, t);
-      CG.Extract_mn (t, t_signed, 0, sz);
-    ELSE
-      CG.Loophole (u, t);
-    END;
-  END LoopholeValue;
-
-PROCEDURE IsInt (t: CG.Type): BOOLEAN =
-  BEGIN
-    RETURN t IN SET OF CG.Type {CG.Type.Word8, CG.Type.Int8,
-                                CG.Type.Word16, CG.Type.Int16,
-                                CG.Type.Word32, CG.Type.Int32,
-                                CG.Type.Word64, CG.Type.Int64};
-  END IsInt;
-
-PROCEDURE IsSigned (t: Type.T): BOOLEAN =
-  (* whether t is an ordinal type that has negative values *)
-  VAR min, max: Target.Int;
-  BEGIN
-    RETURN Type.GetBounds (t, min, max) AND TInt.LT (min, TInt.Zero);
-  END IsSigned;
-
-PROCEDURE IsFloat (t: CG.Type): BOOLEAN =
-  BEGIN
-    RETURN t IN SET OF CG.Type {CG.Type.Reel, CG.Type.LReel, CG.Type.XReel};
-  END IsFloat;
-
-PROCEDURE PushTmp (p: P;  align: INTEGER) =
-  BEGIN
-    DEC (p.tmp_cnt);
-    IF (p.tmp_cnt <= 0) THEN
-      CG.Load_addr_of_temp (p.tmp, 0, align);
-      p.tmp := NIL;
-    ELSE
-      CG.Load_addr_of (p.tmp, 0, align);
-    END;
-  END PushTmp;
-
-PROCEDURE BuildArray (p: P;  src_size: INTEGER): CG.Var =
-  (* PRE: Address of elements is on top of CG stack. *)
-  VAR
-    array : CG.Var;
-    elt_type   := OpenArrayType.NonopenEltType (p.tipe);
-    elt_info: Type.Info;
-  BEGIN
-    elt_type := Type.CheckInfo (elt_type, elt_info);
-    (** CG.Check_byte_aligned (); **)
-    array := OpenArrayType.DeclareDopeTemp (p.tipe);
-    CG.Store_addr (array, M3RT.OA_elt_ptr);
-    CG.Load_intt (src_size DIV elt_info.size);
-    CG.Store_int (Target.Integer.cg_type, array, M3RT.OA_size_0);
-    RETURN array;
-  END BuildArray;
-
-(* Dynamically dispatched-to: *)
-PROCEDURE PrepLV (p: P; traced: BOOLEAN) =
-  VAR
-    e  := p.expr;
-    u  := Expr.TypeOf (e);
-    t  := p.tipe;
-    sz, t_align, u_align, z_align: INTEGER;
-    t1 : CG.Var;
-    u_info, t_info: Type.Info;
-  BEGIN
-    IF (p.tmp_cnt > 0) THEN  INC (p.tmp_cnt);  RETURN;  END;
-    u := Type.CheckInfo (u, u_info);
-    t := Type.CheckInfo (t, t_info);
-    t_align := t_info.alignment;
-    u_align := u_info.alignment;
-    z_align := MAX (t_align, u_align);
-    sz := u_info.size;
-    Type.Compile (t);
-    Type.Compile (u);
-
-    CASE p.kind OF
-    | Kind.Noop,
-      Kind.D_to_S,
-      Kind.S_to_S,
-      Kind.D_to_V,
-      Kind.S_to_V,
-      Kind.V_to_V =>
-        Expr.PrepLValue (p.expr, traced);
-
-    | Kind.D_to_A =>
-        INC (p.tmp_cnt);
-        Expr.PrepLValue (e, traced);
-        Expr.CompileLValue (e, traced);
-        p.tmp := BuildArray (p, sz);
-    | Kind.S_to_A =>
-        INC (p.tmp_cnt);
-        Expr.Prep (e);
-        Expr.Compile (e);
-        p.tmp := BuildArray (p, sz);
-    | Kind.V_to_A =>
-        (* copy the value to a temporary *)
-        INC (p.tmp_cnt);
-        Expr.Prep (e);
-        t1 := CG.Declare_local (M3ID.NoID, sz, z_align, CG.Type.Struct,
-                                Type.GlobalUID (u),
-                                in_memory := TRUE, up_level := FALSE,
-                                f := CG.Never);
-        Expr.Compile (e);
-        CG.Store (t1, 0, sz, z_align, u_info.stk_type);
-        CG.Load_addr_of (t1, 0, z_align);
-        p.tmp := BuildArray (p, sz);
-    | Kind.V_to_S =>
-        INC (p.tmp_cnt);
-        Expr.Prep (e);
-        p.tmp := CG.Declare_temp (sz, z_align, CG.Type.Struct, in_memory := TRUE);
-        Expr.Compile (e);
-        CG.Store (p.tmp, 0, sz, z_align, u_info.stk_type);
-    END;
-  END PrepLV;
-
-(* Dynamically dispatched-to: *)
-PROCEDURE CompileLV (p: P; traced: BOOLEAN; <*UNUSED*> StaticOnly: BOOLEAN) =
-  VAR
-    e  := p.expr;
-    u  := Expr.TypeOf (e);
-    t  := p.tipe;
-    sz, t_align, u_align, z_align: INTEGER;
-    u_info, t_info: Type.Info;
-  BEGIN
-    u := Type.CheckInfo (u, u_info);
-    t := Type.CheckInfo (t, t_info);
-    t_align := t_info.alignment;
-    u_align := u_info.alignment;
-    z_align := MAX (t_align, u_align);
-    sz := u_info.size;
-    Type.Compile (t);
-    Type.Compile (u);
-
-    CASE p.kind OF
-    | Kind.Noop,
-      Kind.S_to_S,
-      Kind.D_to_V,
-      Kind.S_to_V,
-      Kind.V_to_V =>
-        Expr.CompileLValue (p.expr, traced);
-        CG.Boost_addr_alignment (t_align);
-
-    | Kind.D_to_S =>
-        Expr.CompileLValue (p.expr, traced);
-        CG.Boost_addr_alignment (t_align);
-
-        (* Inhibit some optimization that causes compilation to fail. e.g.:
-         * m3core/src/float/IEEE/RealFloat.m3:
-         * In function 'RealFloat__CopySign':
-         * internal compiler error: in convert_move, at expr.c:371
-         *
-         * ?ForceStacked() inhibits optimizations done by m3front/src/misc/CG.m3?
-         * ?The particular optimizations are removal of address taken and
-         * pointer indirections? ?Leaving the address taken inhibits
-         * gcc optimization? ?Given that this is LOOPHOLE and floating point,
-         * inhibiting optimization is very ok?
-         *)
-        IF FloatType[t_info.stk_type] # FloatType[u_info.stk_type] THEN
-          CG.ForceStacked ();
-        END;
-
-    | Kind.D_to_A,
-      Kind.S_to_A,
-      Kind.V_to_A =>
-        PushTmp (p, z_align);
-    | Kind.V_to_S =>
-        PushTmp (p, z_align);
-    END;
-  END CompileLV;
 
 (* Dynamically dispatched-to: *)
 PROCEDURE Fold (p: P): Expr.T =

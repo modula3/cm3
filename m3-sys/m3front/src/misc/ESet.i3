@@ -21,8 +21,6 @@ PROCEDURE Declare (t: T);
 PROCEDURE GetAddress (t: T;  VAR base: CG.Var;  VAR offset: INTEGER);
 
 PROCEDURE RaisesAny (t: T): BOOLEAN;
-PROCEDURE RaisesNone (t: T): BOOLEAN;
-
 PROCEDURE NewAny (): T;
 PROCEDURE NewEmpty (env: Scope.T): T;
 PROCEDURE Add (t: T;  READONLY name: QID;   ex: Value.T);

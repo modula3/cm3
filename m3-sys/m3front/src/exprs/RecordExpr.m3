@@ -10,7 +10,7 @@
 MODULE RecordExpr;
 (* A record constructor. *) 
 
-IMPORT M3, M3ID, CG, Error, Type, RecordType, Module, Target;
+IMPORT M3, M3ID, CG, Error, Type, RecordType, Target;
 IMPORT Value, Field, AssignStmt, M3Buf;
 IMPORT Expr, ExprRep, KeywordExpr, RangeExpr, ArrayExpr, CaptureAnalysis;
 IMPORT MSIR, MSIRBuilder, MSIRType, Text, ArrayType, TFloat;
@@ -31,8 +31,6 @@ TYPE
         args          : Expr.List := NIL;
         map           : REF ARRAY OF Info := NIL;
         constExpr     : Expr.T;
-        finalVal      : CG.Val := NIL;
-        finalValUseCt : INTEGER := 0;
         globalOffset  : INTEGER := FIRST (INTEGER) (* Means uninitialized. *);
         RTErrorMsg    : TEXT := NIL;
         RTErrorCode   := CG.RuntimeError.Unknown;
@@ -41,18 +39,11 @@ TYPE
         is_const      : BOOLEAN := FALSE;
         (* Meaningless if NOT evalAttempted.  Otherwise, Evaluate was successful. *)
         broken        : BOOLEAN := FALSE;
-        prepped       : BOOLEAN := FALSE;
       OVERRIDES
         typeOf       := ExprRep.NoType;
         repTypeOf    := ExprRep.NoType;
         check        := Check;
         need_addr    := NeedsAddress;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := PrepLV;
-        compileLV    := CompileLV;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := Evaluate;
         isEqual      := EqCheck;
         getBounds    := ExprRep.NoBounds;
@@ -60,8 +51,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        prepLiteral  := PrepLiteral;
-        genLiteral   := GenLiteral;
         genLiteralMSIR := GenLiteralMSIR;
         note_write   := ExprRep.NotWritable;
         usesAssignProtocol := UsesAssignProtocol;
@@ -78,7 +67,6 @@ PROCEDURE New (type: Type.T;  args: Expr.List): Expr.T =
   BEGIN
     p := NEW (P);
     ExprRep.Init (p);
-    p.directAssignableType := TRUE;
 
     p.type           := type;
     p.repType        := Type.StripPacked (type);
@@ -86,11 +74,8 @@ PROCEDURE New (type: Type.T;  args: Expr.List): Expr.T =
     p.args       := args;
     p.map            := NIL;
     p.constExpr      := NIL;
-    p.finalVal       := NIL;
-    p.finalValUseCt  := 0;
     p.evalAttempted  := FALSE;
     p.is_const       := FALSE;
-    p.prepped        := FALSE;
     p.checked        := FALSE;
     p.RTErrorCode    := CG.RuntimeError.Unknown;
     p.RTErrorMsg     := NIL;
@@ -107,23 +92,18 @@ PROCEDURE Copy (p: P): Expr.T =
     new.type := p.type;
     new.align := p.align;
     new.checked := p.checked;
-    new.directAssignableType := p.directAssignableType;
     new.doDirectAssign := p.doDirectAssign;
     new.isNamedConst := p.isNamedConst;
 
     (* Fields of P: *)
-    new.directAssignableType := p.directAssignableType;
     new.type := p.type;
     new.repType := p.repType;
     new.tipe := p.tipe;
     new.args := p.args;
     new.map := p.map;
     new.constExpr := p.constExpr;
-    new.finalVal := p.finalVal;
-    new.finalValUseCt := p.finalValUseCt;
     new.evalAttempted := p.evalAttempted;
     new.is_const := p.is_const;
-    new.prepped := p.prepped;
     new.checked := p.checked;
     new.RTErrorCode := p.RTErrorCode;
     new.RTErrorMsg := p.RTErrorMsg;
@@ -343,110 +323,6 @@ PROCEDURE UsesAssignProtocol (p: P): BOOLEAN =
     RETURN p.doDirectAssign
   END UsesAssignProtocol;
 
-(* EXPORTED: *)
-(* Externally dispatched-to: *)
-PROCEDURE Prep (p: P) =
-  BEGIN
-    PrepLV (p, traced := FALSE);
-  END Prep;
-
-(* Externally dispatched-to: *)
-PROCEDURE PrepLV (p: P;  traced: BOOLEAN) =
-  BEGIN
-    IF NOT UsesAssignProtocol (p)
-    THEN InnerPrepLV (p, traced, usesAssignProtocol := FALSE)
- (* ELSE postpone InnerPrepLV until Compile, when LHS will have been pushed. *)
-    END;
-  END PrepLV;
-
-PROCEDURE InnerPrepLV (p: P;  traced: BOOLEAN; usesAssignProtocol: BOOLEAN) =
-  (* PRE: IF usesAssignProtocol (p), LHS address is compiled and on top of the
-          CG stack, for us to use. *)
-  VAR
-    info: Type.Info;
-    field: Field.Info;
-    resultVar: CG.Var;
-  BEGIN
-    INC (p.finalValUseCt);
-    IF (p.finalVal # NIL) AND (p.finalValUseCt > 1)
-    THEN (* We already did this before. *)
-      <* ASSERT NOT usesAssignProtocol *>
-      p.prepped := TRUE;
-      RETURN
-    END;
-    EVAL Type.CheckInfo (p.type, info);
-
-    IF p.is_const THEN
-      p.prepped := TRUE;
-      RETURN
-    END;
-    IF usesAssignProtocol THEN (* lhs addr is on tos. *)
-      <* ASSERT NOT traced *>             (* CHECKME? *)
-      p.finalVal := CG.Pop ();
-    ELSE
-      resultVar := CG.Declare_temp (info.size, info.alignment,
-                             CG.Type.Struct, in_memory := TRUE);
-    END;
-
-    FOR i := 0 TO LAST (p.map^) DO
-      WITH z = p.map^[i] DO
-        Field.Split (z.field, field);
-        AssignStmt.PrepForEmit (field.type, z.expr, initializing := TRUE);
-        IF usesAssignProtocol THEN
-          CG.Push (p.finalVal);
-          IF (field.offset # 0) THEN  CG.Add_offset (field.offset);  END;
-        ELSE
-          CG.Load_addr_of (resultVar, field.offset, info.alignment);
-        END;
-        AssignStmt.DoEmit (field.type, z.expr, initializing := TRUE);
-      END;
-    END;
-
-    IF usesAssignProtocol THEN
-      (* result is already in p.finalVal *)
-    ELSE
-      CG.Load_addr_of_temp (resultVar, 0, info.alignment);
-      p.finalVal := CG.Pop ();
-    END;
-    p.prepped := TRUE;
-  END InnerPrepLV;
-
-(* Externally dispatched-to: *)
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    CompileLV (p, traced := FALSE, StaticOnly := StaticOnly);
-  END Compile;
-
-(* Externally dispatched-to: *)
-PROCEDURE CompileLV (p: P; traced: BOOLEAN; StaticOnly: BOOLEAN) =
-  VAR info: Type.Info;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-(* NOTE^ If ever duplicate static records are removed as for arrays, this
-    will need to change. *)
-    IF UsesAssignProtocol (p)
-    THEN (* InnerPrep was postponed until now. *)
-      InnerPrepLV (p, traced, usesAssignProtocol := TRUE)
-    END;
-    IF (p.is_const) THEN
-      EVAL Type.CheckInfo (p.type, info);
-      p.globalOffset
-        := Module.Allocate
-             (info.size, info.alignment, TRUE, "*recordConstructor*");
-      PrepLiteral (p, p.tipe, TRUE);
-      GenLiteral (p, p.globalOffset, p.tipe, TRUE);
-      CG.Load_addr_of
-        (Module.GlobalData (TRUE), p.globalOffset, info.alignment);
-    ELSE
-      CG.Push (p.finalVal);
-      DEC (p.finalValUseCt);
-      IF (p.finalValUseCt <= 0) THEN
-        CG.Free (p.finalVal);
-        p.finalVal := NIL;
-      END;
-    END;
-  END CompileLV;
-
 (* Externally dispatched-to: *)
 PROCEDURE Evaluate (p: P): Expr.T =
 (* Return a constant expr if p is constant, otherwise NIL. *)
@@ -509,41 +385,6 @@ PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
     M3Buf.PutChar (buf, '>');
   END GenFPLiteral;
 
-(* Externally dispatched-to: *)
-PROCEDURE PrepLiteral (p: P;   <*UNUSED*> type: Type.T;  is_const: BOOLEAN) =
-  VAR e: Expr.T;  fieldInfo: Field.Info;
-  BEGIN
-    <* ASSERT p.map # NIL *> (* must already be checked *)
-    FOR i := 0 TO LAST (p.map^) DO
-      WITH z = p.map^[i] DO
-        e := Expr.ConstValue (z.expr);  <* ASSERT e # NIL *>
-        IF NOT Expr.IsZeroes (e) THEN
-          Field.Split (z.field, fieldInfo);
-          ArrayExpr.NoteTargetType (e, fieldInfo.type);
-          Expr.PrepLiteral (e, fieldInfo.type, is_const);
-        END;
-      END;
-    END;
-  END PrepLiteral;
-
-(* Externally dispatched-to: *)
-PROCEDURE GenLiteral (p: P;  offset: INTEGER;  <*UNUSED*> type: Type.T;
-                      is_const: BOOLEAN) =
-  VAR e: Expr.T;  fieldInfo: Field.Info;
-  BEGIN
-    <* ASSERT p.map # NIL *> (* must already be checked *)
-    FOR i := 0 TO LAST (p.map^) DO
-      WITH z = p.map^[i] DO
-        e := Expr.ConstValue (z.expr);  <* ASSERT e # NIL *>
-        IF NOT Expr.IsZeroes (e) THEN
-          Field.Split (z.field, fieldInfo);
-          Expr.GenLiteral
-            (e, offset + fieldInfo.offset, fieldInfo.type, is_const);
-        END;
-      END;
-    END;
-  END GenLiteral;
-
 PROCEDURE RecConstrExpr (expr: Expr.T): P =
 (* Look through a NamedExpr and then a ConsExpr, for a RecordExpr.T.
    NIL if no RecordExpr.T. *)
@@ -583,15 +424,7 @@ PROCEDURE CheckStaticRTErrEval
 PROCEDURE CheckUseFailure (p: P): BOOLEAN =
   BEGIN
     <* ASSERT p.checked *>
-    IF AssignStmt.DoGenRTAbort (p.RTErrorCode) AND Evaluate (p) # NIL THEN
-      CG.Comment
-        (p.globalOffset, TRUE,
-         "Use of record constructor with statically detected runtime error: ",
-         p.RTErrorMsg);
-      CG.Abort (p.RTErrorCode);
-      RETURN FALSE;
-    ELSE RETURN TRUE;
-    END;
+    RETURN NOT (AssignStmt.DoGenRTAbort (p.RTErrorCode) AND Evaluate (p) # NIL);
   END CheckUseFailure;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =

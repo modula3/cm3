@@ -12,7 +12,6 @@ IMPORT M3, M3ID, CG, Value, ValueRep, Scope, Stmt, Error, ESet,  External;
 IMPORT Variable, Type, Procedure, Ident, M3Buf, BlockStmt, Int;
 IMPORT Host, Token, Revelation, Coverage, Decl, Scanner, WebInfo;
 IMPORT ProcBody, Target, M3RT, Marker, File, Tracer, Wr;
-IMPORT Jmpbufs;
 IMPORT MSIR, MSIREmit, MSIRBuilder, Text, Constant;
 
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
@@ -52,14 +51,9 @@ REVEAL
         value_info  : Value.T;
         lazyAligned : BOOLEAN;
         containsLazyAlignments: BOOLEAN;
-        jmpbuf_size  : CG.Var  := NIL;
-        alloca       : CG.Proc := NIL;
-        setjmp       : CG.Proc := NIL;
-        jmpbufs      : Jmpbufs.Proc;
       OVERRIDES
         typeCheck   := TypeCheckMethod;
         set_globals := ValueRep.NoInit;
-        load        := ValueRep.NoLoader;
         declare     := ValueRep.Never;
         const_init  := ValueRep.NoInit;
         need_init   := ValueRep.Never;
@@ -128,68 +122,6 @@ PROCEDURE Reset () =
     INC (compile_age);
   END Reset;
 
-PROCEDURE GetAlloca (t: T) : CG.Proc =
-VAR new := FALSE;
-BEGIN
-   (* alloca must be special cased by backends to mean
-     alloca, _alloca, chkstk, etc. *)
-  IF t.alloca = NIL THEN
-    t.alloca := CG.Import_procedure (M3ID.Add ("alloca"), 1, CG.Type.Addr,
-                                     Target.DefaultCall, new);
-    IF new THEN
-      EVAL CG.Declare_param (M3ID.NoID, Target.Word.size, Target.Word.align,
-                             Target.Word.cg_type, 0, in_memory := FALSE,
-                             up_level := FALSE, f := CG.Never);
-    END;
-  END;
-  RETURN t.alloca;
-END GetAlloca;
-
-
-PROCEDURE GetJmpbufSize (t: T): CG.Var =
-BEGIN
-  (* m3_jmpbuf_size is a "constant variable" initialized in
-     C via:
-        #include <setjmp.h>
-        typedef const INTEGER const_INTEGER;
-        extern const_INTEGER m3_jmpbuf_size = sizeof(jmp_buf);
-     As an optimization, and to avoid any matters involving dynamically
-     importing data on Win32, Uconstants is always statically linked.
-
-     This isolates the front/middle end from the target.
-  *)
-  IF t.jmpbuf_size = NIL THEN
-    t.jmpbuf_size := CG.Import_global (M3ID.Add ("m3_jmpbuf_size"),
-                                       Target.Word.size, Target.Word.align,
-                                       Target.Word.cg_type, 0, M3ID.Add ("const_INTEGER"));
-  END;
-  RETURN t.jmpbuf_size;
-END GetJmpbufSize;
-
-PROCEDURE GetSetjmp (t: T): CG.Proc =
-VAR new := FALSE;
-BEGIN
-  (*    int setjmp(void* );
-   * or int sigsetjmp(void*, int); *)
-  IF t.setjmp = NIL THEN
-    t.setjmp := CG.Import_procedure (M3ID.Add (Target.Setjmp), 1 + ORD(Target.Sigsetjmp),
-                                     Target.Integer.cg_type,
-                                     Target.DefaultCall, new);
-    IF new THEN
-      EVAL CG.Declare_param (M3ID.Add ("jmpbuf"), Target.Address.size,
-                             Target.Address.align, CG.Type.Addr, 0,
-                             in_memory := FALSE, up_level := FALSE,
-                             f := CG.Never);
-      IF Target.Sigsetjmp THEN
-        EVAL CG.Declare_param (M3ID.Add ("save_mask"), Target.Int32.size, (* int *)
-                               Target.Int32.align, CG.Type.Int32, 0,
-                               in_memory := FALSE, up_level := FALSE,
-                               f := CG.Never);
-      END;
-    END;
-  END;
-  RETURN t.setjmp;
-END GetSetjmp;
 
 PROCEDURE Create (name: M3ID.T): T =
   VAR t: T;
@@ -681,10 +613,8 @@ PROCEDURE TypeCheck (t: T;  main: BOOLEAN;  VAR cs: Value.CheckState) =
           Revelation.TypeCheck (t.revelations);
           Scope.TypeCheck (t.localScope, cs);
           IF (NOT t.interface) THEN
-            t.jmpbufs := Jmpbufs.CheckProcPush (cs.jmpbufs, 0);
             BlockStmt.CheckTrace (t.trace, cs);
             Stmt.TypeCheck (t.block, cs);
-            Jmpbufs.CheckProcPop (cs.jmpbufs, t.jmpbufs);
           END;
 
         ESet.Pop (cs, NIL, t.fails, stop := TRUE);

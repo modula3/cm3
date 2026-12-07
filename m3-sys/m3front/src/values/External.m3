@@ -41,7 +41,6 @@ TYPE
   OVERRIDES
     typeCheck   := Check;
     set_globals := ValueRep.NoInit;
-    load        := Load;
     declare     := Declare;
     const_init  := ConstInit;
     need_init   := NeedInit;
@@ -384,11 +383,6 @@ PROCEDURE Check (t: T;  VAR cs: Value.CheckState) =
   BEGIN
     Value.TypeCheck (t.obj, cs);
   END Check;
-
-PROCEDURE Load (t: T) =
-  BEGIN
-    Value.Load (t.obj);
-  END Load;
 
 PROCEDURE Declare (t: T): BOOLEAN =
   VAR i, e, u: BOOLEAN;  o: Value.T;

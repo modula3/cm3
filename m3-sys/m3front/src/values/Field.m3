@@ -20,7 +20,6 @@ REVEAL
       OVERRIDES
         typeCheck   := TypeCheck;
         set_globals := SetGlobals;
-        load        := ValueRep.NoLoader;
         declare     := ValueRep.Never;
         const_init  := ValueRep.NoInit;
         need_init   := ValueRep.Never;

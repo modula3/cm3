@@ -16,8 +16,6 @@ PROCEDURE Split (e: Expr.T; VAR v: Value.T): BOOLEAN;
 
 PROCEDURE SplitQID (e: Expr.T; VAR module, item: M3ID.T): BOOLEAN;
 
-PROCEDURE PassObject (e: Expr.T): BOOLEAN;
-
 PROCEDURE MethodType (e: Expr.T): Type.T;
 
 TYPE ArgsMSIR = OBJECT METHODS compile (): REF ARRAY OF MSIR.Value END;

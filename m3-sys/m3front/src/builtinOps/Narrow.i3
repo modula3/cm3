@@ -11,10 +11,6 @@ IMPORT Type, MSIR;
 
 PROCEDURE Initialize ();
 
-PROCEDURE Emit (tlhs, trhs: Type.T);
-(* generate  "NARROW (s0.trhs, tlhs)"  -- Note: the generated code
-   may include a procedure call. *)
-
 PROCEDURE TypeTestMSIR (refVal: MSIR.Value;  t: Type.T): MSIR.Value;
 (* An istype op (D33): refVal is NIL, or of type t; exact for a REF type,
    else a subtype test.  t is a base type, not NULL. *)

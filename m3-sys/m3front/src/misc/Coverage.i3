@@ -29,16 +29,6 @@ PROCEDURE GenerateTables ();
 
 (***** phase 2 - during code generation *****)
 
-PROCEDURE CountLine ();
-(* generate code to increment the counter associated with the current
-   line (Scanner.offset).  For any particular line, NoteLine must be
-   called prior to CountLine. *)
-
-PROCEDURE CountProcedure (v: Value.T);
-(* generate code to increment the counter associated with procedure v.
-   For any procedure v, NoteProcedure must be called prior to
-   CountProcedure. *)
-
 (* The MSIR walk's counterparts (D38).  GenerateTablesMSIR builds the unit's
    table, with the layout GenerateTables gives it, as a writable array in
    the MSIR module; CountLineMSIR and CountProcedureMSIR count with

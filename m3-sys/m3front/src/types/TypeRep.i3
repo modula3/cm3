@@ -36,7 +36,6 @@ REVEAL
     isSubtype   (t: TT): BOOLEAN := NoSubtypes;
     compile     ();
     initCost    (zeroed: BOOLEAN): INTEGER;
-    initValue   (zeroed: BOOLEAN);
     initValueMSIR (base: MSIR.Value;  bitOff: INTEGER;  zeroed: BOOLEAN)
                 := InitToZerosMSIR;
       (* MSIR analogue of initValue: initialize the storage bitOff bits past
@@ -56,7 +55,6 @@ PROCEDURE NeverEqual (a, b: TT;  x: Type.Assumption): BOOLEAN;
 PROCEDURE NoSubtypes (a, b: TT): BOOLEAN;
 (* == RETURN FALSE *)
 
-PROCEDURE InitToZeros (t: TT;  zeroed: BOOLEAN);
 (* == initialize Size(t) bits to zero *)
 
 PROCEDURE InitToZerosMSIR (t: TT;  base: MSIR.Value;  bitOff: INTEGER;

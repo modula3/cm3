@@ -37,8 +37,6 @@ PROCEDURE NoteUseTargetVar (expr: Expr.T);
 (* Arrange to use LHS from the CG stack to set nonstatic shape components. *)
 (* Will look through a ConsExpr. *)
 
-PROCEDURE ShapeCheckNeeded (expr: Expr.T): BOOLEAN;
-(* PRE: If expr is an array constructor, it is top-level and Checked. *)
 (* Assigning expr requires a RT array shape check by the assignment: expr
    is not an array constructor that takes care of the shape checks itself. *)
 (* Will look through a ConsExpr. *)
@@ -48,10 +46,6 @@ PROCEDURE Is (expr: Expr.T): BOOLEAN;
 
 PROCEDURE IsAnon (expr: Expr.T): BOOLEAN;
 (* expr is an anonymous array constructor. Will look thru' a ConsExpr. *)
-
-PROCEDURE StaticSize (expr: Expr.T): INTEGER;
-(* < 0, if nonstatic.  Can be static, even if open array repType.
-   Does not include dope. *)
 
 PROCEDURE GetBounds
   (expr: Expr.T;  VAR min, max: Target.Int): (* Success *) BOOLEAN;

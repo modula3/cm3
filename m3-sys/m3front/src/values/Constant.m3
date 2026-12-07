@@ -27,13 +27,11 @@ REVEAL
         (* ^ Of space in the static constant area for the constant's value.
              If constant has open array representation, this will be
              for dope only. *)
-        calign     : INTEGER;
         structured : BOOLEAN;
         gen_init   : BOOLEAN;
       OVERRIDES
         typeCheck   := Check;
         set_globals := SetGlobals;
-        load        := Load;
         declare     := Declarer;
         const_init  := ConstInit;
         need_init   := ValueRep.Never;
@@ -78,7 +76,6 @@ PROCEDURE Create (name: M3ID.T): T =
     t.valExpr    := NIL;
     t.offset     := 0;
     t.coffset    := 0;
-    t.calign     := 0;
     t.structured := FALSE;
     t.gen_init   := FALSE;
     RETURN t;
@@ -192,7 +189,6 @@ PROCEDURE SetGlobals (t: T) =
       align := MAX (Target.Address.align, Target.Integer.align);
     END;
 
-    t.calign  := align;
 (* TODO: Eliminate duplicate copies of same value. *)
     valID := M3ID.Add (t.qualName);
     t.coffset := Module.Allocate (t.size, align, TRUE, "constant ", id := valID );
@@ -200,32 +196,6 @@ PROCEDURE SetGlobals (t: T) =
     t.offset  := Module.Allocate (Target.Address.size, Target.Address.align,
                                   FALSE, "constant", id := addrID);
   END SetGlobals;
-
-(* Externally dispatched-to: *)
-PROCEDURE Load (t: T) =
-(* Note: because a named constant may be the default value for
-   a procedure parameter, it is possible for a structured constant
-   to be used in a compilation unit without anywhere mentioning
-   its name => its use would not be detected => it wouldn't be
-   imported.  To prevent this, we force the import here by calling
-   Scope.ToUnit. *)
-  BEGIN
-    IF (t.structured) THEN
-      SetGlobals (t);
-      EVAL Expr.CheckUseFailure (t.valExpr);
-      IF (t.imported) THEN
-        Module.LoadGlobalAddr (Scope.ToUnit (t), t.offset, is_const := FALSE);
-        CG.Load_indirect (CG.Type.Addr, 0, Target.Address.size);
-        CG.Boost_addr_alignment (t.calign);
-      ELSE
-        Module.LoadGlobalAddr (Scope.ToUnit (t), t.coffset, is_const := TRUE);
-      END;
-    ELSE
-      Expr.Prep (t.valExpr);
-      EVAL Expr.CheckUseFailure (t.valExpr);
-      Expr.Compile (t.valExpr);
-    END;
-  END Load;
 
 (* Externally dispatched-to: *)
 PROCEDURE Declarer (t: T): BOOLEAN =
@@ -301,8 +271,6 @@ PROCEDURE ConstInit (t: T) =
       CG.Init_var (t.offset, Module.GlobalData (TRUE), t.coffset, FALSE);
 
       CG.Comment (t.coffset, TRUE, "Contents of constant ", t.qualName);
-      Expr.PrepLiteral (t.valExpr, t.tipe, TRUE);
-      Expr.GenLiteral (t.valExpr, t.coffset, t.tipe, TRUE);
     END;
   END ConstInit;
 

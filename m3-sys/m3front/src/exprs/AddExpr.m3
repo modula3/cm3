@@ -8,7 +8,7 @@
 
 MODULE AddExpr;
 
-IMPORT CG, Expr, ExprRep, Type, Int, LInt, Reel, LReel, EReel;
+IMPORT Expr, ExprRep, Type, Int, LInt, Reel, LReel, EReel;
 IMPORT SetType, Addr, Module, Error, Target, ErrType, TInt;
 IMPORT AddressExpr, SetExpr, IntegerExpr, ReelExpr;
 IMPORT MSIR, MSIRBuilder;
@@ -18,24 +18,15 @@ TYPE
   Class = { cINT, cLINT, cREAL, cLONG, cEXTND, cADDR, cSET };
 
 CONST
-  FPType = ARRAY [Class.cREAL .. Class.cEXTND] OF CG.AType {
-             CG.Type.Reel, CG.Type.LReel, CG.Type.XReel };
 
 TYPE
   P = ExprRep.Tab BRANDED "AddExpr.P" OBJECT
         class   : Class;
-        tmp     : CG.Var;
       OVERRIDES
         typeOf       := TypeOf;
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := Fold;
         isEqual      := ExprRep.EqCheckAB;
         getBounds    := GetBounds;
@@ -43,8 +34,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         compileMSIR  := CompileMSIR;
       END;
@@ -56,7 +45,6 @@ PROCEDURE New (a, b: Expr.T): Expr.T =
     ExprRep.Init (p);
     p.a := a;
     p.b := b;
-    p.tmp := NIL;
     RETURN p;
   END New;
 
@@ -113,65 +101,6 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     p.repType := ta;
     IntegerExpr.CheckOverflow (IntegerExpr.Op.Add, p.a, p.b);
   END Check;
-
-PROCEDURE Prep (p: P) =
-  VAR info: Type.Info;
-  BEGIN
-    Expr.Prep (p.a);
-    Expr.Prep (p.b);
-    IF (p.class = Class.cSET) THEN
-      EVAL Type.CheckInfo (p.type, info);
-      IF (info.size > Target.Word.size) THEN
-        p.tmp := CG.Declare_temp (info.size, Target.Word.align,
-                                  CG.Type.Struct, in_memory := TRUE);
-        CG.Load_addr_of (p.tmp, 0, Target.Word.align);
-        CG.ForceStacked ();
-        Expr.Compile (p.a);
-        Expr.Compile (p.b);
-        CG.Set_union (info.size);
-      END;
-    END;
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  VAR info: Type.Info;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    CASE p.class OF
-    | Class.cSET =>
-        EVAL Type.CheckInfo (p.type, info);
-        IF (info.size > Target.Word.size) THEN
-          CG.Load_addr_of_temp (p.tmp, 0, Target.Word.align);
-          p.tmp := NIL;
-        ELSE
-          Expr.Compile (p.a);
-          Expr.Compile (p.b);
-          CG.Set_union (info.size);
-        END;
-    | Class.cADDR =>
-        Expr.Compile (p.a);
-        Expr.Compile (p.b);
-        CG.Index_bytes (Target.Byte);
-    | Class.cINT =>
-        Expr.Compile (p.a);
-        Expr.Compile (p.b);
-        IF Host.doOverflowChk
-          THEN OverflowChk.Add (Target.Integer.cg_type);
-          ELSE CG.Add (Target.Integer.cg_type);
-        END;
-    | Class.cLINT =>
-        Expr.Compile (p.a);
-        Expr.Compile (p.b);
-        IF Host.doOverflowChk
-          THEN OverflowChk.Add (Target.Longint.cg_type);
-          ELSE CG.Add (Target.Longint.cg_type);
-        END;
-    | Class.cREAL, Class.cLONG, Class.cEXTND =>
-        Expr.Compile (p.a);
-        Expr.Compile (p.b);
-        CG.Add (FPType[p.class]);
-    END;
-  END Compile;
 
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
   VAR a, b: MSIR.Value;

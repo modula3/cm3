@@ -9,8 +9,8 @@
 
 MODULE Marker;
 
-IMPORT CG, Error, Type, Variable, ProcType, ESet, Expr, AssignStmt;
-IMPORT M3ID, M3RT, Target, Module, RunTyme, Procedure, Host;
+IMPORT CG, Error, Type, Variable, ProcType, ESet;
+IMPORT M3RT, Target, Module, RunTyme, Procedure;
 IMPORT MSIR, MSIRBuilder;
 
 TYPE
@@ -42,8 +42,6 @@ TYPE
     msirScope  : MSIR.Scope; (* kind = TRY, TRYELSE, FINALLY: the EH scope *)
   END;
 
-CONST jmpbufAlign = 128; 
-
 CONST
   RT_Kind = ARRAY Kind OF INTEGER {
     ORD (M3RT.HandlerClass.Finally),
@@ -65,25 +63,6 @@ VAR
 
 (*---------------------------------------------------------- marker stack ---*)
 
-PROCEDURE SaveFrame () =
-  VAR p := NEW (FramePtr);
-  BEGIN
-    <*ASSERT save_depth >= 0*>
-    WITH z = stack [tos-1] DO
-      z.saved := TRUE;  INC (save_depth);
-      p^ := z;
-      (*******
-      p.outermost := (save_depth <= 1);
-          - this only works if the front-end doesn't inline
-             nested procedures and the back-end doesn't screw
-             around reordering labels.
-      ********)
-      p.next := all_frames;
-      all_frames := p;
-      INC (n_frames);
-    END;
-  END SaveFrame;
-
 <*INLINE*> PROCEDURE Pop () =
   BEGIN
     DEC (tos);
@@ -100,23 +79,6 @@ PROCEDURE PushFinally (l_start, l_stop, l_stopBody: CG.Label;  info: CG.Var;
       z.msirScope := msirScope;
     END;
   END PushFinally;
-
-PROCEDURE PushFinallyProc (l_start, l_stop: CG.Label;  info: CG.Var;
-                           handler: CG.Proc;  h_level: INTEGER) =
-  BEGIN
-    Push (Kind.zFINALLYPROC, l_start, l_stop, info);
-    WITH z = stack[tos - 1] DO
-      z.handler := handler;
-      z.h_level := h_level;
-    END;
-  END PushFinallyProc;
-
-PROCEDURE PopFinally (VAR(*OUT*) returnSeen, exitSeen: BOOLEAN) =
-  BEGIN
-    Pop ();
-    returnSeen := stack[tos].returnSeen;
-    exitSeen   := stack[tos].exitSeen;
-  END PopFinally;
 
 PROCEDURE PushLock (l_start, l_stop: CG.Label;  mutex: CG.Var) =
   BEGIN
@@ -152,11 +114,6 @@ PROCEDURE PushExit (l_stop: CG.Label;  msirExit: MSIR.Block) =
       z.msirExit := msirExit;
     END;
   END PushExit;
-
-PROCEDURE PushRaises (l_start, l_stop: CG.Label;  ex: ESet.T;  info: CG.Var) =
-  BEGIN
-    Push (Kind.zRAISES, l_start, l_stop, info, ex);
-  END PushRaises;
 
 PROCEDURE PushProcedure (t: Type.T; v: Variable.T; cc: CG.CallingConvention) =
   BEGIN
@@ -208,18 +165,6 @@ PROCEDURE InvokeSeen () : BOOLEAN =
 
 (*--------------------------------------------- explicit frame operations ---*)
 
-PROCEDURE PushFrame (frame: CG.Var;  class: M3RT.HandlerClass) =
-  VAR push: Procedure.T;
-  BEGIN
-    CG.Load_intt (ORD (class));
-    CG.Store_int (Target.Integer.cg_type, frame, M3RT.EF_class);
-    push := RunTyme.LookUpProc (RunTyme.Hook.PushEFrame);
-    Procedure.StartCall (push);
-    CG.Load_addr_of (frame, 0, Target.Address.align);
-    CG.Pop_param (CG.Type.Addr);
-    Procedure.EmitCall (push);
-  END PushFrame;
-
 PROCEDURE PopFrame (frame: CG.Var) =
   VAR pop: Procedure.T;
   BEGIN
@@ -251,63 +196,6 @@ PROCEDURE SetLock (acquire: BOOLEAN;  var: CG.Var;  offset: INTEGER) =
 
     CG.Gen_Call_indirect (CG.Type.Void, Target.DefaultCall);    
   END SetLock;
-
-PROCEDURE CallFinallyHandler (info: CG.Var;
-                              handler: CG.Proc;  h_level: INTEGER) =
-  BEGIN
-    IF (handler # NIL) THEN
-      CG.Start_call_direct (handler, h_level, CG.Type.Void);
-      CG.Call_direct (handler, CG.Type.Void);
-    ELSE
-      CG.Start_call_indirect (CG.Type.Void, Target.DefaultCall);
-      CG.Load_addr (info, M3RT.EF2_frame, Target.Address.align);
-      CG.Pop_static_link ();
-      CG.Load_addr (info, M3RT.EF2_handler, Target.Address.align);
-      CG.Gen_Call_indirect (CG.Type.Void, Target.DefaultCall);
-    END;
-  END CallFinallyHandler;
-
-PROCEDURE CaptureState (frame: CG.Var;  jmpbuf: CG.Var;  handler: CG.Label) =
-  VAR setjmp := Module.GetSetjmp (Module.Current ());
-  BEGIN
-
-    IF Target.Alloca_jmpbuf THEN
-      CG.Load_addr (jmpbuf, 0, jmpbufAlign);
-      CG.Store_addr (frame, M3RT.EF1_jmpbuf);
-    END;
-
-    CG.Start_call_direct (setjmp, 0, Target.Integer.cg_type);
-
-    IF Target.Alloca_jmpbuf THEN
-      (* Jmpbuf is allocated with alloca and m3front/m3middle
-       * do not know its size.
-       *)
-      CG.Load_addr (jmpbuf, 0, jmpbufAlign);
-    ELSE
-      (* Inactive path where m3front/m3middle must know size of
-       * jmpbuf for each target: faster but much more work to port.
-       *)
-      CG.Load_addr_of (frame, M3RT.EF1_jmpbuf, jmpbufAlign);
-    END;
-    CG.Pop_param (CG.Type.Addr);
-
-    (* Call single parameter setjmp/_setjmp or two parameter sigsetjmp?
-     * _setjmp is historical non-standard, and gives grief to C backend
-     * compiling as C++ on Solaris, but did/does work broadly.
-     * sigsetjmp is standard for _setjmp, taking a second parameter
-     * indicating to save signal mask.
-     *
-     * What frontend and C backend call, needs to agree with
-     * longjmp in m3core, jmpbuf size in m3core.
-     *)
-    IF Target.Sigsetjmp THEN
-      CG.Load_intt (0);             (* do not save signal mask *)
-      CG.Pop_param (CG.Type.Int32); (* int *)
-    END;
-
-    CG.Call_direct (setjmp, Target.Integer.cg_type);
-    CG.If_true (handler, CG.Never);
-  END CaptureState;
 
 (*------------------------------------------------------ misc. predicates ---*)
 
@@ -355,25 +243,6 @@ PROCEDURE ReturnVar (VAR(*OUT*) t: Type.T;  VAR(*OUT*) v: Variable.T) =
 (*------------------------------------------------------- code generation ---*)
 
 
-PROCEDURE EmitExit () =
-  VAR i: INTEGER;
-  BEGIN
-    (* mark every frame out to the loop boundary as 'exitSeen' *)
-    i := tos - 1;
-    WHILE (i >= 0) DO
-      WITH z = stack[i] DO
-        z.exitSeen := TRUE;
-        IF (z.kind = Kind.zEXIT) OR (z.kind = Kind.zTRYELSE) THEN EXIT END;
-      END;
-      DEC (i);
-    END;
-
-    IF Target.Has_stack_walker
-      THEN EmitExit1 ();
-      ELSE EmitExit2 ();
-    END;
-  END EmitExit;
-
 PROCEDURE EmitExitMSIR () =
   BEGIN
     FOR i := tos - 1 TO 0 BY -1 DO
@@ -408,313 +277,6 @@ PROCEDURE EmitReturnMSIR (v: MSIR.Value) =
     END;
     MSIRBuilder.EmitRet (v);
   END EmitReturnMSIR;
-
-PROCEDURE EmitExit1 () =
-  VAR i: INTEGER;
-  BEGIN
-    (* unwind as far as possible *)
-    i := tos - 1;
-    WHILE (i >= 0) DO
-      WITH z = stack[i] DO
-        CASE z.kind OF
-        | Kind.zTRYELSE =>
-            CG.Load_intt (Exit_exception);
-            CG.Store_int (Target.Integer.cg_type, z.info);
-            CG.Jump (z.stopBody);
-            EXIT;
-        | Kind.zFINALLY, Kind.zFINALLYPROC =>
-            CG.Load_intt (Exit_exception);
-            CG.Store_int (Target.Integer.cg_type, z.info);
-            CG.Jump (z.stopBody);
-            EXIT;
-        | Kind.zLOCK =>
-            SetLock (FALSE, z.info, 0);
-        | Kind.zEXIT =>
-            CG.Jump (z.stopBody);
-            EXIT;
-        | Kind.zTRY =>
-            (* ignore *)
-        | Kind.zRAISES, Kind.zPROC =>
-            Error.Msg ("INTERNAL ERROR: EXIT not in loop");
-            <* ASSERT FALSE *>
-            (* EXIT; *)
-        END;
-      END;
-      DEC (i);
-    END;
-  END EmitExit1;
-
-PROCEDURE EmitExit2 () =
-  VAR i: INTEGER;
-  BEGIN
-    (* unwind as far as possible *)
-    i := tos - 1;
-    WHILE (i >= 0) DO
-      WITH z = stack[i] DO
-        CASE z.kind OF
-        | Kind.zTRYELSE, Kind.zFINALLY =>
-            PopFrame (z.info);
-            CG.Load_intt (Exit_exception);
-            CG.Store_int (Target.Integer.cg_type,
-                          z.info, M3RT.EF1_info + M3RT.EA_exception);
-            CG.Jump (z.stop);
-            EXIT;
-        | Kind.zFINALLYPROC =>
-            PopFrame (z.info);
-            CallFinallyHandler (z.info, z.handler, z.h_level);
-        | Kind.zLOCK =>
-            PopFrame (z.info);
-            SetLock (FALSE, z.info, M3RT.EF4_mutex);
-        | Kind.zEXIT =>
-            CG.Jump (z.stop);
-            EXIT;
-        | Kind.zTRY =>
-            PopFrame (z.info);
-        | Kind.zRAISES, Kind.zPROC =>
-            Error.Msg ("INTERNAL ERROR: EXIT not in loop");
-            <* ASSERT FALSE *>
-            (* EXIT; *)
-        END;
-      END;
-      DEC (i);
-    END;
-  END EmitExit2;
-  
-PROCEDURE AllocReturnTemp () =
-  VAR
-    ret_info: Type.Info;
-  BEGIN
-    (* Normally, to return a value from a procedure, we assign to
-       z.variable.  In the case of large-result procedures, z.variable
-       is a hidden VAR parameter that points to a temporary allocated
-       on the caller's stack.  This means that we can safely write
-       to z.variable even if the eventual procedure outcome is an
-       exception rather than a RETURN.
-
-       However, if direct struct returns are enabled, the caller is
-       allowed to pass the final destination address rather than a
-       temporary, i.e. z.variable may refer to a real variable.  In
-       this case it is not safe to write to z.variable unless the
-       procedure outcome is a RETURN.  This causes problems for
-       RETURN statements in the scope of a TRY-FINALLY, since we
-       need to save the return result somewhere while we execute the
-       FINALLY clause.  And we can't write to z.variable because the
-       FINALLY clause could raise an exception.
-       
-       So, for large-result procedures, we always allocate a
-       variable on the callee's stack to hold the return result.  If
-       there are no RETURNs within TRY-FINALLY or LOCK statements,
-       this storage is never used.  But it is no good to allocate
-       the variable when we see the TRY-FINALLY, because the local
-       variable we allocate must have a scope that extends over the
-       entire procedure. *)
-        
-    IF Host.direct_struct_assign THEN
-      WITH z = stack[tos-1] DO
-        <* ASSERT z.kind = Kind.zPROC *>
-        IF ProcType.LargeResult (z.type) THEN
-          EVAL Type.CheckInfo (z.type, ret_info);
-          (* Use Declare_local() rather than Declare_temp() because
-             the life of this variable extends over the whole procedure *)
-          z.tmp_result :=
-              CG.Declare_local (M3ID.NoID, ret_info.size,
-                                ret_info.alignment, CG.Type.Struct,
-                                Type.GlobalUID(z.type), in_memory := TRUE,
-                                up_level := FALSE, f := CG.Maybe);
-        END;
-      END;
-    END;
-  END AllocReturnTemp;
-
-PROCEDURE EmitReturn (expr: Expr.T;  fromFinally: BOOLEAN) =
-  VAR
-    i: INTEGER;
-    ret_info: Type.Info;
-    simple, is_large: BOOLEAN;
-  BEGIN
-    (* mark every frame out to the procedure boundary as 'returnSeen' *)
-    i := tos - 1;
-    WHILE (i >= 0) DO
-      WITH z = stack[i] DO
-        z.returnSeen := TRUE;
-        IF (z.kind = Kind.zPROC) OR (z.kind = Kind.zTRYELSE) THEN EXIT END;
-      END;
-      DEC (i);
-    END;
-
-    simple := TRUE;
-    IF (expr # NIL) THEN
-      (* check to see if the return value is absorbed by TRY-EXCEPT-ELSE
-         or munged by a finally handler *)
-      i := tos-1;
-      WHILE (i >= 0) DO
-        WITH z = stack[i] DO
-          CASE z.kind OF
-          | Kind.zTRYELSE =>
-              Expr.Prep (expr);
-              Expr.Compile (expr);
-              CG.Discard (Type.CGType (Expr.TypeOf (expr)));
-              expr := NIL;
-              EXIT;
-          | Kind.zFINALLY, Kind.zFINALLYPROC, Kind.zLOCK =>
-              simple := FALSE;
-          | Kind.zPROC =>
-              EXIT;
-          ELSE (* ignore *)
-          END; (*CASE*)
-        END; (*WITH*)
-        DEC (i);
-      END;
-
-      IF (expr # NIL) THEN
-        WITH z = stack[i] DO
-          (* stuff the pending return value *)
-          is_large := ProcType.LargeResult (z.type);
-
-          IF Host.direct_struct_assign AND is_large AND NOT simple THEN
-            <* ASSERT z.tmp_result # NIL *>
-            EVAL Type.CheckInfo (z.type, ret_info);
-            AssignStmt.PrepForEmit (z.type, expr, initializing := TRUE);
-            CG.Load_addr_of (z.tmp_result, 0, ret_info.alignment);
-            AssignStmt.DoEmit (z.type, expr, initializing := TRUE);
-          ELSIF is_large OR NOT simple THEN
-            AssignStmt.PrepForEmit (z.type, expr, initializing := FALSE);
-            Variable.LoadLValue (z.variable);
-            AssignStmt.DoEmit (z.type, expr, initializing := FALSE);
-          ELSE
-            Expr.Prep (expr);
-          END;
-        END;
-      END;
-    END;
-
-    IF Target.Has_stack_walker
-      THEN i := EmitReturn1 ();
-      ELSE i := EmitReturn2 ();
-    END;
-
-    IF i >= 0 THEN
-      WITH z = stack[i] DO
-        IF Host.direct_struct_assign
-          AND (fromFinally OR NOT simple)
-          AND ProcType.LargeResult (z.type)
-        THEN
-          (* Copy the compiler temp to the return result z.variable *)
-          <* ASSERT z.tmp_result # NIL *>
-          EVAL Type.CheckInfo (z.type, ret_info);
-          Variable.LoadLValue (z.variable);
-          CG.Load_addr_of_temp (z.tmp_result, 0, ret_info.alignment);
-          CG.Copy (ret_info.size, overlap := FALSE);
-        END;
-        IF (z.type = NIL) THEN
-          (* there's no return value *)
-          CG.Exit_proc (CG.Type.Void);
-        ELSIF fromFinally THEN
-          (* the return value is stuffed in 'z.variable',
-             and 'expr' is 'NIL' on this call...  *)
-          IF NOT ProcType.LargeResult (z.type) THEN
-            Variable.Load (z.variable);
-            CG.Exit_proc (Type.CGType (z.type));
-          ELSIF (z.callConv.standard_structs) THEN
-            CG.Exit_proc (CG.Type.Void);
-          ELSE
-            Variable.LoadLValue (z.variable);
-            CG.Exit_proc (CG.Type.Struct);
-          END;
-        ELSIF is_large THEN
-          IF (z.callConv.standard_structs) THEN
-            CG.Exit_proc (CG.Type.Void);
-          ELSE
-            Variable.LoadLValue (z.variable);
-            CG.Exit_proc (CG.Type.Struct);
-          END;
-        ELSIF simple THEN
-          AssignStmt.EmitRTCheck (z.type, expr);
-          CG.Exit_proc (Type.CGType (z.type));
-        ELSE (* small scalar return value *)
-          Variable.Load (z.variable);
-          CG.Exit_proc (Type.CGType (z.type));
-        END;
-      END;
-    END;
-  END EmitReturn;
-
-PROCEDURE EmitReturn1 (): INTEGER =
-  VAR i: INTEGER;
-  BEGIN
-    (* now, unwind as far as possible *)
-    i := tos - 1;
-    WHILE (i >= 0) DO
-      WITH z = stack[i] DO
-        CASE z.kind OF
-        | Kind.zTRYELSE =>
-            CG.Load_intt (Return_exception);
-            CG.Store_int (Target.Integer.cg_type, z.info);
-            CG.Jump (z.stopBody);
-            EXIT;
-        | Kind.zFINALLY, Kind.zFINALLYPROC =>
-            CG.Load_intt (Return_exception);
-            CG.Store_int (Target.Integer.cg_type, z.info);
-            CG.Jump (z.stopBody);
-            EXIT;
-        | Kind.zLOCK =>
-            SetLock (FALSE, z.info, 0);
-        | Kind.zEXIT =>
-            (* ignore *)
-        | Kind.zTRY  =>
-            (* ignore *)
-        | Kind.zRAISES =>
-            (* ignore *)
-        | Kind.zPROC =>
-            RETURN i;
-        END;
-      END;
-      DEC (i);
-    END;
-    RETURN -1;
-  END EmitReturn1;
-
-PROCEDURE EmitReturn2 (): INTEGER =
-  VAR i: INTEGER;
-  BEGIN
-    (* now, unwind as far as possible *)
-    i := tos - 1;
-    WHILE (i >= 0) DO
-      WITH z = stack[i] DO
-        CASE z.kind OF
-        | Kind.zTRYELSE =>
-            PopFrame (z.info);
-            CG.Load_nil ();  (* the current "RETURN" exception is lost *)
-            CG.Store_addr (z.info, M3RT.EF1_info + M3RT.EA_exception);
-            CG.Jump (z.stop);
-            EXIT;
-        | Kind.zFINALLY =>
-            PopFrame (z.info);
-            CG.Load_intt (Return_exception);
-            CG.Store_int (Target.Integer.cg_type,
-                          z.info, M3RT.EF1_info + M3RT.EA_exception);
-            CG.Jump (z.stop);
-            EXIT;
-        | Kind.zFINALLYPROC =>
-            PopFrame (z.info);
-            CallFinallyHandler (z.info, z.handler, z.h_level);
-        | Kind.zLOCK =>
-            PopFrame (z.info);
-            SetLock (FALSE, z.info, M3RT.EF4_mutex);
-        | Kind.zEXIT =>
-            (* ignore *)
-        | Kind.zTRY  =>
-            PopFrame (z.info);
-        | Kind.zRAISES =>
-            PopFrame (z.info);
-        | Kind.zPROC =>
-            RETURN i;
-        END;
-      END;
-      DEC (i);
-    END;
-    RETURN -1;
-  END EmitReturn2;
 
 PROCEDURE EmitScopeTable (doEmit : BOOLEAN := FALSE): INTEGER =
   VAR
@@ -864,26 +426,6 @@ PROCEDURE NextHandler (VAR(*OUT*) handler: CG.Label;
     info := stack[i].info;
     RETURN TRUE;
   END NextHandler;
-
-PROCEDURE Excepts() : ESet.EList =
-  VAR i: INTEGER; e,t,ret : ESet.EList := NIL;
-  BEGIN
-    IF NOT Target.Has_stack_walker THEN RETURN NIL END;
-
-    (* scan the frame stack getting each frames list of handled exceptions *)
-    i := tos - 1;
-    WHILE (i >= 0) DO
-      e := ESet.ListE(stack[i].e_set);
-      IF e # NIL THEN
-        t := e;
-        WHILE t.next # NIL DO t := t.next; END;
-        t.next := ret;
-        ret := e;
-      END;
-      DEC (i);
-    END;
-    RETURN ret;
-  END Excepts;
 
 (*----------------------------------------------------------------- misc. ---*)
 

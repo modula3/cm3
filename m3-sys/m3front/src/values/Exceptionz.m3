@@ -8,9 +8,9 @@
 
 MODULE Exceptionz;
 
-IMPORT M3, M3ID, M3FP, CG, Value, ValueRep, Type, Scope, Formal, M3RT;
-IMPORT Error, Expr, Token, Decl, Text, Procedure, AssignStmt, Addr, Scanner;
-IMPORT Target, RefType, ProcBody, Module, RunTyme, Marker, M3Buf, Int;
+IMPORT M3, M3ID, M3FP, CG, Value, ValueRep, Type, Scope, M3RT;
+IMPORT Error, Token, Decl, Text, Procedure, Addr, Scanner;
+IMPORT Target, RefType, ProcBody, Module, RunTyme, M3Buf, Int;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
 TYPE
@@ -25,7 +25,6 @@ TYPE
       OVERRIDES
         typeCheck   := Check;
         set_globals := SetGlobals;
-        load        := Load;
         declare     := Declarer;
         const_init  := ValueRep.NoInit;
         need_init   := ValueRep.Never;
@@ -78,106 +77,6 @@ PROCEDURE ParseDecl (READONLY att: Decl.Attributes) =
     END;
   END ParseDecl;
 
-(* EXPORTED: *)
-PROCEDURE EmitRaise (v: Value.T;  arg: Expr.T) =
-  VAR
-    t: T := Value.Base (v);
-    expr_type: Type.T;
-    arg_type: CG.Type;
-    info: Type.Info;
-    p := RunTyme.LookUpProc (RunTyme.Hook.RaiseEx);
-    tmp: CG.Val;
-    handler, handlerBody: CG.Label;
-    handlerInfo: CG.Var;
-  BEGIN
-    Value.Declare (t);
-    <*ASSERT t.offset # 0*>
-
-    IF (arg = NIL) THEN
-      Procedure.StartCall (p);
-      IF Target.DefaultCall.args_left_to_right THEN
-        LoadSelf (t);
-        CG.Pop_param (CG.Type.Addr);
-        CG.Load_nil ();
-        CG.Pop_param (CG.Type.Addr);
-        PassLocation ();
-      ELSE
-        PassLocation ();
-        CG.Load_nil ();
-        CG.Pop_param (CG.Type.Addr);
-        LoadSelf (t);
-        CG.Pop_param (CG.Type.Addr);
-      END;
-      Procedure.EmitCall (p);
-    ELSIF (t.refTipe = NIL) THEN
-      expr_type := Expr.TypeOf (arg);
-      expr_type := Type.CheckInfo (expr_type, info);
-      arg_type := info.stk_type;
-      Expr.Prep (arg);
-      AssignStmt.EmitRTCheck (t.tipe, arg);
-      tmp := CG.Pop ();
-      Procedure.StartCall (p);
-      IF Target.DefaultCall.args_left_to_right THEN
-        LoadSelf (t);
-        CG.Pop_param (CG.Type.Addr);
-        CG.Push (tmp);
-        ArgToWord (arg_type);
-        CG.Pop_param (CG.Type.Addr);
-        PassLocation ();
-      ELSE
-        PassLocation ();
-        CG.Push (tmp);
-        ArgToWord (arg_type);
-        CG.Pop_param (CG.Type.Addr);
-        LoadSelf (t);
-        CG.Pop_param (CG.Type.Addr);
-      END;
-      Procedure.EmitCall (p);
-      CG.Free (tmp);
-    ELSE (* large argument => call the raise procedure *)
-      expr_type := Expr.TypeOf (arg);
-      expr_type := Type.CheckInfo (expr_type, info);
-      arg_type := info.stk_type;
-      Expr.Prep (arg);
-      AssignStmt.EmitRTCheck (t.tipe, arg);
-      IF (arg_type # CG.Type.Addr) AND Expr.CopyNeedsBarrier (arg) THEN
-        (* Copy the argument now, with the read barrier on the references
-           the copy loads: the barrier is a call, so it cannot come among
-           the raise call's parameters. *)
-        Formal.GenCopy (expr_type, barrier := TRUE);
-        arg_type := CG.Type.Addr;  (* copied *)
-      END;
-      tmp := CG.Pop ();
-      CG.Start_call_indirect (CG.Type.Void, Target.DefaultCall);
-      IF Target.DefaultCall.args_left_to_right THEN
-        CG.Push (tmp);
-        IF (arg_type # CG.Type.Addr) THEN Formal.GenCopy (expr_type) END;
-        CG.Pop_param (CG.Type.Addr);
-        PassLocation ();
-      ELSE
-        PassLocation ();
-        CG.Push (tmp);
-        IF (arg_type # CG.Type.Addr) THEN Formal.GenCopy (expr_type) END;
-        CG.Pop_param (CG.Type.Addr);
-      END;
-      LoadSelf (t);
-      CG.Add_offset (M3RT.ED_SIZE);
-      CG.Boost_addr_alignment (Target.Address.align);
-      CG.Load_indirect (CG.Type.Addr, 0, Target.Address.size, CG.ProcAlign ());
-      (* Inside a TRY, the raise must be an invoke of the handler, as any
-         other call is (Procedure.EmitCall, UserProc): with ex_stack, a
-         TRY whose body has no invoke gets no handler. *)
-      IF Marker.NextHandler (handler, handlerBody, handlerInfo) THEN
-        CG.Invoke_indirect (CG.Type.Void, Target.DefaultCall, handler);
-        Marker.Invoked ();
-      ELSE
-        CG.Gen_Call_indirect (CG.Type.Void, Target.DefaultCall);
-      END;
-      EVAL Marker.EmitExceptionTest (Procedure.Signature (p), need_value := FALSE);
-      CG.Free (tmp);
-    END;
-  END EmitRaise;
-
 PROCEDURE LoadSelf (t: T) =
   BEGIN
     IF (t.imported) THEN
@@ -188,69 +87,6 @@ PROCEDURE LoadSelf (t: T) =
       Module.LoadGlobalAddr (Scope.ToUnit (t), t.coffset, is_const := TRUE);
     END;
   END LoadSelf;
-
-PROCEDURE PassLocation () =
-  (* push the "module, linenumber" parameters *)
-  VAR
-    globals   := Module.GlobalData (is_const := FALSE);
-    this_file : TEXT;
-    this_line : INTEGER;
-  BEGIN
-    Scanner.Here (this_file, this_line);
-    IF Target.DefaultCall.args_left_to_right THEN
-      CG.Load_addr_of (globals, 0, CG.Max_alignment);
-      CG.Pop_param (CG.Type.Addr);
-      CG.Load_intt (this_line);
-      CG.Pop_param (Target.Integer.cg_type);
-    ELSE
-      CG.Load_intt (this_line);
-      CG.Pop_param (Target.Integer.cg_type);
-      CG.Load_addr_of (globals, 0, CG.Max_alignment);
-      CG.Pop_param (CG.Type.Addr);
-    END;
-  END PassLocation;
-
-(* EXPORTED: *)
-PROCEDURE ArgToWord (t: CG.Type) =
-  BEGIN
-    CASE t OF
-    | CG.Type.Addr =>
-    | CG.Type.Reel =>
-        CG.Loophole (t, CG.Type.Int32);
-        IF Target.Integer.cg_type # CG.Type.Int32 THEN
-          CG.Loophole (CG.Type.Int32, Target.Integer.cg_type);
-        END;
-        CG.Loophole (Target.Integer.cg_type, CG.Type.Addr);
-    | CG.Type.LReel, CG.Type.XReel =>
-        (* XReel arrives here only where EXTENDED is 64 bits (Darwin,
-           Windows): a larger argument, such as AMD64_LINUX's 128-bit
-           EXTENDED, is passed by reference (ArgByReference, refTipe) and
-           never reaches ArgToWord. *)
-        CG.Loophole (t, CG.Type.Int64);
-        CG.Loophole (CG.Type.Int64, CG.Type.Addr);
-    ELSE
-      CG.Loophole (t, CG.Type.Addr);
-    END;
-  END ArgToWord;
-
-(* EXPORTED: *)
-PROCEDURE ArgFromWord (t: CG.Type) =
-  BEGIN
-    CASE t OF
-    | CG.Type.Addr =>
-    | CG.Type.Reel =>
-        CG.Loophole (CG.Type.Addr, Target.Integer.cg_type);
-        IF Target.Integer.cg_type # CG.Type.Int32 THEN
-          CG.Loophole (Target.Integer.cg_type, CG.Type.Int32);
-        END;
-        CG.Loophole (CG.Type.Int32, t);
-    | CG.Type.LReel, CG.Type.XReel =>
-        CG.Loophole (CG.Type.Addr, CG.Type.Int64);
-        CG.Loophole (CG.Type.Int64, t);
-    ELSE
-      CG.Loophole (CG.Type.Addr, t);
-    END;
-  END ArgFromWord;
 
 (* EXPORTED: *)
 PROCEDURE ArgByReference (type: Type.T): BOOLEAN =
@@ -306,13 +142,6 @@ PROCEDURE IsImplicit (v: Value.T): BOOLEAN =
     ELSE      RETURN FALSE;
     END;
   END IsImplicit;
-
-(* Externally dispatched-to: *)
-PROCEDURE Load (t: T) =
-  BEGIN
-    Value.Declare (t);
-    LoadSelf (t);
-  END Load;
 
 (* Externally dispatched-to: *)
 PROCEDURE SetGlobals (t: T) =

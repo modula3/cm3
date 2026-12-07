@@ -9,7 +9,7 @@
 MODULE ProcExpr;
 (* A PROCEDURE constant. *)
 
-IMPORT M3, CG, Expr, ExprRep, Type, Value, Procedure, M3Buf;
+IMPORT M3, Expr, ExprRep, Type, Value, Procedure, M3Buf;
 IMPORT Scope, MSIR, MSIRBuilder, CaptureAnalysis, Variable;
 
 TYPE
@@ -20,12 +20,6 @@ TYPE
         repTypeOf    := TypeOf;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := ExprRep.NoPrep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := ExprRep.Self;
         isEqual      := EqCheck;
         getBounds    := ExprRep.NoBounds;
@@ -33,8 +27,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := GenFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := GenLiteral;
         genLiteralMSIR := GenLiteralMSIR;
         note_write   := ExprRep.NotWritable;
         compileMSIR  := CompileMSIR;
@@ -96,13 +88,6 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  <*UNUSED*> x: M3.EqAssumption): BOOLEAN =
     END;
   END EqCheck;
 
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    IF NOT StaticOnly THEN
-      Value.Load (p.proc);
-    END;
-  END Compile;
-
 PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
   VAR s: Scope.IDStack;
   BEGIN
@@ -110,12 +95,6 @@ PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
     Scope.NameToPrefix (p.proc, s, dots := TRUE);
     Scope.PutStack (buf, s);
   END GenFPLiteral;
-
-PROCEDURE GenLiteral (p: P;  offset: INTEGER;  <*UNUSED*>type: Type.T;
-                      is_const: BOOLEAN) =
-  BEGIN
-    CG.Init_proc (offset, Procedure.CGName (p.proc), is_const);
-  END GenLiteral;
 
 PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
 (* Static/global-initializer constant.  This expr's CompileMSIR returns a pure

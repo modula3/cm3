@@ -27,21 +27,13 @@ PROCEDURE NewUpper (a: Expr.T;  READONLY max: Target.Int;
 
 (* Compile pass: *)
 
-PROCEDURE EmitChecks (e: Expr.T;  READONLY min, max: Target.Int;
-                      err: CG.RuntimeError);
-(* Compiles 'e' and ensures that it's contained in [min..max].
-   Does not construct any expression node.
-   Does emit warnings on statically detectable RT failures.
-   Does not simplify generated code to unconditional aborts
-   on statically detectable failures. *)
-
 PROCEDURE EmitChecksMSIR (v: MSIR.Value;  e: Expr.T;
                           READONLY min, max: Target.Int;
                           err: CG.RuntimeError): MSIR.Value;
-(* MSIR analogue of EmitChecks operating on an ALREADY-compiled value 'v'
-   (the MSIR result of expression 'e'): emits ReportFault range guards so v is
-   contained in [min..max], with the same bound-elision as EmitChecks (only the
-   bounds that 'e's static range can violate, gated by Host.doRangeChk).
+(* Operating on an ALREADY-compiled value 'v' (the MSIR result of
+   expression 'e'): emits ReportFault range guards so v is contained in
+   [min..max], checking only the bounds that 'e's static range can violate,
+   gated by Host.doRangeChk.
    Returns v unchanged.  No-op for non-integer values or outside a proc. *)
 
 PROCEDURE EmitBoundsMSIR (v: MSIR.Value;  READONLY min, max: Target.Int;

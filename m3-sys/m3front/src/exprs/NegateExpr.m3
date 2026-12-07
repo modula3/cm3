@@ -8,7 +8,7 @@
 
 MODULE NegateExpr;
 
-IMPORT CG, Expr, ExprRep, Type, Int, LInt, Reel, LReel, EReel;
+IMPORT Expr, ExprRep, Type, Int, LInt, Reel, LReel, EReel;
 IMPORT IntegerExpr, ReelExpr;
 IMPORT MSIR, MSIRBuilder;
 IMPORT Host, OverflowChk;
@@ -21,12 +21,6 @@ TYPE
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := Fold;
         isEqual      := ExprRep.EqCheckA;
         getBounds    := ExprRep.NoBounds;
@@ -34,8 +28,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         compileMSIR  := CompileMSIR;
       END;
@@ -75,31 +67,6 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     p.type := t;
     IntegerExpr.CheckOverflow (IntegerExpr.Op.Negate, p.a, NIL);
   END Check;
-
-PROCEDURE Prep (p: P) =
-  VAR e := Fold (p);
-  BEGIN
-    IF (e = NIL)
-      THEN Expr.Prep (p.a);
-      ELSE Expr.Prep (e);
-    END;
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  VAR e := p.folded;  t: CG.Type;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    IF (e = NIL) THEN
-      Expr.Compile (p.a);
-      t := Type.CGType (p.type);
-      IF Host.doOverflowChk AND OverflowChk.Signed (t)
-        THEN OverflowChk.Negate (t);
-        ELSE CG.Negate (t);
-      END;
-    ELSE
-      Expr.Compile (e); (* e is folded p, not p.a, thus already negated. *)
-    END;
-  END Compile;
 
 PROCEDURE Fold (p: P): Expr.T =
   VAR e1, e3: Expr.T;

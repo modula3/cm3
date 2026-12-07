@@ -29,9 +29,6 @@ PROCEDURE RepTypeOf (t: T): M3.Type;
 PROCEDURE SetGlobals (t: T);
 (* assign offsets to any needed global data. *)
 
-PROCEDURE Load (t: T);
-(* generate code to load 't' on the evaluation stack *)
-
 PROCEDURE NoteUsedMSIR (t: T);
 (* As Load, minus the code: note that 't' is used, so the unit declares it
    (and an imported 't' gets its version stamp). *)

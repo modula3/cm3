@@ -8,12 +8,12 @@
 
 MODULE EqualExpr;
 
-IMPORT M3, M3ID, CG, Expr, ExprRep, Type, Procedure, TargetMap;
-IMPORT Bool, Int, Reel, LReel, EReel, SetExpr, Variable;
-IMPORT IntegerExpr, ReelExpr, EnumExpr, AddressExpr, UserProc;
-IMPORT ProcExpr, ProcType, TextExpr, Error, M3WString;
+IMPORT M3, CG, Expr, ExprRep, Type, TargetMap;
+IMPORT Bool, Int, Reel, LReel, EReel, SetExpr;
+IMPORT IntegerExpr, ReelExpr, EnumExpr, AddressExpr;
+IMPORT ProcExpr, TextExpr, Error, M3WString;
 IMPORT RecordType, ArrayType, Field, Value, M3String, Textt;
-IMPORT NamedExpr, QualifyExpr, OpenArrayType, Target, TInt, ArrayExpr;
+IMPORT OpenArrayType, Target, TInt, ArrayExpr;
 IMPORT MSIR, MSIRBuilder, MSIRType, M3RT;
 
 CONST
@@ -24,24 +24,16 @@ TYPE
 
 CONST
   OpName = ARRAY Op OF TEXT { "\'=\'", "\'#\'" };
-  CGOp = ARRAY Op OF CG.Cmp { CG.Cmp.EQ, CG.Cmp.NE };
 
 TYPE
   P = ExprRep.Tabc BRANDED "EqualExpr.P" OBJECT
         op     : Op;
         kind   : Kind;
-        tmp    : CG.Val;
       OVERRIDES
         typeOf       := ExprRep.NoType;
         repTypeOf    := ExprRep.NoType;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := PrepBR;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := Fold;
         isEqual      := EqCheck;
         getBounds    := ExprRep.NoBounds;
@@ -49,8 +41,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := ExprRep.ExprBoolAlign;
         compileMSIR  := CompileMSIR;
@@ -67,7 +57,6 @@ PROCEDURE New (a, b: Expr.T;  op: Op): Expr.T =
     p.type    := Bool.T;
     p.repType := Bool.T;
     p.kind    := Kind.SimpleScalar;
-    p.tmp     := NIL;
     RETURN p;
   END New;
 
@@ -178,304 +167,6 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  x: M3.EqAssumption): BOOLEAN =
     ELSE      RETURN FALSE;
     END;
   END EqCheck;
-
-PROCEDURE Prep (p: P) =
-  VAR false: CG.Label;
-  BEGIN
-    IF (p.kind = Kind.Complex) THEN
-      (* use the branching code to compute a value.  PrepBR preps the
-         operands: prepping them here too evaluated each twice. *)
-      false := CG.Next_label (2);
-      PrepBR (p, CG.No_label, false, CG.Maybe);
-      Value.Load (Bool.True);
-      p.tmp := CG.Pop_temp ();
-      CG.Jump (false+1);
-      CG.Set_label (false);
-      Value.Load (Bool.False);
-      CG.Store_temp (p.tmp);
-      CG.Set_label (false+1);
-    ELSE
-      Expr.Prep (p.a);
-      Expr.Prep (p.b);
-    END;
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  VAR t := p.a.type;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    IF (p.kind = Kind.SimpleScalar) THEN
-      Expr.Compile (p.a);
-      Expr.Compile (p.b);
-      CG.Compare (Type.CGType (t), CGOp[p.op]);
-    ELSIF (p.kind = Kind.SimpleStruct) THEN
-      CompileSolidUnrolled (p);
-    ELSE
-      (* used the branching code to compute a value *)
-      CG.Push (p.tmp);
-      CG.Free (p.tmp);
-      p.tmp := NIL;
-    END;
-  END Compile;
-
-PROCEDURE CompileSolidUnrolled (p: P) =
-  VAR
-    info       : Type.Info;
-    xa, xb     : CG.Val;
-    cmp_type   : CG.Type;
-    chunk_size : INTEGER;
-    n_chunks   : INTEGER;
-  BEGIN
-    Expr.Compile (p.a);  xa := CG.Pop ();
-    Expr.Compile (p.b);  xb := CG.Pop ();
-    EVAL Type.CheckInfo (p.a.type, info);
-
-    cmp_type := FindCompareType (info.size, info.alignment);
-    <*ASSERT cmp_type # CG.Type.Void*>
-    chunk_size := TargetMap.CG_Size [cmp_type];
-    n_chunks := info.size DIV chunk_size;
-
-    FOR i := 0 TO n_chunks - 1 DO
-      CG.Push (xa);
-      CG.Load_indirect (cmp_type, i * chunk_size, chunk_size, info.alignment);
-      CG.Push (xb);
-      CG.Load_indirect (cmp_type, i * chunk_size, chunk_size, info.alignment);
-      CG.Compare (Target.Word.cg_type, CGOp[p.op]);
-      IF (i > 0) THEN
-        IF (p.op = Op.EQ)
-          THEN CG.And (Target.Word.cg_type);
-          ELSE CG.Or  (Target.Word.cg_type);
-        END;
-      END;
-    END;
-
-    IF n_chunks = 0 THEN
-      (* values of no size (an array of no elements, RECORD END): there is
-         nothing to differ, and nothing was compared *)
-      IF (p.op = Op.EQ)
-        THEN Value.Load (Bool.True);
-        ELSE Value.Load (Bool.False);
-      END;
-    END;
-
-    CG.Free (xa);
-    CG.Free (xb);
-  END CompileSolidUnrolled;
-
-PROCEDURE PrepBR (p: P;  true, false: CG.Label;  freq: CG.Frequency) =
-  VAR
-    ta := Type.Base (p.a.type);
-    tb := Type.Base (p.b.type);
-
-    skip: CG.Label;
-    xa, xb: CG.Val;
-    info: Type.Info;
-  BEGIN
-    Expr.Prep (p.a);
-    Expr.Prep (p.b);
-    ta := Type.CheckInfo (ta, info);
-    IF (p.kind = Kind.SimpleScalar) THEN
-      Expr.Compile (p.a);
-      Expr.Compile (p.b);
-      CG.If_then (info.stk_type, CGOp[p.op], true, false, freq);
-      RETURN;
- 
-    (************ better to generate "If_eq" than  "eq; if_true" 
-    ELSIF (p.kind = Kind.SimpleStruct) THEN
-      CompileSolidUnrolled (p);
-      IF (true # CG.No_label)
-        THEN CG.If_true (true, freq);
-        ELSE CG.If_false (false, freq);
-      END;
-      RETURN;
-    ***************************************************************)
-
-    ELSIF (info.class = Type.Class.Set) THEN
-      Expr.Compile (p.a);
-      Expr.Compile (p.b);
-      CG.Set_compare (info.size, CGOp[p.op]);
-      IF (true = CG.No_label)
-        THEN CG.If_false (false, freq);
-        ELSE CG.If_true (true, freq);
-      END;
-      RETURN;
-
-    ELSIF (info.class = Type.Class.Procedure) OR ProcType.Is (tb) THEN
-      IF (p.op = Op.EQ)
-        THEN CompileProcs (p, true, false, freq);
-        ELSE CompileProcs (p, false, true, freq);
-      END;
-
-    ELSIF (info.class = Type.Class.Record)
-       OR (info.class = Type.Class.Array)
-       OR (info.class = Type.Class.OpenArray) THEN
-      Expr.Compile (p.a);  xa := CG.Pop ();
-      Expr.Compile (p.b);  xb := CG.Pop ();
-      IF (p.op = Op.NE) THEN  (* swap true and false labels *)
-        skip := true;  true := false;  false := skip;
-      END;
-      IF (false = CG.No_label) THEN
-        skip := CG.Next_label ();
-        CompileTest (xa, xb, ta, tb, skip, CG.Always - freq);
-        CG.Jump (true);
-        CG.Set_label (skip);
-      ELSE
-        CompileTest (xa, xb, ta, tb, false, freq);
-      END;
-      CG.Free (xa);
-      CG.Free (xb);
-
-    ELSE 
-      (* typechecking removed the other cases. *)
-      EVAL Expr.BadOperands (OpName[p.op], ta, tb);
-    END;
-  END PrepBR;
-
-PROCEDURE CompileProcs (p: P;  true, false: CG.Label;  freq: CG.Frequency) =
-  VAR
-    procA, procB : Value.T;
-    classA, classB: [0..2];
-    t1, t2 : CG.Val;
-    skip, no_closure, nope: CG.Label;
-  BEGIN
-    (* first we classify the two arguments:
-         class 0: NIL, global proc, or non-formal variable => no frame pointer
-         class 1: nested proc => fixed frame pointer
-         class 2: formal variable => may be closure => may have frame
-
-       Note: procedures pointers are always aligned!
-     *)
-    classA := 0;
-    IF UserProc.IsProcedureLiteral (p.a, procA)
-       AND Procedure.IsNested (procA) THEN      classA := 1;
-    ELSIF CanHaveFrame (p.a) THEN               classA := 2;
-    END;
-    classB := 0;
-    IF UserProc.IsProcedureLiteral (p.b, procB)
-       AND Procedure.IsNested (procB) THEN      classB := 1;
-    ELSIF CanHaveFrame (p.b) THEN               classB := 2;
-    END;
-
-    (* normalize the pair so that classA <= classB *)
-    IF (classB < classA) THEN
-      VAR tmp := classA;  BEGIN classA := classB;  classB := tmp  END;
-      VAR tmp := p.a;     BEGIN p.a := p.b;        p.b := tmp     END;
-      VAR tmp := procA;   BEGIN procA := procB;    procB := tmp   END;
-    END;
-
-    (* finally, we generate the tests, based on the classes *)
-    CASE classA * 3 + classB OF
-
-    | 0,   (* 0, 0 *)
-      4 => (* 1, 1 *)
-           Expr.Compile (p.a);
-           Expr.Compile (p.b);
-           CG.If_then (CG.Type.Addr, CG.Cmp.EQ, true, false, freq);
-
-    | 1 => (* 0, 1 => never equal *)
-           (* constant FALSE *)
-           IF (true = CG.No_label)
-             THEN CG.Jump (false);
-             ELSE (* fall through *)
-           END;
-
-    | 2 => (* 0, 2 *)
-           skip := CG.Next_label ();
-           nope := skip;  IF (true = CG.No_label) THEN nope := false; END;
-           Expr.Compile (p.b);
-           t1 := CG.Pop ();
-           CG.If_closure (t1, nope, CG.No_label, CG.Always - freq);
-           Expr.Compile (p.a);
-           CG.Push (t1);
-           CG.If_then (CG.Type.Addr, CG.Cmp.EQ, true, false, freq);
-           CG.Set_label (skip);
-           CG.Free (t1);
-
-    | 5 => (* 1, 2 *)
-           skip := CG.Next_label ();
-           nope := skip;  IF (true = CG.No_label) THEN nope := false; END;
-           Expr.Compile (p.b);
-           t1 := CG.Pop ();
-           CG.If_closure (t1, CG.No_label, nope, freq);
-           Expr.Compile (p.a);
-           CG.Push (t1);
-           CG.Closure_proc ();
-           CG.If_compare (CG.Type.Addr, CG.Cmp.NE, nope, freq);
-           Procedure.LoadStaticLink (procA);
-           CG.Push (t1);
-           CG.Closure_frame ();
-           CG.If_then (CG.Type.Addr, CG.Cmp.EQ, true, false, freq);
-           CG.Set_label (skip);
-           CG.Free (t1);
-
-    | 8 => (* 2, 2 *)
-           no_closure := CG.Next_label (2);
-           skip := no_closure + 1;
-           nope := skip;  IF (true = CG.No_label) THEN nope := false; END;
-
-           Expr.Compile (p.a);
-           t1 := CG.Pop ();
-           Expr.Compile (p.b);
-           t2 := CG.Pop ();
-
-           CG.If_closure (t1, CG.No_label, no_closure, CG.Maybe);
-           (* A is a closure... *)
-
-           CG.If_closure (t2, CG.No_label, nope, freq);
-           (* ^and B is not: unequal.  (The two labels were the other way
-              round, so two closures were always unequal, and a closure
-              was compared field by field with a procedure's code.) *)
-
-           (* both A and B are closures *)
-           CG.Push (t1);
-           CG.Closure_proc ();
-           CG.Push (t2);
-           CG.Closure_proc ();
-           CG.If_compare (CG.Type.Addr, CG.Cmp.NE, nope, CG.Always - freq);
-           CG.Push (t1);
-           CG.Closure_frame ();
-           CG.Push (t2);
-           CG.Closure_frame ();
-           CG.If_compare (CG.Type.Addr, CG.Cmp.NE, nope, CG.Always - freq);
-           (* ... of one procedure in one frame: equal.  (This fell into the
-              test below, which takes B, a closure, for unequal.) *)
-           IF (true = CG.No_label)
-             THEN CG.Jump (skip);
-             ELSE CG.Jump (true);
-           END;
-
-           (* A is not a closure *)
-           CG.Set_label (no_closure);
-           CG.If_closure (t2, nope, CG.No_label, CG.Always - freq);
-
-           (* neither A nor B is a closure *)
-           CG.Push (t1);
-           CG.Push (t2);
-           CG.If_then (CG.Type.Addr, CG.Cmp.EQ, true, false, freq);
-           CG.Set_label (skip);
-           CG.Free (t1);
-           CG.Free (t2);
-
-    ELSE <*ASSERT FALSE*>
-    END;
-  END CompileProcs;
-
-PROCEDURE CanHaveFrame (e: Expr.T): BOOLEAN =
-  VAR name: M3ID.T;  obj: Value.T;
-  BEGIN
-    IF NOT (NamedExpr.Split (e, name, obj) OR QualifyExpr.Split (e, obj)) THEN
-      (* non-constant, non-variable => no frame *)
-      RETURN FALSE;
-    ELSIF (Value.ClassOf (obj) = Value.Class.Procedure) THEN
-      (* constant: no frame *)
-      RETURN FALSE;
-    ELSIF (Value.ClassOf (obj) = Value.Class.Var) AND
-          Variable.HasClosure (Value.Base (obj)) THEN
-      RETURN TRUE;
-    ELSE (* non-formal, non-const => frame = NIL *)
-      RETURN FALSE;
-    END;
-  END CanHaveFrame;
 
 PROCEDURE CompileTest (x1, x2 : CG.Val;
                        t1, t2 : Type.T;

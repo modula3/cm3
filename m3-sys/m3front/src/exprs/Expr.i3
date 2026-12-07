@@ -7,7 +7,7 @@
 
 INTERFACE Expr;
 
-IMPORT M3, M3Buf, M3ID, CG, Target, Type, Value, MSIR, MSIRBitLoc, CaptureAnalysis;
+IMPORT M3, M3Buf, M3ID, Target, Type, Value, MSIR, MSIRBitLoc, CaptureAnalysis;
 
 TYPE
   T    = M3.Expr;
@@ -44,8 +44,6 @@ CONST lengthInvalid = -3;
 
 PROCEDURE StaticLength (t: T): lengthTyp;
 
-PROCEDURE UsesAssignProtocol (rhs: T): BOOLEAN;
-(* See ArrayExpr.m3 for explanation of protocols. *)
 (*** phase 3 ***)
 
 PROCEDURE ConstValue (t: T): T;
@@ -91,23 +89,12 @@ PROCEDURE IsZeroes (t: T): BOOLEAN;
 (* PRE: t is checked. *)
 (* TRUE if t's binary representation is all zeroes *)
 
-PROCEDURE GetSign (t: T): CG.Sign;
-(* returns the best guess of t's sign *)
-
 PROCEDURE NeedsAddress (t: T);
 (* marks t as needing a memory address *)
 
-PROCEDURE SupportsDirectAssignment (t: T): BOOLEAN;
-(* returns "TRUE" if "t" supports direct assignments. *)
-
-PROCEDURE MarkForDirectAssignment (t: T);
-(* If called, must be before Prep(t). *)
 (* mark "t" so that when compiled it will assume the code generator
    stack contains the address of a LHS that is to be assigned-to, and
    it will perform the assignment. *)
-
-PROCEDURE IsMarkedForDirectAssignment (t: T): BOOLEAN;
-(* returns "TRUE" if "t" is marked for direct assignment *)
 
 PROCEDURE IsAnonConstructor (t: T): BOOLEAN;
 (* t is a non-named array, record, or set constructor. *)
@@ -139,8 +126,6 @@ PROCEDURE Alignment (t: T): Type.BitAlignT;
      Compile: emit the rest of the code
 *)
 
-PROCEDURE Prep (t: T);
-PROCEDURE Compile (t: T; StaticOnly := FALSE);
 PROCEDURE CompileMSIR (t: T): MSIR.Value;
 (* Emit MSIR for the expression and return its result Value.
    NIL on unsupported (the enclosing proc will be dropped). *)
@@ -156,26 +141,6 @@ PROCEDURE BitLocMSIR (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
    reads and writes then go through MSIRBuilder.ExtractBitLoc/InsertBitLoc.
    Otherwise return FALSE having emitted nothing, unless the base could not
    be compiled, in which case MSIRBuilder.Abandon has been called. *)
-(* Emit code to evaluate the expression onto the top of stack. For some
-   types, this could be an address (arrays, records, bit sets).
-   StaticOnly means construct static data but do not evaluate. *)
-
-PROCEDURE PrepLValue (t: T; traced: BOOLEAN);
-PROCEDURE CompileLValue (t: T; traced: BOOLEAN; StaticOnly := FALSE);
-(* Emit code to evaluate 't's L-value into s0.A. 't' must be a designator.
-   StaticOnly means construct static data but do not evaluate. *)
-
-PROCEDURE CompileAddress (t: T; traced: BOOLEAN; StaticOnly := FALSE);
-(* emits code to evaluate 't's byte address onto the top of stack.
-   Equivalent to CompileLValue, followed by a runtime check that it
-   is byte aligned.  Use PrepLValue to prep these expressions.
-   StaticOnly means construct static data but do not evaluate. *)
-
-PROCEDURE PrepBranch (t: T;  true, false: CG.Label;  freq: CG.Frequency);
-PROCEDURE CompileBranch (t: T;  true, false: CG.Label;  freq: CG.Frequency);
-(* emits code to evaluate the expression and conditionally branch to 'true'
-   or 'false' depending on its boolean value.  'freq' is the estimated
-   frequency that the specified branch will be taken. *)
 
 PROCEDURE NoteWrite (t: T);
 (* generates any tracing implied by a write to 't' *)
@@ -184,14 +149,9 @@ PROCEDURE IsEqual (a, b: T;  x: M3.EqAssumption): BOOLEAN;
 (* TRUE iff (value(a) = value(b)), assuming a constant global store
    and the type equalities represented by 'x'.  *)
 
-PROCEDURE PrepLiteral (t: T;  type: M3.Type;  is_const: BOOLEAN);
-(* prepares constant values for GenLiteral *)
-
-PROCEDURE GenLiteral (t: T;  offset: INTEGER;  type: M3.Type;  is_const: BOOLEAN);
-
-(* MSIR analogue of GenLiteral: a PURE constant MSIR value for this (folded)
-   constant expr, for a global/static initializer (emits no IR).  NIL if none.
-   ft is the desired MSIR type (may be NIL). *)
+(* A PURE constant MSIR value for this (folded) constant expr, for a
+   global/static initializer (emits no IR).  NIL if none.  ft is the desired
+   MSIR type (may be NIL). *)
 PROCEDURE GenLiteralMSIR (t: T;  ft: MSIR.T): MSIR.Value;
 
 PROCEDURE ConstLiteralMSIR (t: T;  ft: MSIR.T): MSIR.Value;
@@ -210,10 +170,6 @@ PROCEDURE BadOperands (op: TEXT;  a, b: M3.Type := NIL): M3.Type;
 
 PROCEDURE StripNamedCons (expr: T): T;
 (* Look through a NamedExpr and then a ConsExpr, for an Expr.T.  NIL if not. *)
-
-PROCEDURE StaticSize (expr: T): INTEGER;
-(* < 0, if nonstatic.  Can be static, even if repType is open array.
-   Does not include dope. *)
 
 PROCEDURE CheckUseFailure (t: T): BOOLEAN;
 (* Generate runtime actions prior to a use of t that does not call Compile.

@@ -8,7 +8,7 @@
 
 INTERFACE OpenArrayType;
 
-IMPORT Type, CG;
+IMPORT Type;
 
 PROCEDURE New (element: Type.T): Type.T;
 
@@ -44,9 +44,5 @@ PROCEDURE NonopenEltType (t: Type.T): Type.T;
 (* If 't' is an n-dimensional open array, returns the type of the non-open
    elements; otherwise, returns t. That is, strip all the ARRAY OF in 
    front of t *)
-
-PROCEDURE DeclareDopeTemp (t: Type.T): CG.Var;
-(* If 't' is an open array type, declare and return a temporary variable to
-   hold its dope vector, otherwise abort. *)
 
 END OpenArrayType.

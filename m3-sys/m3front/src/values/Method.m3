@@ -23,7 +23,6 @@ TYPE
       OVERRIDES
         typeCheck   := Check;
         set_globals := SetGlobals;
-        load        := ValueRep.NoLoader;
         declare     := ValueRep.Never;
         const_init  := ValueRep.NoInit;
         need_init   := ValueRep.Never;

@@ -41,23 +41,6 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := ProcType.Result (t);
   END Check;
 
-PROCEDURE PrepRightToLeft (formal: Value.T;  args: Expr.List;  cnt: INTEGER) =
-  BEGIN
-    IF (formal # NIL) THEN
-      PrepRightToLeft (formal.next, args, cnt+1);
-      Formal.PrepArg (formal, args[cnt]);
-    END;
-  END PrepRightToLeft;
-
-PROCEDURE EmitRightToLeft (proc: Expr.T;  formal: Value.T;
-                           args: Expr.List;  cnt: INTEGER) =
-  BEGIN
-    IF (formal # NIL) THEN
-      EmitRightToLeft (proc, formal.next, args, cnt+1);
-      Formal.EmitArg (proc, formal, args[cnt]);
-    END;
-  END EmitRightToLeft;
-
 (* EXPORTED: *)
 PROCEDURE IsProcedureLiteral (e: Expr.T;  VAR proc: Value.T): BOOLEAN =
   VAR name: M3ID.T;  v: Value.T;  vc: Value.Class;

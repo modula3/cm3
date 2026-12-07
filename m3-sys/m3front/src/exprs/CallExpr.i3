@@ -63,8 +63,6 @@ PROCEDURE NewMethodList
   ): MethodList;
 
 PROCEDURE Is (e: Expr.T): BOOLEAN;
-PROCEDURE IsUserProc (e: Expr.T): BOOLEAN;
-
 PROCEDURE IsNever        (t: T;  lhs: BOOLEAN): BOOLEAN;
 PROCEDURE IsAlways       (t: T): BOOLEAN;
 PROCEDURE NoValue        (t: T): Expr.T;

@@ -9,7 +9,7 @@
 
 INTERFACE ExprRep;
 
-IMPORT M3, M3Buf, CG, Target, Type, Expr, MSIR, MSIRBitLoc, CaptureAnalysis;
+IMPORT M3, M3Buf, Target, Type, Expr, MSIR, MSIRBitLoc, CaptureAnalysis;
 
 REVEAL
   M3.Expr = M3.Node BRANDED "Expr.T" OBJECT
@@ -17,7 +17,6 @@ REVEAL
     repType              : M3.Type;
     align                : INTEGER; 
     checked              : BOOLEAN;
-    directAssignableType : BOOLEAN;
     doDirectAssign       : BOOLEAN;
     isNamedConst         : BOOLEAN;
   METHODS
@@ -32,16 +31,6 @@ REVEAL
     isZeroes     (<*UNUSED*> lhs := FALSE): BOOLEAN:= IsNever;
     need_addr    ()                                := NotAddressable;
     genFPLiteral (mbuf: M3Buf.T)                   := NoFPLiteral;
-    prepLiteral  (type: M3.Type;  is_const: BOOLEAN) := NoPrepLiteral;
-    genLiteral   (offset: INTEGER;  type: M3.Type;  is_const: BOOLEAN) := NoLiteral;
-    (* ^Puts literal value in global area of current unit, if it's constant and
-       structured.  Does not leave address on CG stack.  *)
-    prep         ()                                := NoPrep;
-    compile      (StaticOnly: BOOLEAN)             := NoCompile;
-    prepLV       (traced: BOOLEAN)                 := NotLValue;
-    compileLV    (traced, StaticOnly: BOOLEAN)     := NotLValueBool;
-    prepBR       (true, false: CG.Label;  freq: CG.Frequency) := NotBoolean;
-    compileBR    (true, false: CG.Label;  freq: CG.Frequency) := NotBoolean;
     note_write   ()                                := NotWritable;
     capture         (ca: CaptureAnalysis.T)           := ExprCaptureDefault;
     (* Walk sub-expressions recording up-level variable reads in ca.
@@ -121,15 +110,6 @@ PROCEDURE IsAlways       (e: M3.Expr;  lhs: BOOLEAN): BOOLEAN;
 PROCEDURE NotInFrame     (e: M3.Expr): BOOLEAN;
 PROCEDURE NeverEq        (e: M3.Expr; x: M3.Expr; z: M3.EqAssumption): BOOLEAN;
 PROCEDURE NoFPLiteral    (e: M3.Expr;  mbuf: M3Buf.T);
-PROCEDURE NoPrepLiteral  (e: M3.Expr;  type: M3.Type;  is_const: BOOLEAN);
-PROCEDURE NoLiteral      (e: M3.Expr;  offset: INTEGER;  type: M3.Type;  is_const: BOOLEAN);
-PROCEDURE NoPrep         (e: M3.Expr);
-PROCEDURE NoCompile      (e: M3.Expr; StaticOnly: BOOLEAN);
-PROCEDURE NotLValue      (e: M3.Expr; traced: BOOLEAN);
-PROCEDURE NotLValueBool  (e: M3.Expr; traced, StaticOnly: BOOLEAN);
-PROCEDURE NotBoolean     (e: M3.Expr; t,f: CG.Label; freq: CG.Frequency);
-PROCEDURE PrepNoBranch   (e: M3.Expr; t,f: CG.Label; freq: CG.Frequency);
-PROCEDURE NoBranch       (e: M3.Expr; t,f: CG.Label; freq: CG.Frequency);
 PROCEDURE NotWritable    (e: M3.Expr);
 PROCEDURE MSIRDefault    (e: M3.Expr): MSIR.Value;
 (* default compileMSIR: signals "not yet supported" by calling

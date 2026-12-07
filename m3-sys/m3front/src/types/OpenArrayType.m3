@@ -29,7 +29,6 @@ TYPE
         isSubtype  := Subtyper;
         compile    := Compiler;
         initCost   := InitCoster;
-        initValue  := GenInit;
         initValueMSIR := GenInitMSIR;
         mapper     := GenMap;
         gen_desc   := GenDesc;
@@ -209,18 +208,6 @@ PROCEDURE IsStraddleFree
     RETURN TRUE;
   END IsStraddleFree;
 
-(* EXPORTED: *)
-PROCEDURE DeclareDopeTemp (t: Type.T): CG.Var =
-(* If 't' is an open array type, declare and return a temporary variable to
-   hold its dope vector, otherwise abort. *)
-  VAR
-    p    := Reduce (t);
-    size := Target.Address.pack + OpenDepth (p) * Target.Integer.pack;
-  BEGIN
-    RETURN CG.Declare_temp (size, Target.Address.align,
-                            CG.Type.Struct, in_memory := TRUE);
-  END DeclareDopeTemp;
-
 (* Externally dispatched-to: *)
 PROCEDURE Compiler (p: P) =
   VAR size := Target.Address.pack + OpenDepth (p) * Target.Integer.pack;
@@ -284,61 +271,6 @@ PROCEDURE InitCoster (p: P; zeroed: BOOLEAN): INTEGER =
       ELSE RETURN LAST (INTEGER);
     END;
   END InitCoster;
-
-(* Externally dispatched-to: *)
-PROCEDURE GenInit (p: P;  zeroed: BOOLEAN) =
-  VAR
-    depth := OpenDepth (p);
-    elt   := NonopenEltType (p);
-    top   : CG.Label;
-    cnt   : CG.Val;
-    max   : CG.Val;
-    array := CG.Pop (); (* capture the array's L-value *)
-  BEGIN
-    (* Gen RT code to compute the product number of non-open elements *)
-    FOR i := 0 TO depth-1 DO
-      CG.Push (array);
-      CG.Open_size (i);
-      IF (i # 0) THEN CG.Multiply (Target.Word.cg_type) END;
-    END;
-    max := CG.Pop ();
-
-    (* capture the pointer to the array elements *)
-    CG.Push (array);
-    CG.Open_elt_ptr (ArrayType.EltAlign (p));
-    CG.Free (array);
-    array := CG.Pop ();
-
-    (* put down a loop to map the elements *)
-    CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
-    cnt := CG.Pop_temp ();
-    top := CG.Next_label (2);
-    CG.Jump (top+1);
-    CG.Set_label (top);
-
-    (* map ARRAY[cnt] *)
-    CG.Push (array);
-    CG.Push (cnt);
-    CG.Index_bytes (p.NonopenEltPack);
-    Type.InitValue (elt, zeroed);
-
-    (* cnt := cnt + 1 *)
-    CG.Push (cnt);
-    CG.Load_integer (Target.Integer.cg_type, TInt.One);
-    CG.Add (Target.Integer.cg_type);
-    CG.Store_temp (cnt);
-
-    (* IF (cnt < NUMBER(ARRAY) GOTO TOP-OF-LOOP *)
-    CG.Set_label (top+1);
-    CG.Push (cnt);
-    CG.Push (max);
-    CG.If_compare (Target.Integer.cg_type, CG.Cmp.LT, top, CG.Likely);
-
-    (* release the temps *)
-    CG.Free (cnt);
-    CG.Free (max);
-    CG.Free (array);
-  END GenInit;
 
 PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                        zeroed: BOOLEAN) =

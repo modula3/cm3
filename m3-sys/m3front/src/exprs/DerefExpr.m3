@@ -8,24 +8,17 @@
 
 MODULE DerefExpr;
 
-IMPORT Expr, ExprRep, RefType, Error, Type, RunTyme;
-IMPORT NilChkExpr, CG, ErrType, Host;
+IMPORT Expr, ExprRep, RefType, Error, Type;
+IMPORT NilChkExpr, ErrType;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
 
 TYPE
   P = ExprRep.Ta BRANDED "DerefExpr.P" OBJECT
-        tmp: CG.Val;
       OVERRIDES
         typeOf       := TypeOf;
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := NeedsAddress;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := PrepLV;
-        compileLV    := CompileLV;
-        prepBR       := ExprRep.PrepNoBranch;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := ExprRep.NoValue;
         isEqual      := ExprRep.EqCheckA;
         getBounds    := ExprRep.NoBounds;
@@ -33,8 +26,6 @@ TYPE
         isDesignator := ExprRep.IsAlways;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := NoteWrites;
         captureLV := CaptureLV;
         compileMSIR       := CompileMSIR;
@@ -48,7 +39,6 @@ PROCEDURE New (a: Expr.T): Expr.T =
     ExprRep.Init (p);
     p.a := NilChkExpr.New (a);
     p.origin := p.a.origin;
-    p.tmp := NIL;
     RETURN p;
   END New;
 
@@ -107,72 +97,6 @@ PROCEDURE NeedsAddress (<*UNUSED*> p: P) =
   BEGIN
     (* ok *)
   END NeedsAddress;
-
-PROCEDURE Prep (p: P) =
-  BEGIN
-    Expr.Prep (p.a);
-    IF Expr.LoadNeedsBarrier (NIL, p.type) THEN
-      Compile (p, StaticOnly := FALSE);
-      RunTyme.EmitCheckLoadTracedRef ();
-      p.tmp := CG.Pop ();
-    END
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  VAR t := p.type;  info: Type.Info;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    IF p.tmp # NIL THEN
-      CG.Push (p.tmp);
-      CG.Free (p.tmp);
-      p.tmp := NIL;
-      RETURN;
-    END;
-    Expr.Compile (p.a, StaticOnly);
-    (* A scalar referent is represented as its type less any BITS FOR
-       (RepTypeOf): NEW allocates that and an assignment stores that, so
-       that is what is loaded.  With BITS 16 FOR [-100 .. 100] eight bits
-       were stored and sixteen loaded. *)
-    IF NOT Type.IsStructured (t) THEN t := Type.StripPacked (t) END;
-    EVAL Type.CheckInfo (t, info);
-    CG.ForceStacked ();
-    (* ^'cause alignment applies to the referent, not the pointer*)
-    CG.Boost_addr_alignment (info.alignment);
-    Type.LoadScalar (t);
-  END Compile;
-
-PROCEDURE PrepLV (p: P; traced: BOOLEAN) =
-  VAR info: Type.Info;
-  BEGIN
-    Expr.Prep (p.a);
-    IF traced AND Host.doGenGC THEN
-      EVAL Type.CheckInfo (p.type, info);
-      IF NOT info.isTraced THEN RETURN END;
-      EVAL Type.CheckInfo (Expr.TypeOf (p.a), info);
-      IF NOT info.isTraced THEN RETURN END;
-      Expr.Compile (p.a);
-      RunTyme.EmitCheckStoreTraced ();
-      p.tmp := CG.Pop ();
-    END
-  END PrepLV;
-
-PROCEDURE CompileLV (p: P; traced: BOOLEAN; StaticOnly: BOOLEAN) =
-  VAR info: Type.Info;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    IF p.tmp # NIL THEN
-      <*ASSERT traced*>
-      CG.Push (p.tmp);
-      CG.Free (p.tmp);
-      p.tmp := NIL;
-    ELSE
-      Expr.Compile (p.a);
-    END;
-    EVAL Type.CheckInfo (p.type, info);
-    CG.ForceStacked ();
-    (*^ Because alignment applies to the referent, not the pointer*)
-    CG.Boost_addr_alignment (info.alignment);
-  END CompileLV;
 
 PROCEDURE NoteWrites (p: P) =
   BEGIN

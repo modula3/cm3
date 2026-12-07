@@ -20,12 +20,6 @@ TYPE
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := Fold;
         isEqual      := ExprRep.EqCheckA;
         getBounds    := Bounder;
@@ -33,8 +27,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := NoteWrites;
         compileMSIR       := CompileMSIR;
         compileLValueMSIR := LValueMSIR;
@@ -84,21 +76,6 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
       p.offset := MIN (p.offset, x);
     END;
   END Check;
-
-PROCEDURE Prep (p: P) =
-  BEGIN
-    Expr.Prep (p.a);
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  VAR EasyCheck := Target.First_readable_addr * Target.Char.size;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    Expr.Compile (p.a);
-    IF (p.offset < 0) OR (EasyCheck <= p.offset) THEN
-      CG.Check_nil (CG.RuntimeError.BadMemoryReference);
-    END;
-  END Compile;
 
 PROCEDURE Fold (p: P): Expr.T =
   VAR e: Expr.T;  i: Target.Int;

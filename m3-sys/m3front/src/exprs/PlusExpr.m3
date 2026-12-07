@@ -20,12 +20,6 @@ TYPE
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := Fold;
         isEqual      := EqCheck;
         getBounds    := ExprRep.NoBounds;
@@ -33,8 +27,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         compileMSIR  := CompileMSIR;
       END;
@@ -77,16 +69,6 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  x: M3.EqAssumption): BOOLEAN =
     ELSE      RETURN Expr.IsEqual (a.a, e, x);
     END;
   END EqCheck;
-
-PROCEDURE Prep (p: P) =
-  BEGIN
-    Expr.Prep (p.a);
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    Expr.Compile (p.a, StaticOnly);
-  END Compile;
 
 PROCEDURE Fold (p: P): Expr.T =
   BEGIN

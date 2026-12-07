@@ -9,7 +9,7 @@
 
 INTERFACE AssignStmt;
 
-IMPORT Expr, Stmt, Target, Type, CG, MSIR;
+IMPORT Expr, Stmt, Type, CG, MSIR;
 
 PROCEDURE Parse (): Stmt.T;
 
@@ -25,33 +25,9 @@ PROCEDURE CheckStaticRTErrExec
    statically inevitable whenever this code is executed, return the RT error
    Code # CG.RuntimeError.Unknown and a message text in Msg.*)
 
-PROCEDURE PrepForEmit (tlhs: Type.T;  rhs: Expr.T;  initializing: BOOLEAN);
-(* An alternative to calling Expr.Prep(rhs) before calling Emit() below,
-   that tries to avoid unnecessary structure copying on assignments
-   by passing the final destination to operations that can assign
-   the result directly.  "initializing" is TRUE if the lhs is
-   uninitialized storage (i.e. contains no user data). *)
-
-PROCEDURE DoEmit
-  (tlhs: Type.T;  rhs: Expr.T; lhs_align := Target.Byte; initializing: BOOLEAN);
-(* tlhs is the repType. *)
-(* emit code to assign  (s0.A).tlhs := rhs.
-   Note that Emit assumes that TypeOf(rhs) is assignable to tlhs
-   and that Expr.Prep(rhs) or preferably PrepForEmit(tlhs,rhs,initializing)
-   has been called. *)
-
-PROCEDURE EmitRTCheck (tlhs: Type.T;  rhs: Expr.T);
-(* Emit code to evaluate "rhs" and generate any runtime 
-   checks that would be needed if it were assigned to
-   a value of type 'tlhs'.  Leave the rhs value on the stack.
-   PRE: The CG stack is empty.
-   PRE: TypeOf(rhs) is assignable to tlhs.
-   PRE: Expr.Prep(rhs) has been called.
-   PRE: 'tlhs' is not an open array type.  *)
-
 PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhs: Expr.T;
                            rhsVal: MSIR.Value): MSIR.Value;
-(* As EmitRTCheck, for MSIR: given rhsVal, the compiled "rhs", emit the
+(* Given rhsVal, the compiled "rhs", emit the
    runtime checks needed to assign it to a value of type 'tlhs' (an ordinal's
    range, a reference's implicit NARROW, a nested procedure's assignability).
    Return the checked value, or NIL if the procedure was abandoned. *)

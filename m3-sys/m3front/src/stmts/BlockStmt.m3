@@ -69,18 +69,6 @@ PROCEDURE ExtractFails (t: Stmt.T): ESet.T =
     END;
   END ExtractFails;
 
-PROCEDURE BodyOffset (t: Stmt.T): INTEGER =
-  BEGIN
-    TYPECASE t OF
-    | NULL =>  RETURN Scanner.offset;
-    | P(p) =>  IF (p.body # NIL)
-                 THEN RETURN p.body.origin;
-                 ELSE RETURN Scanner.offset;
-               END;
-    ELSE       RETURN Scanner.offset;
-    END;
-  END BodyOffset;
-
 PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
   VAR old, new: Scope.T;
   BEGIN

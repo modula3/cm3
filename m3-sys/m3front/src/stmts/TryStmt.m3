@@ -10,7 +10,7 @@ MODULE TryStmt;
 
 IMPORT M3ID, CG, Variable, Scope, Exceptionz, Value, Error, Marker;
 IMPORT Type, Stmt, StmtRep, TryFinStmt, Token;
-IMPORT Scanner, ESet, Target, Tracer, Jmpbufs;
+IMPORT Scanner, ESet, Tracer;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
 FROM Scanner IMPORT Match, MatchID, GetToken, Fail, cur;
 FROM M3 IMPORT QID;
@@ -24,7 +24,6 @@ TYPE
         hasElse   : BOOLEAN;
         elseBody  : Stmt.T;
         handled   : ESet.T;
-        jmpbufs   : Jmpbufs.Try;
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
@@ -165,7 +164,6 @@ PROCEDURE ReverseHandlers (p: P) =
 PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
   VAR h: Handler;  handled: ESet.T;
   BEGIN
-    Jmpbufs.CheckTry (cs.jmpbufs, p.jmpbufs);
     h := p.handles;
     WHILE (h # NIL) DO CheckLabels (h, p.scope, cs); h := h.next; END;
 
@@ -433,18 +431,6 @@ PROCEDURE InHandler (): BOOLEAN =
   BEGIN
     RETURN (tos > 0);
   END InHandler;
-
-PROCEDURE LoadInfoPtr () =
-  BEGIN
-    IF (tos <= 0) THEN  CG.Load_nil ();  RETURN;  END;
-    WITH z = stack[tos-1] DO
-      IF z.direct THEN
-        CG.Load_addr_of (z.info, z.offset, Target.Address.align);
-      ELSE
-        CG.Load_addr (z.info, z.offset, Target.Address.align);
-      END;
-    END;
-  END LoadInfoPtr;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   VAR h := p.handles;

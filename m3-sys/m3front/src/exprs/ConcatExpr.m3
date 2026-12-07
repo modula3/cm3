@@ -8,25 +8,18 @@
 
 MODULE ConcatExpr;
 
-IMPORT CG, Expr, ExprRep, Type, Textt, Procedure, Target;
+IMPORT Expr, ExprRep, Type, Textt;
 IMPORT TextExpr, AssignStmt, Host, NarrowExpr, RunTyme, Error;
 IMPORT MSIR, MSIRBuilder;
 
 TYPE
   P = ExprRep.Tab BRANDED "ConcatExpr.P" OBJECT
         folded : Expr.T;
-        tmp    : CG.Val;
       OVERRIDES
         typeOf       := ExprRep.NoType;
         repTypeOf    := ExprRep.NoType;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := Fold;
         isEqual      := ExprRep.EqCheckAB;
         getBounds    := ExprRep.NoBounds;
@@ -34,8 +27,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := ExprRep.ExprAddrAlign;
         compileMSIR  := CompileMSIR;
@@ -50,7 +41,6 @@ PROCEDURE New (a, b: Expr.T): Expr.T =
     p.folded := NIL;
     p.type := Textt.T;
     p.repType := Textt.T;
-    p.tmp := NIL;
     RETURN p;
   END New;
 
@@ -90,44 +80,6 @@ PROCEDURE CheckArg (tlhs, trhs: Type.T;  e: Expr.T;
     END;
     RETURN e;
   END CheckArg;
-
-PROCEDURE Prep (p: P) =
-  VAR proc: Procedure.T;
-  BEGIN
-    IF (p.folded # NIL) THEN
-      Expr.Prep (p.folded);
-    ELSE
-      Expr.Prep (p.a);
-      Expr.Prep (p.b);
-      proc := RunTyme.LookUpProc (RunTyme.Hook.Concat);
-      Procedure.StartCall (proc);
-      IF Target.DefaultCall.args_left_to_right THEN
-        Expr.Compile (p.a);
-        CG.Pop_param (CG.Type.Addr);
-        Expr.Compile (p.b);
-        CG.Pop_param (CG.Type.Addr);
-      ELSE
-        Expr.Compile (p.b);
-        CG.Pop_param (CG.Type.Addr);
-        Expr.Compile (p.a);
-        CG.Pop_param (CG.Type.Addr);
-      END;
-      p.tmp := Procedure.EmitValueCall (proc);
-    END;
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    IF (p.folded # NIL) THEN
-      Expr.Compile (p.folded, StaticOnly);
-    ELSE
-      CG.Push (p.tmp);
-      CG.Boost_addr_alignment (Target.Address.align);
-      CG.Free (p.tmp);
-      p.tmp := NIL;
-    END;
-  END Compile;
 
 PROCEDURE Fold (p: P): Expr.T =
   VAR e1, e2, e3: Expr.T;

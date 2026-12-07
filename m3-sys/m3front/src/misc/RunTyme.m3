@@ -5,7 +5,7 @@
 MODULE RunTyme;
 
 IMPORT M3ID, Value, ValueRep, Scope, Module, Error, Procedure;
-IMPORT CG, M3RT, Target, TInt, M3;
+IMPORT CG, Target, M3;
 IMPORT Host, Type, TipeMap;
 
 CONST
@@ -113,50 +113,6 @@ PROCEDURE LookUp (name: M3ID.T): Value.T =
     RETURN v;
   END LookUp;
 
-PROCEDURE EmitCheckLoadTracedRef () =
-  VAR
-    proc := LookUpProc (Hook.CheckLoadTracedRef);
-    ref := CG.Pop_temp (); 
-    skip := CG.Next_label ();
-  BEGIN
-    CG.Push (ref);
-    CG.Load_nil ();
-    CG.If_compare (CG.Type.Addr, CG.Cmp.EQ, skip, CG.Maybe);
-    CG.Push (ref);
-    CG.Loophole (CG.Type.Addr, Target.Integer.cg_type);
-    CG.Load_integer (Target.Integer.cg_type, TInt.One);
-    CG.And (Target.Integer.cg_type);
-    CG.If_true (skip, CG.Maybe);
-    CG.Push (ref);
-    CG.Ref_to_info (M3RT.RH_gray_offset, M3RT.RH_gray_size);
-    CG.If_false (skip, CG.Maybe);
-    Procedure.StartCall (proc);
-    CG.Push (ref);
-    CG.Pop_param (CG.Type.Addr);
-    Procedure.EmitCall (proc);
-    CG.Set_label (skip);
-    CG.Push (ref);
-    CG.Free (ref);
-  END EmitCheckLoadTracedRef;
-
-PROCEDURE EmitCheckStoreTraced () =
-  VAR
-    proc := LookUpProc (Hook.CheckStoreTraced);
-    ref := CG.Pop_temp ();
-    skip := CG.Next_label ();
-  BEGIN
-    CG.Push (ref);
-    CG.Ref_to_info (M3RT.RH_dirty_offset, M3RT.RH_dirty_size);
-    CG.If_true (skip, CG.Maybe);
-    Procedure.StartCall (proc);
-    CG.Push (ref);
-    CG.Pop_param (CG.Type.Addr);
-    Procedure.EmitCall (proc);
-    CG.Set_label (skip);
-    CG.Push (ref);
-    CG.Free (ref);
-  END EmitCheckStoreTraced;
-
 (*------------------------------------------------- block read barriers ---*)
 
 TYPE
@@ -240,49 +196,6 @@ PROCEDURE PassBlockParam (i: [0..3];  dst: CG.Val;  map: INTEGER;  n: CG.Val;
            CG.Pop_param (Target.Integer.cg_type);
     END;
   END PassBlockParam;
-
-PROCEDURE EmitCopy (t: M3.Type;  size: INTEGER;  overlap, barrier: BOOLEAN) =
-  VAR src, dst: CG.Val;
-  BEGIN
-    IF NOT (barrier AND BlockNeedsBarrier (t)) THEN
-      CG.Copy (size, overlap);
-      RETURN;
-    END;
-    src := CG.Pop ();
-    dst := CG.Pop ();
-    CG.Push (dst);
-    CG.Push (src);
-    CG.Copy (size, overlap);
-    CG.Free (src);
-    CG.Push (dst);
-    CG.Free (dst);
-    EmitCheckLoadTracedBlock (t);
-  END EmitCopy;
-
-PROCEDURE EmitCopy_n (eltT: M3.Type;  eltPack: INTEGER;
-                      overlap, barrier: BOOLEAN) =
-  VAR n, src, dst: CG.Val;
-  BEGIN
-    IF NOT (barrier AND BlockNeedsBarrier (eltT)) THEN
-      CG.Copy_n (eltPack, overlap);
-      RETURN;
-    END;
-    <* ASSERT eltPack MOD Target.Byte = 0 *>
-    n := CG.Pop ();
-    src := CG.Pop ();
-    dst := CG.Pop ();
-    CG.Push (dst);
-    CG.ForceStacked ();
-    CG.Push (src);
-    CG.ForceStacked ();
-    CG.Push (n);
-    CG.Copy_n (eltPack, overlap);
-    CG.Free (src);
-    CG.Push (dst);
-    CG.Free (dst);
-    EmitCheckLoadTracedBlock (eltT, n, eltPack DIV Target.Byte);
-    CG.Free (n);
-  END EmitCopy_n;
 
 BEGIN
 END RunTyme.

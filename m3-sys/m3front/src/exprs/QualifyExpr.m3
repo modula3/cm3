@@ -12,7 +12,7 @@ IMPORT M3, M3ID, CG, Expr, ExprRep, Value, Type, Module;
 IMPORT RecordType, ObjectType, OpaqueType, Variable, VarExpr, Scope;
 IMPORT EnumType, RefType, DerefExpr, NamedExpr, Error, ProcType;
 IMPORT ErrType, RecordExpr, TypeExpr, MethodExpr, ProcExpr;
-IMPORT Method, Field, Target, M3RT, Host, RunTyme;
+IMPORT Method, Field, Target, M3RT, Host;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis;
 
 TYPE
@@ -47,12 +47,6 @@ TYPE
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := NeedsAddress;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := PrepLV;
-        compileLV    := CompileLV;
-        prepBR       := ExprRep.PrepNoBranch;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := Fold;
         isEqual      := EqCheck;
         getBounds    := Bounder;
@@ -60,8 +54,6 @@ TYPE
         isDesignator := IsDesignator;
         isZeroes     := IsZeroes;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write        := NoteWrites;
         exprAlign         := QualifyExprAlign;
         capture  := Capture;
@@ -110,22 +102,6 @@ PROCEDURE SplitQID (e: Expr.T;  VAR module, item: M3ID.T): BOOLEAN =
     ELSE      RETURN FALSE;
     END;
   END SplitQID;
-
-PROCEDURE PassObject (e: Expr.T): BOOLEAN =
-  BEGIN
-    TYPECASE e OF
-    | NULL => (* nothing *)
-    | P(p) => IF (p.class = Class.objMethod) THEN
-                CG.Push (p.temp);
-                CG.Pop_param (CG.Type.Addr);
-                CG.Free (p.temp);
-                p.temp := NIL;
-		RETURN TRUE;
-              END;
-    ELSE      (* nothing *)
-    END;
-    RETURN FALSE;
-  END PassObject;
 
 PROCEDURE MethodType (e: Expr.T): Type.T =
   BEGIN
@@ -380,223 +356,6 @@ PROCEDURE InFrame (p: P): BOOLEAN =
        is global, and an object's fields are in the heap. *)
     RETURN (p.class = Class.recField) AND p.lhsExpr.inFrame ();
   END InFrame;
-
-PROCEDURE Prep (p: P) =
-  VAR field: Field.Info;
-  BEGIN
-    CASE p.class OF
-    | Class.importDecl =>
-        IF Value.ClassOf (p.rhsValue) = Value.Class.Var
-           AND Expr.LoadNeedsBarrier (p, p.type) THEN
-          Variable.Load (p.rhsValue);
-          RunTyme.EmitCheckLoadTracedRef ();
-          p.temp := CG.Pop ();
-        END
-    | Class.enumLit =>
-        (* skip *)
-    | Class.objTypeMethod =>
-        (* skip *)
-    | Class.recField =>
-        IF Expr.IsDesignator (p.lhsExpr)
-        THEN Expr.PrepLValue (p.lhsExpr, traced := FALSE);
-        ELSE
-          EVAL Expr.CheckUseFailure (p.lhsExpr);
-          Expr.Prep (p.lhsExpr);
-        END;
-        Field.Split (p.rhsValue, field);
-        IF Expr.LoadNeedsBarrier (p.lhsExpr, field.type) THEN
-          Compile (p, StaticOnly := FALSE);
-          RunTyme.EmitCheckLoadTracedRef ();
-          p.temp := CG.Pop ();
-        END
-    | Class.objField =>
-        Expr.Prep (p.lhsExpr);
-        Field.Split (p.rhsValue, field);
-        IF Expr.LoadNeedsBarrier (NIL, field.type) THEN
-          Compile (p, StaticOnly := FALSE);
-          RunTyme.EmitCheckLoadTracedRef ();
-          p.temp := CG.Pop ();
-        END
-    | Class.objMethod =>
-        Expr.Prep (p.lhsExpr);
-        Expr.Compile (p.lhsExpr);
-        p.temp := CG.Pop ();
-    | Class.unknown =>
-        <* ASSERT FALSE *>
-    END;
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  VAR
-    obj_offset, obj_align: INTEGER;
-    fieldInfo: Field.Info;
-    method: Method.Info;
-  BEGIN
-    IF StaticOnly THEN RETURN END;
-    CASE p.class OF
-    | Class.importDecl =>
-        IF p.temp # NIL THEN
-          CG.Push (p.temp);
-          CG.Free (p.temp);
-          p.temp := NIL;
-          RETURN;
-        END;
-        (* Do we need to Compile p.rhsValue, if it is a constant? *)
-        Value.Load (p.rhsValue);
-    | Class.enumLit =>
-        Value.Load (p.rhsValue);
-    | Class.objTypeMethod =>
-        Type.Compile (p.holder);
-        Type.Compile (p.objType);
-        Method.SplitX (p.rhsValue, method);
-        Type.LoadInfo (p.objType, M3RT.OTC_defaultMethods, addr := TRUE);
-        obj_offset := ObjectType.MethodOffset (p.holder);
-        IF (obj_offset >= 0) THEN
-          INC (method.offset, obj_offset);
-        ELSE
-          Type.LoadInfo (p.holder, M3RT.OTC_methodOffset);
-          CG.Index_bytes (Target.Byte);
-        END;
-        CG.Boost_addr_alignment (Target.Address.align);
-        CG.Load_indirect (CG.Type.Addr, method.offset, Target.Address.size);
-        CG.Boost_addr_alignment (Target.Address.align);
-    | Class.recField =>
-        IF p.temp # NIL THEN
-          CG.Push (p.temp);
-          CG.Free (p.temp);
-          p.temp := NIL;
-          RETURN;
-        END;
-        Field.Split (p.rhsValue, fieldInfo);
-        IF Expr.IsDesignator (p.lhsExpr)
-          THEN Expr.CompileLValue (p.lhsExpr, traced := FALSE);
-          ELSE Expr.Compile (p.lhsExpr);
-        END;
-        CG.Add_offset (fieldInfo.offset);
-        Type.LoadScalar (fieldInfo.type);
-    | Class.objField =>
-        IF p.temp # NIL THEN
-          CG.Push (p.temp);
-          CG.Free (p.temp);
-          p.temp := NIL;
-          RETURN;
-        END;
-        Field.Split (p.rhsValue, fieldInfo);
-        Expr.Compile (p.lhsExpr);
-        CG.Boost_addr_alignment (p.addr_align);
-        ObjectType.GetFieldsOffsetAndAlign (p.holder, obj_offset, obj_align);
-        IF (obj_offset >= 0) THEN
-          INC (fieldInfo.offset, obj_offset);
-        ELSE
-          IF Host.doNilChk THEN
-            CG.Check_nil (CG.RuntimeError.BadMemoryReference);
-          END;
-          Type.LoadInfo (p.holder, M3RT.OTC_dataOffset);
-          CG.Index_bytes (Target.Byte);
-        END;
-        CG.Add_offset (fieldInfo.offset);
-        CG.Boost_addr_alignment (obj_align);
-        Type.LoadScalar (fieldInfo.type);
-    | Class.objMethod =>
-        Method.SplitX (p.rhsValue, method);
-        CG.Push (p.temp);
-        CG.Boost_addr_alignment (Target.Address.align);
-        CG.Load_indirect (CG.Type.Addr, 0, Target.Address.size);
-        CG.Boost_addr_alignment (Target.Address.align);
-        obj_offset := ObjectType.MethodOffset (p.holder);
-        IF (obj_offset >= 0) THEN
-          INC (method.offset, obj_offset);
-        ELSE
-          Type.LoadInfo (p.holder, M3RT.OTC_methodOffset);
-          CG.Index_bytes (Target.Byte);
-        END;
-        CG.Boost_addr_alignment (Target.Address.align);
-        CG.Load_indirect (CG.Type.Addr, method.offset, Target.Address.size);
-        CG.Boost_addr_alignment (Target.Address.align);
-    | Class.unknown =>
-        <* ASSERT FALSE *>
-    END;
- END Compile;
-
-PROCEDURE PrepLV (p: P; traced: BOOLEAN) =
-  VAR info: Type.Info;
-  BEGIN
-    CASE p.class OF
-    | Class.importDecl, Class.enumLit =>
-        (* skip *)
-    | Class.objTypeMethod =>
-        (* skip *)
-    | Class.recField =>
-        IF Expr.IsDesignator (p.lhsExpr)
-        THEN Expr.PrepLValue (p.lhsExpr, traced);
-        ELSE
-          EVAL Expr.CheckUseFailure (p.lhsExpr);
-          Expr.Prep (p.lhsExpr);
-        END;
-    | Class.objField =>
-        Expr.Prep (p.lhsExpr);
-        IF traced AND Host.doGenGC THEN
-          EVAL Type.CheckInfo (p.type, info);
-          IF NOT info.isTraced THEN RETURN END;
-          EVAL Type.CheckInfo (Expr.TypeOf (p.lhsExpr), info);
-          IF NOT info.isTraced THEN RETURN END;
-          Expr.Compile (p.lhsExpr);
-          RunTyme.EmitCheckStoreTraced ();
-          p.temp := CG.Pop ();
-        END;
-    | Class.objMethod =>
-        Expr.Prep (p.lhsExpr);
-        Expr.Compile (p.lhsExpr);
-        p.temp := CG.Pop ();
-    | Class.unknown =>
-        <* ASSERT FALSE *>
-    END;
-  END PrepLV;
-
-PROCEDURE CompileLV (p: P;  traced: BOOLEAN; StaticOnly: BOOLEAN) =
-  VAR obj_offset, obj_align: INTEGER;  field: Field.Info;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    CASE p.class OF
-    | Class.importDecl =>
-        CASE Value.ClassOf (p.rhsValue) OF
-        | Value.Class.Expr => Value.Load (p.rhsValue);
-        | Value.Class.Var  => Variable.LoadLValue (p.rhsValue);
-        ELSE <*ASSERT FALSE*>
-        END;
-    | Class.recField =>
-        Field.Split (p.rhsValue, field);
-        Expr.CompileLValue (p.lhsExpr, traced);
-        CG.Add_offset (field.offset);
-    | Class.objField =>
-        Field.Split (p.rhsValue, field);
-        IF p.temp # NIL THEN
-          <*ASSERT traced*>
-          CG.Push (p.temp);
-          CG.Free (p.temp);
-          p.temp := NIL;
-        ELSE
-          Expr.Compile (p.lhsExpr);
-        END;
-        ObjectType.GetFieldsOffsetAndAlign (p.holder, obj_offset, obj_align);
-        IF (obj_offset >= 0) THEN
-          INC (field.offset, obj_offset);
-        ELSE
-          IF Host.doNilChk THEN
-            CG.Check_nil (CG.RuntimeError.BadMemoryReference);
-          END;
-          Type.LoadInfo (p.holder, M3RT.OTC_dataOffset);
-          CG.Index_bytes (Target.Byte);
-        END;
-        CG.Add_offset (field.offset);
-        CG.Boost_addr_alignment (obj_align);
-    | Class.enumLit,
-      Class.objTypeMethod,
-      Class.objMethod,
-      Class.unknown =>
-        <* ASSERT FALSE *>
-    END;
- END CompileLV;
 
 TYPE
   Kind = {Value, Expr, Type, None};

@@ -43,7 +43,6 @@ REVEAL
   METHODS
     typeCheck   (VAR cs: M3.CheckState);
     set_globals ()                        := NoInit;
-    load        ()                        := NoLoader;
     declare     (): BOOLEAN               := Never;
     const_init  ()                        := NoInit;
     need_init   (): BOOLEAN               := Never;
@@ -71,7 +70,6 @@ PROCEDURE NoExpr (v: M3.Value): M3.Expr;
 PROCEDURE NoType (v: M3.Value): M3.Type;
 (* == ASSERT (FALSE) *)
 
-PROCEDURE NoLoader (v: M3.Value);
 (* == ASSERT (FALSE) *)
 
 PROCEDURE Never (v: M3.Value): BOOLEAN;

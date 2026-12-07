@@ -12,7 +12,7 @@ MODULE Procedure;
 IMPORT M3, M3ID, CG, Value, ValueRep, Type, Scope, Error, Host;
 IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage;
 IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
-IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal, Jmpbufs;
+IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal;
 IMPORT Module, Int;
 IMPORT MSIRBuilder, CaptureAnalysis;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
@@ -42,7 +42,6 @@ REVEAL
         cg_proc      : CG.Proc;
         next_cg_proc : T;
         end_origin   : INTEGER;
-        jmpbufs      : Jmpbufs.Proc;
         captures     : REF ARRAY OF CaptureAnalysis.Capture := NIL;
         (* ^MSIR: a nested procedure's capture list (SetCaptures). *)
         frameVar     : Variable.T := NIL;
@@ -51,7 +50,6 @@ REVEAL
       OVERRIDES
         typeCheck   := Check;
         set_globals := ValueRep.NoInit;
-        load        := Load;
         declare     := Declarer;
         const_init  := ValueRep.NoInit;
         need_init   := NeedInit;
@@ -395,9 +393,7 @@ PROCEDURE CheckBody (p: T;  VAR cs: Value.CheckState) =
       INC (Type.recursionDepth);
         Scope.TypeCheck (p.syms, cs);
         Marker.PushProcedure (result, p.result, cconv);
-        p.jmpbufs := Jmpbufs.CheckProcPush (cs.jmpbufs, p.name);
-          Stmt.TypeCheck (p.block, cs);
-        Jmpbufs.CheckProcPop (cs.jmpbufs, p.jmpbufs);
+        Stmt.TypeCheck (p.block, cs);
         Marker.Pop ();
         Scope.WarnUnused (p.syms);
       DEC (Type.recursionDepth);
@@ -437,23 +433,6 @@ PROCEDURE CheckResult (p: T;  result: Type.T) =
     p.result := v;
   END CheckResult;
 
-PROCEDURE Load (t: T) =
-  BEGIN
-    IF (t.builtin) THEN
-      Error.ID (t.name, "builtin operation is not a procedure");
-    END;
-    IF (t.impl_peer # NIL) THEN t := t.impl_peer; END;
-    t.used := TRUE;
-    Value.Declare (t);
-    IF t.assignable THEN
-      CG.Load_procedure (t.cg_proc);
-    ELSE
-      Error.ID 
-        (t.name, "this predefined procedure cannot be passed or assigned");
-      CG.Load_nil (); 
-    END; 
-  END Load;
-
 PROCEDURE NoteUsedMSIR (v: Value.T) =
   VAR t: T := v;
   BEGIN
@@ -461,20 +440,6 @@ PROCEDURE NoteUsedMSIR (v: Value.T) =
     t.used := TRUE;
     Value.Declare (t);
   END NoteUsedMSIR;
-
-PROCEDURE LoadStaticLink (t: T) =
- BEGIN
-    IF (t.builtin) THEN
-      Error.ID (t.name, "builtin operation is not a procedure");
-    END;
-    IF (t.impl_peer # NIL) THEN t := t.impl_peer; END;
-    t.used := TRUE;
-    Value.Declare (t);
-    IF IsNested (t)
-      THEN CG.Load_static_link (t.cg_proc);
-      ELSE CG.Load_nil ();
-    END;
- END LoadStaticLink;
 
 PROCEDURE ImportProc (p: T;  name: TEXT;  n_formals: INTEGER;
                       cg_result: CG.Type; return_typeid: CG.TypeUID;
@@ -1089,12 +1054,6 @@ PROCEDURE Redefined (t: T;  other: Value.T;) =
     Error.ID (t.name, "procedure redefined");
     Scanner.offset := save;
   END Redefined;
-
-PROCEDURE Signature (t: T): Type.T =
-  BEGIN
-    IF (t = NIL) THEN RETURN NIL END;
-    RETURN t.signature;
-  END Signature;
 
 PROCEDURE HasBody (t: T): BOOLEAN =
   BEGIN

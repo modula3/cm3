@@ -18,12 +18,6 @@ TYPE
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := Fold;
         isEqual      := ExprRep.EqCheckAB;
         getBounds    := Bounder;
@@ -31,8 +25,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
       END;
 
@@ -77,18 +69,6 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     END;
     p.type := ta;
   END Check;
-
-PROCEDURE Prep (p: P) =
-  BEGIN
-    Expr.Prep (p.a);
-    Expr.Prep (p.b);
-  END Prep;
-
-PROCEDURE Compile (<*UNUSED*> p: P; <*UNUSED*> StaticOnly: BOOLEAN) =
-  BEGIN
-    Error.Msg ("INTERNAL ERROR: cannot compile a range expression");
-    <* ASSERT FALSE *>
-  END Compile;
 
 PROCEDURE Bounder (p: P;  VAR min, max: Target.Int) =
   VAR e: Expr.T;  i: Target.Int;  t: Type.T;

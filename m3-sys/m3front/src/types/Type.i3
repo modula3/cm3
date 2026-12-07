@@ -96,10 +96,6 @@ PROCEDURE IsStructured (t: T): BOOLEAN;
 (* Always represented as an address on the CG stack (record, array, or large set) *)
 (* PRE: t need not be checked. *) 
 
-PROCEDURE LoadScalar (t: T);
-(* If 't' is not a structured type, generate code to load the scalar
-   pointed to by the address on the CG stack *)
-
 PROCEDURE IsLazyAligned (t: T): BOOLEAN;
 
 PROCEDURE SetLazyAlignment (t: T; on: BOOLEAN);
@@ -168,10 +164,6 @@ PROCEDURE LoadInfo (t: T;  offset: INTEGER;  addr := FALSE);
 (* loads the specified field of 't's typecell.  If 'offset' is less than
    zero, 'LoadInfo' loads the address of the typecell.  *)
 
-PROCEDURE InitValue (t: T;  zeroed: BOOLEAN);
-(* initialize the variable addressed by s0.A to an arbitrary value of type 't'.
-   If 'zeroed' the variable is assumed to already have all bits set to zero. *)
-
 PROCEDURE InitValueMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
                          zeroed: BOOLEAN);
 (* MSIR analogue of InitValue: initialize the storage of type t that starts
@@ -189,9 +181,6 @@ PROCEDURE StoreScalarMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
    Sub-byte storage is written with a read-modify-write.  A value of a type
    not stored as one scalar (a wide set, an aggregate) is stored as it is. *)
 
-PROCEDURE Zero (t: T);
-(* initialize the variable of type 't' addressed by s0.A to zeros. *)
-
 PROCEDURE InitCost (t: T;  ifZeroed: BOOLEAN): INTEGER;
 (* the cost of initializing a 't'.  (0 IFF no init required) *)
 
@@ -200,9 +189,6 @@ PROCEDURE GenMap (t: T;  offset, size: INTEGER;  refs_only: BOOLEAN);
 
 PROCEDURE GenDesc (t: T);
 (* generate the runtime description for type 't' *)
-
-PROCEDURE GenTag (t: T;  tag: TEXT;  offset: INTEGER);
-(* generate a comment with 'tag' and 't's name *)
 
 PROCEDURE LinkName (t: T;  tag: TEXT): TEXT;
 (* Return a name for "t" that includes "tag" and will be unique

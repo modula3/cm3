@@ -11,16 +11,13 @@ MODULE SubscriptExpr;
 IMPORT CG, Expr, ExprRep, ArrayType, Error, Type, Int, LInt;
 IMPORT ArrayExpr, OpenArrayType, Host, EnumExpr;
 IMPORT CheckExpr, SubtractExpr, IntegerExpr, ErrType;
-IMPORT RefType, DerefExpr, Target, TInt, M3RT, RunTyme;
+IMPORT RefType, DerefExpr, Target, TInt, M3RT;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis;
 
 TYPE
   P = ExprRep.Tab BRANDED "SubscriptExpr.P" OBJECT
         biased_b     : Expr.T; (* Subscript minus lowerBound. *) 
         lhsOpenDepth : INTEGER; (* Open depth of lhs's type. *)
-        tmp          : CG.Val;
-        OMDopeVal    : CG.Val (* Dope of outermost array, if it's open. *);
-        OMOpenDepth  : INTEGER := 0 (* Open depth of outermost array. *); 
         taBase       : Type.T; 
         leftSs       : P; (* p.a if it's a P; NIL otherwise. *) 
         ssDepth      : INTEGER; (* 1-origin, R to L depth of this subscript in an
@@ -33,12 +30,6 @@ TYPE
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := NeedsAddress;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := PrepLV;
-        compileLV    := CompileLV;
-        prepBR       := ExprRep.PrepNoBranch;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := Fold;
         isEqual      := ExprRep.EqCheckAB;
         getBounds    := ExprRep.NoBounds;
@@ -46,8 +37,6 @@ TYPE
         isDesignator := IsDesignator;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := NoteWrites;
         exprAlign    := SubscriptExprAlign;
         captureLV := CaptureLV;
@@ -70,7 +59,6 @@ PROCEDURE New (a, b: Expr.T): Expr.T =
     p.shapeSs      := 0;
     p.biased_b     := NIL;
     p.lhsOpenDepth := 0;
-    p.tmp          := NIL;
     p.checkedPass1 := FALSE; 
     p.checked      := FALSE; 
     RETURN p;
@@ -323,44 +311,6 @@ PROCEDURE InFrame (p: P): BOOLEAN =
     RETURN (s # NIL) AND s.inFrame ();
   END InFrame;
 
-(* Externally dispatched-to: *) 
-PROCEDURE Prep (p: P) =
-  BEGIN
-    PrepLV (p, traced := FALSE);
-    IF Expr.LoadNeedsBarrier (ElementStorage (p), p.type) THEN
-      Compile (p, StaticOnly := FALSE);
-      RunTyme.EmitCheckLoadTracedRef ();
-      p.tmp := CG.Pop ();
-    END
-  END Prep;
-
-(* Externally dispatched-to: *) 
-PROCEDURE PrepLV (p: P; traced: BOOLEAN) =
-  VAR e := Expr.ConstValue (p.biased_b);
-  BEGIN
-    IF (e # NIL) THEN p.biased_b := e; END;
-    EVAL Expr.CheckUseFailure (p.a);
-    IF Expr.IsDesignator (p.a)
-      THEN Expr.PrepLValue (p.a, traced);
-      ELSE Expr.Prep (p.a);
-    END;
-    Expr.Prep (p.biased_b);
-  END PrepLV;
-
-(* Externally dispatched-to: *) 
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    IF p.tmp = NIL THEN
-      CompileLV (p, StaticOnly := StaticOnly);
-      Type.LoadScalar (p.type) (* Loads only if not a struct. *);
-    ELSE
-      CG.Push (p.tmp);
-      CG.Free (p.tmp);
-      p.tmp := NIL;
-    END
-  END Compile;
-
 PROCEDURE StaticSs (p: P; VAR subscript: INTEGER): BOOLEAN (* It's static *) =
   VAR e: Expr.T;
   VAR ssIsStatic := FALSE;
@@ -376,123 +326,6 @@ PROCEDURE StaticSs (p: P; VAR subscript: INTEGER): BOOLEAN (* It's static *) =
       RETURN ssIsStatic
     END;
   END StaticSs; 
-
-(* Externally dispatched-to: *) 
-PROCEDURE CompileLV (p: P; traced := FALSE; StaticOnly: BOOLEAN) =
-  VAR
-    ti, te      : Type.T;
-    subscript   : INTEGER;
-    newShapeLast: INTEGER;
-    ta          := Type.Base (Expr.TypeOf (p.a));
-    tb          := Type.Base (Expr.TypeOf (p.b));
-    elt_pack    := ArrayType.EltPack (ta);
-    newDopeVar  : CG.Var;
-    b             := ArrayType.Split (ta, ti, te);
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    <* ASSERT b *>
-
-    IF Expr.IsDesignator (p.a)
-      THEN Expr.CompileLValue (p.a, traced);
-      ELSE Expr.Compile (p.a);
-    END;
-
-    IF (p.lhsOpenDepth = 0) THEN
-    (* p.a has fixed array type.
-       Top of CG stack is address of the elements.
-       Replace it by address of subscripted element. *) 
-
-      IF StaticSs (p, subscript) THEN
-        IF subscript # 0 THEN
-          CG.Add_offset (subscript * elt_pack (* bits. *));
-        END 
-      ELSE
-        Expr.Compile (p.biased_b);
-        IF Type.IsSubtype (tb, LInt.T) THEN
-          CG.Loophole (Target.Longint.cg_type, Target.Integer.cg_type);
-        END;
-        ArrayType.GenIndex (ta);
-        CG.Boost_addr_alignment (ArrayType.EltAlign (ta));
-      END;
-
-    ELSE (* p.a has open array type. *) 
-      IF p.leftSs = NIL THEN
-        (* This is the leftmost subscript, to the outermost array.  Top of CG stack
-           is address of the dope.  Save the dope in p.OMDopeVal and replace it
-           on the CG stack by the elements' addr. *) 
-        p.OMDopeVal := CG.Pop ();
-        CG.Push (p.OMDopeVal);
-        CG.Open_elt_ptr (ArrayType.EltAlign (ta));
-        p.OMOpenDepth := p.lhsOpenDepth;
-      ELSE (* Copy OMDopeVal and OMOpenDepth up from the subscript to the left. *) 
-        p.OMDopeVal := p.leftSs.OMDopeVal;
-        (* Top of CG stack is already the address of the elements. *)
-        p.OMOpenDepth := p.leftSs.OMOpenDepth;
-      END; 
-
-      IF p.ssDepth = 1 AND p.lhsOpenDepth > 1 THEN
-      
-      (* This is the RM subscript, but p.a has additional open dimensions after
-         this one. The final result will be an open array, so must build new
-         dope and leave its address on the CG stack.  Check will have prevented
-         non-open elements from being non-byte-aligned. *)
-         
-        (* allocate a new dope vector *)
-        newDopeVar := OpenArrayType.DeclareDopeTemp (te);
-        newShapeLast := p.OMOpenDepth - p.shapeSs - 2; 
-
-        (* copy the suffix of the shape portion of the dope vector *)
-        FOR i := 0 TO newShapeLast DO
-          CG.Push (p.OMDopeVal);
-          CG.Open_size (i+p.shapeSs+1);
-          CG.Store_int
-           (Target.Integer.cg_type, newDopeVar,
-            M3RT.OA_sizes + i * Target.Integer.pack);
-        END;
-
-        (* build the new data pointer *)
-
-        Expr.Compile (p.biased_b);
-        IF Host.doRangeChk THEN (* range check the subscript *)
-          CG.Push (p.OMDopeVal);
-          CG.Open_size (p.shapeSs);
-          CG.Check_index (CG.RuntimeError.SubscriptOutOfRange);
-        END;
-
-        FOR i := 0 TO newShapeLast DO
-          CG.Load_int (Target.Integer.cg_type,
-                       newDopeVar, M3RT.OA_sizes + i * Target.Integer.pack);
-          CG.Multiply (Target.Word.cg_type);
-        END;
-        (* This is where we cannot handle sub-byte elements.  newDopeVar can only
-           hold a byte-aligned address or better, and Index_bytes requires a
-           bit size that is a multiple of byte size. *) 
-        CG.Index_bytes (elt_pack);
-        CG.Store_addr (newDopeVar, M3RT.OA_elt_ptr);
-        CG.Load_addr_of_temp (newDopeVar, 0, Target.Address.align);
-      ELSE
-      (* Either there is another subscript to the right, or the element
-         is not an array.  Either way, leave the address of the element
-         on top of the CG stack.  It will be a CG.Val, and can represent
-         a bit-level component. *)
-         
-        Expr.Compile (p.biased_b);
-        IF Host.doRangeChk THEN (* range check the subscript *)
-          CG.Push (p.OMDopeVal);
-          CG.Open_size (p.shapeSs);
-          CG.Check_index (CG.RuntimeError.SubscriptOutOfRange);
-        END;
-        FOR I := p.shapeSs + 1 TO p.OMOpenDepth - 1 DO 
-          CG.Push (p.OMDopeVal);
-          CG.Open_size (I);
-          CG.Multiply (Target.Word.cg_type); 
-        END;
-(* CHECK: Can we just use some CG op directly here? See CG.Index_bits. *)
-        ArrayType.GenIndex (ta); 
-        CG.Boost_addr_alignment (OpenArrayType.EltAlign (ta));
-      END;
-    END;
-  END CompileLV;
 
 (* Externally dispatched-to: *) 
 PROCEDURE IsDesignator (p: P;  <*UNUSED*> lhs: BOOLEAN): BOOLEAN =

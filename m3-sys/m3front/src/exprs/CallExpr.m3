@@ -58,8 +58,6 @@ REVEAL
         isDesignator := IsDesignator;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := NoteWrites;
         exprAlign    := CallExprAlign;
         usesAssignProtocol := UsesAssignProtocol;
@@ -77,7 +75,6 @@ PROCEDURE New (proc: Expr.T;  args: Expr.List): Expr.T =
     p.args      := args;
     p.methods   := NIL;
     p.proc_type := NIL;
-    p.directAssignableType := TRUE;
     RETURN p;
   END New;
 
@@ -89,15 +86,6 @@ PROCEDURE Is (e: Expr.T): BOOLEAN =
     ELSE      RETURN FALSE;
     END;   
   END Is;
-
-PROCEDURE IsUserProc (e: Expr.T): BOOLEAN =
-  BEGIN
-    TYPECASE e OF
-    | NULL => RETURN FALSE;
-    | T(t) => Resolve (t);  RETURN (t.methods = UserProc.Methods);
-    ELSE      RETURN FALSE;
-    END;   
-  END IsUserProc;
 
 PROCEDURE NewMethodList (minArgs, maxArgs: INTEGER;
                          functional   : BOOLEAN;

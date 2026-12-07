@@ -8,7 +8,7 @@
 
 MODULE Coverage;
 
-IMPORT Text, M3ID, Value, Host, Scanner, Target, TInt, CG, Word;
+IMPORT Text, M3ID, Value, Host, Scanner, Target, CG, Word;
 IMPORT MSIR, MSIRBuilder, MSIREmit;
 
 TYPE
@@ -187,43 +187,6 @@ PROCEDURE TLen (t: TEXT): INTEGER =
   BEGIN
     RETURN (Text.Length (t) + Grain - 1) DIV Grain * Grain;
   END TLen;
-
-PROCEDURE CountLine () =
-  VAR line, offset: INTEGER;  file: TEXT;
-  BEGIN
-    IF (NOT Host.coverage) THEN RETURN END;
-    Scanner.Here (file, line);
-    IF (line > MaxLine) THEN RETURN END;
-    IF NOT Text.Equal (file, Host.filename) THEN RETURN END;
-    IF used [line] = LineSeen.generated THEN RETURN END;
-    <*ASSERT tbl # NIL*>
-    offset := lines_offset + (line - minLine) * Target.Integer.size;
-    CG.Load_int (Target.Integer.cg_type, tbl, offset);
-    CG.Load_integer (Target.Integer.cg_type, TInt.One);
-    CG.Add (Target.Word.cg_type);
-    CG.Store_int (Target.Integer.cg_type, tbl, offset);
-    used [line] := LineSeen.generated;
-  END CountLine;
-
-PROCEDURE CountProcedure (v: Value.T) =
-  VAR p: ProcHead;
-  BEGIN
-    IF (NOT Host.coverage) THEN RETURN END;
-    <*ASSERT tbl # NIL*>
-
-    (* find the corresponding Proc *)
-    p := procs;
-    WHILE (p # NIL) DO
-      IF (p.proc = v) THEN EXIT END;
-      p := p.next;
-    END;
-    <*ASSERT p # NIL *>
-
-    CG.Load_int (Target.Integer.cg_type, tbl, p.offset);
-    CG.Load_integer (Target.Integer.cg_type, TInt.One);
-    CG.Add (Target.Word.cg_type);
-    CG.Store_int (Target.Integer.cg_type, tbl, p.offset);
-  END CountProcedure;
 
 (*------------------------------------------------------------ MSIR walk ---*)
 

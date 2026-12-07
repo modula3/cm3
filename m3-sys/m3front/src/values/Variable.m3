@@ -10,10 +10,10 @@
 MODULE Variable;
 (* Including formal parameters. *)
 
-IMPORT M3, M3ID, CG, Value, ValueRep, Error, RunTyme;
-IMPORT Scope, AssignStmt, Formal, M3RT, M3String;
+IMPORT M3, M3ID, CG, Value, ValueRep, Error;
+IMPORT Scope, AssignStmt, Formal, M3String;
 IMPORT Target, TInt, Token, Ident, Module, CallExpr;
-IMPORT Decl, Null, Int, LInt, Fmt, Procedure, Tracer;
+IMPORT Decl, Null, Int, LInt, Fmt, Tracer;
 IMPORT Expr, IntegerExpr, ArrayExpr, TextExpr, NamedExpr;
 IMPORT Type, OpenArrayType, ArrayType, ErrType, TipeMap;
 IMPORT RTIO, RTParams, MSIR, MSIRBuilder, MSIRType, MSIREmit;
@@ -55,10 +55,7 @@ REVEAL
         mem_type    : BITS (*4*)8 FOR CG.Type := FIRST (CG.Type);
         stk_type    : BITS (*4*)8 FOR CG.Type := FIRST (CG.Type);
         indirect    : M3.Flag   := FALSE;
-        bit_offset  : INTEGER   := 0;    (* indirect: static bits past the address *)
-        bit_align   : INTEGER   := 0;    (* indirect, bit alias: the address's alignment *)
         packed_rep  : M3.Flag   := FALSE; (* repType set by SetRepType, kept packed *)
-        bit_var     : CG.Var    := NIL;  (* indirect: holds dynamic bits, or NIL *)
         open_ok     : M3.Flag   := FALSE;
         need_addr   : M3.Flag   := FALSE;
         up_written  : M3.Flag   := FALSE; (* a nested procedure assigns it *)
@@ -77,7 +74,6 @@ REVEAL
       OVERRIDES
         typeCheck   := Check;
         set_globals := AllocGlobalVarSpace;
-        load        := Load;
         declare     := Declare;
         const_init  := ConstInit;
         need_init   := NeedInit;
@@ -837,151 +833,6 @@ PROCEDURE Check (t: T;  VAR cs: Value.CheckState) =
   END Check;
 
 (* EXPORTED *)
-(* Externally dispatched-to *)
-PROCEDURE Load (t: T) =
-  VAR type_info: Type.Info;
-  BEGIN
-    t.used := TRUE;
-    Value.Declare (t);
-    IF Type.IsStructured (t.type) THEN
-      (* The runtime representation is an address *)
-      IF (t.bss_var # NIL) THEN
-        CG.Load_addr_of (t.bss_var, 0, t.cg_align);
-      ELSIF (t.cg_var = NIL) THEN (* => global *)
-        Module.LoadGlobalAddr (Scope.ToUnit (t), t.offset, is_const := FALSE);
-        CG.Boost_addr_alignment (t.cg_align);
-      ELSIF (t.indirect) THEN
-        CG.Load_addr (t.cg_var, t.offset, AddrAlign (t, t.cg_align));
-        (* ^Misleading name.  Actually load value and label as an address. *)
-        AddBits (t);
-      ELSE
-        CG.Load_addr_of (t.cg_var, t.offset, CG.GCD(t.cg_align, t.offset));
-      END;
-    ELSE (* simple scalar *)
-      (* by its representation: a WITH alias of a packed field or element
-         keeps the packing, any other scalar is the type less it (Check) *)
-      EVAL Type.CheckInfo (RepTypeOf (t), type_info);
-      IF (t.bss_var # NIL) THEN
-        CG.Load
-          (t.bss_var, 0, t.size, t.cg_align, type_info.alignment, t.stk_type);
-      ELSIF (t.cg_var = NIL) THEN (* => global *)
-        Module.LoadGlobalAddr (Scope.ToUnit (t), t.offset, is_const := FALSE);
-        IF (t.indirect) THEN
-          CG.Load_indirect (CG.Type.Addr, 0, Target.Address.size);
-        END;
-        CG.Boost_addr_alignment (type_info.alignment);
-        CG.Load_indirect (t.stk_type, 0, t.size, type_info.addr_align);
-      ELSIF (t.indirect) THEN
-        CG.Load_addr (t.cg_var, t.offset, AddrAlign (t, type_info.alignment));
-        (* ^Misleading name.  Actually load value and label as an address. *)
-        AddBits (t);
-     (* CG.Load_indirect (t.stk_type, 0, t.size, type_info.addr_align); *)
-        CG.Load_indirect
-          (type_info.stk_type, 0, type_info.size, type_info.addr_align);
-      ELSE
-        CG.Load
-          (t.cg_var, t.offset, t.size, CG.GCD (t.cg_align, t.offset),
-           type_info.addr_align, t.stk_type);
-      END;
-    END;
-  END Load;
-
-(* EXPORTED *)
-PROCEDURE LoadLValue (t: T) =
-  VAR type_info: Type.Info;
-  BEGIN
-    t.used := TRUE;
-    Value.Declare (t);
-    EVAL Type.CheckInfo (t.type, type_info);
-    IF (t.bss_var # NIL) THEN
-      CG.Load_addr_of (t.bss_var, 0, type_info.alignment);
-    ELSIF (t.cg_var = NIL) THEN (* => global variable *)
-      Module.LoadGlobalAddr (Scope.ToUnit (t), t.offset, is_const := FALSE);
-      IF (t.indirect) THEN
-        CG.Load_indirect (CG.Type.Addr, 0, Target.Address.size);
-      END;
-    ELSIF (t.indirect) THEN
-      CG.Load_addr (t.cg_var, t.offset, AddrAlign (t, type_info.alignment));
-      (* ^Misleading name.  Actually load value and label as an address. *)
-      AddBits (t);
-    ELSE
-      CG.Load_addr_of
-        (t.cg_var, t.offset, CG.GCD (type_info.alignment, t.offset));
-    END;
-    IF NOT IsBitAlias (t) THEN CG.Boost_addr_alignment (t.cg_align) END;
-  END LoadLValue;
-
-PROCEDURE IsBitAlias (t: T): BOOLEAN =
-  BEGIN
-    RETURN (t.bit_offset # 0) OR (t.bit_var # NIL);
-  END IsBitAlias;
-
-PROCEDURE AddrAlign (t: T;  a: INTEGER): INTEGER =
-  (* The alignment of the address an indirect t holds: a, except that a bit
-     alias holds the base of a packed designator, with its own alignment. *)
-  BEGIN
-    IF IsBitAlias (t) THEN RETURN t.bit_align END;
-    RETURN a;
-  END AddrAlign;
-
-PROCEDURE AddBits (t: T) =
-  (* s0.A is the address an indirect t holds: add its bits (SetBitLValue). *)
-  BEGIN
-    IF (t.bit_offset # 0) THEN CG.Add_offset (t.bit_offset) END;
-    IF (t.bit_var # NIL) THEN
-      CG.Load_int (Target.Integer.cg_type, t.bit_var);
-      CG.Index_bits ();
-    END;
-  END AddBits;
-
-(* EXPORTED *)
-PROCEDURE SetBitLValue (t: T;  static_bits, base_align: INTEGER;
-                        dynamic_bits: BOOLEAN) =
-  BEGIN
-    <*ASSERT t.indirect AND t.cg_var # NIL *>
-    t.bit_offset := static_bits;
-    t.bit_align  := base_align;
-    IF dynamic_bits THEN
-      t.bit_var := CG.Declare_local (M3ID.NoID, Target.Integer.size,
-                                     Target.Integer.align,
-                                     Target.Integer.cg_type,
-                                     Type.GlobalUID (Int.T),
-                                     in_memory := t.up_level,
-                                     up_level := t.up_level, f := CG.Maybe);
-      CG.Store_int (Target.Integer.cg_type, t.bit_var);
-    END;
-  END SetBitLValue;
-
-(* EXPORTED *)
-PROCEDURE SetLValue (t: T) =
-  VAR v: CG.Var;  align: INTEGER;
-  BEGIN
-    t.used := TRUE;
-    Value.Declare (t);
-    v := t.cg_var;
-    align := t.cg_align;
-    IF (v = NIL) THEN
-      v := Module.GlobalData (is_const := FALSE);
-      align := CG.Max_alignment;
-    END;
-    <*ASSERT t.indirect *>
-    CG.Boost_addr_alignment (t.cg_align);
-    CG.Store_addr (v, t.offset);
-  END SetLValue;
-
-(* EXPORTED *)
-PROCEDURE LocalCGName (t: T;  VAR unit: CG.Var;  VAR offset: INTEGER) =
-  BEGIN
-    t.used := TRUE;
-    Value.Declare (t);
-    <*ASSERT NOT t.imported*>
-    IF (t.cg_var = NIL)
-      THEN unit := Module.GlobalData (FALSE);  offset := t.offset;
-      ELSE unit := t.cg_var;                   offset := 0;
-    END;
-  END LocalCGName;
-
-(* EXPORTED *)
 PROCEDURE SetBounds (t: T;  READONLY min, max: Target.Int) =
   BEGIN
     IF (t.bounds = NIL) THEN t.bounds := NEW (BoundPair) END;
@@ -1245,8 +1096,6 @@ PROCEDURE ConstInit (t: T) =
         (t.name, t.initValOffset, initSize, typeUID, TRUE);
       CG.Comment
         (t.initValOffset, TRUE, "init value for ", initName);
-      Expr.PrepLiteral (constInitExpr, initRepType, TRUE);
-      Expr.GenLiteral (constInitExpr, t.initValOffset, initRepType, TRUE);
     END;
 
     IF (t.global) THEN
@@ -1270,8 +1119,6 @@ PROCEDURE ConstInit (t: T) =
             ("Variable's initial value contains runtime assignability "
              & "failure(s).");
         END;
-        Expr.PrepLiteral (constInitExpr, t.type, FALSE);
-        Expr.GenLiteral (constInitExpr, t.offset, t.type, FALSE);
         t.initDone := TRUE;
       END;
     END;
@@ -1444,75 +1291,6 @@ PROCEDURE CopyOpenArrayMSIR (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
     MSIRBuilder.EmitMemcpyDyn (data, src, bytes);
     RETURN dope;
   END CopyOpenArrayMSIR;
-
-(* EXPORTED *)
-PROCEDURE CopyOpenArray (arrayType: Type.T;  refType: Type.T) =
-(* PRE: Pointer to array dope is on TOS. *)
-(* Generate code to heap-allocate the copy. *)
-(* POST: TOS replaced by pointer to dope of copy. *) 
-  VAR
-    oldDopePtr, newDopePtr : CG.Val;
-    depth := OpenArrayType.OpenDepth (arrayType);
-    align := MAX (OpenArrayType.EltAlign (arrayType), Target.Word8.align);
-    pack  := OpenArrayType.EltPack (arrayType);
-    sizes := CG.Declare_temp (Target.Address.pack + Target.Integer.pack,
-                              Target.Address.align, CG.Type.Struct,
-                              in_memory := TRUE);
-    proc  : Procedure.T;
-  BEGIN
-    oldDopePtr := CG.Pop (); 
-    (* This is confusing.  Build a new 1-D dope vector that treats the shape
-       portion of the to-be-copied dope vector as an open array. *) 
-    CG.Push(oldDopePtr);
-    CG.Add_offset (M3RT.OA_sizes);
-    CG.Store_addr (sizes, M3RT.OA_elt_ptr);
-    CG.Load_intt (depth);
-    CG.Store_int (Target.Integer.cg_type, sizes, M3RT.OA_size_0);
-        
-    (* allocate the storage *)
-    proc := RunTyme.LookUpProc (RunTyme.Hook.NewTracedArray);
-    Procedure.StartCall (proc);
-    IF Target.DefaultCall.args_left_to_right THEN
-      Type.LoadInfo (refType, -1);
-      CG.Pop_param (CG.Type.Addr);
-      CG.Load_addr_of (sizes, 0, Target.Address.align);
-      CG.Pop_param (CG.Type.Addr);
-    ELSE
-      CG.Load_addr_of (sizes, 0, Target.Address.align);
-      CG.Pop_param (CG.Type.Addr);
-      Type.LoadInfo (refType, -1);
-      CG.Pop_param (CG.Type.Addr);
-    END;
-    newDopePtr := Procedure.EmitValueCall (proc);
-
-    (* load the destination and source elements' addresses *)
-    CG.Push (newDopePtr);
-    CG.Boost_addr_alignment (Target.Address.align);
-    CG.Open_elt_ptr (align); (* Addr of the new elements. *)
-    CG.ForceStacked ();
-    CG.Push(oldDopePtr);
-    CG.Open_elt_ptr (align); (* Addr of the old elements. *)
-    CG.ForceStacked ();
-
-    (* compute the number of elements *)
-    FOR i := 0 TO depth - 1 DO
-      CG.Push(oldDopePtr); 
-      CG.Open_size (i);
-      IF (i # 0) THEN CG.Multiply (Target.Word.cg_type) END;
-    END;
-
-    (* copy the elements into the new storage *)
-    CG.Copy_n (pack, overlap := FALSE);
-
-    (* Push new dope pointer for the caller. *) 
-    CG.Push (newDopePtr);
-    CG.Boost_addr_alignment (Target.Address.align);
-
-    (* free our temps *)
-    CG.Free_temp (sizes);
-    CG.Free (oldDopePtr);
-    CG.Free (newDopePtr); (* It's now safely on the stack, so this is OK. *) 
-  END CopyOpenArray;
 
 (* EXPORTED *)
 PROCEDURE GenGlobalMap (s: Scope.T): INTEGER =

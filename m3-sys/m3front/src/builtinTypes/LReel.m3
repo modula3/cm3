@@ -19,7 +19,6 @@ TYPE
         isSubtype  := TypeRep.NoSubtypes;
         compile    := Compiler;
         initCost   := InitCoster;
-        initValue  := TypeRep.InitToZeros;
         mapper     := GenMap;
         gen_desc   := GenDesc;
         fprint     := FPrinter;

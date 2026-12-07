@@ -19,12 +19,6 @@ TYPE
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := NeedsAddress;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := PrepLV;
-        compileLV    := CompileLV;
-        prepBR       := ExprRep.PrepNoBranch;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := Fold;
         isEqual      := EqCheck;
         getBounds    := Bounder;
@@ -32,8 +26,6 @@ TYPE
         isDesignator := IsDesignator;
         isZeroes     := IsZeroes;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := PrepLiteral;
-        genLiteral   := GenLiteral;
         note_write   := NoteWrites;
         exprAlign    := KeywordExprAlign;
         capture  := Capture;
@@ -104,26 +96,6 @@ PROCEDURE NeedsAddress (p: P) =
     Expr.NeedsAddress (p.expr);
   END NeedsAddress;
 
-PROCEDURE Prep (p: P) =
-  BEGIN
-    Expr.Prep (p.expr);
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    Expr.Compile (p.expr, StaticOnly);
-  END Compile;
-
-PROCEDURE PrepLV (p: P; traced: BOOLEAN) =
-  BEGIN
-    Expr.PrepLValue (p.expr, traced);
-  END PrepLV;
-
-PROCEDURE CompileLV (p: P; traced: BOOLEAN; StaticOnly: BOOLEAN) =
-  BEGIN
-    Expr.CompileLValue (p.expr, traced, StaticOnly);
-  END CompileLV;
-
 PROCEDURE Bounder (p: P;  VAR min, max: Target.Int) =
   BEGIN
     Expr.GetBounds (p.expr, min, max);
@@ -155,16 +127,6 @@ PROCEDURE IsZeroes (p: P;  <*UNUSED*> lhs: BOOLEAN): BOOLEAN =
   BEGIN
     RETURN Expr.IsZeroes (p.expr);
   END IsZeroes;
-
-PROCEDURE PrepLiteral (p: P;  type: Type.T;  is_const: BOOLEAN) =
-  BEGIN
-    Expr.PrepLiteral (p.expr, type, is_const);
-  END PrepLiteral;
-
-PROCEDURE GenLiteral (p: P;  offset: INTEGER;  type: Type.T;  is_const: BOOLEAN) =
-  BEGIN
-    Expr.GenLiteral (p.expr, offset, type, is_const);
-  END GenLiteral;
 
 PROCEDURE NoteWrites (p: P) =
   BEGIN

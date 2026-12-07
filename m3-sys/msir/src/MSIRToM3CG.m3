@@ -2898,8 +2898,7 @@ PROCEDURE UsesAllocaDyn (m: MSIR.Module): BOOLEAN =
     RETURN FALSE;
   END UsesAllocaDyn;
 
-(* At the procedure's entry: a jmp_buf for each protected scope, as
-   Jmpbufs.CompileProcAllocateJmpbufs allocates them. *)
+(* At the procedure's entry: a jmp_buf for each protected scope. *)
 PROCEDURE AllocJmpbufs () =
   BEGIN
     FOR k := 0 TO LAST (eh^) DO

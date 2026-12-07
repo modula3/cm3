@@ -19,12 +19,6 @@ TYPE
         repTypeOf    := ExprRep.NoType;
         check        := Check;
         need_addr    := NeedsAddress;
-        prep         := ExprRep.NoPrep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := CompileLV;
-        prepBR       := ExprRep.PrepNoBranch;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := ExprRep.NoValue;
         isEqual      := EqCheck;
         getBounds    := ExprRep.NoBounds;
@@ -32,8 +26,6 @@ TYPE
         isDesignator := ExprRep.IsAlways;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := NoteWrites;
         capture  := Capture;
         captureLV := CaptureLV;
@@ -81,18 +73,6 @@ PROCEDURE NeedsAddress (p: P) =
   BEGIN
     Variable.NeedsAddress (p.v);
   END NeedsAddress;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    Variable.Load (p.v);
-  END Compile;
-
-PROCEDURE CompileLV (p: P; <*UNUSED*> traced: BOOLEAN; StaticOnly: BOOLEAN) =
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    Variable.LoadLValue (p.v);
-  END CompileLV;
 
 PROCEDURE NoteWrites (p: P) =
   BEGIN

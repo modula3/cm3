@@ -154,16 +154,6 @@ PROCEDURE Length (t: T): INTEGER =
     END;
   END Length;
 
-PROCEDURE GetUID (t: T): INTEGER =
-  BEGIN
-    RETURN t.uid;
-  END GetUID;
-
-PROCEDURE SetUID (t: T;  uid: INTEGER) =
-  BEGIN
-    t.uid := uid;
-  END SetUID;
-
 PROCEDURE Hash (t: T): INTEGER =
   BEGIN
     IF (t = NIL)

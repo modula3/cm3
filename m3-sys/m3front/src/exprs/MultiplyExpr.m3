@@ -8,7 +8,7 @@
 
 MODULE MultiplyExpr;
 
-IMPORT CG, Expr, ExprRep, Type, Int, LInt, Reel, EReel, Target;
+IMPORT Expr, ExprRep, Type, Int, LInt, Reel, EReel;
 IMPORT SetExpr, IntegerExpr, ReelExpr, LReel, SetType, ErrType;
 IMPORT MSIR, MSIRBuilder;
 IMPORT Host, OverflowChk;
@@ -22,23 +22,14 @@ CONST
   cSET   = 5;
 
 CONST
-  CGType = ARRAY [cREAL..cEXTND] OF CG.Type {
-             CG.Type.Reel, CG.Type.LReel, CG.Type.XReel };
 
 TYPE
   P = ExprRep.Tabc BRANDED "MultiplyExpr.T" OBJECT
-        tmp : CG.Var;
       OVERRIDES
         typeOf       := TypeOf;
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := Fold;
         isEqual      := ExprRep.EqCheckAB;
         getBounds    := ExprRep.NoBounds;
@@ -46,8 +37,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         compileMSIR  := CompileMSIR;
       END;
@@ -59,7 +48,6 @@ PROCEDURE New (a, b: Expr.T): Expr.T =
     ExprRep.Init (p);
     p.a := a;
     p.b := b;
-    p.tmp := NIL;
     RETURN p;
   END New;
 
@@ -102,62 +90,6 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     p.type := ta;
     IntegerExpr.CheckOverflow (IntegerExpr.Op.Multiply, p.a, p.b);
   END Check;
-
-PROCEDURE Prep (p: P) =
-  VAR size: INTEGER;  info: Type.Info;
-  BEGIN
-    Expr.Prep (p.a);
-    Expr.Prep (p.b);
-    IF (p.class = cSET) THEN
-      EVAL Type.CheckInfo (p.type, info);
-      size := info.size;
-      IF (size > Target.Integer.size) THEN
-        p.tmp := CG.Declare_temp (size, Target.Integer.align,
-                                  CG.Type.Struct, in_memory := TRUE);
-        CG.Load_addr_of (p.tmp, 0, Target.Integer.align);
-        CG.ForceStacked ();
-        Expr.Compile (p.a);
-        Expr.Compile (p.b);
-        CG.Set_intersection (size);
-      END;
-    END;
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  VAR size: INTEGER;  info: Type.Info;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    IF (p.class = cINT) THEN
-      Expr.Compile (p.a);
-      Expr.Compile (p.b);
-      IF Host.doOverflowChk
-        THEN OverflowChk.Multiply (Target.Integer.cg_type);
-        ELSE CG.Multiply (Target.Integer.cg_type);
-      END;
-    ELSIF (p.class = cLINT) THEN
-      Expr.Compile (p.a);
-      Expr.Compile (p.b);
-      IF Host.doOverflowChk
-        THEN OverflowChk.Multiply (Target.Longint.cg_type);
-        ELSE CG.Multiply (Target.Longint.cg_type);
-      END;
-    ELSIF (p.class # cSET) THEN
-      Expr.Compile (p.a);
-      Expr.Compile (p.b);
-      CG.Multiply (CGType [p.class]);
-    ELSE
-      EVAL Type.CheckInfo (p.type, info);
-      size := info.size;
-      IF (size > Target.Integer.size) THEN
-        CG.Load_addr_of_temp (p.tmp, 0, Target.Integer.align);
-        p.tmp := NIL;
-      ELSE
-        Expr.Compile (p.a);
-        Expr.Compile (p.b);
-        CG.Set_intersection (size);
-      END;
-    END;
-  END Compile;
 
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
   VAR a, b: MSIR.Value;  blk: MSIR.Block;

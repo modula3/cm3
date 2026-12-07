@@ -8,7 +8,7 @@
 
 MODULE NotExpr;
 
-IMPORT CG, Expr, ExprRep, Type, Bool, EnumExpr, Target, TInt, Value;
+IMPORT Expr, ExprRep, Type, Bool, EnumExpr, Target, TInt;
 IMPORT MSIR, MSIRBuilder;
 
 TYPE
@@ -18,12 +18,6 @@ TYPE
         repTypeOf    := ExprRep.NoType;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := PrepBR;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := Fold;
         isEqual      := ExprRep.EqCheckA;
         getBounds    := ExprRep.NoBounds;
@@ -31,8 +25,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := ExprRep.ExprBoolAlign;
         compileMSIR  := CompileMSIR;
@@ -58,25 +50,6 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
       p.type := Expr.BadOperands ("NOT", ta);
     END;
   END Check;
-
-PROCEDURE Prep (p: P) =
-  BEGIN
-    Expr.Prep (p.a);
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    Expr.Compile (p.a);
-    Value.Load (Bool.False);
-    CG.Compare (Target.Integer.cg_type, CG.Cmp.EQ);
-  END Compile;
-
-PROCEDURE PrepBR (p: P;  true, false: CG.Label;  freq: CG.Frequency) =
-  BEGIN
-    Expr.PrepBranch (p.a, false, true, CG.Always - freq);
-    Expr.CompileBranch (p.a, false, true, CG.Always - freq);
-  END PrepBR;
 
 PROCEDURE Fold (p: P): Expr.T =
   VAR e1, e3: Expr.T;  ii: Target.Int; i: INTEGER; t: Type.T;

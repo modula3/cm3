@@ -30,12 +30,6 @@ PROCEDURE Signed (t: CG.Type): BOOLEAN;
 (* TRUE if t is the stack type of INTEGER or LONGINT, i.e. arithmetic on
    t is checked when Host.doOverflowChk. *)
 
-PROCEDURE Add      (t: CG.IType);  (* s1.t := s1.t + s0.t ; pop *)
-PROCEDURE Subtract (t: CG.IType);  (* s1.t := s1.t - s0.t ; pop *)
-PROCEDURE Multiply (t: CG.IType);  (* s1.t := s1.t * s0.t ; pop *)
-PROCEDURE Negate   (t: CG.IType);  (* s0.t := - s0.t *)
-PROCEDURE Abs      (t: CG.IType);  (* s0.t := ABS (s0.t) *)
-PROCEDURE Div      (t: CG.IType;  a, b: CG.Sign);
                                    (* s1.t := s1.t DIV s0.t ; pop *)
 (* Each aborts with RuntimeError.IntegerOverflow if the exact result is
    outside t's range.  (MOD needs no check: x MOD y is always between 0

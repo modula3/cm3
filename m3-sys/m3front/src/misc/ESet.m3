@@ -234,11 +234,6 @@ PROCEDURE RaisesAny (t: T): BOOLEAN =
     RETURN (t # NIL) AND (t.any);
   END RaisesAny;
 
-PROCEDURE RaisesNone (t: T): BOOLEAN =
-  BEGIN
-    RETURN (t = NIL) OR ((NOT t.any) AND (t.elts = NIL));
-  END RaisesNone;
-
 PROCEDURE NewAny (): T =
   BEGIN
     RETURN NEW (T, any := TRUE, origin := Scanner.offset);

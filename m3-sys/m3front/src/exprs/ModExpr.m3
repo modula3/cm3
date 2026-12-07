@@ -8,7 +8,7 @@
 
 MODULE ModExpr;
 
-IMPORT CG, Expr, ExprRep, Type, Int, LInt, IntegerExpr, Target;
+IMPORT Expr, ExprRep, Type, Int, LInt, IntegerExpr, Target;
 IMPORT Reel, LReel, EReel, ReelExpr, DivExpr, TInt;
 IMPORT MSIR, MSIRBuilder;
 
@@ -16,25 +16,15 @@ TYPE
   Class = { cINT, cLINT, cREAL, cLONG, cEXTND, cERR };
 
 CONST
-  CGType = ARRAY [Class.cREAL .. Class.cEXTND] OF CG.Type {
-             CG.Type.Reel, CG.Type.LReel, CG.Type.XReel};
 
 TYPE
   P = ExprRep.Tab BRANDED "ModExpr.P" OBJECT
         class: Class;
-        tmp1 : CG.Var;
-        tmp2 : CG.Var;
       OVERRIDES
         typeOf       := TypeOf;
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := Fold;
         isEqual      := ExprRep.EqCheckAB;
         getBounds    := GetBounds;
@@ -42,8 +32,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         compileMSIR  := CompileMSIR;
       END;
@@ -57,8 +45,6 @@ PROCEDURE New (a, b: Expr.T): Expr.T =
     p.b       := b;
     p.type    := Int.T (*May be changed by Check.*);
     p.repType := Int.T (*May be changed by Check.*);
-    p.tmp1    := NIL;
-    p.tmp2    := NIL;
     RETURN p;
   END New;
 
@@ -95,96 +81,6 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     p.type := ta;
     p.repType := ta;
   END Check;
-
-PROCEDURE Prep (p: P) =
-  VAR cg_type: CG.Type;  sz, align: INTEGER;  info: Type.Info;
-  BEGIN
-    Expr.Prep (p.a);
-    Expr.Prep (p.b);
-    IF (p.class # Class.cINT) AND (p.class # Class.cLINT) THEN
-      (* floating point: x MOD y == x - y * FLOOR (x / y)  *)
-      EVAL Type.CheckInfo (p.a.type, info);
-      sz := info.size;
-      align := info.alignment;
-      cg_type := CGType [p.class];
-
-      Expr.Compile (p.a);
-      p.tmp1 := CG.Declare_temp (sz, align, cg_type, in_memory := FALSE);
-      CG.Store (p.tmp1, 0, sz, align, cg_type);
-
-      Expr.Compile (p.b);
-      p.tmp2 := CG.Declare_temp (sz, align, cg_type, in_memory := FALSE);
-      CG.Store (p.tmp2, 0, sz, align, cg_type);
-    END;
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  VAR
-    cg_type: CG.Type;
-    info: Type.Info;
-    sz, align: INTEGER;
-    e1, e2, e3: Expr.T;
-    divisor, mask: Target.Int;
-    log: INTEGER;
-    t: Type.T;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    IF (p.class = Class.cINT) OR (p.class = Class.cLINT) THEN
-      cg_type := Type.CGType (p.type);
-      e1 := Expr.ConstValue (p.a);
-      e2 := Expr.ConstValue (p.b);
-      e3 := NIL;
-      IF (e1 # NIL) AND (e2 # NIL) AND IntegerExpr.Mod (e1, e2, e3) THEN
-        Expr.Compile (e3);
-      ELSIF (e2 # NIL)
-        AND IntegerExpr.Split (e2, divisor, t)
-        AND DivExpr.SmallPowerOfTwo (divisor, log) THEN
-        IF (e1 = NIL) THEN e1 := p.a; END;
-        IF (log = 0) THEN
-          (* mod 1 => zero *)
-          Expr.Compile (e1);
-          CG.Discard (cg_type);
-          CG.Load_integer (cg_type, TInt.Zero);
-        ELSE
-          EVAL TInt.Subtract (divisor, TInt.One, mask);
-          Expr.Compile (e1);
-          CG.Load_integer (cg_type, mask);
-          CG.And (cg_type);
-        END;
-      ELSE
-        IF (e1 = NIL) THEN e1 := p.a; END;
-        IF (e2 = NIL) THEN e2 := p.b; END;
-        Expr.Compile (e1);
-        Expr.Compile (e2);
-        IF DivExpr.MayOverflow (e1, e2, cg_type)
-          THEN DivExpr.CompileWrapped (cg_type, Expr.GetSign (e1), div := FALSE);
-          ELSE CG.Mod (cg_type, Expr.GetSign (e1), Expr.GetSign (e2));
-        END;
-      END;
-    ELSE
-      (* floating point: x MOD y == x - y * FLOOR (x / y)  *)
-      EVAL Type.CheckInfo (p.a.type, info);
-      sz := info.size;
-      align := info.alignment;
-      cg_type := CGType [p.class];
-
-      CG.Load (p.tmp1, 0, sz, align, info.addr_align, cg_type);
-      CG.Load (p.tmp2, 0, sz, align, info.addr_align, cg_type);
-      CG.Divide (cg_type);
-      CG.Cvt_int (cg_type, Target.Integer.cg_type, CG.Cvt.Floor);
-      CG.Cvt_float (Target.Integer.cg_type, cg_type);
-      CG.Load (p.tmp2, 0, sz, align, info.addr_align, cg_type);
-      CG.Multiply (cg_type);
-      CG.Load (p.tmp1, 0, sz, align, info.addr_align, cg_type);
-      CG.Swap ();
-      CG.Subtract (cg_type);
-
-      CG.Free_temp (p.tmp1);
-      CG.Free_temp (p.tmp2);
-      p.tmp1 := NIL;
-      p.tmp2 := NIL;
-    END;
-  END Compile;
 
 PROCEDURE Fold (p: P): Expr.T =
   VAR e1, e2, e3: Expr.T;

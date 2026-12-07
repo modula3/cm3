@@ -13,7 +13,7 @@ IMPORT ArrayType, PackedType, EnumType, ObjectType, RefType;
 IMPORT ProcType, UserProc, RecordType, SetType, SubrangeType, OpaqueType;
 IMPORT Value, Module, Host, TypeFP, TypeTbl, WCharr, Brand;
 IMPORT Addr, Bool, Charr, Card, EReel, Int, LInt, LReel, Mutex, Null;
-IMPORT ObjectRef, ObjectAdr, Reel, Reff, Textt, Target, TInt, TFloat;
+IMPORT ObjectRef, ObjectAdr, Reel, Reff, Textt, Target, TInt;
 IMPORT Text, M3RT, TipeMap, TipeDesc, ErrType, OpenArrayType, M3ID;
 IMPORT RTIO, RTParams, MSIREmit;
 IMPORT MSIR, MSIRBuilder, MSIRType;
@@ -336,28 +336,6 @@ PROCEDURE IsStructured (t: T): BOOLEAN =
     ELSE                 RETURN FALSE;
     END;
   END IsStructured;
-
-(*EXPORTED*)
-PROCEDURE LoadScalar (t: T) =
-  BEGIN
-    t := Check (t);
-    CASE t.info.class OF
-    | Class.Integer, Class.Longint, Class.Real, Class.Longreal, Class.Extended,
-      Class.Enum, Class.Object, Class.Opaque, Class.Procedure,
-      Class.Ref, Class.Subrange =>
-        CG.Load_indirect (t.info.stk_type, 0, t.info.size, t.info.alignment);
-    | Class.Packed =>
-        IF NOT IsStructured (t) THEN
-          CG.Load_indirect (t.info.stk_type, 0, t.info.size, t.info.alignment);
-        END;
-    | Class.Set =>
-        IF (t.info.size <= Target.Integer.size) THEN
-          CG.Load_indirect (t.info.stk_type, 0, t.info.size, t.info.alignment);
-        END;
-    | Class.Error, Class.Named, Class.Array, Class.OpenArray, Class.Record =>
-        (* skip -- either it's structured or it's an error *)
-    END;
-  END LoadScalar;
 
 (*EXPORTED*)
 PROCEDURE IsLazyAligned (t: T): BOOLEAN =
@@ -835,13 +813,6 @@ PROCEDURE GenDesc (t: T) =
   END GenDesc;
 
 (*EXPORTED*)
-PROCEDURE GenTag (t: T;  tag: TEXT;  offset: INTEGER) =
-  BEGIN
-    (** CG.Gen_location (t.origin); **)
-    CG.Comment (offset, FALSE, tag, Name (t));
-  END GenTag;
-
-(*EXPORTED*)
 PROCEDURE LinkName (t: T;  tag: TEXT): TEXT =
   CONST Insert = ARRAY BOOLEAN OF TEXT { "_M3", "_I3" };
   BEGIN
@@ -939,42 +910,6 @@ PROCEDURE GenCellPtrs (): INTEGER =
   END GenCellPtrs;
 
 (********************** variable initialization **************************)
-
-(*EXPORTED*)
-PROCEDURE InitValue (t: T;  zeroed: BOOLEAN) =
-  VAR c1, c2: INTEGER;  tmp: CG.Val;
-  BEGIN
-    t := Check (t);
-
-    c1 := InitCost (t, zeroed);
-    IF (c1 = 0) THEN
-      CG.Discard (CG.Type.Addr);
-      RETURN;
-    END;
-
-    IF (NOT zeroed) THEN
-      c2 := InitCost (t, TRUE);
-      IF (c2 = 0) THEN
-        (* all we need to do is zero it *)
-        CG.Boost_addr_alignment (t.info.alignment);
-        Zero (t);
-        RETURN;
-      ELSIF (c1 > 2 * c2) THEN
-        (* it will pay to zero the variable first *)
-        tmp := CG.Pop ();
-        CG.Push (tmp);
-        CG.Boost_addr_alignment (t.info.alignment);
-        Zero (t);
-        CG.Push (tmp);
-        CG.Boost_addr_alignment (t.info.alignment);
-        t.initValue (TRUE);
-        CG.Free (tmp);
-        RETURN;
-      END;
-    END;
-
-    t.initValue (zeroed);
-  END InitValue;
 
 (*EXPORTED*)
 PROCEDURE InitValueMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
@@ -1123,64 +1058,6 @@ PROCEDURE StoreScalarMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
         MSIR.TPtr (st)));
   END StoreScalarMSIR;
 
-(*EXPORTED*)
-PROCEDURE Zero (full_t: T) =
-  VAR
-    u    := Check (full_t);
-    t    := Base (u);
-    size := u.info.size;
-  BEGIN
-    CASE t.info.class OF
-    | Class.Integer, Class.Longint, Class.Subrange, Class.Enum =>
-        CG.Load_integer (u.info.stk_type, TInt.Zero);
-        CG.Store_indirect (u.info.stk_type, 0, size);
-    | Class.Real =>
-        CG.Load_float (TFloat.ZeroR);
-        CG.Store_indirect (CG.Type.Reel, 0, size);
-    | Class.Longreal =>
-        CG.Load_float (TFloat.ZeroL);
-        CG.Store_indirect (CG.Type.LReel, 0, size);
-    | Class.Extended =>
-        CG.Load_float (TFloat.ZeroX);
-        CG.Store_indirect (CG.Type.XReel, 0, size);
-    | Class.Opaque, Class.Ref, Class.Object, Class.Procedure =>
-        CG.Load_nil ();
-        CG.Store_indirect (CG.Type.Addr, 0, size);
-    | Class.Set =>
-        IF (size <= Target.Integer.size) THEN
-          CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
-          CG.Store_indirect (Target.Integer.cg_type, 0, size);
-        ELSIF (size <= 8 * Target.Integer.size) THEN
-          ZeroWords (size);
-        ELSE
-          CG.Zero (size);
-        END;
-    ELSE
-        IF (size <= 0) THEN
-          CG.Discard (CG.Type.Addr);
-        ELSIF (size <= 8 * Target.Integer.size)
-          AND (t.info.alignment >= Target.Integer.align)
-          AND (size MOD Target.Integer.align = 0) THEN
-          ZeroWords (size);
-        ELSE
-          CG.Zero (size);
-        END;
-    END;
-  END Zero;
-
-PROCEDURE ZeroWords (size: INTEGER) =
-  VAR lv := CG.Pop ();  offset := 0;
-  BEGIN
-    WHILE (size >= Target.Integer.size) DO
-      CG.Push (lv);
-      CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
-      CG.Store_indirect (Target.Integer.cg_type, offset, Target.Integer.size);
-      INC (offset, Target.Integer.size);
-      DEC (size, Target.Integer.size);
-    END;
-    CG.Free (lv);
-  END ZeroWords;
-
 (************************** default methods *******************************)
 
 (*EXPORTED (TypeRep.i3) *)
@@ -1196,15 +1073,6 @@ PROCEDURE NoSubtypes (<*UNUSED*> a, b: T): BOOLEAN =
     (* a is not a subtype of any type b *)
     RETURN FALSE;
   END NoSubtypes;
-
-(*EXPORTED (TypeRep.i3) *)
-PROCEDURE InitToZeros (t: T;  zeroed: BOOLEAN) =
-  BEGIN
-    IF NOT zeroed
-      THEN Zero (t);
-      ELSE CG.Discard (CG.Type.Addr);
-    END;
-  END InitToZeros;
 
 (*EXPORTED (TypeRep.i3) *)
 PROCEDURE InitToZerosMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;

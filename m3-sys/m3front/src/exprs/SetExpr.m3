@@ -13,7 +13,7 @@ IMPORT Text, Fmt, CaptureAnalysis;
 
 IMPORT M3, CG, Expr, ExprRep, Type, Error, IntegerExpr, EnumExpr;
 IMPORT RangeExpr, KeywordExpr, SetType, AssignStmt, CheckExpr;
-IMPORT M3ID, Target, TInt, TWord, Bool, M3Buf, Module;
+IMPORT M3ID, Target, TInt, TWord, Bool, M3Buf;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 
 TYPE
@@ -30,7 +30,6 @@ TYPE
         tree        : Node;
         others      : Expr.List;
         nOthers     : INTEGER;
-        tmp         : CG.Var;
         globalOffset: INTEGER;
         minI, maxI  : INTEGER; (* Of the set's element type. *)
         minT, maxT  : Target.Int;
@@ -44,12 +43,6 @@ TYPE
         repTypeOf    := ExprRep.NoType;
         check        := Check;
         need_addr    := NeedsAddress;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := Evaluate;
         isEqual      := EqCheck;
         getBounds    := ExprRep.NoBounds;
@@ -57,8 +50,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := GenLiteral;
         genLiteralMSIR := GenLiteralMSIR;
         note_write   := ExprRep.NotWritable;
         checkUseFailure := CheckUseFailure;
@@ -97,7 +88,6 @@ PROCEDURE New (type: Type.T;  args: Expr.List): Expr.T =
     p.tree    := NIL;
     p.others  := NIL;
     p.nOthers := -1;
-    p.tmp     := NIL;
     p.is_const := TRUE;
     p.checked := FALSE;
     p.RTErrorCode := CG.RuntimeError.Unknown;
@@ -644,194 +634,6 @@ PROCEDURE NeedsAddress (<*UNUSED*> p: P) =
   END NeedsAddress;
 
 (* Externally dispatched-to: *)
-PROCEDURE Prep (p: P) =
-  VAR info: Type.Info;
-  BEGIN
-    IF p.broken THEN RETURN; END;
-    EVAL BuildMap (p, p);  (* evaluate the constants *)
-    (* prep the non-constant elements *)
-    FOR i := 0 TO p.nOthers-1 DO
-      Expr.Prep (p.others[i]);
-    END;
-
-    EVAL Type.CheckInfo (p.tipe, info);
-    IF (info.size > Target.Integer.size) AND (p.nOthers > 0) THEN
-      (* large non-constant sets almost always turn into procedure
-         calls in the code generator, so we might as well make life
-         simpler there... *)
-      p.tmp := PrepBig (p, info);
-    END;
-  END Prep;
-
-(* Externally dispatched-to: *)
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  VAR info: Type.Info;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-(* NOTE^ If ever duplicate static sets are removed as for arrays, this
-    will need to change. *)
-    IF p.broken THEN RETURN; END;
-    EVAL Type.CheckInfo (p.tipe, info);
-    IF info.size <= Target.Word.size THEN
-      (* Set fits w/in one target word. *)
-      CompileSmall (p, info);
-    ELSIF p.nOthers <= 0 THEN
-      (* Multi-word set, but all elements are constant and within host INTEGER range. *)
-      p.globalOffset := Module.Allocate (info.size, info.alignment, TRUE, "*set*");
-      GenLiteral (p, p.globalOffset, p.tipe, TRUE);
-      CG.Load_addr_of (Module.GlobalData (TRUE), p.globalOffset, info.alignment);
-    ELSE
-      (* Multi-word set with elements non-constant and/or outside host INTEGER
-         range. We built it at Prep time. *)
-      CG.Load_addr_of_temp (p.tmp, 0, Target.Integer.align);
-      p.tmp := NIL;
-    END;
-  END Compile;
-
-PROCEDURE PrepBig (p: P;  VAR info: Type.Info): CG.Var =
-(* PRE: others can contain both non-constant exprs and constant values outside
-        the range of host INTEGER. *)
-(* Leave result in p.tmp. *)
-  VAR
-    loWordNo, hiWordNo     : INTEGER;
-    loBitNo, hiBitNo       : INTEGER;
-    minExpr      : Expr.T;
-    maxExpr      : Expr.T;
-    e            : Expr.T;
-    t1           : CG.Var;
-    nWords       : INTEGER;
-    curWordNo    : INTEGER;
-    curMask      : Target.Int;
-    n            : Node;
-    tmp          : Target.Int;
-  BEGIN
-    nWords := info.size DIV Grain;
-    t1 := CG.Declare_temp (nWords * Grain, Target.Word.align,
-                           CG.Type.Struct, in_memory := TRUE);
-
-    (* generate the constant words *)
-    n := p.tree;
-    curWordNo := 0;
-    curMask := TInt.Zero;
-    WHILE (n # NIL) DO
-      loWordNo := (n.min - p.minI) DIV Grain;
-      loBitNo := (n.min - p.minI) MOD Grain;
-      hiWordNo := (n.max - p.minI) DIV Grain;
-      hiBitNo := (n.max - p.minI) MOD Grain;
-      IF (loWordNo # curWordNo) THEN
-        EmitAssign (t1, curWordNo, curMask);
-        FOR i := curWordNo+1 TO loWordNo-1 DO  EmitAssign (t1, i, TInt.Zero) END;
-        curWordNo := loWordNo;
-        curMask := TInt.Zero;
-      END;
-      IF (loWordNo # hiWordNo) THEN
-        TWord.Or (curMask, left [loBitNo], tmp);
-        EmitAssign (t1, loWordNo, tmp);
-        FOR i := loWordNo + 1 TO hiWordNo - 1 DO  EmitAssign (t1, i, full)  END;
-        curWordNo := hiWordNo;
-        curMask := right [hiBitNo];
-      ELSE (* x = y *)
-        TWord.And (left [loBitNo], right[hiBitNo], tmp);
-        TWord.Or (curMask, tmp, curMask);
-      END;
-      n := n.next;
-    END; (* while *)
-
-    (* write the last mask *)
-    EmitAssign (t1, curWordNo, curMask);
-
-    (* write zeros for the remainder of the set *)
-    FOR i := curWordNo+1 TO nWords-1 DO EmitAssign (t1, i, TInt.Zero) END;
-
-    (* finally, add the non-constant elements *)
-    FOR i := 0 TO p.nOthers-1 DO
-      e := p.others[i];
-      IF RangeExpr.Split (e, minExpr, maxExpr) THEN
-        CG.Load_addr_of (t1, 0, Target.Integer.align);
-        CG.ForceStacked ();
-        GenElement (minExpr, p.minT, p.maxT);
-        GenElement (maxExpr, p.minT, p.maxT);
-        CG.Set_range (info.size);
-        (* ^For info.size > Target.Word.size, works on in-memory operands. *)
-      ELSE (* single value *)
-        CG.Load_addr_of (t1, 0, Target.Integer.align);
-        GenElement (e, p.minT, p.maxT);
-        CG.Set_singleton (info.size);
-        (* ^For info.size > Target.Word.size, works on in-memory operands. *)
-      END;
-    END;
-
-    RETURN t1;
-  END PrepBig;
-
-PROCEDURE EmitAssign (set: CG.Var;  wordNo: INTEGER;
-                      READONLY value: Target.Int) =
-  VAR tmp: Target.Int;
-  BEGIN
-    EVAL TInt.Extend (value, Target.Integer.bytes, tmp);
-    CG.Load_integer (Target.Integer.cg_type, tmp);
-    <* ASSERT Grain = Target.Integer.size *>
-    CG.Store_int (Target.Integer.cg_type, set, wordNo * Grain);
-  END EmitAssign;
-
-PROCEDURE GenElement (e: Expr.T;  READONLY minT, maxT: Target.Int) =
-  VAR cg_type := Type.CGType (Type.Base (Expr.TypeOf (e)));
-  BEGIN
-    CheckExpr.EmitChecks (e, minT, maxT, CG.RuntimeError.ValueOutOfRange);
-    IF NOT TInt.EQ (minT, TInt.Zero) THEN
-      CG.Load_integer (cg_type, minT);
-      CG.Subtract (cg_type);
-    END;
-    CG.Loophole (cg_type, Target.Integer.cg_type);
-  END GenElement;
-
-PROCEDURE CompileSmall (p: P;  VAR info: Type.Info) =
-(* PRE: Entire set fits in a target word. *)
-(* PRE: p.others contains no constants with values outside of host INTEGER. *)
-  VAR
-    loBitNo, hiBitNo: INTEGER;
-    minExpr      : Expr.T;
-    maxExpr      : Expr.T;
-    e            : Expr.T;
-    curMask      : Target.Int;
-    n            : Node;
-    tmpT          : Target.Int;
-  BEGIN
-    Type.Compile (p.tipe);
-    <*ASSERT info.size <= Target.Word.size *>
-
-    (* generate the constant words *)
-    n := p.tree;
-    curMask := TInt.Zero;
-    WHILE (n # NIL) DO
-      loBitNo := (n.min - p.minI);
-      hiBitNo := (n.max - p.minI);
-      TWord.And (left [loBitNo], right[hiBitNo], tmpT);
-      TWord.Or (curMask, tmpT, curMask);
-      n := n.next;
-    END (*WHILE*);
-
-    (* push the mask *)
-    CG.Load_integer (Target.Word.cg_type, curMask);
-    CG.ForceStacked ();
-
-    (* finally, add the non-constant elements *)
-    FOR i := 0 TO p.nOthers-1 DO
-      e := p.others[i];
-      IF RangeExpr.Split (e, minExpr, maxExpr) THEN
-        GenElement (minExpr, p.minT, p.maxT);
-        GenElement (maxExpr, p.minT, p.maxT);
-        CG.Set_range (info.size)
-        (* ^For info.size <= Target.Word.size, works on on-stack operands. *)
-      ELSE (* single value *)
-        GenElement (e, p.minT, p.maxT);
-        CG.Set_singleton (info.size);
-        (* ^For info.size <= Target.Word.size, works on on-stack operands. *)
-      END;
-    END;
-  END CompileSmall;
-
-(* Externally dispatched-to: *)
 PROCEDURE Evaluate (e: Expr.T): Expr.T =
   VAR p: P;
   BEGIN
@@ -858,81 +660,6 @@ PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
     END;
     M3Buf.PutChar (buf, '>');
   END GenFPLiteral;
-
-(* Externally dispatched-to: *)
-PROCEDURE GenLiteral
-  (p: P;  offset: INTEGER; type: Type.T; is_const: BOOLEAN) =
-  VAR
-    loWordNo, hiWordNo : INTEGER;
-    loBitNo, hiBitNo   : INTEGER;
-    curWordNo          : INTEGER;
-    n                  : Node;
-    curMask            : Target.Int;
-    tmpT               : Target.Int;
-    info               : Type.Info;
- BEGIN
-    EVAL BuildMap (p, p);
-    <* ASSERT p.others = NIL *>
-
-    curMask := TInt.Zero;
-    n := p.tree;
-    EVAL Type.CheckInfo (type, info);
-    IF info.size <= Target.Integer.size THEN
-      (* Set fits in a target word, possibly less. *)
-      WHILE (n # NIL) DO
-        loBitNo := (n.min - p.minI);
-        hiBitNo := (n.max - p.minI);
-        <* ASSERT hiBitNo < Target.Word.size *>
-        TWord.And (left [loBitNo], right[hiBitNo], tmpT);
-        TWord.Or (curMask, tmpT, curMask);
-        n := n.next;
-      END (*WHILE*);
-      CG.Init_int (offset, info.size, curMask, is_const);
-    ELSE (* Multi-word set.  Whole words only. *)
-      curWordNo := 0;
-      WHILE (n # NIL) DO
-        loWordNo := (n.min - p.minI) DIV Grain;
-        loBitNo := (n.min - p.minI) MOD Grain;
-        hiWordNo := (n.max - p.minI) DIV Grain;
-        hiBitNo := (n.max - p.minI) MOD Grain;
-        IF (loWordNo # curWordNo) THEN
-          (* write the mask we've accumulated *)
-          IF NOT TInt.EQ (curMask, TInt.Zero) THEN
-            EVAL TInt.Extend (curMask, Target.Integer.bytes, tmpT);
-            CG.Init_int (offset + curWordNo*Target.Integer.pack,
-                          Target.Integer.size, tmpT, is_const);
-          END;
-          curWordNo := loWordNo;
-          curMask := TInt.Zero;
-        END;
-        IF (loWordNo # hiWordNo) THEN
-          (* write the full words [loWordNo..hiWordNo-1] *)
-          TWord.Or (curMask, left [loBitNo], tmpT);
-          EVAL TInt.Extend (tmpT, Target.Integer.bytes, tmpT);
-          CG.Init_int (offset + loWordNo * Target.Integer.pack, Target.Integer.size,
-                       tmpT, is_const);
-          FOR i := loWordNo + 1 TO hiWordNo - 1 DO
-            EVAL TInt.Extend (full, Target.Integer.bytes, tmpT);
-            CG.Init_int (offset + i * Target.Integer.pack, Target.Integer.size,
-                         tmpT, is_const);
-          END;
-          curWordNo := hiWordNo;
-          curMask := right [hiBitNo];
-        ELSE
-          TWord.And (left [loBitNo], right[hiBitNo], tmpT);
-          TWord.Or (curMask, tmpT, curMask);
-        END;
-        n := n.next;
-      END (*WHILE*);
-
-      (* write the last mask *)
-      IF NOT TInt.EQ (curMask, TInt.Zero) THEN
-        EVAL TInt.Extend (curMask, Target.Integer.bytes, tmpT);
-        CG.Init_int (offset + curWordNo * Target.Integer.pack,
-                     Target.Integer.size, tmpT, is_const);
-      END;
-    END;
-  END GenLiteral;
 
 (*EXPORTED:*)
 PROCEDURE Init () =
@@ -986,15 +713,7 @@ PROCEDURE CheckStaticRTErrEval
 PROCEDURE CheckUseFailure (p: P): BOOLEAN =
   BEGIN
     <* ASSERT p.checked *>
-    IF AssignStmt.DoGenRTAbort (p.RTErrorCode) AND Evaluate (p) # NIL THEN
-      CG.Comment
-        (p.globalOffset, TRUE,
-         "Use of set constructor with statically detected runtime error: ",
-         p.RTErrorMsg);
-      CG.Abort (p.RTErrorCode);
-      RETURN FALSE;
-    ELSE RETURN TRUE;
-    END;
+    RETURN NOT (AssignStmt.DoGenRTAbort (p.RTErrorCode) AND Evaluate (p) # NIL);
   END CheckUseFailure;
 
 PROCEDURE CheckUseFailureMSIR (p: P): BOOLEAN =

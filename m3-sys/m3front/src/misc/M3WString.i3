@@ -42,12 +42,6 @@ PROCEDURE GetChar (t: T;  i: INTEGER): INTEGER;
 
 CONST NO_UID = -1;
 
-PROCEDURE GetUID (t: T): INTEGER;
-(* returns the string's UID. NO_UID if SetUID never called. *)
-
-PROCEDURE SetUID (t: T;  uid: INTEGER);
-(* sets the string's UID *)
-
 PROCEDURE Hash (t: T): INTEGER;
 (* returns a hash value for the string *)
 

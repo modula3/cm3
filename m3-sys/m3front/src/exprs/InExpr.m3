@@ -8,24 +8,17 @@
 
 MODULE InExpr;
 
-IMPORT CG, Expr, ExprRep, Error, Type, SetType, Bool, SetExpr;
-IMPORT Target, TInt, Value;
+IMPORT Expr, ExprRep, Type, SetType, Bool, SetExpr;
+IMPORT Target, TInt;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 
 TYPE
   P = ExprRep.Tab BRANDED "InExpr.P" OBJECT
-        tmp: CG.Val;
       OVERRIDES
         typeOf       := ExprRep.NoType;
         repTypeOf    := ExprRep.NoType;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        prep         := Prep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.PrepNoBranch;
-        compileBR    := ExprRep.NoBranch;
         evaluate     := Fold;
         isEqual      := ExprRep.EqCheckAB;
         getBounds    := ExprRep.NoBounds;
@@ -33,8 +26,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := ExprRep.NoLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := ExprRep.ExprBoolAlign;
         compileMSIR  := CompileMSIR;
@@ -49,7 +40,6 @@ PROCEDURE New (a, b: Expr.T): Expr.T =
     p.b       := b;
     p.type    := Bool.T;
     p.repType := Bool.T;
-    p.tmp     := NIL;
     RETURN p;
   END New;
 
@@ -66,86 +56,6 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
       p.type := Expr.BadOperands ("IN", ta, tb);
     END;
   END Check;
-
-PROCEDURE Prep (p: P) =
-  VAR
-    set, range: Type.T;
-    b: BOOLEAN;
-    min, max, emin, emax, n_elts: Target.Int;
-    skip: CG.Label;
-    index: CG.Val;
-    info: Type.Info;
-    cg_type: CG.Type;
-  BEGIN
-    set := Type.Base (Type.CheckInfo (Expr.TypeOf (p.b), info));
-    b := SetType.Split (set, range);  <*ASSERT b*>
-    b := Type.GetBounds (range, min, max);  <*ASSERT b*>
-    Expr.GetBounds (p.a, emin, emax);
-    cg_type := Type.CGType (range);
-
-    Expr.Prep (p.a);
-    Expr.Prep (p.b);
-
-    IF TInt.LT (emin, min) OR TInt.LT (max, emax) THEN
-      (* we need to range check a *)
-      IF NOT TInt.Subtract (max, min, n_elts)
-        OR TInt.LT (Target.Integer.max, n_elts) THEN
-        Error.Msg ("set too large");
-      END;
-      Expr.Compile (p.a);
-      IF NOT TInt.EQ (min, TInt.Zero) THEN
-        CG.Load_integer (cg_type, min);
-        CG.Subtract (cg_type);
-      END;
-      index := CG.Pop ();
-      Value.Load (Bool.False);
-      p.tmp := CG.Pop_temp ();
-      CG.Push (index);
-      CG.Loophole (cg_type, Target.Word.cg_type);
-      CG.Load_integer (Target.Word.cg_type, n_elts);
-      skip := CG.Next_label ();
-      CG.If_compare (Target.Word.cg_type, CG.Cmp.GT, skip, CG.Never);
-      Expr.Compile (p.b);
-      CG.Push (index);
-      CG.Set_member (info.size);
-      CG.Store_temp (p.tmp);
-      CG.Set_label (skip);
-      CG.Free (index);
-    END;
-  END Prep;
-
-PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
-  VAR
-    set, range: Type.T;
-    b: BOOLEAN;
-    min, max, emin, emax: Target.Int;
-    info: Type.Info;
-    cg_type: CG.Type;
-  BEGIN
-    <* ASSERT NOT StaticOnly *>
-    set := Type.Base (Type.CheckInfo (Expr.TypeOf (p.b), info));
-    b := SetType.Split (set, range);  <*ASSERT b*>
-    b := Type.GetBounds (range, min, max);  <*ASSERT b*>
-    Expr.GetBounds (p.a, emin, emax);
-
-    IF TInt.LT (emin, min) OR TInt.LT (max, emax) THEN
-      (* we need to range check a *)
-      CG.Push (p.tmp);
-      CG.Free (p.tmp);
-      p.tmp := NIL;
-    ELSE
-      (* no range checking is needed *)
-      Expr.Compile (p.b);
-      Expr.Compile (p.a);
-      cg_type := Type.CGType (range);
-      IF NOT TInt.EQ (min, TInt.Zero) THEN
-        CG.Load_integer (cg_type, min);
-        CG.Subtract (cg_type);
-      END;
-      CG.Loophole (cg_type, Target.Integer.cg_type);
-      CG.Set_member (info.size);
-    END;
-  END Compile;
 
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
   (* IN yields a BOOLEAN — widen the i1 membership result to ZType (i64). *)

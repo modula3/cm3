@@ -30,7 +30,6 @@ TYPE
         isSubtype   := Subtyper;
         compile     := Compiler;
         initCost    := InitCoster;
-        initValue   := TypeRep.InitToZeros;
         mapper      := TypeRep.GenRefMap;
         gen_desc    := GenDesc;
         fprint      := FPrinter;
@@ -309,7 +308,7 @@ PROCEDURE InitTypecell (t: Type.T;  offset, prev: INTEGER) =
     gc_map    := TipeMap.Emit (d.gcMap, "type map for ", Type.Name (p));
     type_desc := TipeDesc.Emit (d.typeDesc, "type description for ",
                                 Type.Name (p));
-    initProc  := GenInitProc (p);
+    initProc  := NIL;  (* MSIR registers its own (GenInitProcMSIR) *)
 
     IF (d.name # NIL) THEN
       name_offs := CG.EmitText (d.name, is_const := TRUE);
@@ -505,38 +504,6 @@ PROCEDURE TargetDesc (p: P): Typecell.Bytes =
     Type.GenDesc (p.target);
     RETURN TipeDesc.FinishBytes ();
   END TargetDesc;
-
-PROCEDURE GenInitProc (p: P): CG.Proc =
-  VAR name: TEXT;  proc: CG.Proc;  ref: CG.Var;
-  BEGIN
-    IF Type.InitCost (p.target, TRUE) <= 0 THEN RETURN NIL END;
-
-    (* generate the procedure body *)
-
-    CG.Gen_location (p.origin);
-    name := Type.LinkName (p, "_INIT");
-    CG.Comment (-1, FALSE, name & " (RefType)");
-    Scanner.offset := p.origin;
-    CG.Gen_location (p.origin);
-    proc := CG.Declare_procedure (M3ID.Add (name), 1, CG.Type.Void,
-                                  lev := 0, cc := Target.DefaultCall,
-                                  exported := FALSE, parent := NIL);
-    ref := CG.Declare_param (M3ID.NoID, Target.Address.size,
-                             Target.Address.align, CG.Type.Addr,
-                             Type.GlobalUID (p),
-                             in_memory := FALSE, up_level := FALSE,
-                             f := CG.Always);
-    CG.Begin_procedure (proc);
-    
-
-    (* initialize the referent *)
-    CG.Load_addr (ref, 0, p.info.addr_align);
-    Type.InitValue (p.target, TRUE);
-
-    CG.Exit_proc (CG.Type.Void);
-    CG.End_procedure (proc);
-    RETURN proc;
-  END GenInitProc;
 
 (* Externally dispatched-to: *)
 PROCEDURE EqualChk (a: P;  t: Type.T;  x: Type.Assumption): BOOLEAN =

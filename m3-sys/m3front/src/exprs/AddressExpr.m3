@@ -9,7 +9,7 @@
 MODULE AddressExpr;
 (* ADDRESS *Constants* only. *)
 
-IMPORT M3, CG, Expr, ExprRep, Type, Addr, Null, IntegerExpr;
+IMPORT M3, Expr, ExprRep, Type, Addr, Null, IntegerExpr;
 IMPORT Target, TInt, TWord, M3Buf;
 IMPORT MSIR, MSIRBuilder;
 
@@ -21,12 +21,6 @@ TYPE
         repTypeOf    := ExprRep.NoType;
         check        := ExprRep.NoCheck;
         need_addr    := ExprRep.NotAddressable;
-        prep         := ExprRep.NoPrep;
-        compile      := Compile;
-        prepLV       := ExprRep.NotLValue;
-        compileLV    := ExprRep.NotLValueBool;
-        prepBR       := ExprRep.NotBoolean;
-        compileBR    := ExprRep.NotBoolean;
         evaluate     := ExprRep.Self;
         isEqual      := EqCheck;
         getBounds    := Bounder;
@@ -34,8 +28,6 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        prepLiteral  := ExprRep.NoPrepLiteral;
-        genLiteral   := GenLiteral;
         note_write   := ExprRep.NotWritable;
         compileMSIR  := CompileMSIR;
         genLiteralMSIR := GenLiteralMSIR;
@@ -149,14 +141,6 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  <*UNUSED*> x: M3.EqAssumption): BOOLEAN =
     END;
   END EqCheck;
 
-PROCEDURE Compile (p: P; <*UNUSED*> StaticOnly: BOOLEAN) =
-  VAR val: INTEGER;  b := TInt.ToInt (p.value, val);
-  BEGIN
-    <*ASSERT b*>
-    CG.Load_nil ();
-    IF (val # 0) THEN CG.Add_offset (Target.Byte * val) END;
-  END Compile;
-
 PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
 (* The static image of an address constant: NIL, or the address's bits as
    an integer of a pointer's size (MSIR has no pointer constant but NIL;
@@ -206,15 +190,6 @@ PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
     M3Buf.PutIntt (buf, p.value);
     M3Buf.PutChar (buf, '>');
   END GenFPLiteral;
-
-PROCEDURE GenLiteral (p: P;  offset: INTEGER;  <*UNUSED*> type: Type.T;
-                      is_const: BOOLEAN) =
-  BEGIN
-    IF NOT TInt.EQ (p.value, TInt.Zero) THEN
-      CG.Init_int (offset, MIN (Target.Integer.size, Target.Address.size),
-                   p.value, is_const);
-    END;
-  END GenLiteral;
 
 BEGIN
 END AddressExpr.
