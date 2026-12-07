@@ -439,7 +439,6 @@ PROCEDURE GenInitProcMSIR (t: Type.T;  desc: MSIR.TypeDesc) =
     entry    : MSIR.Block;
     ptrT     := MSIR.TPtr (MSIR.TVoid ());
     objParam : MSIR.Value;
-    ndims    : INTEGER;
   BEGIN
     IF NOT MSIREmit.IsEnabled () THEN RETURN END;
     IF NOT Split (t, r) THEN RETURN END;
@@ -447,17 +446,6 @@ PROCEDURE GenInitProcMSIR (t: Type.T;  desc: MSIR.TypeDesc) =
     IF Type.InitCost (r, TRUE) <= 0 THEN RETURN END;
     m := MSIREmit.CurrentModule ();
     IF m = NIL THEN RETURN END;
-
-    ndims := OpenArrayType.OpenDepth (Type.Base (r));
-    IF ndims > 0 THEN
-      (* Byte-aligned elements only; sub-byte element packs cannot carry
-         non-zero defaults reachable here (records are byte-aligned and a
-         packed scalar subrange excluding 0 in a NEW'd open array is not
-         expressible without a record wrapper). *)
-      IF OpenArrayType.EltPack (Type.Base (r)) MOD Target.Byte # 0 THEN
-        RETURN;
-      END;
-    END;
 
     (* Module-prefixed so LLSymbol's ContainsDunder check skips re-prefixing. *)
     procName := MSIR.ModuleName (m) & "__" & Type.LinkName (t, "_INIT");

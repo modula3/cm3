@@ -284,8 +284,8 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
     b     : MSIR.Block;
     l     : MSIRBuilder.CountedLoop;
   BEGIN
-    IF bitOff # 0 OR p.NonopenEltPack MOD Target.Byte # 0 THEN
-      MSIRBuilder.Abandon ("initializing an open array of sub-byte elements");
+    IF bitOff # 0 THEN
+      MSIRBuilder.Abandon ("initializing an open array at a bit offset");
       RETURN;
     END;
     b := MSIRBuilder.CurrentBlock ();
@@ -302,6 +302,10 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
     data := MSIR.BuildLoad (b, "", ptrT,
               MSIRBuilder.BuildPtrByteOff (b, "", base,
                 M3RT.OA_elt_ptr DIV Target.Byte));
+    IF p.NonopenEltPack MOD Target.Byte # 0 THEN
+      InitSubByteEltsMSIR (elt, p.NonopenEltPack, data, total, zeroed);
+      RETURN;
+    END;
     idx := MSIRBuilder.BeginCountedLoop (total, l);
     IF idx = NIL THEN RETURN END;
     b := MSIRBuilder.CurrentBlock ();
@@ -311,6 +315,58 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
     Type.InitValueMSIR (elt, eltA, 0, zeroed);
     MSIRBuilder.EndCountedLoop (l);
   END GenInitMSIR;
+
+PROCEDURE InitSubByteEltsMSIR (elt: Type.T;  pack: INTEGER;
+                               data, total: MSIR.Value;  zeroed: BOOLEAN) =
+  (* total elements of pack bits each, from data: as ArrayType.GenInitMSIR,
+     a loop over groups of elements that are a whole number of bytes
+     together (two of four bits, eight of twelve), each element of a group
+     at a known bit offset from the group's first byte; then the elements
+     left over, fewer than a group, each under a test of the count. *)
+  VAR
+    intT     := MSIR.TI (Target.Integer.size);
+    per      := Target.Byte DIV GCD (pack, Target.Byte);
+    grpBytes := per * pack DIV Target.Byte;
+    b        := MSIRBuilder.CurrentBlock ();
+    full, rem, idx, grp, tail: MSIR.Value;
+    l        : MSIRBuilder.CountedLoop;
+    thenB, nextB: MSIR.Block;
+  BEGIN
+    IF b = NIL THEN RETURN END;
+    full := MSIR.BuildIUDiv (b, "", total, MSIR.ConstInt (intT, per));
+    rem  := MSIR.BuildIUMod (b, "", total, MSIR.ConstInt (intT, per));
+    idx := MSIRBuilder.BeginCountedLoop (full, l);
+    IF idx = NIL THEN RETURN END;
+    b := MSIRBuilder.CurrentBlock ();
+    grp := MSIR.BuildPtrAddDyn (b, "", data,
+             MSIR.BuildIMul (b, "", idx, MSIR.ConstInt (intT, grpBytes)));
+    FOR k := 0 TO per - 1 DO
+      Type.InitValueMSIR (elt, grp, k * pack, zeroed);
+    END;
+    MSIRBuilder.EndCountedLoop (l);
+    b := MSIRBuilder.CurrentBlock ();
+    tail := MSIR.BuildPtrAddDyn (b, "", data,
+              MSIR.BuildIMul (b, "", full, MSIR.ConstInt (intT, grpBytes)));
+    FOR k := 0 TO per - 2 DO
+      thenB := MSIRBuilder.NewBlock ("oa.tail");
+      nextB := MSIRBuilder.NewBlock ("oa.tail.next");
+      b := MSIRBuilder.CurrentBlock ();
+      MSIR.BuildCondBr (b,
+        MSIR.BuildICmp (b, "", MSIR.CmpPred.Ugt, rem, MSIR.ConstInt (intT, k)),
+        thenB, ARRAY OF MSIR.Value{}, nextB, ARRAY OF MSIR.Value{});
+      MSIRBuilder.SetCurrentBlock (thenB);
+      Type.InitValueMSIR (elt, tail, k * pack, zeroed);
+      MSIR.BuildBr (MSIRBuilder.CurrentBlock (), nextB, ARRAY OF MSIR.Value{});
+      MSIRBuilder.SetCurrentBlock (nextB);
+    END;
+  END InitSubByteEltsMSIR;
+
+PROCEDURE GCD (a, b: INTEGER): INTEGER =
+  VAR t: INTEGER;
+  BEGIN
+    WHILE b # 0 DO t := a MOD b;  a := b;  b := t END;
+    RETURN a;
+  END GCD;
 
 (* Externally dispatched-to: *)
 PROCEDURE GenMap (p: P;  offset: INTEGER;  <*UNUSED*> size: INTEGER;

@@ -5213,6 +5213,19 @@ end's methods and procedures and checked by hand where it was unsure.
   revisit it on both paths: a frame-wide root map needs each traced slot
   NIL from entry (and from the GC strategy, not as a front-end store the
   optimizer may delete), while liveness-based maps need nothing.
+- *Open arrays of sub-byte elements.*  The scoreboard after #40 and #43
+  (2026-12-07, run b110 against master `04e7ddb13d`) differed from b109
+  in one probe, B-t01: `NEW (REF ARRAY OF BITS 4 FOR [1..10], 5)`.
+  Master's compiler, and the MSIR build before 6b.2, fail the C walk's
+  assertion `size MOD Target.Byte = 0` (`CG.m3`) on it; with the C walk
+  deleted, the MSIR walk compiled it and left the allocator's zeros in
+  the elements, outside their type.  `RefType.GenInitProcMSIR` made no
+  initialization procedure for sub-byte elements (its comment held the
+  case could not be written), and `OpenArrayType.GenInitMSIR` abandoned
+  them.  It now loops over the bytes' worth of elements, as
+  `ArrayType.GenInitMSIR` does, and initializes those left over under a
+  test of the count (task #44, m3tests p416).  B-t01 prints 1 1 1 1 1
+  (run b111); CM3 allows only 1, 2 and 4 bits for such elements.
 - *Lines inside statements.*  Two origins the deletion left unread
   (`RepeatStmt.e_origin`, `TryStmt.h_origin`) showed that the MSIR walk
   marked no line where the CG walk had marked one inside a statement.
