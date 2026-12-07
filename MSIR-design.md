@@ -1967,8 +1967,9 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        (`compile`, `prep*`, `compileLV`, `compileBR`).  With them go the CG-only
        initialization routines (`Variable.LangInit`, `UserInit`,
        `ForceInit`, `Scope.InitValues`), the CG walk's deferral of a default
-       value that an explicit initializer will overwrite (`initPending`; the
-       MSIR walk tests that condition directly in `LangInitMSIR`), and the
+       value that an explicit initializer will overwrite (`initPending`;
+       the MSIR walk never made that economy, see *Step 2* of the 6b.2
+       plan below), and the
        flag that tells the CG walk's setting of `initDone` from a
        declaration's (`Variable.cgInitDone`, `DoneAtDeclaration`):
        `initDone` then means initialized at declaration only.
@@ -5148,6 +5149,70 @@ end's methods and procedures and checked by hand where it was unsure.
   with an error when they compile source (cm3 `M3Backend.Open`).  With all
   of this in, m3tests is 561/561 both through M3C and through MSIRToM3CG
   (879 units lowered, none falling back).
+- *Step 2, the deletion (2026-12-07).*  Branch msir-6b2, on
+  `e7f1250245`: the drivers (`3bc8c6bdf9`: `GenBody` and `EmitBody` keep
+  only their MSIR halves, `@M3nomsircg` goes, and `LowersM3CG` is true in
+  any mode but MSIR and LLVM); the builtins (`ebcb47a712`, with
+  `NewMethodList`'s CG parameters); the statements (`1df9dfc4d0`); the
+  values' CG initialization (`168ee3e482`: `LangInit`, `UserInit`,
+  `Scope.InitValues`, `ForceInit`, `initPending` and `cgInitDone`, so
+  `DoneAtDeclaration` is `initDone`; `Value.compiled`; `Error`'s muting);
+  and the expressions (`7d3b28e772`).  About 13,000 lines leave m3front.
+- *Option (b) (Tony, 2026-12-07).*  The CG code that module-level work
+  also reached (item (3) above) did not wait for 6b.3; its entries were
+  cut instead.  A constructor's `checkUseFailure` only reports whether a
+  use is a statically detected runtime error (`ConstInit` keeps the
+  compile-time error) and `CheckUseFailureMSIR` emits the fault;
+  `ConstInit` no longer generates literals; a typecell's init and link
+  procedures come from MSIR's TypeDescs (`GenInitProcMSIR`,
+  `GenLinkProcMSIR`), which MSIRToM3CG and MSIRToLLVM emit.  So
+  `Expr`'s per-node CG methods, `Value.load` and `Type.initValue` went in
+  6b.2, with everything they alone reached, and `Jmpbufs`, which counted
+  TRYs for the CG walk's jmp_bufs.  `CG.i3`'s wrappers that nothing calls
+  now, and `Variable.Declare`'s CG declarations, stay for 6b.3.
+- *Initialization economy.*  The CG walk's `initPending` deferred a
+  scalar's default when an explicit initializer overwrote it before any
+  use (`ForceInit` stored it if a use came first).  The MSIR walk never
+  had this: `AddLocalMSIR` stores the default of every scalar with
+  `InitCost > 0`, then the initializer runs.  That is safe, since a use
+  before the initializer sees the default, but redundant.  A follow-up
+  skips the store when the variable is not up-level and no initializer
+  before its own in the scope mentions it.
+- *Lines inside statements.*  Two origins the deletion left unread
+  (`RepeatStmt.e_origin`, `TryStmt.h_origin`) showed that the MSIR walk
+  marked no line where the CG walk had marked one inside a statement.
+  Stepping with gdb through a probe of each construct (C, AMD64_LINUX):
+  an ELSIF's test had the previous THEN branch's line, so `next` showed
+  lines that were not run (21 22 24 26 for master's 21 23 25 26); an
+  UNTIL test and a FOR's increment had the body's last line.
+  `087fc7f699` marks them, a FINALLY's code, LOCK's release (at its END)
+  and an EXCEPT handler's entry, as the CG walk did; `next` then stops
+  where master's does, with three more stops: the REPEAT, the CASE (its
+  switch) and the LOCK's END (the release).  In both, `next` over a call
+  that raises loses control (gdb does not follow the unwinding).
+- *Diagnostics the deleted code gave.*  Most were already in `Check` (step
+  1).  Two were not.  One was `MethodExpr.GenLiteral`'s "CM3
+  restriction: default method must be a compile-time constant" for a
+  method value as static data (c108).  `2187ad952d` gives it where MSIR wants a method value
+  without a procedure to load it in (`GenLiteralMSIR`, and `CompileMSIR`
+  for an array element of a global's initializer, which crashed before),
+  with the scanner at the global's or constant's declaration.  Probes of a
+  global array, a CONST array, a record and a procedure value as
+  initializers match master's errors line for line.  A method value in a
+  constructor inside a procedure now compiles (master refused it: the CG
+  walk built the constant constructor as static data).  The other was
+  `Procedure.Load`'s pair for a builtin used as a value ("builtin
+  operation is not a procedure", "this predefined procedure cannot be
+  passed or assigned").  `38a12de7da` gives them from
+  `ProcExpr.CompileMSIR` and loads NIL in the value's place, as the CG
+  walk did.  Inside a procedure the errors match master's; for a global's
+  initializer (`VAR p := ABS`, `VAR p := Compiler.ThisLine`) master's
+  back end crashed before printing them.
+- *Result.*  With the fixes above (`087fc7f699`, `82492a33e3`,
+  `2187ad952d`, `38a12de7da`), msir-6b2 is 213 files changed, 620 lines
+  added and 13,813 deleted under m3-sys.  m3tests on AMD64_LINUX
+  (magpie, 2026-12-07): 561/561 through M3C and 561/561 through
+  MSIRToM3CG, 879 units lowered, none falling back.
 
 ### Known Limitations
 
