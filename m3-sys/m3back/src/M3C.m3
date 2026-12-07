@@ -4782,6 +4782,11 @@ CONST Ops = ARRAY OF Op{
         Op.copy,
         Op.copy_n,
         Op.fence,
+        Op.store_ordered,
+        Op.load_ordered,
+        Op.exchange,
+        Op.compare_exchange,
+        Op.fetch_and_op,
         Op.zero,
         Op.check_range,
         Op.xor,
@@ -4875,7 +4880,7 @@ END HelperFunctions;
 TYPE HelperFunctions_t = M3CG_DoNothing.T OBJECT
     self: T := NIL;
     data: RECORD
-        pos, floor, ceil, fence,
+        pos, floor, ceil, atomics,
         set_le, set_lt, extract := FALSE;
         cvt_int := ARRAY ConvertOp OF BOOLEAN{FALSE, ..};
         shift, rotate, rotate_left, rotate_right, div, mod, min, max, abs,
@@ -4904,6 +4909,11 @@ OVERRIDES
     insert_mn := HelperFunctions_insert_mn;
     pop := HelperFunctions_pop;
     fence := HelperFunctions_fence;
+    store_ordered := HelperFunctions_store_ordered;
+    load_ordered := HelperFunctions_load_ordered;
+    exchange := HelperFunctions_exchange;
+    compare_exchange := HelperFunctions_compare_exchange;
+    fetch_and_op := HelperFunctions_fetch_and_op;
 END;
 
 PROCEDURE HelperFunctions_Init(self: HelperFunctions_t; outer: T): HelperFunctions_t =
@@ -5201,23 +5211,134 @@ BEGIN
     HelperFunctions_helper_with_type(self, "pop", type, self.data.pop, text);
 END HelperFunctions_pop;
 
-PROCEDURE HelperFunctions_fence(self: HelperFunctions_t; <*UNUSED*>order: MemoryOrder) =
+PROCEDURE HelperFunctions_atomics(self: HelperFunctions_t) =
+(* The C for the atomic operations: GCC and clang have the __atomic builtins,
+   which take a memory order; for MSVC, the _Interlocked intrinsics, which are
+   full barriers.  Printed once, for the first atomic operation in the unit. *)
 CONST text = ARRAY OF TEXT{
-"#ifndef m3_fence",
-"#ifdef _MSC_VER",
-"long __cdecl _InterlockedExchange(volatile long*, long);",
-"#pragma instrinsic(_InterlockedExchange)",
+"/* Atomics: m3_atomic_OP(N, T, ...) operates on the N-byte integer type T,",
+"   with memory order m3_relaxed .. m3_seq_cst. */",
+"#ifndef m3_atomic_load",
+"#if defined(_MSC_VER) && !defined(__clang__)",
+"/* The _Interlocked intrinsics are full barriers, which meets every order. */",
+"#include <intrin.h>",
+"#define m3_relaxed 0",
+"#define m3_release 0",
+"#define m3_acquire 0",
+"#define m3_acq_rel 0",
+"#define m3_seq_cst 0",
+"typedef char m3_msvc_t1;",
+"typedef short m3_msvc_t2;",
+"typedef long m3_msvc_t4;",
+"typedef __int64 m3_msvc_t8;",
 "static volatile long m3_fence_var;",
-"#define m3_fence() _InterlockedExchange(&m3_fence_var, 0)",
+"static __forceinline void m3_msvc_fence(void) { _InterlockedExchange(&m3_fence_var, 0); }",
+"#define M3_MSVC_RMW(N, name, intrin) static __forceinline m3_msvc_t##N m3_msvc_##name##N(volatile void* p, m3_msvc_t##N v) { return intrin((volatile m3_msvc_t##N*)p, v); }",
+"#define M3_MSVC_CAS(N, intrin) static __forceinline int m3_msvc_cas##N(volatile void* p, void* e, m3_msvc_t##N d) { m3_msvc_t##N x = *(m3_msvc_t##N*)e; m3_msvc_t##N o = intrin((volatile m3_msvc_t##N*)p, d, x); if (o == x) return 1; *(m3_msvc_t##N*)e = o; return 0; }",
+"#define M3_MSVC_LOAD(N) static __forceinline m3_msvc_t##N m3_msvc_load##N(volatile void* p) { m3_msvc_t##N v = *(volatile m3_msvc_t##N*)p; m3_msvc_fence(); return v; }",
+"M3_MSVC_RMW(1, xchg, _InterlockedExchange8)",
+"M3_MSVC_RMW(2, xchg, _InterlockedExchange16)",
+"M3_MSVC_RMW(4, xchg, _InterlockedExchange)",
+"M3_MSVC_RMW(1, add, _InterlockedExchangeAdd8)",
+"M3_MSVC_RMW(2, add, _InterlockedExchangeAdd16)",
+"M3_MSVC_RMW(4, add, _InterlockedExchangeAdd)",
+"M3_MSVC_RMW(1, or, _InterlockedOr8)",
+"M3_MSVC_RMW(2, or, _InterlockedOr16)",
+"M3_MSVC_RMW(4, or, _InterlockedOr)",
+"M3_MSVC_RMW(1, and, _InterlockedAnd8)",
+"M3_MSVC_RMW(2, and, _InterlockedAnd16)",
+"M3_MSVC_RMW(4, and, _InterlockedAnd)",
+"M3_MSVC_RMW(1, xor, _InterlockedXor8)",
+"M3_MSVC_RMW(2, xor, _InterlockedXor16)",
+"M3_MSVC_RMW(4, xor, _InterlockedXor)",
+"M3_MSVC_CAS(1, _InterlockedCompareExchange8)",
+"M3_MSVC_CAS(2, _InterlockedCompareExchange16)",
+"M3_MSVC_CAS(4, _InterlockedCompareExchange)",
+"M3_MSVC_CAS(8, _InterlockedCompareExchange64)",
+"M3_MSVC_LOAD(1)",
+"M3_MSVC_LOAD(2)",
+"M3_MSVC_LOAD(4)",
+"#ifdef _M_IX86",
+"/* 32-bit x86 has only an 8-byte compare-exchange; the rest loop on it. */",
+"#define M3_MSVC_RMW8(name, expr) static m3_msvc_t8 m3_msvc_##name##8(volatile void* p, m3_msvc_t8 v) { m3_msvc_t8 o = *(volatile m3_msvc_t8*)p, x; for (;;) { x = _InterlockedCompareExchange64((volatile m3_msvc_t8*)p, (expr), o); if (x == o) return o; o = x; } }",
+"M3_MSVC_RMW8(xchg, v)",
+"M3_MSVC_RMW8(add, o + v)",
+"M3_MSVC_RMW8(or, o | v)",
+"M3_MSVC_RMW8(and, o & v)",
+"M3_MSVC_RMW8(xor, o ^ v)",
+"static __forceinline m3_msvc_t8 m3_msvc_load8(volatile void* p) { return _InterlockedCompareExchange64((volatile m3_msvc_t8*)p, 0, 0); }",
 "#else",
-"#define m3_fence m3_fence",
-"static void __stdcall m3_fence(void){}", (* not yet implemented *)
+"M3_MSVC_RMW(8, xchg, _InterlockedExchange64)",
+"M3_MSVC_RMW(8, add, _InterlockedExchangeAdd64)",
+"M3_MSVC_RMW(8, or, _InterlockedOr64)",
+"M3_MSVC_RMW(8, and, _InterlockedAnd64)",
+"M3_MSVC_RMW(8, xor, _InterlockedXor64)",
+"M3_MSVC_LOAD(8)",
+"#endif",
+"#define m3_atomic_load(N, T, p, o) ((T)m3_msvc_load##N(p))",
+"#define m3_atomic_store(N, T, p, v, o) ((void)m3_msvc_xchg##N((p), (m3_msvc_t##N)(T)(v)))",
+"#define m3_atomic_exchange(N, T, p, v, o) ((T)m3_msvc_xchg##N((p), (m3_msvc_t##N)(T)(v)))",
+"#define m3_atomic_compare_exchange(N, T, p, e, d, s, f) m3_msvc_cas##N((p), (e), (m3_msvc_t##N)(T)(d))",
+"#define m3_atomic_fetch_add(N, T, p, v, o) ((T)m3_msvc_add##N((p), (m3_msvc_t##N)(T)(v)))",
+"#define m3_atomic_fetch_sub(N, T, p, v, o) ((T)m3_msvc_add##N((p), (m3_msvc_t##N)(T)(0 - (T)(v))))",
+"#define m3_atomic_fetch_or(N, T, p, v, o) ((T)m3_msvc_or##N((p), (m3_msvc_t##N)(T)(v)))",
+"#define m3_atomic_fetch_and(N, T, p, v, o) ((T)m3_msvc_and##N((p), (m3_msvc_t##N)(T)(v)))",
+"#define m3_atomic_fetch_xor(N, T, p, v, o) ((T)m3_msvc_xor##N((p), (m3_msvc_t##N)(T)(v)))",
+"#define m3_fence(o) m3_msvc_fence()",
+"#else",
+"#define m3_relaxed __ATOMIC_RELAXED",
+"#define m3_release __ATOMIC_RELEASE",
+"#define m3_acquire __ATOMIC_ACQUIRE",
+"#define m3_acq_rel __ATOMIC_ACQ_REL",
+"#define m3_seq_cst __ATOMIC_SEQ_CST",
+"#define m3_atomic_load(N, T, p, o) __atomic_load_n((volatile T*)(p), (o))",
+"#define m3_atomic_store(N, T, p, v, o) __atomic_store_n((volatile T*)(p), (T)(v), (o))",
+"#define m3_atomic_exchange(N, T, p, v, o) __atomic_exchange_n((volatile T*)(p), (T)(v), (o))",
+"#define m3_atomic_compare_exchange(N, T, p, e, d, s, f) __atomic_compare_exchange_n((volatile T*)(p), (T*)(e), (T)(d), 0, (s), (f))",
+"#define m3_atomic_fetch_add(N, T, p, v, o) __atomic_fetch_add((volatile T*)(p), (T)(v), (o))",
+"#define m3_atomic_fetch_sub(N, T, p, v, o) __atomic_fetch_sub((volatile T*)(p), (T)(v), (o))",
+"#define m3_atomic_fetch_or(N, T, p, v, o) __atomic_fetch_or((volatile T*)(p), (T)(v), (o))",
+"#define m3_atomic_fetch_and(N, T, p, v, o) __atomic_fetch_and((volatile T*)(p), (T)(v), (o))",
+"#define m3_atomic_fetch_xor(N, T, p, v, o) __atomic_fetch_xor((volatile T*)(p), (T)(v), (o))",
+"#define m3_fence(o) __atomic_thread_fence(o)",
 "#endif",
 "#endif"
 };
 BEGIN
-    HelperFunctions_helper_with_boolean_and_array(self, self.data.fence, text);
+    HelperFunctions_helper_with_boolean_and_array(self, self.data.atomics, text);
+END HelperFunctions_atomics;
+
+PROCEDURE HelperFunctions_fence(self: HelperFunctions_t; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    HelperFunctions_atomics(self);
 END HelperFunctions_fence;
+
+PROCEDURE HelperFunctions_store_ordered(self: HelperFunctions_t; <*UNUSED*>ztype: ZType; <*UNUSED*>mtype: MType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    HelperFunctions_atomics(self);
+END HelperFunctions_store_ordered;
+
+PROCEDURE HelperFunctions_load_ordered(self: HelperFunctions_t; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    HelperFunctions_atomics(self);
+END HelperFunctions_load_ordered;
+
+PROCEDURE HelperFunctions_exchange(self: HelperFunctions_t; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    HelperFunctions_atomics(self);
+END HelperFunctions_exchange;
+
+PROCEDURE HelperFunctions_compare_exchange(self: HelperFunctions_t; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType; <*UNUSED*>result_type: IType;
+                                           <*UNUSED*>success, failure: MemoryOrder) =
+BEGIN
+    HelperFunctions_atomics(self);
+END HelperFunctions_compare_exchange;
+
+PROCEDURE HelperFunctions_fetch_and_op(self: HelperFunctions_t; <*UNUSED*>atomic_op: AtomicOp; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType;
+                                       <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    HelperFunctions_atomics(self);
+END HelperFunctions_fetch_and_op;
 
 TYPE Locals_t = M3CG_DoNothing.T OBJECT
     self: T := NIL;
@@ -5240,6 +5361,13 @@ OVERRIDES
     check_index := AllocateTemps_check_index;
     check_range := AllocateTemps_check_range;
     check_nil := AllocateTemps_check_nil;
+
+    (* An atomic operation that produces a value is a statement, done where
+       it occurs; its value goes into a temp. *)
+    load_ordered := AllocateTemps_load_ordered;
+    exchange := AllocateTemps_exchange;
+    compare_exchange := AllocateTemps_compare_exchange;
+    fetch_and_op := AllocateTemps_fetch_and_op;
 END;
 
 PROCEDURE Locals_declare_param(
@@ -5333,6 +5461,28 @@ BEGIN
     x.comment("AllocateTemps_check_index");
     AllocateTemps_common(self, type);
 END AllocateTemps_check_index;
+
+PROCEDURE AllocateTemps_load_ordered(self: AllocateTemps_t; <*UNUSED*>mtype: MType; ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    AllocateTemps_common(self, ztype);
+END AllocateTemps_load_ordered;
+
+PROCEDURE AllocateTemps_exchange(self: AllocateTemps_t; <*UNUSED*>mtype: MType; ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    AllocateTemps_common(self, ztype);
+END AllocateTemps_exchange;
+
+PROCEDURE AllocateTemps_compare_exchange(self: AllocateTemps_t; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType; result_type: IType;
+                                         <*UNUSED*>success, failure: MemoryOrder) =
+BEGIN
+    AllocateTemps_common(self, result_type);
+END AllocateTemps_compare_exchange;
+
+PROCEDURE AllocateTemps_fetch_and_op(self: AllocateTemps_t; <*UNUSED*>atomic_op: AtomicOp; <*UNUSED*>mtype: MType; ztype: ZType;
+                                     <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    AllocateTemps_common(self, ztype);
+END AllocateTemps_fetch_and_op;
 
 TYPE Imports_t = M3CG_DoNothing.T OBJECT
     self: T;
@@ -8609,92 +8759,132 @@ END comment;
 
 (*--------------------------------------------------------------- atomics ---*)
 
-PROCEDURE store_ordered(self: T; ztype: ZType; mtype: MType; <*UNUSED*>order: MemoryOrder) =
+(* Each operation is a call of an m3_atomic_* macro (see HelperFunctions_atomics)
+   on the integer type of the memory's size: an address is operated on as a
+   word.  An operation that produces a value is a statement, so that it is done
+   where it occurs, exactly once; its value goes into the temp the Locals pass
+   allocated for it. *)
+
+CONST OrderText = ARRAY MemoryOrder OF TEXT {
+    "m3_relaxed", "m3_release", "m3_acquire", "m3_acq_rel", "m3_seq_cst" };
+
+CONST AtomicOpName = ARRAY AtomicOp OF TEXT { "add", "sub", "or", "and", "xor" };
+
+PROCEDURE AtomicSizeAndType(mtype: MType): TEXT =
+(* "N, T": the byte size of the memory and the C integer type of that size *)
+VAR type := mtype;
+BEGIN
+    IF type = CGType.Addr THEN
+        type := Target.Word.cg_type;
+    END;
+    RETURN IntToDec(CG_Bytes[type]) & "," & cgtypeToText[type];
+END AtomicSizeAndType;
+
+PROCEDURE AtomicResult(self: T; type: CGType; call: TEXT) =
+(* temp := call; push temp *)
+VAR t := self.temp_vars[self.op_index];
+BEGIN
+    push(self, type, CTextToExpr(call));
+    self.store(t, 0, type, type);
+    self.load(t, 0, type, type);
+END AtomicResult;
+
+PROCEDURE store_ordered(self: T; ztype: ZType; mtype: MType; order: MemoryOrder) =
 (* Mem [s1.A].mtype := s0.ztype;
    pop (2) *)
-VAR s0 := get(self, 0);
+VAR s0 := cast(get(self, 0), ztype);
     s1 := get(self, 1);
 BEGIN
     IF debug THEN
-      self.comment("store_ordered => store_helper");
+      self.comment("store_ordered");
     END;
-    store_helper(self, s0.CText(), ztype, s1.CText(), 0, mtype);
+    <* ASSERT CG_Bytes[ztype] >= CG_Bytes[mtype] *>
+    pop(self, 2);
+    print(self, "m3_atomic_store(" & AtomicSizeAndType(mtype) & "," & s1.CText()
+                & "," & s0.CText() & "," & OrderText[order] & ");\n");
 END store_ordered;
 
-PROCEDURE load_ordered(self: T; mtype: MType; ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+PROCEDURE load_ordered(self: T; mtype: MType; ztype: ZType; order: MemoryOrder) =
 (* s0.ztype := Mem [s0.A].mtype  *)
+VAR s0 := get(self, 0);
 BEGIN
     IF debug THEN
       self.comment("load_ordered");
     END;
-    load_indirect(self, 0, mtype, ztype);
+    <* ASSERT CG_Bytes[ztype] >= CG_Bytes[mtype] *>
+    pop(self);
+    AtomicResult(self, ztype, "m3_atomic_load(" & AtomicSizeAndType(mtype) & ","
+                              & s0.CText() & "," & OrderText[order] & ")");
 END load_ordered;
 
-<*NOWARN*>PROCEDURE exchange(self: T; mtype: MType; ztype: ZType; <*UNUSED*>order: MemoryOrder) =
-(* tmp := Mem [s1.A + offset].mtype;
-   Mem [s1.A + offset].mtype := s0.ztype;
+PROCEDURE exchange(self: T; mtype: MType; ztype: ZType; order: MemoryOrder) =
+(* tmp := Mem [s1.A].mtype;
+   Mem [s1.A].mtype := s0.ztype;
    s0.ztype := tmp;
    pop *)
+VAR s0 := cast(get(self, 0), ztype);
+    s1 := get(self, 1);
 BEGIN
     IF debug THEN
       self.comment("exchange");
     END;
+    <* ASSERT CG_Bytes[ztype] >= CG_Bytes[mtype] *>
+    pop(self, 2);
+    AtomicResult(self, ztype, "m3_atomic_exchange(" & AtomicSizeAndType(mtype) & ","
+                              & s1.CText() & "," & s0.CText() & "," & OrderText[order] & ")");
 END exchange;
 
-<*NOWARN*>PROCEDURE compare_exchange(self: T; mtype: MType; ztype: ZType; result_type: IType;
-                           <*UNUSED*>success, failure: MemoryOrder) =
-(* original := Mem[s2.A].mtype;
-   spurious_failure := whatever;
-   IF original = Mem[s1.A].mtype AND NOT spurious_failure THEN
-     Mem [s2.A].mtype := s0.ztype;
-     s2.result_type := 1;
-   ELSE
-     Mem [s2.A].mtype := original; x86 really does rewrite the original value, atomically
-     s2.result_type := 0;
+PROCEDURE compare_exchange(self: T; mtype: MType; ztype: ZType; result_type: IType;
+                           success, failure: MemoryOrder) =
+(* s2 is the address of the variable, s1 the address of the expected value,
+   s0 the desired value:
+   tmp := Mem[s2.A].mtype;
+   IF tmp = Mem[s1.A].mtype
+   THEN Mem[s2.A].mtype := s0.ztype; s2.result_type := 1;
+   ELSE Mem[s1.A].mtype := tmp;      s2.result_type := 0;
    END;
-   pop(2);
-   This is permitted to fail spuriously.
-   That is, even if Mem[s2.a] = Mem[s1.a], we might
-     still go down the then branch.
-*)
+   pop(2) *)
+VAR s0 := cast(get(self, 0), ztype);
+    s1 := get(self, 1);
+    s2 := get(self, 2);
 BEGIN
     IF debug THEN
       self.comment("compare_exchange");
     END;
+    <* ASSERT CG_Bytes[ztype] >= CG_Bytes[mtype] *>
+    pop(self, 3);
+    AtomicResult(self, result_type, "m3_atomic_compare_exchange(" & AtomicSizeAndType(mtype) & ","
+                                    & s2.CText() & "," & s1.CText() & "," & s0.CText() & ","
+                                    & OrderText[success] & "," & OrderText[failure] & ")");
 END compare_exchange;
 
-PROCEDURE fence(self: T; <*UNUSED*>order: MemoryOrder) =
-(*
- * x86: Exchanging any memory with any register is a serializing instruction.
- *)
+PROCEDURE fence(self: T; order: MemoryOrder) =
 BEGIN
     IF debug THEN
       self.comment("fence");
     END;
     <* ASSERT self.in_proc *>
     <* ASSERT self.current_proc # NIL *>
-    print(self, "m3_fence();\n");
+    print(self, "m3_fence(" & OrderText[order] & ");\n");
 END fence;
 
-<*NOWARN*>CONST AtomicOpName = ARRAY AtomicOp OF TEXT { "add", "sub", "or", "and", "xor" };
-
-<*NOWARN*>PROCEDURE fetch_and_op(self: T; atomic_op: AtomicOp; mtype: MType; ztype: ZType;
-                       <*UNUSED*>order: MemoryOrder) =
-(* original := Mem [s1.A].mtype;
-   Mem [s1.A].mtype := original op s0.ztype;
-   s1.ztype := original;
-   pop
-
-=> store the new value, return the old value
-
-Generally we use interlocked compare exchange loop.
-Some operations can be done better though.
-*)
+PROCEDURE fetch_and_op(self: T; atomic_op: AtomicOp; mtype: MType; ztype: ZType;
+                       order: MemoryOrder) =
+(* tmp := Mem [s1.A].mtype;
+   Mem [s1.A].mtype := tmp op s0.ztype;
+   s1.ztype := tmp;
+   pop *)
+VAR s0 := cast(get(self, 0), ztype);
+    s1 := get(self, 1);
 BEGIN
     IF debug THEN
       self.comment("fetch_and_op");
     END;
     <* ASSERT CG_Bytes[ztype] >= CG_Bytes[mtype] *>
+    pop(self, 2);
+    AtomicResult(self, ztype, "m3_atomic_fetch_" & AtomicOpName[atomic_op] & "("
+                              & AtomicSizeAndType(mtype) & "," & s1.CText() & ","
+                              & s0.CText() & "," & OrderText[order] & ")");
 END fetch_and_op;
 
 BEGIN

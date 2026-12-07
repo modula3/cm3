@@ -17,12 +17,7 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
   BEGIN
     EVAL Formal.CheckArgs (cs, ce.args, formals, ce.proc);
     IF EnumExpr.Split (ce.args[0], order, t) AND TInt.ToInt (order, z) THEN
-      CASE z OF
-      | ORD(CG.MemoryOrder.Sequential) =>
-        (* ok *)
-      ELSE
-        Error.Warn (0, "Fence currently only supports Order.Sequential");
-      END;
+      (* every order is allowed *)
     ELSE
       Error.Msg ("order must be an enumeration constant");
     END;
