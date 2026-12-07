@@ -155,6 +155,10 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     p.type := Value.TypeOf (p.value);
     p.repType := Value.RepTypeOf (p.value);
     p.value := Value.Base (p.value);
+    TYPECASE p.value OF
+    | Variable.T (v) => Variable.NoteUse (v);
+    ELSE
+    END;
   END Check;
 
 PROCEDURE EqCheck (a: P;  e: Expr.T;  <*UNUSED*> x: M3.EqAssumption): BOOLEAN =
