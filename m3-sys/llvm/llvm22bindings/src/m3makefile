@@ -11,12 +11,12 @@
 
 import ("m3core")
 
-Interface ("LLVMTypes")
-Interface ("DwarfConst")
-Module    ("LLVMRaw")
-Module    ("LLVM")
-Module    ("M3DebugInfoRaw")
-Module    ("M3DebugInfo")
+Interface ("LLVMTypes") 
+Interface ("DwarfConst") 
+Module    ("LLVMRaw") 
+Module    ("LLVM") 
+Module    ("M3DebugInfoRaw") 
+Module    ("M3DebugInfo") 
 
 % The version of this binding. Should agree with users installed version.
 VER = "22"
@@ -100,13 +100,13 @@ else
   import_lib("ole32"        ,LIB_DIR)
   import_lib("msvcprt"      ,LIB_DIR)
   import_lib("oldnames"     ,LIB_DIR)
-
+  
 % may need these in future
 %  import_lib("psapi"        ,LIB_DIR)
 %  import_lib("oleaut32"     ,LIB_DIR)
-%  import_lib("uuid"         ,LIB_DIR)
+%  import_lib("uuid"         ,LIB_DIR) 
 %  import_lib("libvcruntime" ,LIB_DIR)
-%  import_lib("libcmt"       ,LIB_DIR)
+%  import_lib("libcmt"       ,LIB_DIR) 
 end
 
 /*
