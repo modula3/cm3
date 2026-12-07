@@ -16,7 +16,7 @@ CONST
 
 CONST
   KnownBinarySuffixes = ARRAY OF TEXT {
-    ".mo", ".io", "_i.o", "_m.o", ".o", ".obj", ".exe",
+    ".mo", ".io", ".o", ".obj", ".exe",
     ".a", ".sa", ".lib", ".so", ".dll", ".", "..", ".ps",
     ".gif", ".dvi", ".lect", ".pdf"
   };
