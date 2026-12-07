@@ -68,6 +68,8 @@ REVEAL
         msirInitPending: M3.Flag := FALSE; (* Language default deferred:
                                               the user initializer stores
                                               first. *)
+        checkingInit: M3.Flag   := FALSE; (* initExpr is being checked. *)
+        initReadsSelf: M3.Flag  := FALSE; (* initExpr reads the variable. *)
         initStatic  : M3.Flag   := FALSE; (* Needs RT initialization to a value
                                              from the static constant area. *)
         allocated     : M3.Flag := FALSE;
@@ -617,15 +619,15 @@ PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block;  force: BOOLEAN := FALSE): BOOLEAN
     RETURN TRUE;
   END AddLocalMSIR;
 
-(* A local whose own initializer stores it, and which no nested procedure
-   can read first: its language-defined value is stored only if something
-   reads it before the initializer does (an earlier initializer in its
-   scope; ForceInitMSIR).  The stack is scanned conservatively, so a traced
-   slot holding garbage until then is safe, as it is for the CG walk's
-   initPending. *)
+(* A variable whose own initializer stores it, and which no nested
+   procedure can read first: its language-defined value is stored only if
+   something reads it before the initializer does (an earlier initializer
+   in its scope, ForceInitMSIR; or its own, UserInitMSIR), as master's
+   initPending.  A local's slot holds garbage until then, which is safe as
+   the stack is scanned conservatively; a global's holds zero. *)
 PROCEDURE DefersDefault (t: T): BOOLEAN =
   BEGIN
-    RETURN (t.initExpr # NIL) AND NOT t.up_level AND NOT t.global
+    RETURN (t.initExpr # NIL) AND NOT t.up_level
            AND NOT t.imported AND NOT t.indirect AND (t.formal = NIL)
            AND NOT DoneAtDeclaration (t) AND NOT t.msirInitDone;
   END DefersDefault;
@@ -649,6 +651,12 @@ PROCEDURE StoreDefaultMSIR (t: T;  b: MSIR.Block;  addr: MSIR.Value;
     IF initVal = NIL THEN initVal := MSIR.ConstZero (mt) END;
     IF initVal # NIL THEN MSIR.BuildStore (b, initVal, addr) END;
   END StoreDefaultMSIR;
+
+(* EXPORTED *)
+PROCEDURE NoteUse (t: T) =
+  BEGIN
+    IF (t.checkingInit) THEN t.initReadsSelf := TRUE END;
+  END NoteUse;
 
 (* EXPORTED *)
 PROCEDURE ForceInitMSIR (t: T) =
@@ -822,7 +830,9 @@ PROCEDURE Check (t: T;  VAR cs: Value.CheckState) =
         AssignStmt.Check (type, t.initExpr, cs);
       END;
     ELSIF (t.initExpr # NIL) THEN
+      t.checkingInit := TRUE;
       Expr.TypeCheck (t.initExpr, cs);
+      t.checkingInit := FALSE;
       AssignStmt.Check (type, t.initExpr, cs);
 (* TODO: What if initExpr contains RT errors? *)
       dfault := Expr.ConstValue (t.initExpr);
@@ -1212,6 +1222,11 @@ PROCEDURE LangInitMSIR (t: T) =
       IF NOT AddLocalMSIR (t, MSIRBuilder.CurrentBlock ()) THEN RETURN END;
     END;
     IF DoneAtDeclaration (t) THEN RETURN END;
+    IF t.global AND DefersDefault (t)
+       AND Type.InitCost (t.type, FALSE) > 0 THEN
+      (* as a local's, in AddLocalMSIR *)
+      t.msirInitPending := TRUE;
+    END;
     IF ((t.initExpr = NIL) OR t.up_level)
        AND Type.InitCost (t.type, FALSE) > 0 THEN
       addr := MSIRBuilder.LookupVarAddr (t);
@@ -1237,6 +1252,11 @@ PROCEDURE UserInitMSIR (t: T) =
        and its VAR's *)
     WITH line = DeclLine (t) DO
       IF line > 0 THEN MSIR.SetCurrentSrcLine (line) END;
+    END;
+    IF t.msirInitPending AND t.initReadsSelf THEN
+      (* Its own initializer reads it, as in "VAR f: [2..4] := f": store
+         the default first, as master's UserInit does. *)
+      ForceInitMSIR (t);
     END;
     Tracer.Schedule (t.trace);  (* emitted after the scope's initializers *)
     addr := MSIRBuilder.LookupVarAddr (t);

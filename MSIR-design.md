@@ -5195,9 +5195,19 @@ end's methods and procedures and checked by hand where it was unsure.
   default there first (`Variable.ForceInitMSIR`, from `NamedExpr`), and
   the initializer's store ends the deferral.  It removes 382 of 11,759
   stores in m3core's MSIR and 705 of 17,715 in libm3's; m3tests pass
-  561/561 on both paths.  One read differs from master: in
-  `VAR f: [2..4] := f` master reads 0, outside the type, where the MSIR
-  walk reads the default, 2.  A traced slot then holds
+  561/561 on both paths.  A read in a variable's own initializer
+  (`VAR f: [2..4] := f`) read 0 on master, outside the type: master's
+  `UserInit` cleared `initPending` before compiling the initializer, as
+  SRC 3.6 did.  #1605 fixes master by noting at type check a use of a
+  variable inside its own initializer (`Variable.NoteUse`,
+  `initReadsSelf`) and storing the default before that initializer;
+  `UserInitMSIR` does the same (task #43).  Task #43 also defers a
+  global's default as master does (`LangInitMSIR` sets
+  `msirInitPending`): before it, MSIR stored no default for a global with
+  a non-constant initializer, so `VAR a := b;  b: [5..9] := Seven ()`
+  read 0 where master reads 5.  A global that a procedure reads is
+  up-level and never deferred, so only the module body can force one.
+  m3tests p415; 562/562 on both paths.  A traced slot then holds
   garbage until its initializer, as on master; that is safe because the
   stack is scanned conservatively.  Precise stack roots would have to
   revisit it on both paths: a frame-wide root map needs each traced slot

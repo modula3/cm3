@@ -62,10 +62,11 @@ PROCEDURE AddLocalMSIR       (t: T;  b: MSIR.Block;  force: BOOLEAN := FALSE): B
 PROCEDURE BindFormalMSIR     (t: T;  p: MSIR.Proc;  b: MSIR.Block);
 PROCEDURE ForceInitMSIR      (t: T);
 (* t is about to be read, or its address taken: if its language-defined
-   value was deferred to its initializer (AddLocalMSIR), and that has not
-   stored yet, store the default now.  Master's ForceInit, with the test of
-   initPending that master makes in Variable.Load and LoadLValue: the MSIR
-   walk loads a variable in NamedExpr, which calls this. *)
+   value was deferred to its initializer (AddLocalMSIR; LangInitMSIR for a
+   global), and that has not stored yet, store the default now.  Master's
+   ForceInit, with the test of initPending that master makes in
+   Variable.Load and LoadLValue: the MSIR walk loads a variable in
+   NamedExpr, which calls this. *)
 PROCEDURE HasClosure (t: T): BOOLEAN;
 
 PROCEDURE NeedsAddress (t: T);
@@ -88,6 +89,10 @@ PROCEDURE CopyOpenArrayMSIR (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
 
 PROCEDURE SetBounds (t: T;  READONLY min, max: Target.Int);
 PROCEDURE GetBounds (t: T;  VAR min, max: Target.Int);
+
+PROCEDURE NoteUse (t: T);
+(* A use of "t" by name has been checked.  Notes a use within "t"'s own
+   initializer, which needs "t"'s default value stored before it runs. *)
 
 PROCEDURE SetRepType (t: T;  rep: Type.T);
 (* t, a WITH alias of a packed designator, is represented as the designator
