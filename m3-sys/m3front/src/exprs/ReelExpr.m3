@@ -155,7 +155,7 @@ PROCEDURE Negate (a: Expr.T;  VAR c: Expr.T): BOOLEAN =
     (* The value with its sign changed, which is not zero less the value:
        0.0 - 0.0 is 0.0, so the constant -0.0 was 0.0, where the same
        expression of a variable is -0.0. *)
-    x.fraction := -x.fraction;
+    TFloat.Negate (x, x);
     c := New (x);
     RETURN TRUE;
   END Negate;
