@@ -65,6 +65,8 @@ REVEAL
         initDone    : M3.Flag   := FALSE;
         initZero    : M3.Flag   := FALSE; (* Initial value is all binary zeros. *)
         initPending : M3.Flag   := FALSE; (* Initialization is postponed. *)
+        checkingInit: M3.Flag   := FALSE; (* initExpr is being checked. *)
+        initReadsSelf: M3.Flag  := FALSE; (* initExpr reads the variable. *)
         initStatic  : M3.Flag   := FALSE; (* Needs RT initialization to a value
                                              from the static constant area. *)
         allocated     : M3.Flag := FALSE;
@@ -364,7 +366,9 @@ PROCEDURE Check (t: T;  VAR cs: Value.CheckState) =
         AssignStmt.Check (type, t.initExpr, cs);
       END;
     ELSIF (t.initExpr # NIL) THEN
+      t.checkingInit := TRUE;
       Expr.TypeCheck (t.initExpr, cs);
+      t.checkingInit := FALSE;
       AssignStmt.Check (type, t.initExpr, cs);
 (* TODO: What if initExpr contains RT errors? *)
       dfault := Expr.ConstValue (t.initExpr);
@@ -928,6 +932,12 @@ PROCEDURE LangInit (t: T) =
     END;
   END LangInit;
 
+(* EXPORTED *)
+PROCEDURE NoteUse (t: T) =
+  BEGIN
+    IF (t.checkingInit) THEN t.initReadsSelf := TRUE END;
+  END NoteUse;
+
 PROCEDURE ForceInit (t: T) =
   BEGIN
     t.initPending := FALSE;
@@ -1036,6 +1046,15 @@ PROCEDURE UserInit (t: T) =
           (* Expr.CheckUseFailure will have generated an unconditional RT error. *)
         END;
       ELSE
+        IF (t.initPending) AND (t.initReadsSelf) THEN
+          (* Its own initializer reads it, as in "VAR f: [2..4] := f": that
+             read must see a value of its type, so store the default first.
+             Deferring it to the read (as Load does for an earlier
+             initializer's read) would be too late: the read is compiled
+             after LoadLValue below, and may come while a record or array
+             is being built in place. *)
+          ForceInit (t);
+        END;
         t.initPending := FALSE;
         ArrayExpr.NoteUseTargetVar (t.initExpr);
         AssignStmt.PrepForEmit (t.type, t.initExpr, initializing := TRUE);
