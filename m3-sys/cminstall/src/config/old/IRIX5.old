@@ -18,11 +18,14 @@ readonly INSTALL_KEY  = BEGIN_CONFIG
 END_CONFIG
 
 readonly NAMING_CONVENTIONS = "0"
-%                                        object files       libraries
-%  0=Unix                          =>  .o   _i.o   _m.o      libXX.a
-%  1=Unix with a grumpy C compiler =>  same as Unix (historically Unix used .io .mo).
-%  2=Windows NT or Windows 95      =>  .obj .io    .mo       XX.lib
 %
+% Until 5.12, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3.
+%
+%                                        object files       libraries
+%  0=Unix                          =>  .o   .i3.o   .m3.o    libXX.a
+%  1=Unix with a grumpy C compiler =>  .o   .i3.o   .m3.o    libXX.a
+%  2=Windows                       =>  .obj .i3.obj .m3.obj  XX.lib
+%  3=C++ backend with Automake     =>  .o   .i3.o   .m3.o    libXX.a
 
 %-------------------------------------------------- default compile options ---
 % "set_config_options" is called before starting the compilation.  It should

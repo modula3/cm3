@@ -288,11 +288,14 @@ readonly LibPath      = { "MS" : "-libpath:", "GNU" : "-L"  }{LINKER}
 if FALSE % If you want a Unixy file names for Cygwin
 
 readonly TARGET_NAMING = {"WIN32" : "2", "POSIX" : "0" }{OS_TYPE}
+%
+% Until 5.12, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3.
+%
 %                                        object files       libraries
-%  0=Unix                          =>  .o   _i.o   _m.o      libXX.a
-%  1=Unix with a grumpy C compiler =>  same as Unix (historically Unix used .io .mo).
-%  2=Windows NT or Windows 95      =>  .obj .io    .mo       XX.lib
-%  3=C++ backend with Automake     =>  .o   .i3.o  .m3.o     libXX.a
+%  0=Unix                          =>  .o   .i3.o   .m3.o    libXX.a
+%  1=Unix with a grumpy C compiler =>  .o   .i3.o   .m3.o    libXX.a
+%  2=Windows                       =>  .obj .i3.obj .m3.obj  XX.lib
+%  3=C++ backend with Automake     =>  .o   .i3.o   .m3.o    libXX.a
 
 readonly LibOutPrefix = { "WIN32" : "",     "POSIX" : "lib" }{OS_TYPE} % aka TARGET_NAMING
 readonly LibOutSuffix = { "WIN32" : ".lib", "POSIX" : ".a"  }{OS_TYPE} % aka TARGET_NAMING
@@ -306,11 +309,14 @@ readonly FormatDll = { "WIN32" : "%s.dll", "POSIX" : "lib%s.so"}{OS_TYPE} % aka 
 end
 
 readonly TARGET_NAMING = "2"
+%
+% Until 5.12, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3.
+%
 %                                        object files       libraries
-%  0=Unix                          =>  .o   _i.o   _m.o      libXX.a
-%  1=Unix with a grumpy C compiler =>  same as Unix (historically Unix used .io .mo).
-%  2=Windows NT or Windows 95      =>  .obj .io    .mo       XX.lib
-%  3=C++ backend with Automake     =>  .o   .i3.o  .m3.o     libXX.a
+%  0=Unix                          =>  .o   .i3.o   .m3.o    libXX.a
+%  1=Unix with a grumpy C compiler =>  .o   .i3.o   .m3.o    libXX.a
+%  2=Windows                       =>  .obj .i3.obj .m3.obj  XX.lib
+%  3=C++ backend with Automake     =>  .o   .i3.o   .m3.o    libXX.a
 
 readonly LibOutPrefix = ""
 readonly LibOutSuffix = ".lib"

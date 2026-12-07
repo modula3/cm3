@@ -21,7 +21,7 @@ TYPE
      * backend such as m3cg.
      *
      * When cm3 -boot is not specified, it stops "late"
-     * at .o/.mo/.io/_m.o/_i.o. i.e. all that remains
+     * at .o/.mo/.io/_m.o/_i.o/.m3.o/.i3.o/.m3.obj/.i3.obj. i.e. all that remains
      * is making a library or linking.
      *
      * When cm3 -boot is specified, it stops "early"
