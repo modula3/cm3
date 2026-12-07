@@ -39,8 +39,10 @@ STATIC = FALSE
   has it linked in place of the system's, because LLVM's lib directory
   comes first on the link line.  Apple's libc++ re-exports libc++abi,
   but that one does not, so on Darwin libc++abi is named too when it is
-  there.  The library then needs that directory at run time (rpath or
-  DYLD_LIBRARY_PATH) to find @rpath/libc++.1.dylib.
+  there.  So is libunwind: the release's libc++abi re-exports it, and ld
+  warns that it links it directly when it is not named.  The library then
+  needs that directory at run time (rpath or DYLD_LIBRARY_PATH) to find
+  @rpath/libc++.1.dylib.
   M3_LLVM_BINDINGS_ADD_LIB_UNWIND and M3_LLVM_BINDINGS_ADD_LIB_CPP_ABI
   name libunwind and libc++abi from that directory anywhere.
 */
@@ -67,16 +69,19 @@ proc llvm_system_libs() is
             end
           end end
         end
+        local own_cxxabi = equal (TARGET_OS, "DARWIN")
+          and (fs_isfile (libdir & "/libc++abi.dylib")
+               or fs_isfile (libdir & "/libc++abi.a"))
         if defined ("M3_LLVM_BINDINGS_ADD_LIB_UNWIND")
           import_lib("unwind", libdir)
-        end
-        if defined ("M3_LLVM_BINDINGS_ADD_LIB_CPP_ABI")
-          import_lib("c++abi", libdir)
-        else if equal (TARGET_OS, "DARWIN")
-          if fs_isfile (libdir & "/libc++abi.dylib") or fs_isfile (libdir & "/libc++abi.a")
-            import_lib("c++abi", libdir)
+        else if own_cxxabi
+          if fs_isfile (libdir & "/libunwind.dylib") or fs_isfile (libdir & "/libunwind.a")
+            import_lib("unwind", libdir)
           end
         end end
+        if defined ("M3_LLVM_BINDINGS_ADD_LIB_CPP_ABI") or own_cxxabi
+          import_lib("c++abi", libdir)
+        end
       end
 end
 
