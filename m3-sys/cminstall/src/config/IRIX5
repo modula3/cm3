@@ -19,8 +19,8 @@ END_CONFIG
 
 readonly NAMING_CONVENTIONS = "0"
 %                                        object files       libraries
-%  0=Unix                          =>  .o   _i.o   _m.o      libXX.a
-%  1=Unix with a grumpy C compiler =>  same as Unix (historically Unix used .io .mo).
+%  0=Unix                          =>  .o   .io    .mo       libXX.a
+%  1=Unix with a grumpy C compiler =>  .o   _i.o   _m.o      libXX.a
 %  2=Windows NT or Windows 95      =>  .obj .io    .mo       XX.lib
 %
 

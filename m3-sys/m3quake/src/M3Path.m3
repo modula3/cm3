@@ -21,11 +21,11 @@ TYPE
 
 CONST
   Suffix = ARRAY OSKind OF SMap {
-  (* Unix *)       SMap { "", ".i3", ".ib", ".ic", "_i.s", "_i.o",
-                          ".m3", ".mb", ".mc", "_m.s", "_m.o",
+  (* Unix *)       SMap { "", ".i3", ".ib", ".ic", ".is", ".io",
+                          ".m3", ".mb", ".mc", ".ms", ".mo",
                           ".ig", ".mg", ".c", ".cpp", ".h", ".bc", ".s",
                           ".o", ".a", ".a", ".m3x", "", ".mx", ".tmpl" },
-  (* Unix and GrumpyUnix are the same. Unix historically used .io .mo .is .ms. *)
+  (* GrumpyUnix: as Unix, but assembly and object files end in .s and .o *)
   (* GrumpyUnix *) SMap { "", ".i3", ".ib", ".ic", "_i.s", "_i.o",
                           ".m3", ".mb", ".mc", "_m.s", "_m.o",
                           ".ig", ".mg", ".c", ".cpp", ".h", ".bc", ".s",
@@ -45,7 +45,7 @@ CONST
                           "", "", "", "", "", 
                           "", "", "", "", "", "", "",
                           "", "lib", "lib", "lib", "", "", "" },
-  (* Unix and GrumpyUnix Prefix have always been the same, Suffix used to vary. *)
+  (* Unix and GrumpyUnix prefixes are the same *)
   (* GrumpyUnix *) SMap { "", "", "", "", "", "",
                           "", "", "", "", "",
                           "", "", "", "", "", "", "",
