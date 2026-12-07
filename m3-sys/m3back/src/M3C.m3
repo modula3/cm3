@@ -2680,8 +2680,16 @@ CONST Prefix = ARRAY OF TEXT {
  * Class vs. typename, C-style cast vs. reinterpret_cast to cater
  * to older compilers. (The main value of targeting C++ instead of C
  * is portable optimized exception handling.)
+ * Reading `u` through a T* breaks the strict-aliasing rules, which gcc
+ * and clang optimize on, so they copy the bits instead; the copy folds
+ * to a register move, with no call even unoptimized.  MSVC does not
+ * optimize on type-based aliasing, so it keeps the cast.
  *)
+"#if defined(__GNUC__) || defined(__clang__)",
+"template<class T, class U> inline T m3_loophole(U u) { T t; __builtin_memcpy(&t, &u, sizeof t); return t; }",
+"#else",
 "template<class T, class U> inline T m3_loophole(U u) { return *(T*)&u; }",
+"#endif",
 
 "#ifdef _MSC_VER",
 "#define _CRT_SECURE_NO_DEPRECATE 1",
@@ -2791,11 +2799,20 @@ CONST Prefix = ARRAY OF TEXT {
 "#define LONGREAL LONGREAL",
 "#define EXTENDED EXTENDED",
 
-"//#include <cmath>",
+(* Infinity and NaN, as floating-point constants print, are the
+   compilers' built-ins where they have them: what
+   std::numeric_limits<double> returns on gcc, clang and MSVC, without
+   <limits>, which MSVC took more than half its compile time to parse in
+   a typical unit. *)
+"#if defined(__GNUC__) || defined(__clang__) || (defined(_MSC_VER) && _MSC_VER >= 1920)",
+"#define INFINITY (__builtin_huge_val())",
+"#define NAN (__builtin_nan(\"0\"))",
+"#else",
 "#include <limits>",
 "#define INFINITY (std::numeric_limits<double>::infinity() )",
-"#define Infinity INFINITY",
 "#define NAN (std::numeric_limits<double>::quiet_NaN() )",
+"#endif",
+"#define Infinity INFINITY",
 "#define NaN NAN",
 
 "typedef float REAL;",
