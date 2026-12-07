@@ -1,8 +1,7 @@
-(* Small differences between the MSIR walk and the CG walk (B81, B82):
-   the order in which FOR evaluates FROM, TO and BY; a FOR whose step is
-   zero; an assignment between overlapping parts of one open array;
-   procedures nested more than 16 deep; an empty packed array as an
-   argument. *)
+(* Corners of code generation: the order in which FOR evaluates FROM, TO
+   and BY; a FOR whose step is zero; an assignment between overlapping
+   parts of one open array; procedures nested more than 16 deep; an empty
+   packed array as an argument. *)
 
 MODULE Main;
 IMPORT IO, Fmt;

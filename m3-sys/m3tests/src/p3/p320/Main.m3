@@ -2,8 +2,8 @@
 (* See file COPYRIGHT-CMASS for details.                                *)
 
 (* The result of a call to a nested procedure passed by reference to a
-   READONLY formal (simplegrid's Rect(), arithmetic): MSIR gave up on the
-   address of a nested procedure's result. *)
+   READONLY formal (simplegrid's Rect(), arithmetic), which needs the
+   address of the nested procedure's result. *)
 
 MODULE Main;
 

@@ -1,9 +1,8 @@
 (* Constants of a record laid out as bits (it has BITS fields) that also
    holds addresses: a TEXT, a procedure, a NIL reference.  Alone, as the
    elements of constant arrays, and as the initial values of globals.  The
-   record is bytes to MSIR, and a byte cannot hold an address the linker
-   fills in, so the constant's image is the bytes around the pointers and
-   the pointers. *)
+   linker fills in the addresses, so the constant's image holds them as
+   addresses among the record's other bytes. *)
 MODULE Main;
 IMPORT IO, Fmt;
 

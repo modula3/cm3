@@ -1,7 +1,7 @@
-(* Diagnostics and run-time errors the CG walk made at code generation, and
-   the MSIR walk must make too (D25 step 6b, B74): a function that may not
-   return a value, a NUMBER too large, SUBARRAY bounds known to be out of
-   range, and a nested procedure passed to an external procedure. *)
+(* Diagnostics and run-time errors that code generation makes: a function
+   that may not return a value, a NUMBER too large, SUBARRAY bounds known
+   to be out of range, and a nested procedure passed to an external
+   procedure. *)
 
 MODULE Main;
 IMPORT Fmt, IO, RuntimeError, X;

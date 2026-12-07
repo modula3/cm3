@@ -1,9 +1,7 @@
 (* TRY/EXCEPT, TRY/FINALLY and LOCK: RETURN of a value and of a record
    through FINALLY, EXIT through FINALLY, EXCEPT ELSE catching RETURN, a
    FINALLY whose RETURN replaces a pending exception, an exception argument
-   of type TEXT, and a re-raise through an enclosing FINALLY.  Exercises the
-   MSIR exception scopes (D26) in both MSIR backends: lowered to LLVM
-   (MSIRObj) and to M3CG (@M3m3front-msir @M3msircg). *)
+   of type TEXT, and a re-raise through an enclosing FINALLY. *)
 
 MODULE Main;
 IMPORT IO, Fmt;

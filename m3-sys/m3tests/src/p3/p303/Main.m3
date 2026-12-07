@@ -1,9 +1,7 @@
 (* Block-local variables with initializers: one in a nested procedure, and
-   one in a loop body, re-initialized on every iteration.  With MSIR emitted
-   alongside the C backend (@M3m3front-msir), the front end once emitted the
-   nested procedure's initialization into the enclosing procedure's C (which
-   did not compile) and the loop variable's MSIR initialization once, at
-   procedure entry. *)
+   one in a loop body, re-initialized on every iteration.  The nested one
+   is initialized in the nested procedure, not in the one it is nested in,
+   and the loop's on every iteration, not once at procedure entry. *)
 
 MODULE Main;
 IMPORT IO, Fmt;

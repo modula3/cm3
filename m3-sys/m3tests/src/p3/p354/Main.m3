@@ -2,7 +2,7 @@
    value is stored must make too: the elements of array constructors, the
    fields of record constructors and of NEW, the bounds of a range in a set
    constructor.  And a CASE or TYPECASE with no ELSE and no case for the
-   value.  The MSIR lowering made none of these (B79). *)
+   value. *)
 
 MODULE Main;
 IMPORT IO, Fmt, RuntimeError;

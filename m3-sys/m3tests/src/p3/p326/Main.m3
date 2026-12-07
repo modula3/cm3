@@ -1,6 +1,6 @@
 (* A nested procedure passed as a value captures a variable that only it
    uses, from two levels out, and a record VALUE formal of the procedure
-   it is nested in: the enclosing procedure captures them too (B35). *)
+   it is nested in: the enclosing procedure captures them too. *)
 
 MODULE Main;
 IMPORT IO, Fmt;
