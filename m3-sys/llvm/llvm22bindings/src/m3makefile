@@ -7,16 +7,16 @@
 
 % This package contains Modula-3 bindings to the llvm infrastructure,
 % You should have installed the llvm libraries in the appropriate place
-% for this version of the bindings ie llvm version 22 
+% for this version of the bindings ie llvm version 22
 
 import ("m3core")
 
-Interface ("LLVMTypes") 
-Interface ("DwarfConst") 
-Module    ("LLVMRaw") 
-Module    ("LLVM") 
-Module    ("M3DebugInfoRaw") 
-Module    ("M3DebugInfo") 
+Interface ("LLVMTypes")
+Interface ("DwarfConst")
+Module    ("LLVMRaw")
+Module    ("LLVM")
+Module    ("M3DebugInfoRaw")
+Module    ("M3DebugInfo")
 
 % The version of this binding. Should agree with users installed version.
 VER = "22"
@@ -58,6 +58,12 @@ proc llvm_system_libs() is
             end
           end end
         end
+        if defined ("M3_LLVM_BINDINGS_ADD_LIB_UNWIND")
+          import_lib("unwind", libdir)
+        end
+        if defined ("M3_LLVM_BINDINGS_ADD_LIB_CPP_ABI")
+          import_lib("c++abi", libdir)
+        end
       end
 end
 
@@ -94,16 +100,16 @@ else
   import_lib("ole32"        ,LIB_DIR)
   import_lib("msvcprt"      ,LIB_DIR)
   import_lib("oldnames"     ,LIB_DIR)
- 
+
 % may need these in future
 %  import_lib("psapi"        ,LIB_DIR)
 %  import_lib("oleaut32"     ,LIB_DIR)
-%  import_lib("uuid"         ,LIB_DIR)  
+%  import_lib("uuid"         ,LIB_DIR)
 %  import_lib("libvcruntime" ,LIB_DIR)
-%  import_lib("libcmt"       ,LIB_DIR)  
+%  import_lib("libcmt"       ,LIB_DIR)
 end
 
-/* 
+/*
   Import the LLVM libraries using llvm-config.
   LLVM library order is important and hard to get correct with
   such a large number of libs and new libraries added with
@@ -162,4 +168,3 @@ llvmver()
 llvmlibs()
 
 Library ("llvm22bindings")
-
