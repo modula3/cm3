@@ -157,8 +157,7 @@ PROCEDURE IsForeignCell (t: T): BOOLEAN;
 PROCEDURE AddCell (t: T);
 (* Creates a typecell for t.  Normally, this done after Check
    time by Module.SetGlobals, but that only gets types created during
-   the Check phase.  This is for types that can be only created later.
-   In particular, see ArrayExpr.InnerPrep. *)
+   the Check phase.  This is for types that can be only created later. *)
 
 PROCEDURE LoadInfo (t: T;  offset: INTEGER;  addr := FALSE);
 (* loads the specified field of 't's typecell.  If 'offset' is less than
@@ -166,10 +165,10 @@ PROCEDURE LoadInfo (t: T;  offset: INTEGER;  addr := FALSE);
 
 PROCEDURE InitValueMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
                          zeroed: BOOLEAN);
-(* MSIR analogue of InitValue: initialize the storage of type t that starts
-   bitOff bits past the pointer base to t's language-defined initial value.
-   If zeroed, the storage is known to be zero already.  Dispatches through
-   t's initValueMSIR method (D22). *)
+(* Initialize the storage of type t that starts bitOff bits past the
+   pointer base to t's language-defined initial value.  If zeroed, the
+   storage is known to be zero already.  Dispatches through t's
+   initValueMSIR method (D22). *)
 
 PROCEDURE ZeroMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER);
 (* Store zero over the storage of type t at (base, bitOff). *)

@@ -1348,7 +1348,7 @@ PROCEDURE InitConst (off: INTEGER;  v: MSIR.Value;  t: MSIR.T) =
           END;
         ELSIF IsPtr (t) THEN
           (* an address constant other than NIL: its bits, as a word (as
-             AddressExpr.GenLiteral gives them to CG.Init_int; M3C has no
+             the front end's CG walk gave them to init_int; M3C has no
              literal of type Addr) *)
           InitIntT (off, MSIR.GetTIntVal (v), Int);
         ELSIF IsOddInt (t) THEN
@@ -2556,8 +2556,8 @@ PROCEDURE LabelOf (b: MSIR.Block): M3CG.Label =
 
 (*---------------------------------------- EH scopes (ex_stack, ex_frame) *)
 
-(* D26 scopes are lowered to CG's ex_stack scheme, as TryStmt.Compile1 and
-   TryFinStmt.Compile1 emit it: each protected scope's blocks go between
+(* D26 scopes are lowered to CG's ex_stack scheme, as the front end's CG
+   walk emitted it for TRY: each protected scope's blocks go between
    start_try and end_try, entered only through its entry; calls in them
    are invokes naming the scope's landing pad, which follows end_try.
    M3C turns these into a C++ try block whose catch jumps to the landing
@@ -2585,8 +2585,8 @@ TYPE
   END;
 
 (* On a target without ex_stack (Target.Has_stack_walker FALSE) the scopes
-   are lowered to CG's ex_frame scheme instead, as TryStmt.Compile2 and
-   TryFinStmt.Compile3 emit it: entering a protected scope links an EF1
+   are lowered to CG's ex_frame scheme instead, as the front end's CG walk
+   emitted it for TRY: entering a protected scope links an EF1
    frame (class Except, ExceptElse or Finally) with RTHooks.PushEFrame and
    calls setjmp on a jmp_buf allocated at the procedure's entry; a raise
    longjmps back, the runtime having already unlinked the frame, to the
@@ -2847,8 +2847,9 @@ PROCEDURE PlaceBlock (p: MSIR.Proc;  bi: INTEGER;  label := TRUE) =
 
 (*----- ex_frame *)
 
-(* The imports the ex_frame scheme calls, as Module.GetAlloca, GetSetjmp
-   and GetJmpbufSize declare them for the CG path. *)
+(* The imports the ex_frame scheme calls: the C library's alloca, setjmp
+   (Target.Setjmp, with a save_mask if Target.Sigsetjmp), and the global
+   m3_jmpbuf_size, a jmp_buf's size. *)
 PROCEDURE DeclareFrameImports () =
   BEGIN
     IF setjmpProc # NIL THEN RETURN END;
@@ -2868,8 +2869,7 @@ PROCEDURE DeclareFrameImports () =
                                     ID ("const_INTEGER"));
   END DeclareFrameImports;
 
-(* The C library's alloca, for ex_frame's jmp_bufs and for alloca.dyn, as
-   Module.GetAlloca declares it for the CG path. *)
+(* The C library's alloca, for ex_frame's jmp_bufs and for alloca.dyn. *)
 PROCEDURE DeclareAllocaImport () =
   BEGIN
     IF allocaProc # NIL THEN RETURN END;
@@ -2974,10 +2974,10 @@ PROCEDURE PopFrames (from, stop: MSIR.Scope) =
     cg.call_direct (q, M3CG.Type.Void);
   END PopFrames;
 
-(* At p's entry: the frame that enforces its RAISES clause, as CG's
-   Procedure.StartRaises pushes it.  RAISES {} needs only the class; otherwise
-   the frame points at the clause's uids.  An exception that reaches the
-   frame and is not in the list is reported as blocked by the runtime. *)
+(* At p's entry: the frame that enforces its RAISES clause.  RAISES {}
+   needs only the class; otherwise the frame points at the clause's uids.
+   An exception that reaches the frame and is not in the list is reported
+   as blocked by the runtime. *)
 PROCEDURE PushRaisesFrame (p: MSIR.Proc) =
   VAR q := ProcFor (MSIR.ModuleRtHook(mod, MSIR.RtHook.PushEFrame));
       class := M3RT.HandlerClass.Raises;  size := M3RT.EF3_SIZE;
@@ -5035,9 +5035,9 @@ PROCEDURE ReadBarrier (v: MSIR.Value) =
 
 (* A call's arguments are given in source order and passed in the target's:
    the integrated back end pushes each pop_param as it comes, so with
-   args_left_to_right FALSE they are passed last first, as the CG walk's
-   EmitRightToLeft does.  The hidden result parameter goes before them only
-   when args_left_to_right = results_on_left (UserProc.Compile's rule). *)
+   args_left_to_right FALSE they are passed last first.  The hidden result
+   parameter goes before them only when args_left_to_right =
+   results_on_left. *)
 
 TYPE
   ArgKind = {Val, ValAs, AddrOf, Load, Int, Struct};
@@ -5204,11 +5204,11 @@ PROCEDURE GenCheck (i: MSIR.Insn) =
     END;
   END GenCheck;
 
-(* CASE.  A jump table (case_jump) where the CG walk's
-   CaseStmt.ShouldBeIndexed would build one, and otherwise a chain of
-   compares as its GenIfTable makes, each label's tests at the label's
-   line.  The selector is not deferred (PushesOnce), so it is pushed from
-   its variable as often as needed, as the CG walk pushes its saved value. *)
+(* CASE.  A jump table (case_jump) where ShouldBeIndexed finds one worth
+   building, as the CG walk did, and otherwise a chain of compares, each
+   label's tests at the label's line.  The selector is not deferred
+   (PushesOnce), so it is pushed from its variable as often as needed, as
+   the CG walk pushed its saved value. *)
 PROCEDURE GenCase (i: MSIR.Insn) =
   VAR
     sel := MSIR.InsnOperand (i, 0);
@@ -5245,8 +5245,7 @@ PROCEDURE GenCase (i: MSIR.Insn) =
         cg.case_jump (z, labels^);
       END;
     ELSE
-      (* adjacent ranges to the same block as one, as GenIfTable's
-         CollapseTree *)
+      (* adjacent ranges to the same block as one *)
       VAR k := 0;  next := selMin;  covered := FALSE;
           lo, hi, line, lastInt: INTEGER;  blk: MSIR.Block;
       BEGIN
@@ -5282,7 +5281,7 @@ PROCEDURE GenCase (i: MSIR.Insn) =
     END;
   END GenCase;
 
-(* The CG walk's CaseStmt.ShouldBeIndexed: a table if the labels as
+(* The CG walk's rule for a jump table: a table if the labels as
    written need at least 8 tests, and their range is small or at least 5%
    covered by the CASE's arms. *)
 PROCEDURE ShouldBeIndexed (i: MSIR.Insn;  minL, maxL: INTEGER): BOOLEAN =

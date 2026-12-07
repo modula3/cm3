@@ -234,9 +234,8 @@ PROCEDURE CompileMSIR (p: P) =
         MSIRBuilder.Abandon ("FOR step out of INTEGER range");
         RETURN;
       END;
-      (* A zero step counts as upward, as Compile's test of it does
-         (TInt.LE (TInt.Zero, step_val)): the loop runs until it is left,
-         if FROM is at most TO.  The checker has warned. *)
+      (* A zero step counts as upward (0 <= step): the loop runs until it
+         is left, if FROM is at most TO.  The checker has warned. *)
       stepConst := MSIR.ConstInt (msirType, stepI);
       alwaysPos := stepI >= 0;
       alwaysNeg := stepI < 0;

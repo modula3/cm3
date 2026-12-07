@@ -412,15 +412,14 @@ PROCEDURE DeclareGlobalMSIR (t: T;  weak: BOOLEAN := FALSE) =
        are emitted in MSIRObj mode; there is no late module-body store (which
        would re-run after RTLinker.FixTypes and clobber runtime-populated tables,
        e.g. RTType's InfoMap: cnt 131 -> 0 -> MissingType).  Mark initDone +
-       msirInitDone so ConstInit/UserInit emit nothing further.
+       msirInitDone so ConstInit and UserInitMSIR do nothing further.
        Skip zero initializers: the info-struct blob is already zero (BSS).
        The ctor is recorded in BOTH backend modes (the C-authoritative
        @M3m3front-msir diagnostic path also lowers + runs the .ll).  Only where
        MSIR is authoritative (MSIREmit.Authoritative: the MSIR modes, and
-       MSIR -> M3CG) do we mark initDone/msirInitDone — there the
-       ctor is the sole initializer, so ConstInit's CG GenLiteral and UserInit's
-       module-body store must both be suppressed; in diagnostic mode CG still
-       owns the real static init and must run. *)
+       MSIR -> M3CG) do we mark initDone/msirInitDone — there the ctor is the
+       sole initializer, so UserInitMSIR's module-body store must be
+       suppressed. *)
     IF t.initExpr # NIL AND NOT t.initZero THEN
       VAR cv := Expr.ConstLiteralMSIR (t.initExpr, mt);
       BEGIN
@@ -434,7 +433,7 @@ PROCEDURE DeclareGlobalMSIR (t: T;  weak: BOOLEAN := FALSE) =
           (* A constant initializer with no MSIR image (a LONGINT constant
              beyond a 32-bit host's INTEGER, say): nothing else stores it
              (ConstInit takes a global's constant initializer as done, and
-             UserInit skips it), so the global would silently stay zero.
+             UserInitMSIR skips it), so the global would silently stay zero.
              The unit is incomplete: an error. *)
           MSIR.ModuleSetIncomplete (m, "no MSIR image of initializer of "
                                          & Value.GlobalName (t, dots := TRUE,
@@ -526,10 +525,9 @@ PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block;  force: BOOLEAN := FALSE): BOOLEAN
       (* A designator alias (WITH x = d) whose designator has no lvalue
          cannot be held by reference.  force=TRUE gives it a plain by-value
          slot: the caller stores the value there, and reads go through the
-         varMap entry as an ordinary local.  t.indirect is left alone: the C
-         walk reads it (Split, LoadLValue), possibly after this one, for a
-         nested procedure compiled later.  The MSIR walk never changes
-         front-end state; the varMap records how MSIR bound the alias. *)
+         varMap entry as an ordinary local.  t.indirect is left alone: the
+         MSIR walk never changes front-end state; the varMap records how
+         MSIR bound the alias. *)
       IF NOT force THEN RETURN FALSE END;
     END;
     mt := MSIRType.Translate (StorageType (t));
@@ -585,9 +583,8 @@ PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block;  force: BOOLEAN := FALSE): BOOLEAN
         END;
       END;
     END;
-    (* Emit language-default init alongside CG's Type.InitValue in LangInit.
-       For subranges with lo > 0 or hi < 0 (zero not in range), init to lo
-       rather than zero — matches SubrangeType.GenInit (p143).
+    (* Emit the language-default init.  For subranges with lo > 0 or hi < 0
+       (zero not in range), init to lo rather than zero (p143).
        For solid FixedArray/Struct allocas whose default value is all-zero
        (InitCost=0): emit a zeroinitializer store anyway, because LLVM `alloca`
        does NOT zero-initialize by default (unlike C's stack variables in
@@ -1074,8 +1071,6 @@ PROCEDURE ConstInit (t: T) =
 
         IF initDepth > 0 THEN (* initial value is an open array *)
           (* Allocate space for the dope only. *)
-          (* See ArrayExpr.GenLiteral, where element space will
-             be allocated. *)
           initSize := Target.Address.pack + initDepth * Target.Integer.pack;
           initAlign := MAX (Target.Address.align, Target.Integer.align);
           initName := t.qualName & "_INIT_DOPE_";
@@ -1167,8 +1162,8 @@ PROCEDURE DoneAtDeclaration (t: T): BOOLEAN =
     RETURN t.initDone;
   END DoneAtDeclaration;
 
-(* MSIR counterpart of LangInit: the local's alloca, and the language-defined
-   initial value unless a user initializer will supply one. *)
+(* The local's alloca, and the language-defined initial value unless a user
+   initializer will supply one. *)
 PROCEDURE LangInitMSIR (t: T) =
   VAR addr: MSIR.Value;
   BEGIN
@@ -1195,16 +1190,16 @@ PROCEDURE LangInitMSIR (t: T) =
     IF t.initExpr = NIL THEN Tracer.Schedule (t.trace) END;
   END LangInitMSIR;
 
-(* MSIR counterpart of UserInit: store the user's initializer. *)
+(* Store the user's initializer. *)
 PROCEDURE UserInitMSIR (t: T) =
   VAR addr: MSIR.Value;
   BEGIN
     IF (t.initExpr = NIL) OR t.imported OR t.msirInitDone THEN RETURN END;
     IF DoneAtDeclaration (t) THEN RETURN END;
     t.msirInitDone := TRUE;
-    (* the initializer is at the variable's declaration, as UserInit's
-       Gen_location puts it: a debugger steps through the declarations in
-       order, not between the procedure's line and its VAR's *)
+    (* the initializer is at the variable's declaration: a debugger steps
+       through the declarations in order, not between the procedure's line
+       and its VAR's *)
     WITH line = DeclLine (t) DO
       IF line > 0 THEN MSIR.SetCurrentSrcLine (line) END;
     END;
@@ -1252,8 +1247,8 @@ PROCEDURE StoreInitMSIR (t: T;  addr, initVal: MSIR.Value) =
   BEGIN
     IF initVal = NIL THEN RETURN END;
     IF t.initExpr # NIL AND ArrayType.Is (Type.Base (t.type)) THEN
-      (* an open array for a fixed array variable: its shape, as the
-         assignment's (AssignStmt.DoEmit in UserInit) *)
+      (* an open array for a fixed array variable: its shape, as an
+         assignment's *)
       AssignStmt.EmitShapeChecksMSIR (t.type, t.initExpr, NIL, initVal);
     END;
     IF t.initExpr # NIL
@@ -1275,8 +1270,8 @@ PROCEDURE StoreInitMSIR (t: T;  addr, initVal: MSIR.Value) =
 (* EXPORTED *)
 PROCEDURE CopyOpenArrayMSIR (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
                              src, bytes: MSIR.Value): MSIR.Value =
-  (* As CopyOpenArray: an `openarray.new` (D34) of the actual's shape, then
-     a copy of its elements. *)
+  (* An `openarray.new` (D34) of the actual's shape, then a copy of its
+     elements. *)
   VAR
     ptrT := MSIR.TPtr (MSIR.TVoid ());
     b    : MSIR.Block;

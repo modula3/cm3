@@ -1268,11 +1268,11 @@ TYPE GlobalInitRec = BRANDED "MSIR.GlobalInit" REF RECORD
 END;
 
 (* One entry per object method that has a proc default (own methods AND
-   overrides of inherited methods).  Mirrors C's ObjectType.GenLinkProc: the
-   emitted linkProc stores `proc` into the object's defaultMethods vtable at
-   byte offset `declBase + offBytes`, where declBase is the DECLARING type's
-   method-region base — a compile-time constant when known, else loaded at
-   runtime from the declaring type's typecell OTC_methodOffset (declUID). *)
+   overrides of inherited methods).  The emitted linkProc stores `proc` into
+   the object's defaultMethods vtable at byte offset `declBase + offBytes`,
+   where declBase is the DECLARING type's method-region base — a
+   compile-time constant when known, else loaded at runtime from the
+   declaring type's typecell OTC_methodOffset (declUID). *)
 TYPE MethodInitRec = BRANDED "MSIR.MethodInit" REF RECORD
   proc          : TEXT;
   offBytes      : INTEGER;   (* method.offset within its declaring type, bytes *)
@@ -1482,7 +1482,7 @@ REVEAL TypeDesc = BRANDED "MSIR.TypeDesc" REF RECORD
   parentUID     : INTEGER;  (* OBJ: parent fingerprint *)
   methods       : REF ARRAY OF TEXT;  (* OBJ: vtable function names *)
   methodBytes   : INTEGER;  (* OBJ: vtable byte size; -1 = derive from methods *)
-  useLinkProc   : BOOLEAN  := FALSE;  (* OBJ: emit defaultMethods=NIL + a C-GenLinkProc-style
+  useLinkProc   : BOOLEAN  := FALSE;  (* OBJ: emit defaultMethods=NIL + a
                                          linkProc from methodInits (handles overrides of
                                          inherited methods; RTLinker copies parent first) *)
   methodInits   : RefSeq.T := NIL;    (* OBJ: elements MethodInitRec (see below) *)

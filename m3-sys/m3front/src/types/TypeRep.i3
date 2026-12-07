@@ -38,8 +38,8 @@ REVEAL
     initCost    (zeroed: BOOLEAN): INTEGER;
     initValueMSIR (base: MSIR.Value;  bitOff: INTEGER;  zeroed: BOOLEAN)
                 := InitToZerosMSIR;
-      (* MSIR analogue of initValue: initialize the storage bitOff bits past
-         base to the type's language-defined initial value.  Called only via
+      (* Initialize the storage bitOff bits past base to the type's
+         language-defined initial value.  Called only via
          Type.InitValueMSIR (D22). *)
     mapper      (offset, size: INTEGER; refs: BOOLEAN);
     gen_desc    ();

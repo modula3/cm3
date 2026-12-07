@@ -117,8 +117,8 @@ PROCEDURE GetCard (e: Expr.T;  VAR i: INTEGER;  VAR x: Target.Int): BOOLEAN =
        AND (0 <= i);
   END GetCard;
 
-(* PrepLV's warnings for a fixed array of n_elts elements: a constant
-   start or length, or both, that must fault. *)
+(* Warn, for a fixed array of n_elts elements, of a constant start or
+   length, or both, that must fault. *)
 PROCEDURE WarnRangeMSIR (READONLY n_elts: Target.Int;  start, len: Expr.T) =
   VAR i_start, i_len: INTEGER;  x_start, x_len, max: Target.Int;
       cStart := GetCard (start, i_start, x_start);
@@ -141,7 +141,7 @@ PROCEDURE WarnRangeMSIR (READONLY n_elts: Target.Int;  start, len: Expr.T) =
 
 PROCEDURE CheckRangeMSIR (start, len: Expr.T;  array: Type.T;
                           dopeAddr, startVal, lenVal: MSIR.Value) =
-  (* As PrepLV: with Host.doRangeChk, fault (ValueOutOfRange) when
+  (* With Host.doRangeChk, fault (ValueOutOfRange) when
      start + len exceeds the length of the source's first dimension.  Check
      has already made start and len non-negative.  The source's length is
      dimension 0 of its dope, or its index type's number for a fixed

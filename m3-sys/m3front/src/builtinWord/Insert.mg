@@ -36,8 +36,8 @@ PROCEDURE GetBitIndex (e: Expr.T;  VAR i: INTEGER): BOOLEAN =
   END GetBitIndex;
 
 PROCEDURE CheckBitsMSIR (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
-  (* As Compile: i and n are CARDINALs, and with Host.doRangeChk, i + n is at
-     most the word size; ValueOutOfRange otherwise.  FALSE if abandoned. *)
+  (* i and n are CARDINALs, and with Host.doRangeChk, i + n is at most the
+     word size; ValueOutOfRange otherwise.  FALSE if abandoned. *)
   VAR intT := MSIR.TI (Target.Integer.size);  blk: MSIR.Block;
   BEGIN
     i := CheckExpr.EmitChecksMSIR (i, ie, TInt.Zero, Target.Integer.max,

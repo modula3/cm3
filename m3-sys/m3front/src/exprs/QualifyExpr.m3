@@ -551,7 +551,7 @@ PROCEDURE ObjDataBaseMSIR (p: P;  obj: MSIR.Value): MSIR.Value =
 (* The address of the fields p.holder adds to its supertype, in the object
    obj, where their offset is not static (an opaque supertype): the object
    plus the type cell's OTC_dataOffset, loaded at run time.  The offset may
-   be large, so NIL is checked for first, as Compile does. *)
+   be large, so NIL is checked for first. *)
   VAR b: MSIR.Block;  tcPtr, offSlot, dynOff: MSIR.Value;
       intT := MSIR.TI (Target.Integer.size);
   BEGIN
@@ -681,7 +681,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
           ELSE
             (* Non-static: load dataOffset from the runtime type cell (OTC_dataOffset),
                then PtrAddDyn(objBase, dataOffset) + fieldByteOff.  The offset
-               may be large, so check for NIL first, as Compile does. *)
+               may be large, so check for NIL first. *)
             slotAddr := MSIRBuilder.BuildPtrByteOff (
                           MSIRBuilder.CurrentBlock (), "",
                           ObjDataBaseMSIR (p, baseAddr),
@@ -759,7 +759,7 @@ PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
       RETURN TRUE;
     END;
 
-    (* obj.m(...): evaluate the receiver first, as Prep does. *)
+    (* obj.m(...): evaluate the receiver first. *)
     obj := Expr.CompileMSIR (p.lhsExpr);
     IF obj = NIL THEN RETURN TRUE END;
     explicit := args.compile ();
@@ -773,8 +773,8 @@ PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
     END;
 
     (* Opaque supertype: the holder's methodOffset is only known at run time.
-       As Compile: load it from the holder's typecell, add m's byte offset,
-       and index the receiver's method suite. *)
+       Load it from the holder's typecell, add m's byte offset, and index
+       the receiver's method suite. *)
     tc := MSIRBuilder.TypeLinkValueForObject (p.holder);
     IF tc = NIL THEN
       MSIRBuilder.Abandon ("method call: no TypeLink for opaque holder");
@@ -1038,8 +1038,8 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
           MSIRBuilder.Abandon ("unsupported record field type");
           RETURN NIL;
         END;
-        (* As the front end decides from the record's storage (D30), as Prep
-           does for the C payload. *)
+        (* The read barrier as the front end decides from the record's
+           storage (D30). *)
         RETURN LoadFieldValue (addr, fieldType, fieldInfo.type,
                  Expr.LoadNeedsBarrier (p.lhsExpr, fieldInfo.type),
                  Expr.CopyNeedsBarrier (p));
@@ -1061,8 +1061,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
           MSIRBuilder.Abandon ("unsupported object field type");
           RETURN NIL;
         END;
-        (* An object field is heap storage (D30), as Prep does for the C
-           payload. *)
+        (* An object field is heap storage (D30). *)
         RETURN LoadFieldValue (addr, fieldType, fieldInfo.type,
                  Expr.LoadNeedsBarrier (NIL, fieldInfo.type),
                  Expr.CopyNeedsBarrier (p));

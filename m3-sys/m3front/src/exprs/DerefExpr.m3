@@ -109,7 +109,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
     addr := Expr.CompileMSIR (p.a);
     IF addr = NIL THEN RETURN NIL END;
     (* A traced reference's referent is a heap object: a store through r^
-       dirties it, as Compile's PrepLV (EmitCheckStoreTraced) does. *)
+       dirties it. *)
     IF MSIR.Kind (MSIR.ValueType (addr)) = MSIR.TypeKind.GcRef THEN
       container := addr;
     END;
@@ -137,8 +137,8 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       MSIRBuilder.Abandon ("unsupported deref target type");
       RETURN NIL;
     END;
-    (* Traced ref referent (REF TEXT / REF REFANY etc.): as the front end
-       decides (D30), as Prep does for the C payload. *)
+    (* Traced ref referent (REF TEXT / REF REFANY etc.): its read barrier as
+       the front end decides (D30). *)
     IF MSIR.Kind (ty) = MSIR.TypeKind.GcRef THEN
       RETURN MSIRBuilder.LoadTracedRef (addr, ty,
                Expr.LoadNeedsBarrier (NIL, p.type));

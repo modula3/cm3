@@ -40,8 +40,7 @@ VAR
   lines_offset : INTEGER;
 
   (* The MSIR walk's table (D38): a ptr to it, the byte offset of lines[0],
-     and the lines it has counted (CountLine's "generated" is the CG walk's;
-     both walks run until D25 step 6b). *)
+     and the lines it has counted. *)
   tblMSIR      : MSIR.Value := NIL;
   linesOffMSIR : INTEGER := 0;
   countedMSIR  : REF ARRAY OF BOOLEAN := NIL;

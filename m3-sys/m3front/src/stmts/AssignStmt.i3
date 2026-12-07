@@ -34,11 +34,11 @@ PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhs: Expr.T;
 
 PROCEDURE EmitShapeChecksMSIR (tlhs: Type.T;  rhs: Expr.T;
                                lhsPtr, rhsVal: MSIR.Value);
-(* As the shape checks of an array assignment (GenOpenArrayRTShapeChecks):
-   rhsVal, the compiled array "rhs", is assigned to a location of rep type
-   'tlhs' at address lhsPtr.  At each level where either is open, fault
-   (IncompatibleArrayShape) unless the lengths are equal.  lhsPtr, the dope
-   of an open 'tlhs', may be NIL if 'tlhs' is not open. *)
+(* The shape checks of an array assignment: rhsVal, the compiled array
+   "rhs", is assigned to a location of rep type 'tlhs' at address lhsPtr.
+   At each level where either is open, fault (IncompatibleArrayShape)
+   unless the lengths are equal.  lhsPtr, the dope of an open 'tlhs', may
+   be NIL if 'tlhs' is not open. *)
 
 PROCEDURE CopyPaddedMSIR (tlhs, trhs: Type.T;  lhsPtr, rhsVal: MSIR.Value);
 (* Copy rhsVal, of type trhs, to lhsPtr, of type tlhs, where one is an open

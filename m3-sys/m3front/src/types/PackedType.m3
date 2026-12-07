@@ -257,8 +257,8 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
 
 PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                        zeroed: BOOLEAN) =
-  (* Unlike GenInit, write only the packed width: a scalar base type's
-     initial value is stored into p's BITS n, not the base type's size. *)
+  (* Write only the packed width: a scalar base type's initial value is
+     stored into p's BITS n, not the base type's size. *)
   VAR min, max: Target.Int;  minI: INTEGER;
   BEGIN
     IF Type.IsOrdinal (p.baseType) THEN

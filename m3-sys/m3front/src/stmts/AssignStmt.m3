@@ -283,8 +283,8 @@ PROCEDURE ProcRTCheckKind (proc: Expr.T): RTCheckKind  =
 (* EXPORTED: *) 
 PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhsExpr: Expr.T;
                            rhsVal: MSIR.Value): MSIR.Value =
-  (* As EmitRTCheck's dispatch.  Floats, records and sets need no check;
-     array shapes are checked where MSIR copies arrays. *)
+  (* By the class of tlhs.  Floats, records and sets need no check; array
+     shapes are checked where MSIR copies arrays. *)
   VAR
     t_lhs_base := Type.Base (tlhs); (* strip renaming and packing *)
     t_lhs_base_info: Type.Info;
@@ -310,7 +310,7 @@ PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhsExpr: Expr.T;
             MSIRBuilder.EmitFault (ORD (CG.RuntimeError.NarrowFailed));
         | RTCheckKind.Conditional =>
             (* A procedure variable that might hold a nested procedure:
-               fault if it does, as AssignOrRTCheckProcedure. *)
+               fault if it does. *)
             MSIRBuilder.EmitClosureFault (rhsVal,
                                           ORD (CG.RuntimeError.NarrowFailed));
         | RTCheckKind.None => (* statically top-level: no check *)
@@ -456,10 +456,9 @@ PROCEDURE RhsDimMSIR (rhsVal: MSIR.Value;  k, depth, pack, staticLen: INTEGER)
     RETURN NIL;
   END RhsDimMSIR;
 
-(* As GenOpenArrayRTShapeChecks.  At each array level, outermost first,
-   where the lhs or the rhs is open, their lengths must be equal
-   (IncompatibleArrayShape).  lhsPtr is the lhs's address, its dope if it is
-   open; rhsVal is the rhs's value. *)
+(* At each array level, outermost first, where the lhs or the rhs is open,
+   their lengths must be equal (IncompatibleArrayShape).  lhsPtr is the
+   lhs's address, its dope if it is open; rhsVal is the rhs's value. *)
 PROCEDURE EmitShapeChecksMSIR (lhsRepType: Type.T;  rhsExpr: Expr.T;
                                lhsPtr, rhsVal: MSIR.Value) =
   VAR
@@ -576,8 +575,8 @@ PROCEDURE CompileMSIR (p: P) =
     IF MSIRBuilder.IsAbandoned () THEN RETURN END;
     (* container: the heap object holding the lhs, for the write barrier *)
     lhsPtr := Expr.HeapLValueMSIR (p.lhs, container);
-    (* As Compile (traced := rhs_info.isTraced): no barrier unless the value
-       stored can hold a traced reference; storing NIL creates none. *)
+    (* No barrier unless the value stored can hold a traced reference;
+       storing NIL creates none. *)
     VAR rInfo: Type.Info;
     BEGIN
       EVAL Type.CheckInfo (Expr.TypeOf (p.rhs), rInfo);
@@ -589,7 +588,7 @@ PROCEDURE CompileMSIR (p: P) =
     END;
     rhsVal := Expr.CompileMSIR (p.rhs);
     IF rhsVal = NIL THEN RETURN END;
-    (* The checks Compile's DoEmit makes for this lhs type. *)
+    (* The checks an assignment to this lhs type needs. *)
     rhsVal := EmitRTCheckMSIR (Expr.TypeOf (p.lhs), p.rhs, rhsVal);
     IF rhsVal = NIL THEN RETURN END;
     (* An array with an open side: the shapes, before anything is copied. *)
@@ -827,8 +826,7 @@ PROCEDURE CompileMSIR (p: P) =
                                     MSIR.ConstInt (intT, 3));
                   END;
                   (* The two may be parts of one array (SUBARRAY (a, 0, n) :=
-                     SUBARRAY (a, 1, n)): a copy that allows overlap, as
-                     GenOpenArrayCopy's (overlap := TRUE). *)
+                     SUBARRAY (a, 1, n)): a copy that allows overlap. *)
                   MSIRBuilder.EmitMemmoveDyn (dstDataPtr, srcDataPtr, totalBytes);
                   (* The elements came from the rhs's storage: the block
                      read barrier on them (#1388), per element. *)

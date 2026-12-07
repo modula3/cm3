@@ -598,10 +598,10 @@ PROCEDURE TypeDescUserName    (d: TypeDesc): TEXT;       (* user-visible name or
 PROCEDURE TypeDescMethodBytes (d: TypeDesc): INTEGER; (* OBJ: vtable byte size *)
 PROCEDURE TypeDescMethodCount (d: TypeDesc): INTEGER;
 PROCEDURE TypeDescMethod      (d: TypeDesc;  i: INTEGER): TEXT;
-(* C-GenLinkProc-style method initialisers: one per method (own or override)
-   with a proc default.  When useLinkProc is set the emitter produces
-   defaultMethods=NIL + a linkProc that stores each proc at declBase+offBytes
-   (declBase const if known, else runtime OTC_methodOffset of declUID's cell). *)
+(* Method initialisers: one per method (own or override) with a proc
+   default.  When useLinkProc is set the emitter produces defaultMethods=NIL
+   + a linkProc that stores each proc at declBase+offBytes (declBase const
+   if known, else runtime OTC_methodOffset of declUID's cell). *)
 PROCEDURE AddTypeDescMethodInit(d: TypeDesc;  proc: TEXT;  offBytes: INTEGER;
                                 declBaseKnown: BOOLEAN;  declBase: INTEGER;
                                 declUID: INTEGER);

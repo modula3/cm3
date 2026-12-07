@@ -106,8 +106,8 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     b := Expr.CompileMSIR (p.b);  IF b = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     (* Operands are ZType (machine width); no width reconciliation needed.
-       As Compile: FIRST DIV -1 aborts with -OverflowChk, and otherwise
-       wraps around where the bounds allow it. *)
+       FIRST DIV -1 aborts with -OverflowChk, and otherwise wraps around
+       where the bounds allow it. *)
     IF Host.doOverflowChk THEN
       OverflowChk.CheckDivMSIR (a, b);
       blk := MSIRBuilder.CurrentBlock ();
@@ -118,8 +118,9 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
   END CompileMSIR;
 
 PROCEDURE CompileWrappedMSIR (a, b: MSIR.Value;  div: BOOLEAN): MSIR.Value =
-  (* CompileWrapped's transformation, in MSIR: divide by b + 2*m, m =
-     ORD (b = -1), then negate the quotient (wrapping around) where m = 1. *)
+  (* Divide by b + 2*m, m = ORD (b = -1), which is 1 when b = -1: a MOD 1 =
+     0 is then right, and the quotient a DIV 1 = a is negated (wrapping
+     around) where m = 1. *)
   VAR
     t   := MSIR.ValueType (a);
     blk := MSIRBuilder.CurrentBlock ();

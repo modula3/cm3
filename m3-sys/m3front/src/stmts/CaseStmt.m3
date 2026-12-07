@@ -314,9 +314,9 @@ PROCEDURE SortedCopy (t, tail: Tree): Tree =
   END SortedCopy;
 
 PROCEDURE CompileMSIR (p: P) =
-  (* One case instruction on the selector, with the labels as written; MSIRToM3CG
-     makes it a jump table or a chain of compares as Compile would, and
-     MSIRToLLVM gives it to LLVM's switch (B54). *)
+  (* One case instruction on the selector, with the labels as written;
+     MSIRToM3CG makes it a jump table or a chain of compares as the CG walk
+     did, and MSIRToLLVM gives it to LLVM's switch (B54). *)
   VAR
     selVal:     MSIR.Value;
     selType:    MSIR.T;
@@ -388,7 +388,7 @@ PROCEDURE CompileMSIR (p: P) =
     END;
 
     (* else block: the ELSE body, or the fault for a value no label
-       covers, as Compile *)
+       covers *)
     MSIRBuilder.SetCurrentBlock (elseBlk);
     IF p.hasElse THEN
       Stmt.CompileMSIR (p.elseBody);

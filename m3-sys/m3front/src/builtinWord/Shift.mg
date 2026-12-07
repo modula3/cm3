@@ -143,7 +143,7 @@ PROCEDURE ShiftLeftMSIR (ce: CallExpr.T): MSIR.Value =
     xb, nb : INTEGER;
   BEGIN
     IF x = NIL OR n = NIL THEN RETURN NIL END;
-    (* As Compile: n is in [0..Size-1], or ValueOutOfRange. *)
+    (* n is in [0..Size-1], or ValueOutOfRange. *)
     n := CheckExpr.EmitChecksMSIR (n, ce.args[1], TInt.Zero, max,
                                    CG.RuntimeError.ValueOutOfRange);
     IF n = NIL THEN RETURN NIL END;
@@ -174,7 +174,7 @@ PROCEDURE ShiftRightMSIR (ce: CallExpr.T): MSIR.Value =
     xb, nb : INTEGER;
   BEGIN
     IF x = NIL OR n = NIL THEN RETURN NIL END;
-    (* As Compile: n is in [0..Size-1], or ValueOutOfRange. *)
+    (* n is in [0..Size-1], or ValueOutOfRange. *)
     n := CheckExpr.EmitChecksMSIR (n, ce.args[1], TInt.Zero, max,
                                    CG.RuntimeError.ValueOutOfRange);
     IF n = NIL THEN RETURN NIL END;

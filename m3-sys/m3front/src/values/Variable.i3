@@ -74,13 +74,11 @@ PROCEDURE CaptureByRef (t: T): BOOLEAN;
    NeedsAddress), or if some nested procedure assigns t: then t can change
    while another nested procedure, or a closure of one, holds the copy. *)
 
-(* POST: TOS replaced by pointer to dope of copy. *) 
-
 PROCEDURE CopyOpenArrayMSIR (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
                              src, bytes: MSIR.Value): MSIR.Value;
-(* As CopyOpenArray, for MSIR: allocate on the traced heap an open array of
-   ref's referent with shape dims, copy 'bytes' bytes of elements to it from
-   src, and return the address of its dope; NIL if abandoned. *)
+(* Allocate on the traced heap an open array of ref's referent with shape
+   dims, copy 'bytes' bytes of elements to it from src, and return the
+   address of its dope; NIL if abandoned. *)
 
 PROCEDURE SetBounds (t: T;  READONLY min, max: Target.Int);
 PROCEDURE GetBounds (t: T;  VAR min, max: Target.Int);

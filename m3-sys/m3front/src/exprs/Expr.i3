@@ -74,7 +74,7 @@ PROCEDURE VarLoadNeedsBarrier (v: Value.T): BOOLEAN;
 PROCEDURE CopyNeedsBarrier (src: T): BOOLEAN;
 (* PRE: src is checked.  TRUE iff a block copy of the record or array value
    'src' must be followed by the read barrier on the references it copied
-   (RunTyme.EmitCopy): the copy loads each of them, and 'src' may be
+   (MSIRBuilder.EmitLoadBlock): the copy loads each of them, and 'src' may be
    global, heap or indirect storage.  FALSE when 'src' holds no traced
    references, when incremental collection is off, when 'src' is a
    constant or in a procedure's frame, which refers only to black objects
@@ -121,11 +121,6 @@ PROCEDURE Alignment (t: T): Type.BitAlignT;
 
 (*** phase 4 ****)
 
-(* Expressions are compiled in two steps:
-     Prep: emit any code that includes branches or stores
-     Compile: emit the rest of the code
-*)
-
 PROCEDURE CompileMSIR (t: T): MSIR.Value;
 (* Emit MSIR for the expression and return its result Value.
    NIL on unsupported (the enclosing proc will be dropped). *)
@@ -157,9 +152,6 @@ PROCEDURE GenLiteralMSIR (t: T;  ft: MSIR.T): MSIR.Value;
 PROCEDURE ConstLiteralMSIR (t: T;  ft: MSIR.T): MSIR.Value;
 (* GenLiteralMSIR of the constant t folds to (ConstValue); NIL if t is not
    constant or has no static-constant form. *)
-(* initializes the global storage at ADR(x)+offset in the global data segment
-   or constant pool to the constant value t.  For any expression t, PrepLiteral(t)
-   must be called before GenLiteral (t).  *)
 
 PROCEDURE GenFPLiteral (t: T;  mbuf: M3Buf.T);
 (* add the string denoting the literal value of 't' to 'mbuf' *)

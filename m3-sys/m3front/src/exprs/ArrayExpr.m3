@@ -1537,12 +1537,12 @@ PROCEDURE DynOpenConstructorMSIR (p: T;  innerT: Type.T;
     END;
   END DynOpenConstructorMSIR;
 
-(* An argument of constructor p whose shape an earlier argument fixed, as
-   PrepRecurse's "made static by context from constructor": the address of
-   arg's elements, of MSIR type ceT.  src is arg's lvalue.  Where arg is an
-   open array (a constant one is a fixed array to MSIR, and is src itself),
-   src is its dope: check each open dimension against the constructor's
-   static length at that level, then take the elements' address. *)
+(* An argument of constructor p whose shape an earlier argument fixed (made
+   static by context from the constructor): the address of arg's elements,
+   of MSIR type ceT.  src is arg's lvalue.  Where arg is an open array (a
+   constant one is a fixed array to MSIR, and is src itself), src is its
+   dope: check each open dimension against the constructor's static length
+   at that level, then take the elements' address. *)
 PROCEDURE StaticEltsOfMSIR (p: T;  arg: Expr.T;  src: MSIR.Value;
                             ceT: MSIR.T): MSIR.Value =
   VAR vt := MSIR.ValueType (src);
@@ -1575,8 +1575,8 @@ PROCEDURE StaticEltsOfMSIR (p: T;  arg: Expr.T;  src: MSIR.Value;
     IF depth <= 0 THEN RETURN src END;
     IF top = NIL THEN top := p END;
     FOR k := 0 TO depth - 1 DO
-      (* The constructor's static length here, as PrepRecurse reads it; the
-         element type's own if the levels are not there. *)
+      (* The constructor's static length at this level; the element type's
+         own if the levels are not there. *)
       want := -1;
       IF top.levels # NIL AND p.depth + 1 + k <= LAST (top.levels^) THEN
         want := top.levels^ [p.depth + 1 + k].staticLen;
@@ -1633,8 +1633,7 @@ VAR
   baseType : Type.T;
 BEGIN
   (* An array constructor with a statically out-of-range element is a checked
-     runtime error (CT-warned), raised by the CG path via CheckUseFailure ->
-     CG.Abort.  Emit the MSIR analogue (unconditional ReportFault); execution
+     runtime error (CT-warned): emit an unconditional ReportFault; execution
      falls through to build the now-unreachable array.  Mirrors SetExpr. *)
   EVAL CheckUseFailureMSIR (p);
   nElts := p.eltCt;
@@ -1740,7 +1739,8 @@ BEGIN
      For element types with no scalar bit width (BitWidth <= 0):
        - Ptr/GcRef/GcSlot: keep the natural pointer type (procedure values etc.).
        - OpenArray/FixedArray: return NIL — cannot build constructor in MSIR yet.
-         Callers (CompileMSIR_MSIR, UserInit initAllocated path) handle NIL.
+         Callers (CompileMSIR_MSIR, UserInitMSIR's initAllocated path)
+         handle NIL.
      For sub-byte elements (eltPack < Target.Byte): TranslateFixedArray uses
      ByteArrayFallback [N × i8], but we would build [N × iK] with K < 8, which
      mismatches the consumer's expected slot type.  Return NIL so callers
@@ -1798,8 +1798,8 @@ BEGIN
                            MSIRBuilder.BuildPtrByteOff (curB, "", bAlloca, j));
         END;
         (* Insert each element at its bit offset.  Each explicit element is
-           evaluated once and checked as an assignment to an element is
-           (AssignStmt.DoEmit in PrepRecurse); '..' repeats the last. *)
+           evaluated once and checked as an assignment to an element is;
+           '..' repeats the last. *)
         VAR ev: MSIR.Value := NIL;
         BEGIN
           FOR i := 0 TO nElts - 1 DO
@@ -1877,7 +1877,7 @@ BEGIN
             IF eltBytes > 0 THEN
               MSIRBuilder.EmitMemcpy (elemAddr, src, eltBytes);
               (* The block read barrier on the element's copy where the
-                 front end decides (#1388), as Compile's. *)
+                 front end decides (#1388). *)
               IF NOT OpenArrayType.Is (Expr.TypeOf (arg))
                  AND Expr.CopyNeedsBarrier (arg) THEN
                 MSIRBuilder.EmitLoadBlock (elemAddr, Expr.TypeOf (arg));
@@ -1903,8 +1903,8 @@ BEGIN
         ELSE
           elemVal := Expr.CompileMSIR (p.args^[i]);
           IF elemVal = NIL THEN RETURN NIL END;
-          (* checked as an assignment to an element is (AssignStmt.DoEmit in
-             PrepRecurse): range, NARROW, nested procedure *)
+          (* checked as an assignment to an element is: range, NARROW,
+             nested procedure *)
           IF NOT StaticallyFails (p) THEN
             elemVal := AssignStmt.EmitRTCheckMSIR (innerT, p.args^[i], elemVal);
             IF elemVal = NIL THEN RETURN NIL END;
@@ -2570,10 +2570,10 @@ PROCEDURE FlatLengthMSIR (e: Expr.T;  flat: MSIR.Value;
 PROCEDURE ConstDopeMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value =
 (* The dope of an open-array constant, {data, n0, .., n(depth-1)}, as
    Constant.SetGlobals lays it out for CG, with the data ConstArrayMSIR
-   builds (the elements flattened, as ArrayExpr.GenLiteral does).  n0 is the
-   number of elements; an inner size is the length of the first element's
-   concrete type at that level, or, where that level is open too, the
-   number of elements of its constructor. *)
+   builds (the elements flattened).  n0 is the number of elements; an inner
+   size is the length of the first element's concrete type at that level,
+   or, where that level is open too, the number of elements of its
+   constructor. *)
   VAR p := ArrayConstrExpr (constExpr);  elts: MSIR.Value;  dopeT: MSIR.T;
       depth := OpenArrayType.OpenDepth (Expr.TypeOf (constExpr));
       intT  := MSIR.TI (Target.Integer.size);

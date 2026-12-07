@@ -92,7 +92,9 @@ PROCEDURE TypeTestMSIR (refVal: MSIR.Value;  t: Type.T): MSIR.Value =
   END TypeTestMSIR;
 
 PROCEDURE EmitMSIR (refVal: MSIR.Value;  tlhs, trhs: Type.T): MSIR.Value =
-  (* As Emit (EmitCore). *)
+  (* NARROW refVal, of type trhs, to tlhs: no check if trhs <: tlhs or tlhs
+     has no typecode to test; otherwise fault (NarrowFailed) unless refVal
+     is NIL or of type tlhs. *)
   VAR lhs_info: Type.Info;
   BEGIN
     EVAL Type.CheckInfo (tlhs, lhs_info);

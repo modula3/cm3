@@ -239,10 +239,10 @@ PROCEDURE CompileMSIR (p: P) =
     varAddr  : MSIR.Value;
     narrowed : MSIR.Value;
     mt       : MSIR.T;
-    foundForSure := FALSE;  (* a case so far matches every value, as in Compile *)
+    foundForSure := FALSE;  (* a case so far matches every value *)
   BEGIN
     IF NOT MSIRBuilder.InProc () THEN RETURN END;
-    Type.Compile (Type.Base (Expr.TypeOf (p.expr)));  (* as Compile *)
+    Type.Compile (Type.Base (Expr.TypeOf (p.expr)));
 
     (* Compile the discriminant expression. *)
     refVal := Expr.CompileMSIR (p.expr);
@@ -294,16 +294,15 @@ PROCEDURE CompileMSIR (p: P) =
     (* Emit the typecase terminator on the current block. *)
     MSIR.BuildTypecase (MSIRBuilder.CurrentBlock (), refVal, clauses);
 
-    (* Compile each case body.  The warnings for cases and an ELSE that
-       cannot be reached are those Compile gives, in the same order, so the
-       compiler's output does not depend on the path (c017). *)
+    (* Compile each case body, with the warnings for cases and an ELSE that
+       cannot be reached, in case order (c017). *)
     cIdx := 0;
     c := p.cases;
     WHILE c # NIL DO
       (* cBlk is the block for this case — all tags in a case share one block. *)
       MSIRBuilder.SetCurrentBlock (clauses[cIdx].block);
-      (* the case's binding is at its line, as CompileCaseBody's
-         Gen_location puts it, so the debugger stops at the case *)
+      (* the case's binding is at its line, so the debugger stops at the
+         case *)
       Scanner.offset := c.origin;
       MSIRBuilder.GenLocation ();
       IF foundForSure THEN
@@ -350,7 +349,7 @@ PROCEDURE CompileMSIR (p: P) =
       END;
       Stmt.CompileMSIR (p.elseBody);
     ELSIF (NOT foundForSure) AND (Host.doTCaseChk) THEN
-      (* no case holds the value's type, as Compile *)
+      (* no case holds the value's type *)
       MSIRBuilder.EmitFault (ORD (CG.RuntimeError.UnhandledTypecase));
     END;
     IF NOT MSIRBuilder.CurrentBlockTerminated () THEN

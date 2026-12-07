@@ -4,9 +4,6 @@ MODULE OverflowChk;
 
 IMPORT CG, Target, TInt, MSIR, MSIRBuilder;
 
-(* Each check computes a flag, 0 or 1 of type Int, that is 1 exactly when
-   the operation overflowed, and passes it to Trap. *)
-
 PROCEDURE Signed (t: CG.Type): BOOLEAN =
   BEGIN
     RETURN (t = Target.Integer.cg_type) OR (t = Target.Longint.cg_type);

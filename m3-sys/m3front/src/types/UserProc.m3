@@ -151,7 +151,7 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
           procResult);
       END;
     END;
-    Procedure.NoteUsedMSIR (v);  (* as Compile's StartCall *)
+    Procedure.NoteUsedMSIR (v);
     msirCallee := MSIRBuilder.LookupOrCreateProc(v, procType);
     IF msirCallee = NIL THEN RETURN NIL END;
     isNested := Procedure.IsNested(v);
@@ -214,7 +214,7 @@ PROCEDURE LValueMSIR (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSI
         RETURN slot;
       END;
     END;
-    Procedure.NoteUsedMSIR (v);  (* as Compile's StartCall *)
+    Procedure.NoteUsedMSIR (v);
     msirCallee := MSIRBuilder.LookupOrCreateProc(v, procType);
     IF msirCallee = NIL THEN RETURN NIL END;
     n := NUMBER(p.args^);

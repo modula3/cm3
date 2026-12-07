@@ -49,8 +49,6 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
       Error.Msg ("procedure does not have a return result");
     ELSE
       ArrayExpr.NoteUseTargetVar (p.expr);
-      (* ^Marker.EmitReturn will either build result value directly or
-         provide a temp. *)
       AssignStmt.Check (t, p.expr, cs);
     END;
   END Check;
@@ -69,8 +67,7 @@ PROCEDURE CompileMSIR (p: P) =
       v := Expr.CompileMSIR (p.expr);
       IF v = NIL THEN RETURN END;
       (* The result is assigned to the procedure's result: check it against
-         the result type, as Compile does (Marker.EmitReturn ->
-         AssignStmt.EmitRTCheck). *)
+         the result type. *)
       VAR rt: Type.T;  rv: Variable.T;
       BEGIN
         Marker.ReturnVar (rt, rv);
@@ -79,7 +76,7 @@ PROCEDURE CompileMSIR (p: P) =
           IF v = NIL THEN RETURN END;
           IF ArrayType.Is (Type.Base (rt)) THEN
             (* an open array returned as the fixed result: its shape, then
-               its elements (AssignStmt.DoEmit, in Marker.EmitReturn) *)
+               its elements *)
             v := AssignStmt.FixedArrayValueMSIR (rt, p.expr, v);
             IF v = NIL THEN RETURN END;
           END;

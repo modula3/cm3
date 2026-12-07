@@ -91,7 +91,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
         MSIR.BuildBr (nilBlk, mergeBlk, ARRAY OF MSIR.Value {});
 
         (* Non-NIL.  A tagged reference (low bit set) is no pointer: it has
-           REFANY's typecode, as Prep gives it. *)
+           REFANY's typecode. *)
         VAR taggedBlk := MSIRBuilder.NewBlock ("");
             hdrBlk    := MSIRBuilder.NewBlock ("");
             bits      := MSIR.BuildConvert (normalBlk, "", refVal, intT);

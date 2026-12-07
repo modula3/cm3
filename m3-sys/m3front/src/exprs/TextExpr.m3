@@ -182,8 +182,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
        instructions), so build it even outside a proc — const record
        initializers of module globals are captured at global-declaration time
        (Variable.DeclareGlobalMSIR), where InProc is FALSE.  It is registered
-       in the MSIR module, which names its global @textlit_<uid>; the CG
-       literal table (SetUID) is the C walk's. *)
+       in the MSIR module, which names its global @textlit_<uid>. *)
     IF MSIREmit.CurrentModule () = NIL THEN
       MSIRBuilder.Abandon ("text literal outside a unit");
       RETURN NIL;

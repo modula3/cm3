@@ -230,7 +230,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     IF NOT TypeExpr.Split (ce.args[0], t) THEN
       MSIRBuilder.Abandon ("NEW: cannot determine type");  RETURN NIL;
     END;
-    Type.Compile (t);  (* as Gen *)
+    Type.Compile (t);
     t := Type.StripPacked (t);
     IF    RefType.Split    (t, r) THEN
       (* RefType.Split succeeds for a locally-revealed opaque REF, reducing
@@ -281,8 +281,8 @@ PROCEDURE NarrowFieldStoreMSIR (b: MSIR.Block;  valV: MSIR.Value;
   END NarrowFieldStoreMSIR;
 
 (* The value of a field's initializer in NEW, checked as an assignment to
-   the field is (AssignStmt.DoEmit in GenRecord and GenObject): an ordinal's
-   range, a reference's NARROW, a nested procedure, an open array's shape. *)
+   the field is: an ordinal's range, a reference's NARROW, a nested
+   procedure, an open array's shape. *)
 PROCEDURE FieldValueMSIR (fieldType: Type.T;  value: Expr.T): MSIR.Value =
   VAR v := Expr.CompileMSIR (value);
   BEGIN
@@ -440,8 +440,8 @@ PROCEDURE GenObjectMSIR (t: Type.T;  ce: CallExpr.T): MSIR.Value =
             fieldBitOff := fieldInfo.offset + obj_offset;
           ELSE
             (* The fields of visible start at an offset known only at run
-               time (an opaque supertype): its typecell's dataOffset, as
-               GenObject's Type.LoadInfo (visible, M3RT.OTC_dataOffset). *)
+               time (an opaque supertype): its typecell's dataOffset
+               (M3RT.OTC_dataOffset). *)
             VAR tcPtr  := MSIRBuilder.TypeLinkValueForObject (visible);
                 i64T   := MSIR.TI (Target.Integer.size);
                 offSlot := MSIRBuilder.BuildPtrByteOff (

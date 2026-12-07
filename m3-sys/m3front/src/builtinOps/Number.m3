@@ -116,8 +116,8 @@ PROCEDURE NumberMSIR (ce: CallExpr.T): MSIR.Value =
       AND NOT TInt.LT (Target.Integer.max, num) THEN
       RETURN MSIR.ConstIntT (mt, num);
     ELSE
-      (* As Compile: LAST(INTEGER), checked against an upper bound of 0, so
-         it faults if executed. *)
+      (* LAST(INTEGER), checked against an upper bound of 0, so it faults
+         if executed. *)
       Error.Warn (2, "result of NUMBER too large");
       VAR v := MSIR.ConstIntT (mt, Target.Integer.max);
       BEGIN

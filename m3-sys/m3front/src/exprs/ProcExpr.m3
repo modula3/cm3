@@ -130,7 +130,7 @@ PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
   VAR procType := Type.Base (Expr.TypeOf (p));
   BEGIN
-    Procedure.NoteUsedMSIR (p.proc);  (* as Compile's Value.Load *)
+    Procedure.NoteUsedMSIR (p.proc);
     IF Procedure.IsNested (p.proc) THEN
       RETURN MSIRBuilder.BuildClosureValue (p.proc, procType,
                                             Procedure.Captures (p.proc));

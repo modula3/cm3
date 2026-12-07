@@ -668,9 +668,6 @@ PROCEDURE NestedCaptures (p: T): CaptureAnalysis.T =
     RETURN ca;
   END NestedCaptures;
 
-(* Compile only the MSIR part of a nested proc's body, inline within the
-   enclosing proc's MSIR context.  Called from LangInit when inline_nested_procs
-   is FALSE so the CG path defers compilation but MSIR must do it now. *)
 (* Scope.ForEachValue visitor (pass 1): pre-register a nested procedure's
    capture list BEFORE any sibling body is compiled, so a call to a not-yet-
    compiled sibling passes the right capture args.  Pure analysis — no MSIR
@@ -754,21 +751,19 @@ PROCEDURE LangInitMSIR (p: T) =
     END;
   END LangInitMSIR;
 
-(* The end of p's body, as GenBody's CG walk: where the body falls
-   through, what follows is at the END line, so that the return EndProc
+(* The end of p's body: where the body falls through, by the statements'
+   outcomes, what follows is at the END line, so that the return EndProc
    adds for a proper procedure is there and a debugger stops at END, not
    on the last statement; for a function, the warning and the
-   NoReturnValue fault.  The CG walk knows from what Stmt.Compile returns;
-   here from the statements' outcomes, which agree with it.  Nothing if
-   the code's end is closed. *)
+   NoReturnValue fault.  Nothing if the code's end is closed. *)
 PROCEDURE EndBodyMSIR (p: T) =
   BEGIN
     IF NOT MSIRBuilder.InProc () OR MSIRBuilder.CurrentBlockTerminated ()
        OR NOT (Stmt.Outcome.FallThrough IN Stmt.GetOutcome (p.block)) THEN
       RETURN;
     END;
-    (* the warning where the CG walk gives it: its Gen_location does not
-       move the scanner *)
+    (* the warning at the scanner's position before it moves to END, where
+       the CG walk gave it *)
     IF ProcType.Result (p.signature) # NIL THEN
       Error.WarnID (1, p.name, "function may not return a value");
     END;
@@ -782,11 +777,9 @@ PROCEDURE EndBodyMSIR (p: T) =
 PROCEDURE GenBodyMSIR (p: T) =
   VAR ca: CaptureAnalysis.T;  outerTraces: Tracer.Saved;  save: INTEGER;
   BEGIN
-    (* Guard against double-compilation: Scope.InitValues is called by both
-       BlockStmt.Compile (CG path) and BlockStmt.CompileMSIR (MSIR path), so
-       LangInit triggers GenBodyMSIR twice for each nested proc.  The second
-       call would corrupt procMap with wrong captures (including variables
-       accessible as formals/locals in the current proc). *)
+    (* Guard against double compilation: a second call would corrupt procMap
+       with wrong captures (including variables accessible as formals/locals
+       in the current proc). *)
     (* Skip only if p's body is ALREADY compiled (>= 1 block).  A bodyless
        forward stub (p called by an earlier-compiled sibling) must NOT be
        skipped — BeginProc reuses the stub and fills it in.  Capture
@@ -824,20 +817,16 @@ PROCEDURE GenBodyMSIR (p: T) =
     (* The enclosing procedure's <*TRACE*> calls stay with it. *)
     outerTraces := Tracer.Suspend ();
     (* Compile p's OWN nested procedures inline first.  Nested procs live in
-       p.syms (the procedure scope), not p.block's scope; for a top-level proc
-       GenBody unfolds them via Scope.InitValues -> LangInit -> GenBodyMSIR.
-       GenBodyMSIR (reached only for already-nested procs) previously did NOT
-       process p.syms, so a doubly-nested proc (R in Q in P) was declared and
-       called but never defined — an MSIR-FAIL "missing nested-proc symbol".
-       Compile p's nested procs by calling GenBodyMSIR DIRECTLY (not via
-       Value.LangInit): LangInit's CG.Note_procedure_origin would fire a second
-       time for the parallel C backend, corrupting its nested-proc state.
-       Three passes: pass 1 pre-registers every nested proc's captures so a
-       sibling compiled before its callee still passes the right capture args
-       (mutual/forward references among siblings); pass 2 adds TRANSITIVE captures
-       for sibling calls (e.g. P0_0 calling Dump0 which needs P0.LVisitNo —
-       UserProc.Capture adds Dump0's captures to P0_0's set on this second round,
-       now that round 1 has set the captures); pass 3 compiles the bodies. *)
+       p.syms (the procedure scope), not p.block's scope; as for a top-level
+       proc, Scope.InitValuesMSIR (p.syms) below compiles them
+       (LangInitMSIR -> GenBodyMSIR).  Without that a doubly-nested proc (R
+       in Q in P) was declared and called but never defined — an MSIR-FAIL
+       "missing nested-proc symbol".  First every nested proc's captures are
+       pre-registered, so a sibling compiled before its callee still passes
+       the right capture args (mutual/forward references among siblings),
+       with the TRANSITIVE captures of sibling calls (e.g. P0_0 calling Dump0
+       which needs P0.LVisitNo — UserProc.Capture adds Dump0's captures to
+       P0_0's set once Dump0's are set). *)
     PreRegisterScopeCapturesMSIR (p.syms);  (* transitive captures to a fixpoint *)
     (* p's nested procedures, then its locals' initialization. *)
     (* p's procedure frame on Marker, as GenBody pushes it (D29a). *)
@@ -944,12 +933,12 @@ PROCEDURE GenBody (p: T) =
     END;
     Scope.Enter (p.syms);
 
-    (* Pre-register nested proc captures in two rounds so sibling calls work.
-       Round 1 builds direct captures; round 2 adds transitive captures needed
-       when one sibling calls another (e.g. P0_0 calling Dump0 needing P0.LVisitNo).
-       UserProc.Capture adds the callee's captures to the caller's set on round 2
-       now that round 1 has set the captures.  Must run before Scope.InitValues
-       which triggers LangInit → GenBodyMSIR for each nested proc. *)
+    (* Pre-register nested proc captures so sibling calls work: direct
+       captures, then the transitive captures needed when one sibling calls
+       another (e.g. P0_0 calling Dump0 needing P0.LVisitNo).
+       UserProc.Capture adds the callee's captures to the caller's set once
+       the callee's are set.  Must run before Scope.InitValuesMSIR, which
+       triggers LangInitMSIR → GenBodyMSIR for each nested proc. *)
     IF NOT msirSkip AND MSIRBuilder.InProc () THEN
       PreRegisterScopeCapturesMSIR (p.syms);  (* transitive captures to a fixpoint *)
     END;

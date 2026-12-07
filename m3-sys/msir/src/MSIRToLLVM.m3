@@ -4465,13 +4465,13 @@ PROCEDURE EmitTypeCells(wr: Wr.T;  m: MSIR.Module;  externs: RefSeq.T) =
             lpv      : TEXT := "null";  (* linkProc value *)
           BEGIN
             IF MSIR.TypeDescUseLinkProc(d) AND MSIR.TypeDescMethodInitCount(d) > 0 THEN
-              (* C-GenLinkProc-faithful mode (mirrors ObjectType.GenLinkProc):
-                 store each method (own OR override) at its DECLARING type's method
-                 base + method.offset.  defaultMethods stays null so RTLinker
-                 allocates the vtable and copies the parent's methods first; this
-                 linkProc then overlays our overrides/own methods at the correct
-                 absolute slots.  declBase is a compile-time constant when known,
-                 else loaded at runtime from the declaring type's typecell
+              (* linkProc mode: store each method (own OR override) at its
+                 DECLARING type's method base + method.offset.  defaultMethods
+                 stays null so RTLinker allocates the vtable and copies the
+                 parent's methods first; this linkProc then overlays our
+                 overrides/own methods at the correct absolute slots.
+                 declBase is a compile-time constant when known, else loaded
+                 at runtime from the declaring type's typecell
                  OTC_methodOffset (via its TypeLink @tl_obj_<declUID>). *)
               VAR
                 lpName  := nm & ".linkproc";

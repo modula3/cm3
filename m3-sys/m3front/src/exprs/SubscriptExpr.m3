@@ -359,9 +359,9 @@ PROCEDURE NoteWrites (p: P) =
 (* MSIR support: fixed (non-open) 1-D subscript only for v0. The index is
    already biased to 0..N-1 in p.biased_b. *)
 PROCEDURE CheckIndexMSIR (idx, oa: MSIR.Value) =
-  (* As Compile's CG.Check_index: with Host.doRangeChk, fault unless idx is
-     below the length of dimension 0 of oa, an open array (or a constant one
-     compiled to a fixed array).  Unsigned, so a negative idx faults too. *)
+  (* With Host.doRangeChk, fault unless idx is below the length of
+     dimension 0 of oa, an open array (or a constant one compiled to a fixed
+     array).  Unsigned, so a negative idx faults too. *)
   VAR blk := MSIRBuilder.CurrentBlock ();
       intT := MSIR.TI (Target.Integer.size);
       len, i: MSIR.Value;
@@ -719,9 +719,9 @@ PROCEDURE OpenChainMSIR (p: P;  VAR oa, idx: MSIR.Value): BOOLEAN =
    to the row-major index, among the elements at p's level, of the one p
    names: idx(left) * n(p.shapeSs) + ik.  Such an array is laid out with its
    elements side by side across all its open dimensions, so a row need not
-   start on a byte and has no dope of its own (CompileLV works the same
-   way, from its OMDopeVal).  Each index is checked against its dimension.
-   The indexes are evaluated right to left, then a, as LValueMSIR does. *)
+   start on a byte and has no dope of its own.  Each index is checked
+   against its dimension.  The indexes are evaluated right to left, then a,
+   as LValueMSIR does. *)
   VAR
     i, left, n, base: MSIR.Value;  blk: MSIR.Block;  cont: MSIR.Value;
     eltT: MSIR.T;
@@ -958,8 +958,8 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       MSIRBuilder.Abandon ("unsupported subscript element type");
       RETURN NIL;
     END;
-    (* A traced reference element: as the front end decides (D30), from the
-       array's storage, as Prep does for the C payload. *)
+    (* A traced reference element: its read barrier as the front end decides
+       (D30), from the array's storage. *)
     IF MSIR.Kind (ty) = MSIR.TypeKind.GcRef THEN
       RETURN MSIRBuilder.LoadTracedRef (addr, ty,
                Expr.LoadNeedsBarrier (ElementStorage (p), p.type));

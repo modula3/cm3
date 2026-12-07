@@ -813,9 +813,9 @@ PROCEDURE GetVtableMSIR (t: Type.T;
 PROCEDURE GenInitProcMSIR (p: P;  desc: MSIR.TypeDesc) =
 (* Generate an MSIR procedure that initializes the fields of a newly
    allocated OBJECT of type p, registered as the TC_initProc in the type
-   descriptor.  Mirrors GenInitProc: the same "is any init needed" test, and
-   the fields are initialized by RecordType.InitFieldsMSIR as GenInitProc's
-   loop does with Type.InitValue / AssignStmt.  Built through the raw MSIR
+   descriptor.  None if no field needs it: each has no default and a type
+   whose InitCost is 0, or a default that is all zeroes.  The fields are
+   initialized by RecordType.InitFieldsMSIR.  Built through the raw MSIR
    layer, since it is a generated helper, not a source procedure. *)
   VAR
     v         := Scope.ToList (p.fields);
@@ -893,13 +893,13 @@ PROCEDURE GenInitProcMSIR (p: P;  desc: MSIR.TypeDesc) =
   END GenInitProcMSIR;
 
 PROCEDURE GenLinkProcMSIR (p: P;  desc: MSIR.TypeDesc): BOOLEAN =
-(* MSIR analogue of ObjectType.GenLinkProc.  Record one method-init entry per
-   method (own method OR override) that has a proc-literal default, so the
-   emitter can build a linkProc storing each proc at its absolute vtable byte
-   offset = (declaring type's method base) + method.offset.  The declaring
-   type's base is a compile-time constant when MethodOffset(tVisible) >= 0, else
-   resolved at runtime from that type's typecell OTC_methodOffset (declUID).
-   Returns TRUE if any entry was recorded. *)
+(* Record one method-init entry per method (own method OR override) that
+   has a proc-literal default, so the emitter can build a linkProc storing
+   each proc at its absolute vtable byte offset = (declaring type's method
+   base) + method.offset.  The declaring type's base is a compile-time
+   constant when MethodOffset(tVisible) >= 0, else resolved at runtime from
+   that type's typecell OTC_methodOffset (declUID).  Returns TRUE if any
+   entry was recorded. *)
   VAR
     m      : MSIR.Module := MSIREmit.CurrentModule ();
     v      : Value.T := Scope.ToList (p.methods);
@@ -933,7 +933,7 @@ PROCEDURE GenLinkProcMSIR (p: P;  desc: MSIR.TypeDesc): BOOLEAN =
         expr := Expr.ConstValue (method.dfault);
         IF (expr # NIL) AND UserProc.IsProcedureLiteral (expr, proc)
            AND (proc # NIL) THEN
-          Procedure.NoteUsedMSIR (proc);  (* as GenLinkProc's DoEmit *)
+          Procedure.NoteUsedMSIR (proc);
           VAR nm := Value.GlobalName (proc, dots := FALSE, with_module := TRUE);
           BEGIN
             IF (nm # NIL) AND LookUp (p, method.name, top, tVis) AND (tVis # NIL) THEN
@@ -981,7 +981,8 @@ PROCEDURE InitTypecellMSIR (t: Type.T) =
       IF MSIR.TypeDescUID (MSIR.ModuleTypeDesc (m, i)) = uid THEN RETURN END;
     END;
     (* The data parts are InitTypecell's (Describe); the method suite is
-       MSIR's own form of GenMethodList / GenLinkProc. *)
+       MSIR's own: a static vtable (GetVtableMSIR) or a linkProc
+       (GenLinkProcMSIR). *)
     Describe (t, d);
     GetVtableMSIR (t, nSlots, names, vtableKnown);
     IF vtableKnown AND names # NIL THEN
@@ -992,9 +993,9 @@ PROCEDURE InitTypecellMSIR (t: Type.T) =
     ELSE
       (* Not a fully-static vtable — an opaque supertype somewhere in the chain,
          or some inherited slot's default is not a visible proc literal here.
-         Mirror C's ObjectType.GenLinkProc: emit defaultMethods=NIL and a linkProc
-         that stores each method-with-default (own method OR override of an
-         inherited method) at its DECLARING type's method base + method.offset.
+         Emit defaultMethods=NIL and a linkProc that stores each
+         method-with-default (own method OR override of an inherited method)
+         at its DECLARING type's method base + method.offset.
          RTLinker copies the parent's method suite into defaultMethods before
          running the linkProc, so non-overridden inherited slots stay valid and
          our overrides overlay the correct absolute slots. *)

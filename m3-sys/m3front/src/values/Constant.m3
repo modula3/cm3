@@ -184,7 +184,7 @@ PROCEDURE SetGlobals (t: T) =
 
     IF (depth > 0) THEN (* repType is an open array *)
       (* Set up to allocate space below for the dope only. *)
-      (* See ArrayExpr.GenLiteral for allocation of elements' space. *)
+      (* ArrayExpr.ConstDopeMSIR builds the dope with its elements. *)
       t.size := Target.Address.pack + depth * Target.Integer.pack;
       align := MAX (Target.Address.align, Target.Integer.align);
     END;

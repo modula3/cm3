@@ -14,8 +14,7 @@ PROCEDURE InitFieldsMSIR (fields: Scope.T;  base: MSIR.Value;  bitOff: INTEGER;
                           zeroed: BOOLEAN);
 (* Initialize the fields of a record or object whose field region starts
    bitOff bits past base: each field gets its declared default, or its type's
-   initial value (Type.InitValueMSIR).  The MSIR counterpart of the field
-   loops in RecordType's and ObjectType's CG initializers. *)
+   initial value (Type.InitValueMSIR). *)
 
 PROCEDURE Parse (): Type.T;
 PROCEDURE ParseFieldList ();

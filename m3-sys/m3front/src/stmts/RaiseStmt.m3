@@ -137,8 +137,7 @@ PROCEDURE CompileMSIR (p: P) =
           IF ArrayType.Is(Type.Base(argType))
              AND OpenArrayType.Is(Type.StripPacked(Expr.TypeOf(p.arg))) THEN
             (* An open array for the fixed array the exception takes: its
-               value, shape-checked, not its dope (Exceptionz.EmitRaise ->
-               AssignStmt.DoEmit). *)
+               value, shape-checked, not its dope. *)
             argVal := NIL;
           ELSE
             argVal := Expr.LValueMSIR(p.arg);
@@ -160,7 +159,7 @@ PROCEDURE CompileMSIR (p: P) =
           argVal := MSIR.BuildConvert(MSIRBuilder.CurrentBlock(), "", argVal,
                                       MSIR.TPtr(MSIR.TVoid()));
         ELSE
-          (* As Compile (Exceptionz.EmitRaise -> AssignStmt.EmitRTCheck). *)
+          (* The argument, checked as an assignment to argType is. *)
           argVal := AssignStmt.EmitRTCheckMSIR(argType, p.arg,
                                                Expr.CompileMSIR(p.arg));
           IF argVal = NIL THEN RETURN END;

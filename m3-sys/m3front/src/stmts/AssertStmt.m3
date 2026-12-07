@@ -94,8 +94,8 @@ PROCEDURE CheckArg (tlhs, trhs: Type.T;  e: Expr.T;
 
 PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
   BEGIN
-    (* As Compile returns: ASSERT (FALSE) does not fall through.  Known
-       once the statement is checked; until then, as before. *)
+    (* ASSERT (FALSE) does not fall through.  Known once the statement is
+       checked; until then, as before. *)
     IF Host.doAsserts AND p.constFalse THEN RETURN Stmt.Outcomes {} END;
     RETURN Stmt.Outcomes {Stmt.Outcome.FallThrough};
   END GetOutcome;
@@ -103,8 +103,8 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
 PROCEDURE DoFaultMSIR (p: P;  faultCond: MSIR.Value) =
 (* When faultCond is TRUE, fail the assertion.  With a message, call
    RTHooks__AssertFailed(module, line, msg) so the backstop prints
-   `<*ASSERT*> failed: <msg>` (mirrors the CG path's Crash); otherwise a
-   `fault` with AssertFailed, which yields the generic `<*ASSERT*> failed.`. *)
+   `<*ASSERT*> failed: <msg>`; otherwise a `fault` with AssertFailed, which
+   yields the generic `<*ASSERT*> failed.`. *)
   VAR msgVal: MSIR.Value := NIL;
   BEGIN
     IF p.msg # NIL THEN msgVal := Expr.CompileMSIR (p.msg) END;
@@ -125,9 +125,9 @@ PROCEDURE DoFaultMSIR (p: P;  faultCond: MSIR.Value) =
   END DoFaultMSIR;
 
 PROCEDURE CompileMSIRStmt (p: P) =
-(* MSIR analogue of Compile: raise RuntimeError.AssertFailed when the condition
-   is false, carrying the assert message (the source expression text) so the
-   backstop prints `<*ASSERT*> failed: <msg>` like the CG path's Crash. *)
+(* Raise RuntimeError.AssertFailed when the condition is false, carrying
+   the assert message (the source expression text) so the backstop prints
+   `<*ASSERT*> failed: <msg>`. *)
   VAR v: Expr.T;  i: Target.Int;  u: Type.T;  cond, faultCond: MSIR.Value;
   BEGIN
     IF NOT Host.doAsserts OR NOT MSIRBuilder.InProc () THEN RETURN END;

@@ -914,7 +914,9 @@ PROCEDURE GenCellPtrs (): INTEGER =
 (*EXPORTED*)
 PROCEDURE InitValueMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
                          zeroed: BOOLEAN) =
-  (* Same cost logic as InitValue. *)
+  (* Nothing if t needs no initialization.  Unless the storage is known to
+     be zero, zero it first where that alone suffices or where initializing
+     zeroed storage costs less than half as much. *)
   VAR c1, c2: INTEGER;
   BEGIN
     IF base = NIL THEN RETURN END;

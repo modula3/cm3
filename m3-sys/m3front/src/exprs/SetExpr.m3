@@ -750,17 +750,16 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
   BEGIN
     EVAL Type.CheckInfo (p.type, info);
     IF info.size <= Target.Word.size THEN
-      Type.Compile (p.tipe);  (* as Compile's CompileSmall *)
+      Type.Compile (p.tipe);
     END;
     ti     := MSIRType.SetT (info.size);
-    (* MSIR compilation skips Prep, so BuildMap may not have been called yet.
-       Populate p.tree (constant ranges) and p.others (runtime elements) here. *)
+    (* BuildMap may not have been called yet.  Populate p.tree (constant
+       ranges) and p.others (runtime elements) here. *)
     IF NOT p.mapped THEN EVAL BuildMap (p, p) END;
     minOrd := p.minI;
 
     (* A set constructor with a statically out-of-range element is a checked
-       runtime error (CT-warned).  The CG path raises it via CheckUseFailure ->
-       CG.Abort; emit the MSIR analogue here — an unconditional ReportFault.
+       runtime error (CT-warned): emit an unconditional ReportFault here.
        Execution falls through to build the (now unreachable) set value so the
        expression still yields a type-correct result. *)
     EVAL CheckUseFailureMSIR (p);
@@ -818,7 +817,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
           VAR loV, hiV, ones, upper, lower, rng : MSIR.Value;
           BEGIN
             (* Each bound must lie in the set's domain, whether or not the
-               range is empty, as GenElement checks it. *)
+               range is empty. *)
             loV := Expr.CompileMSIR (lo);  IF loV = NIL THEN RETURN NIL END;
             loV := CheckExpr.EmitChecksMSIR (loV, lo, p.minT, p.maxT,
                                              CG.RuntimeError.ValueOutOfRange);
@@ -912,12 +911,12 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
   END CompileMSIR;
 
 PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
-(* Polymorphic MSIR analogue of GenLiteral: return a PURE constant MSIR value
-   for a fully-constant set, suitable for a static/global initializer (emits NO
-   IR).  Single-word sets → a biased-bit-mask ConstInt; multi-word sets → a
-   ConstAggArray of per-word i{Grain} masks (word 0 = low bits, matching the
-   little-endian iN layout the membership test reads).  Returns NIL when the set
-   has non-constant elements or a static out-of-range element (no literal). *)
+(* Return a PURE constant MSIR value for a fully-constant set, suitable for
+   a static/global initializer (emits NO IR).  Single-word sets → a
+   biased-bit-mask ConstInt; multi-word sets → a ConstAggArray of per-word
+   i{Grain} masks (word 0 = low bits, matching the little-endian iN layout
+   the membership test reads).  Returns NIL when the set has non-constant
+   elements or a static out-of-range element (no literal). *)
   VAR info: Type.Info;  ti: MSIR.T;
   BEGIN
     IF p.broken THEN RETURN NIL END;
@@ -940,8 +939,8 @@ PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
         RETURN MSIR.ConstIntT (ti, cur);
       END;
     ELSE
-      (* Multi-word: per-word masks (mirrors PrepBig's constant-word loop),
-         emitted as a ConstAggArray of i{Grain} words. *)
+      (* Multi-word: per-word masks, emitted as a ConstAggArray of i{Grain}
+         words. *)
       VAR nWords    := info.size DIV Grain;
           wmask     := NEW (REF ARRAY OF Target.Int, nWords);
           words     := NEW (REF ARRAY OF MSIR.Value, nWords);

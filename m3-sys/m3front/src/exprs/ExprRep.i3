@@ -54,9 +54,9 @@ REVEAL
        on an inner one passes the inner one's container on unless it has its
        own. *)
     genLiteralMSIR (ft: MSIR.T): MSIR.Value        := NoLiteralMSIR;
-    (* MSIR analogue of genLiteral: return a PURE constant MSIR value for this
-       (already-folded) constant expression, suitable for a global/static
-       initializer — must emit NO IR.  ft is the desired MSIR type (may be NIL).
+    (* Return a PURE constant MSIR value for this (already-folded) constant
+       expression, suitable for a global/static initializer — must emit NO
+       IR.  ft is the desired MSIR type (may be NIL).
        Returns NIL when this expr kind has no static-constant MSIR form.  Each
        const-capable leaf *Expr overrides this (Integer/Enum/Reel/Text/Proc/Set/
        Array/Record).  Expr.ConstLiteralMSIR folds first. *)

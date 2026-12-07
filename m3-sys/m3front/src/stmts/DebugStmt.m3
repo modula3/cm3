@@ -103,8 +103,8 @@ PROCEDURE CheckArg (tlhs, trhs: Type.T;  e: Expr.T;
   END CheckArg;
 
 PROCEDURE CompileMSIRStmt (p: P) =
-  (* MSIR analogue of Compile: with Host.doDebugs, call RTHooks.DebugMsg
-     (module, line, msgs) when the condition holds (B36). *)
+  (* With Host.doDebugs, call RTHooks.DebugMsg (module, line, msgs) when the
+     condition holds (B36). *)
   VAR
     v: Expr.T;  i: Target.Int;  u: Type.T;
     cond, c1: MSIR.Value;  thenB, contB: MSIR.Block;
@@ -136,7 +136,7 @@ PROCEDURE CompileMSIRStmt (p: P) =
   END CompileMSIRStmt;
 
 PROCEDURE EmitDebugMSIR (p: P) =
-  (* As EmitDebug: the messages as an open array in the frame (dope at
+  (* The messages as an open array in the frame (dope at
      M3RT.OA_elt_ptr/OA_size_0, elements from OA_size_1), passed by
      reference to RTHooks.DebugMsg with the module and line. *)
   VAR

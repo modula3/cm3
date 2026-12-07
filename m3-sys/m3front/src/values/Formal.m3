@@ -663,8 +663,7 @@ PROCEDURE ReadonlyArgAddrMSIR (form: T;  actual: Expr.T): MSIR.Value =
     (* NOT PackedType.Is: BITS n FOR T is the SAME TYPE as T for IsEqual, but
        a packed designator's storage is narrower than the formal's read width
        — aliasing it makes the callee read adjacent bits (p280 CallShortType:
-       enum 17 -> 0).  CG's GenOrdinal/GenFloat exclude packed actuals from
-       the by-ref case identically. *)
+       enum 17 -> 0). *)
     IF Expr.IsDesignator (actual)
        AND Type.IsEqual (TypeOf (form), Expr.TypeOf (actual), NIL)
        AND NOT PackedType.Is (Type.Strip (Expr.TypeOf (actual))) THEN
@@ -689,10 +688,9 @@ PROCEDURE OpenActualToFixedRefMSIR (form: T;  lval: MSIR.Value): MSIR.Value =
      OPEN-array actual (e.g. P(r^) where r: REF ARRAY OF T): the actual's
      lvalue is a pointer to its dope, but the callee expects a pointer to
      the ELEMENT DATA — passing the dope reads {data ptr, counts} as
-     elements, and a VAR write-back clobbers the dope itself.  Mirror the
-     CG path's RedepthArray formDepth=0 case: runtime-check each open
-     dimension's count against the formal's static length
-     (IncompatibleArrayShape), then pass the data pointer.
+     elements, and a VAR write-back clobbers the dope itself.  Instead,
+     runtime-check each open dimension's count against the formal's static
+     length (IncompatibleArrayShape), then pass the data pointer.
      Returns lval unchanged when it is not a pointer-to-dope or the formal
      is not a fixed array. *)
   VAR
@@ -751,15 +749,15 @@ PROCEDURE OpenActualToFixedRefMSIR (form: T;  lval: MSIR.Value): MSIR.Value =
   END OpenActualToFixedRefMSIR;
 
 PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
-  (* READONLY aggregate (record / fixed array / object) formal.  Mirror the C
-     backend's GenStruct mREADONLY case: pass BY REFERENCE only when the type
-     is OK for it — for arrays any assignable non-packed actual, for records
-     an equal-type non-packed actual — and the actual is a designator or an
-     anonymous constructor.  Everything else (different record type, packed
-     BITS-FOR actual, misaligned packed field, non-designator) passes a COPY
-     by reference: the language's by-value semantics must be observable
-     (ADR(formal) # ADR(actual), p280 "actual has not been copied") and a
-     packed actual's storage cannot be read at the formal's width anyway. *)
+  (* READONLY aggregate (record / fixed array / object) formal.  Pass BY
+     REFERENCE only when the type is OK for it — for arrays any assignable
+     non-packed actual, for records an equal-type non-packed actual — and
+     the actual is a designator or an anonymous constructor.  Everything
+     else (different record type, packed BITS-FOR actual, misaligned packed
+     field, non-designator) passes a COPY by reference: the language's
+     by-value semantics must be observable (ADR(formal) # ADR(actual), p280
+     "actual has not been copied") and a packed actual's storage cannot be
+     read at the formal's width anyway. *)
   VAR
     actSemType     := Expr.TypeOf (actual);
     typeOKForByRef : BOOLEAN;
@@ -798,7 +796,7 @@ PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
         slot := MSIR.BuildAlloca (b, "", formT);
         MSIRBuilder.EmitMemcpy (slot, lv, formTypeInfo.size DIV Target.Byte);
         (* The block read barrier on the copy where the front end decides
-           (#1388), as GenStruct's. *)
+           (#1388). *)
         IF Expr.CopyNeedsBarrier (actual) THEN
           MSIRBuilder.EmitLoadBlock (slot, TypeOf (form));
         END;
@@ -838,8 +836,8 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
                         proc: Expr.T): MSIR.Value =
   VAR form: T := formalValue;  pv: Value.T;
   BEGIN
-    (* GenClosure's warning: a nested procedure passed by value or
-       READONLY to an external procedure. *)
+    (* Warn of a nested procedure passed by value or READONLY to an
+       external procedure. *)
     IF form.mode # Mode.mVAR AND NOT form.hasError AND proc # NIL
        AND RequiresClosure (actual, pv) AND IsExternalProcedure (proc) THEN
       Error.Warn (1, "passing nested procedure to external procedure");
@@ -852,9 +850,7 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
       BEGIN
         (* Passing a traced-content lvalue by VAR: the callee may store refs
            through the formal with no knowledge of the containing heap
-           object, so dirty the container NOW — the C backend does the same
-           via CompileAddress(traced := TRUE) at every VAR argument
-           (QualifyExpr/DerefExpr PrepLV -> EmitCheckStoreTraced). *)
+           object, so dirty the container NOW, at every VAR argument. *)
         IF cont # NIL THEN
           EVAL Type.CheckInfo (Expr.TypeOf (actual), vInfo);
           IF vInfo.isTraced THEN
@@ -935,7 +931,7 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
         END;
       END;
       (* A VALUE ordinal is assigned to the formal: range-check it against
-         the formal's type, as GenOrdinal does. *)
+         the formal's type. *)
       IF actVal # NIL AND NOT form.hasError THEN
         VAR min, max: Target.Int;
         BEGIN
@@ -1099,8 +1095,8 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
                                  MSIR.ConstInt (intT, Target.Byte - 1)),
                                MSIR.ConstInt (intT, 3));
           END;
-          (* As PrepArg: a dynamic-sized copy goes on the heap
-             (Variable.CopyOpenArray), not the stack, whose size is
+          (* A dynamic-sized copy goes on the heap
+             (Variable.CopyOpenArrayMSIR), not the stack, whose size is
              unbounded here and whose threads' stacks are small. *)
           RETURN Variable.CopyOpenArrayMSIR (form.refType, dims^, srcDataPtr,
                                              totalBytesDyn);

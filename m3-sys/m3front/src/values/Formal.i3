@@ -57,9 +57,8 @@ PROCEDURE CheckArgs (VAR cs       : Value.CheckState;
 
 PROCEDURE EmitArgMSIR (formalValue: Value.T;  actual: Expr.T;
                        proc: Expr.T := NIL): MSIR.Value;
-(* As EmitArg, for MSIR; proc, the callee, if known, as for EmitArg. *)
-(* MSIR analog of EmitArg: compile 'actual' and return the MSIR value to
-   pass for 'formalValue', performing open-array dope-vector construction
-   when the actual's open depth is less than the formal's. *)
+(* Compile 'actual' and return the MSIR value to pass for 'formalValue',
+   performing open-array dope-vector construction when the actual's open
+   depth is less than the formal's.  proc is the callee, if known. *)
 
 END Formal.

@@ -17,7 +17,7 @@ PROCEDURE MayOverflow (a, b: Expr.T;  t: CG.Type): BOOLEAN;
    a and b.  Hardware and C division trap or are undefined there. *)
 
 PROCEDURE CompileWrappedMSIR (a, b: MSIR.Value;  div: BOOLEAN): MSIR.Value;
-(* CompileWrapped's counterpart for the MSIR front end: a DIV b or a MOD b,
-   with FIRST DIV -1 wrapping around and FIRST MOD -1 = 0, no trap. *)
+(* a DIV b or a MOD b, with FIRST DIV -1 wrapping around and FIRST MOD -1 =
+   0, no trap. *)
 
 END DivExpr.

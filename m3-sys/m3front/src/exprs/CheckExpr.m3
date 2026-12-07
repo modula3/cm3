@@ -221,10 +221,10 @@ PROCEDURE EmitChecksMSIR (v: MSIR.Value;  e: Expr.T;
     doLo := TInt.LT (minE, min);   (* e's range can fall below min *)
     doHi := TInt.LT (max, maxE);   (* e's range can rise above max *)
     IF doLo OR doHi THEN
-      (* As EmitChecks: a constant's bounds are its value (RETURN -1 needs no
-         check against [-1..1]).  Folded only when a check is otherwise
-         needed: folding a name looks it up again, which repeats its
-         <*OBSOLETE*> warning (p104). *)
+      (* A constant's bounds are its value (RETURN -1 needs no check
+         against [-1..1]).  Folded only when a check is otherwise needed:
+         folding a name looks it up again, which repeats its <*OBSOLETE*>
+         warning (p104). *)
       x := Expr.ConstValue (e);
       IF (x # NIL) THEN
         Expr.GetBounds (x, minE, maxE);
@@ -233,9 +233,7 @@ PROCEDURE EmitChecksMSIR (v: MSIR.Value;  e: Expr.T;
       END;
     END;
     IF doLo OR doHi THEN
-      (* EmitChecks' warnings for a value statically out of range, under
-         the same conditions, so the output does not depend on the path
-         (p333). *)
+      (* Warn of a value statically out of range (p333). *)
       IF doLo AND NOT doHi AND TInt.LT (maxE, min) THEN
         Error.Warn (2, "Value out of range--low.");
       ELSIF doHi AND NOT doLo AND TInt.LT (max, minE) THEN

@@ -97,9 +97,9 @@ PROCEDURE NoteWrites (p: P) =
     Expr.NoteWrite (p.a);
   END NoteWrites;
 
-(* As Compile: an explicit NIL check where the reference's use is at an
-   unknown offset or beyond the first readable page, so dereferencing NIL
-   would not reliably fault in hardware. *)
+(* An explicit NIL check where the reference's use is at an unknown offset
+   or beyond the first readable page, so dereferencing NIL would not
+   reliably fault in hardware. *)
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
   VAR EasyCheck := Target.First_readable_addr * Target.Char.size;
       v := Expr.CompileMSIR (p.a);

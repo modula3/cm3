@@ -51,13 +51,12 @@ PROCEDURE ReturnOK      (): BOOLEAN;
 
 (* code generation *)
 PROCEDURE EmitExitMSIR ();
-(* As EmitExit, for the MSIR walk: to the innermost loop's exit block, or
-   an enclosing TRY EXCEPT ELSE's ELSE code if nearer.  FINALLY and LOCK
+(* EXIT: to the innermost loop's exit block, or an enclosing TRY EXCEPT
+   ELSE's ELSE code if nearer.  FINALLY and LOCK
    code on the way runs through the EH scopes (D26). *)
 PROCEDURE EmitReturnMSIR (v: MSIR.Value);
-(* As EmitReturn, for the MSIR walk, with v the result (NIL for none): to an
-   enclosing TRY EXCEPT ELSE's ELSE code, which drops v, or out of the
-   procedure. *)
+(* RETURN, with v the result (NIL for none): to an enclosing TRY EXCEPT
+   ELSE's ELSE code, which drops v, or out of the procedure. *)
 PROCEDURE EmitScopeTable (doEmit : BOOLEAN := FALSE): INTEGER;
 PROCEDURE EmitExceptionTest (signature: Type.T;  need_value: BOOLEAN): CG.Val;
 PROCEDURE NextHandler (VAR(*OUT*) handler: CG.Label;

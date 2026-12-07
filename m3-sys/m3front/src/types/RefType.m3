@@ -424,14 +424,13 @@ PROCEDURE TypeDescMSIR (t: Type.T): MSIR.Value =
   END TypeDescMSIR;
 
 PROCEDURE GenInitProcMSIR (t: Type.T;  desc: MSIR.TypeDesc) =
-(* MSIR analogue of GenInitProc: emit an internal helper procedure that
-   applies the referent's language-defined initial values to a freshly
-   allocated (zeroed) object, and register it as TC_initProc so RTAllocator
-   (NewTraced / GetOpenArray -> InitArray) runs it — the same runtime
-   contract as the C backend.  Called once per module and type, when
-   TypeDescMSIR creates the descriptor.  The referent is
-   initialized by Type.InitValueMSIR, as GenInitProc uses Type.InitValue.
-   Helper-proc plumbing mirrors ObjectType.GenInitProcMSIR. *)
+(* Emit an internal helper procedure that applies the referent's
+   language-defined initial values to a freshly allocated (zeroed) object,
+   and register it as TC_initProc so RTAllocator (NewTraced / GetOpenArray
+   -> InitArray) runs it.  Called once per module and type, when
+   TypeDescMSIR creates the descriptor.  The referent is initialized by
+   Type.InitValueMSIR.  Helper-proc plumbing mirrors
+   ObjectType.GenInitProcMSIR. *)
   VAR
     r        : Type.T;
     procName : TEXT;

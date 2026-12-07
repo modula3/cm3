@@ -669,7 +669,7 @@ PROCEDURE FixedSideExtents (e: Expr.T;  v: MSIR.Value;  openRank: INTEGER;
 
 PROCEDURE EqualBlockMSIR (pA, pB: MSIR.Value;  t: Type.T;
                           failBlk: MSIR.Block): BOOLEAN =
-  (* Compare the values of type t at byte addresses pA and pB as Compile's
+  (* Compare the values of type t at byte addresses pA and pB as
      CompileTest does: bytes where t is solid; field by field for a record
      and element by element for a fixed array that are not, so that the
      padding between fields, never written by a field store, is never
@@ -933,9 +933,8 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
     IF p.kind = Kind.Complex THEN
       ta := Type.Base (Expr.TypeOf (p.a));
       EVAL Type.CheckInfo (ta, taInfo);
-      (* CompileProcs (called during CG Prep/PrepBR) may have swapped p.a and p.b
-         to normalize classA <= classB.  If p.a is now NIL/Null (Ref class) and
-         p.b carries the Procedure type, re-derive ta from p.b instead. *)
+      (* If p.a is NIL/Null (Ref class) and p.b carries the Procedure type
+         (NIL = q), derive ta from p.b instead. *)
       IF taInfo.class # Type.Class.Procedure THEN
         VAR tb := Type.Base (Expr.TypeOf (p.b)); tbInfo: Type.Info; BEGIN
           EVAL Type.CheckInfo (tb, tbInfo);
@@ -1385,7 +1384,7 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
           blk := MSIRBuilder.CurrentBlock ();
           IF NOT taInfo.isSolid OR taInfo.size MOD Target.Byte # 0 THEN
             (* Gaps between fields: compare component by component, as
-               Compile's CompileTest does (B45).  Likewise a value that
+               CompileTest does (B45).  Likewise a value that
                is not a whole number of bytes, whose last bits are compared
                as bits. *)
             resSlot  := MSIR.BuildAlloca (blk, "", MSIR.TI1 ());
@@ -1478,7 +1477,7 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
       END;
       (* Two procedure values are equal if they are one procedure and, if
          closures, of one activation of the procedure it is declared in
-         (the CG walk's CompileProcs: the same code and the same frame).
+         (the same code and the same frame).
          MSIRBuilder.ProcIdentity gives the code and what stands for the
          activation; a value that is no closure has NIL for that.  Against
          the constant NIL the values themselves are compared. *)

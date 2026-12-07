@@ -294,7 +294,7 @@ PROCEDURE Extreme (c: MSIR.Value;  lo, unsigned: BOOLEAN;  w: INTEGER): BOOLEAN 
 
 (* Is the reference v of the type tested by i (istype or narrow)?  Built
    from block cur, which may end; cur is then where the answer is known.
-   The code the C backend emits for NARROW (Narrow.EmitCore). *)
+   The code the front end's CG walk emitted for NARROW. *)
 PROCEDURE TypeTest (m: MSIR.Module;  p: MSIR.Proc;  like: MSIR.Block;
                     VAR cur: MSIR.Block;  i: MSIR.Insn): MSIR.Value =
   VAR

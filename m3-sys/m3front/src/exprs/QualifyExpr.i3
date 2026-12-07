@@ -29,8 +29,7 @@ PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
    return TRUE with its raw result (NIL after an Abandon): evaluate the
    receiver (obj.m), then args.compile(), then dispatch through the vtable
    (obj.m) or T's default methods (T.m, whose receiver is the first explicit
-   actual).  The MSIR counterpart of Prep, Compile and PassObject for the
-   two method classes.  FALSE, emitting nothing, if e is not a method. *)
+   actual).  FALSE, emitting nothing, if e is not a method. *)
 
 PROCEDURE FieldByteAddrMSIR (e: Expr.T): MSIR.Value;
 (* The raw byte address of a record-field access whose BIT OFFSET is

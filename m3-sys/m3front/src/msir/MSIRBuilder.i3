@@ -255,12 +255,6 @@ PROCEDURE EmitMethodCall(name: TEXT;  obj: MSIR.Value;  midx: INTEGER;
    returned by value.  The lookup is a `method` op (D36) naming selector,
    with uid the GlobalUID of obj's static type. *)
 
-(* Like EmitCallIndirect but emits a runtime CL_marker check so the call
-   works whether fn is a plain function pointer or a fat-pointer closure.
-   If the first word of fn equals M3RT.CL_marker_value (-1), the closure
-   path loads CL_frame (env) and CL_proc (shim) and calls shim(env, args…).
-   Otherwise calls fn(args…) directly.  The result comes back by value.
-   Used by indirect-call sites where CouldBeClosure is true. *)
 PROCEDURE ProcIdentity(v: MSIR.Value;  VAR code, frame: MSIR.Value);
 (* What a procedure value is compared by.  For a closure, code is the
    procedure's (its shim) and frame the address that stands for the
@@ -271,6 +265,12 @@ PROCEDURE ProcIdentity(v: MSIR.Value;  VAR code, frame: MSIR.Value);
 PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
                            READONLY args: ARRAY OF MSIR.Value;
                            cc := MSIR.CallingConvention.M3): MSIR.Value;
+(* Like EmitCallIndirect but emits a runtime CL_marker check so the call
+   works whether fn is a plain function pointer or a fat-pointer closure.
+   If the first word of fn equals M3RT.CL_marker_value (-1), the closure
+   path loads CL_frame (env) and CL_proc (shim) and calls shim(env, args…).
+   Otherwise calls fn(args…) directly.  The result comes back by value.
+   Used for calls through a procedure-typed variable or expression. *)
 
 (* Construct a stack-allocated fat-pointer closure for a nested procedure
    value.  v is the nested Procedure.T; procType is its M3 PROCEDURE type.

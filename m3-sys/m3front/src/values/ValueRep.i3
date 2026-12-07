@@ -46,8 +46,8 @@ REVEAL
     declare     (): BOOLEAN               := Never;
     const_init  ()                        := NoInit;
     need_init   (): BOOLEAN               := Never;
-    lang_init_msir ()                     := NoInit;  (* MSIR walk's lang_init *)
-    user_init_msir ()                     := NoInit;  (* MSIR walk's user_init *)
+    lang_init_msir ()                     := NoInit;  (* language init *)
+    user_init_msir ()                     := NoInit;  (* user's initializer *)
     toExpr      (): M3.Expr               := NoExpr;
     toType      (): M3.Type               := NoType;
     typeOf      (): M3.Type               := NoType;

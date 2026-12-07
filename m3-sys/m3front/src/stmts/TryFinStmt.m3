@@ -156,8 +156,8 @@ PROCEDURE EmitFinallyMSIR (body, finally: Stmt.T;  obj: MSIR.Value;
       MSIR.BuildBr(MSIRBuilder.CurrentBlock(), try, ARRAY OF MSIR.Value{});
     END;
     MSIRBuilder.SetCurrentBlock(try);
-    (* As Compile, under ex_stack for LOCK too: the protected body's frame
-       on Marker (D29a). *)
+    (* The protected body's frame on Marker (D29a), for LOCK too under
+       ex_stack. *)
     Marker.PushFinally(msirScope := s);
     Stmt.CompileMSIR(body);
     Marker.Pop();

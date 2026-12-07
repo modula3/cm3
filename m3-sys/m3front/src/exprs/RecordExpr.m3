@@ -451,10 +451,9 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
     srcBits  : INTEGER;
   BEGIN
     (* A record constructor with a statically out-of-range field value is a
-       checked runtime error (CT-warned), raised by the CG path via
-       CheckUseFailure -> CG.Abort.  Emit the MSIR analogue (unconditional
-       ReportFault); fall through to build the now-unreachable record so the
-       expression still yields a type-correct value.  Mirrors SetExpr. *)
+       checked runtime error (CT-warned): emit an unconditional ReportFault;
+       fall through to build the now-unreachable record so the expression
+       still yields a type-correct value.  Mirrors SetExpr. *)
     EVAL CheckUseFailureMSIR (p);
     msirT := MSIRType.Translate (p.tipe);
     IF msirT = NIL THEN
@@ -506,8 +505,7 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
                 END;
               ELSE
                 (* Scalar field: compile and insert directly, checked as an
-                   assignment to the field is (AssignStmt.DoEmit in
-                   Compile). *)
+                   assignment to the field is. *)
                 fieldVal := Expr.CompileMSIR (info.expr);
                 IF fieldVal = NIL THEN RETURN NIL END;
                 IF NOT (p.checked AND AssignStmt.DoGenRTAbort (p.RTErrorCode)) THEN
@@ -577,8 +575,8 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
           END;
           fieldVal := Expr.CompileMSIR (info.expr);
           IF fieldVal = NIL THEN RETURN NIL END;
-          (* checked as an assignment to the field is (AssignStmt.DoEmit in
-             Compile): range, NARROW, nested procedure *)
+          (* checked as an assignment to the field is: range, NARROW, nested
+             procedure *)
           IF NOT (p.checked AND AssignStmt.DoGenRTAbort (p.RTErrorCode)) THEN
             (* (a statically detected error has faulted already:
                CheckUseFailureMSIR) *)

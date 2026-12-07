@@ -37,9 +37,9 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
   END Check;
 
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
-  (* Mirrors Prep: for a traced ref, store NIL into the reference; for an
-     untraced ref/object, call the DisposeRef/DisposeObj runtime hook with the
-     ADDRESS of the reference variable (the hook frees the block and nils it). *)
+  (* For a traced ref, store NIL into the reference; for an untraced
+     ref/object, call the DisposeRef/DisposeObj runtime hook with the ADDRESS
+     of the reference variable (the hook frees the block and nils it). *)
   CONST PHook = ARRAY BOOLEAN OF RunTyme.Hook { RunTyme.Hook.DisposeRef,
                                                 RunTyme.Hook.DisposeObj };
   VAR
