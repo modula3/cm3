@@ -441,6 +441,21 @@ PROCEDURE NoteUsedMSIR (v: Value.T) =
     Value.Declare (t);
   END NoteUsedMSIR;
 
+PROCEDURE CheckValueUse (v: Value.T): BOOLEAN =
+  VAR t: T := v;  ok := TRUE;
+  BEGIN
+    IF t.builtin THEN
+      Error.ID (t.name, "builtin operation is not a procedure");
+      ok := FALSE;
+    END;
+    IF (t.impl_peer # NIL) THEN t := t.impl_peer; END;
+    IF NOT t.assignable THEN
+      Error.ID (t.name, "this predefined procedure cannot be passed or assigned");
+      ok := FALSE;
+    END;
+    RETURN ok;
+  END CheckValueUse;
+
 PROCEDURE ImportProc (p: T;  name: TEXT;  n_formals: INTEGER;
                       cg_result: CG.Type; return_typeid: CG.TypeUID;
                       return_typename: M3ID.T;

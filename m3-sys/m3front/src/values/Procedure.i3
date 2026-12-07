@@ -52,6 +52,11 @@ PROCEDURE NoteUsedMSIR (t: Value.T);
    declare it, so an imported procedure used as a value gets its version
    stamp. *)
 
+PROCEDURE CheckValueUse (t: Value.T): BOOLEAN;
+(* t is used as a value, not called: report it if it is a builtin
+   operation, which is not a procedure, or a predefined procedure that
+   cannot be passed or assigned.  TRUE if it is a procedure value. *)
+
 PROCEDURE PreRegisterScopeCapturesMSIR (scope: Scope.T);
 
 (* Pre-register (to a fixpoint) the capture list of every nested procedure
