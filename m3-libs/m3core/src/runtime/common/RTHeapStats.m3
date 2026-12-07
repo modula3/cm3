@@ -618,7 +618,8 @@ PROCEDURE DumpStack (READONLY ti: ThreadInfo) =
     have_frames := (ti.id = self_id) AND RTStack.Has_walker ();
     IF have_frames THEN
       RTStack.CurrentFrame (cur);
-      IF cur.pc = NIL THEN have_frames := FALSE; END;
+      (* frames are placed among the stack's words by "sp" *)
+      IF cur.pc = NIL OR cur.sp = NIL THEN have_frames := FALSE; END;
     END;
 
     PutText ("-------------------------------------------------\n");
