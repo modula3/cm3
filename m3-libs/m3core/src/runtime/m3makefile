@@ -88,7 +88,9 @@ M3CORE_TARGET_WALKER = M3CORE_EX_STACK and HAS_STACK_WALKER contains TARGET
 % (unwind_walker/), which the C compiler's runtime provides (libgcc_s with
 % gcc, LLVM's libunwind with clang) and which needs nothing in SYSTEM_LIBS.
 % It gives pc and sp only, so not under ex_stack_llvm, whose RTEHScan reads
-% the libunwind walker's LSDA.  Windows has no walker yet.
+% the libunwind walker's LSDA.  Where the C compiler or the stack cannot
+% support it (a vendor cc, HPPA), its RTStackC.c gives no_walker's stubs.
+% Windows has no walker yet.
 M3CORE_UNWIND_WALKER = FALSE
 if not M3CORE_EX_STACK_LLVM and equal (OS_TYPE, "POSIX")
   if not equal (TARGET_OS, "CYGWIN")

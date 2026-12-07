@@ -17,9 +17,32 @@
    returned by then, but its stack pointer still places it.  No state is
    kept outside the frame record and nothing is allocated; a step costs a
    walk to that depth, which suits stack dumps and allocation-site
-   traces. */
+   traces.
 
+   The m3makefile builds this on every POSIX target without the libunwind
+   walker, so the file decides for itself whether the walker can work here.
+   It needs a compiler that speaks GNU C (for __builtin_frame_address and
+   the base ABI's <unwind.h>), <unwind.h> itself where the compiler can say
+   (__has_include), and a stack that grows down: not HPPA's, which grows up.
+   (IA64's memory stack grows down; _Unwind_GetCFA reports it, not the
+   register backing store, which grows up.)  Elsewhere, such as a vendor cc
+   without gcc's runtime, it is the stubs of no_walker/: Has_walker is FALSE,
+   as it was there before. */
+
+#if (defined (__GNUC__) || defined (__clang__)) \
+    && !defined (__hppa__) && !defined (__hppa) && !defined (__hppa64__)
+#  if defined (__has_include)
+#    if __has_include (<unwind.h>)
+#      define M3_UNWIND_WALKER 1
+#    endif
+#  else
+#    define M3_UNWIND_WALKER 1
+#  endif
+#endif
+
+#ifdef M3_UNWIND_WALKER
 #include <unwind.h>
+#endif
 #include "m3core.h"
 
 #ifdef __cplusplus
@@ -40,6 +63,8 @@ typedef struct {
   WORD_T persFn;
   WORD_T landingPad;
 } Frame;
+
+#ifdef M3_UNWIND_WALKER
 
 #define FrameLock ((INTEGER)((sizeof(size_t) >= 8) ? 0x1234567890 : 0x12345678))
 
@@ -105,6 +130,25 @@ void __cdecl RTStack__PrevFrame (Frame *callee, Frame *caller)
   _Unwind_Backtrace (Step, &w);
   if (caller->lock != FrameLock) abort ();  /* and not a tail call */
 }
+
+#else /* no walker here: the stubs of no_walker/ */
+
+INTEGER __cdecl RTStack_Has_walker (void)
+{
+    return FALSE;
+}
+
+void __cdecl RTStack__CurFrame (Frame *f)
+{
+  abort ();
+}
+
+void __cdecl RTStack__PrevFrame (Frame *callee, Frame *caller)
+{
+  abort ();
+}
+
+#endif /* M3_UNWIND_WALKER */
 
 /*---------------------------------------------------------------------------*/
 /* PROCEDURE GetThreadFrame (VAR f: Frame;  start: ADDRESS;  len: INTEGER);
