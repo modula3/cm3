@@ -11,7 +11,7 @@ MODULE ForStmt;
 
 IMPORT M3ID, CG, Error, Scope, Expr, Stmt, StmtRep;
 IMPORT EnumType, Type, Int, LInt, Variable, Target, TInt, ErrType;
-IMPORT IntegerExpr, EnumExpr, Token, Marker, Tracer;
+IMPORT IntegerExpr, EnumExpr, Token, Marker, Tracer, Scanner;
 FROM Scanner IMPORT Match, MatchID, GetToken, cur;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
 
@@ -375,8 +375,11 @@ PROCEDURE CompileMSIR (p: P) =
     Stmt.CompileMSIR (p.body);
     Marker.Pop ();
 
-    (* Increment: load, add step, store back to alloca, branch to header. *)
+    (* Increment: load, add step, store back to alloca, branch to header;
+       at the FOR line, so a debugger returns there between iterations. *)
     IF MSIRBuilder.InProc () AND NOT MSIRBuilder.CurrentBlockTerminated () THEN
+      Scanner.offset := p.origin;
+      MSIRBuilder.GenLocation ();
       cur := LoadCounter (loopVar, counter, varAddr, msirType);
       IF isConst THEN
         next := MSIR.BuildIAdd (MSIRBuilder.CurrentBlock (), "", cur, stepConst);

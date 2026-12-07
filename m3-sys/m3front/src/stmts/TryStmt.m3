@@ -320,6 +320,8 @@ PROCEDURE CompileMSIR (p: P) =
         e := e.next;
       END;
       MSIRBuilder.SetCurrentBlock(entry);
+      Scanner.offset := h.origin;
+      MSIRBuilder.GenLocation();
       IF h.scope # NIL THEN
         (* EXCEPT E(v) => ...: bind v, a local of the handler's scope. *)
         EVAL MSIRBuilder.AddLocal(h.var);
@@ -364,6 +366,8 @@ PROCEDURE CompileMSIR (p: P) =
       MSIR.ScopeSetEntry(hs, entry);
       MSIR.ScopeAddHandler(s, NIL, entry);
       MSIRBuilder.SetCurrentBlock(entry);
+      Scanner.offset := p.h_origin;
+      MSIRBuilder.GenLocation();
       MSIRBuilder.EmitGoto(elseCode, ARRAY OF MSIR.Value{});
       EVAL MSIRBuilder.SetScope(outer);
       MSIRBuilder.SetCurrentBlock(elseCode);

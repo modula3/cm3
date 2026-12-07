@@ -120,7 +120,10 @@ PROCEDURE CompileMSIR (p: P) =
   BEGIN
     c := p.clauses;
     WHILE (c # NIL) AND MSIRBuilder.InProc () DO
-      (* Compile condition into the current block. *)
+      (* Compile condition into the current block, at its own line (an
+         ELSIF's, for all but the first). *)
+      Scanner.offset := c.origin;
+      MSIRBuilder.GenLocation ();
       condVal := Expr.CompileMSIR (c.cond);
       IF condVal = NIL THEN RETURN END;
 

@@ -74,7 +74,7 @@ PROCEDURE CompileMSIR (p: P) =
     IF NOT MSIRBuilder.InProc() THEN RETURN END;
     TryFinStmt.EmitFinallyMSIR(p.body, NIL, mu,
                                M3RT.MUTEX_release DIV Target.Address.pack,
-                               Type.GlobalUID(Expr.TypeOf(p.mutex)));
+                               Type.GlobalUID(Expr.TypeOf(p.mutex)), p.tail);
   END CompileMSIR;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =

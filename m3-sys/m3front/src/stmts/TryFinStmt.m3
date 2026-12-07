@@ -136,11 +136,11 @@ PROCEDURE CompileMSIR (p: P) =
      continues what entered it. *)
   BEGIN
     IF NOT MSIRBuilder.InProc() THEN RETURN END;
-    EmitFinallyMSIR(p.body, p.finally, NIL, 0, 0);
+    EmitFinallyMSIR(p.body, p.finally, NIL, 0, 0, p.forigin);
   END CompileMSIR;
 
 PROCEDURE EmitFinallyMSIR (body, finally: Stmt.T;  obj: MSIR.Value;
-                           midx, objUid: INTEGER) =
+                           midx, objUid, fOrigin: INTEGER) =
   VAR
     outer := MSIRBuilder.CurrentScope();
     merge := MSIRBuilder.NewBlock("fin.done");
@@ -171,6 +171,8 @@ PROCEDURE EmitFinallyMSIR (body, finally: Stmt.T;  obj: MSIR.Value;
     MSIR.ScopeSetEntry(fs, fin);
     MSIR.ScopeSetFinally(s, fin);
     MSIRBuilder.SetCurrentBlock(fin);
+    Scanner.offset := fOrigin;
+    MSIRBuilder.GenLocation();
     IF obj # NIL THEN
       EVAL MSIRBuilder.EmitMethodCall("", obj, midx, MSIR.TVoid(),
                                       ARRAY OF MSIR.Value{}, "release",

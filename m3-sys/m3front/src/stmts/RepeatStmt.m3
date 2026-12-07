@@ -67,6 +67,9 @@ PROCEDURE CompileMSIR (p: P) =
     Marker.Pop ();
 
     IF MSIRBuilder.InProc () AND NOT MSIRBuilder.CurrentBlockTerminated () THEN
+      (* The test at the UNTIL line, so a debugger stops there. *)
+      Scanner.offset := p.e_origin;
+      MSIRBuilder.GenLocation ();
       cond := Expr.CompileMSIR (p.expr);
       IF cond # NIL THEN
         (* UNTIL expr: exit if TRUE, loop back if FALSE *)

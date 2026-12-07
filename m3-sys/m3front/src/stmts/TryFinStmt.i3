@@ -13,10 +13,11 @@ IMPORT Stmt, MSIR;
 PROCEDURE Parse (body: Stmt.T; ): Stmt.T;
 
 PROCEDURE EmitFinallyMSIR (body, finally: Stmt.T;  obj: MSIR.Value;
-                           midx, objUid: INTEGER);
+                           midx, objUid, fOrigin: INTEGER);
 (* MSIR for TRY body FINALLY ... END as EH scopes (D26).  The FINALLY code
    is a call of method slot midx of obj (LOCK's release; objUid is obj's
    static type's GlobalUID) if obj # NIL, else 'finally' (NIL when
-   empty). *)
+   empty).  It is at the source position fOrigin: the FINALLY, or the
+   LOCK's END. *)
 
 END TryFinStmt.
