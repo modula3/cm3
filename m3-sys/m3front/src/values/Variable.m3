@@ -80,8 +80,8 @@ REVEAL
         declare     := Declare;
         const_init  := ConstInit;
         need_init   := NeedInit;
-        lang_init_msir := LangInitMethodMSIR;
-        user_init_msir := UserInitMethodMSIR;
+        lang_init_msir := LangInitMSIR;
+        user_init_msir := UserInitMSIR;
         toExpr      := ValueRep.NoExpr;
         toType      := ValueRep.NoType;
         typeOf      := TypeOf;
@@ -1185,18 +1185,6 @@ PROCEDURE NeedInit (t: T): BOOLEAN =
   
 (*--------------------------------------------------- MSIR initialization *)
 
-(* lang_init_msir and user_init_msir: the MSIR walk's initialization of t,
-   at the point of the walk where Scope.InitValuesMSIR reaches it. *)
-PROCEDURE LangInitMethodMSIR (t: T) =
-  BEGIN
-    IF MSIRBuilder.InProc () THEN LangInitMSIR (t) END;
-  END LangInitMethodMSIR;
-
-PROCEDURE UserInitMethodMSIR (t: T) =
-  BEGIN
-    IF MSIRBuilder.InProc () THEN UserInitMSIR (t) END;
-  END UserInitMethodMSIR;
-
 (* initDone was set when t was declared (a formal, a global whose static
    storage or constant initializer is its value, ...): t needs no
    initialization at run time. *)
@@ -1205,11 +1193,13 @@ PROCEDURE DoneAtDeclaration (t: T): BOOLEAN =
     RETURN t.initDone;
   END DoneAtDeclaration;
 
-(* The local's alloca, and the language-defined initial value unless a user
+(* lang_init_msir, where Scope.InitValuesMSIR reaches t inside a procedure:
+   the local's alloca, and the language-defined initial value unless a user
    initializer will supply one. *)
 PROCEDURE LangInitMSIR (t: T) =
   VAR addr: MSIR.Value;
   BEGIN
+    IF NOT MSIRBuilder.InProc () THEN RETURN END;
     IF t.msirLangDone THEN RETURN END;
     t.msirLangDone := TRUE;
     IF t.imported OR t.external THEN RETURN END;
@@ -1233,10 +1223,12 @@ PROCEDURE LangInitMSIR (t: T) =
     IF t.initExpr = NIL THEN Tracer.Schedule (t.trace) END;
   END LangInitMSIR;
 
-(* Store the user's initializer. *)
+(* user_init_msir, where Scope.InitValuesMSIR reaches t inside a procedure:
+   store the user's initializer. *)
 PROCEDURE UserInitMSIR (t: T) =
   VAR addr: MSIR.Value;
   BEGIN
+    IF NOT MSIRBuilder.InProc () THEN RETURN END;
     IF (t.initExpr = NIL) OR t.imported OR t.msirInitDone THEN RETURN END;
     IF DoneAtDeclaration (t) THEN RETURN END;
     t.msirInitDone := TRUE;
@@ -1374,7 +1366,7 @@ PROCEDURE GenGlobalMap (s: Scope.T): INTEGER =
   END GenGlobalMap;
 
 (* EXPORTED *)
-PROCEDURE GenGlobalMapBytesMSIR (s: Scope.T): MSIR.GcMapBytes =
+PROCEDURE GenGlobalMapMSIR (s: Scope.T): MSIR.GcMapBytes =
   (* MSIR analogue of GenGlobalMap: the identical TipeMap walk over the
      scope's traced globals, returned as raw bytes for the MSIR emitter to
      place in RT0.ModuleInfo.gc_map/var_map.  Indirect (standalone-storage)
@@ -1413,7 +1405,7 @@ PROCEDURE GenGlobalMapBytesMSIR (s: Scope.T): MSIR.GcMapBytes =
       THEN RETURN TipeMap.FinishBytes ();
       ELSE RETURN NIL;
     END;
-  END GenGlobalMapBytesMSIR;
+  END GenGlobalMapMSIR;
 
 (* EXPORTED *)
 PROCEDURE NeedGlobalInit (t: T): BOOLEAN =

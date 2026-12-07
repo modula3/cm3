@@ -354,22 +354,22 @@ PROCEDURE InitTypecell (t: Type.T;  offset, prev: INTEGER) =
   END InitTypecell;
 
 (* EXPORTED *)
-PROCEDURE TypecellMSIR (t: Type.T): MSIR.Value =
+PROCEDURE TypecellAddrMSIR (t: Type.T): MSIR.Value =
   BEGIN
     IF Type.IsForeignCell (t) THEN
       RETURN MSIRBuilder.TypeLinkValueForRef (t);
     END;
-    RETURN TypeDescMSIR (t);
-  END TypecellMSIR;
+    RETURN TypecellDescMSIR (t);
+  END TypecellAddrMSIR;
 
 (* EXPORTED *)
 PROCEDURE InitTypecellMSIR (t: Type.T) =
   BEGIN
     IF NOT MSIREmit.IsEnabled () THEN RETURN END;
-    EVAL TypeDescMSIR (t);
+    EVAL TypecellDescMSIR (t);
   END InitTypecellMSIR;
 
-PROCEDURE TypeDescMSIR (t: Type.T): MSIR.Value =
+PROCEDURE TypecellDescMSIR (t: Type.T): MSIR.Value =
 (* This module's typecell descriptor for REF type t, written from the same
    Typecell.T as InitTypecell and created on first use. *)
   CONST Prefix = ARRAY BOOLEAN OF TEXT { "tc_ref_", "tc_arr_" };
@@ -416,19 +416,19 @@ PROCEDURE TypeDescMSIR (t: Type.T): MSIR.Value =
       MSIR.SetTypeDescBrand (desc, Brand.Image (d.brand, cb), cb);
     END;
     (* Add the desc BEFORE generating the init proc: the generator compiles
-       default-value expressions, which may re-enter TypeDescMSIR for other
+       default-value expressions, which may re-enter TypecellDescMSIR for other
        types; the module registry must already know this desc. *)
     MSIR.ModuleAddTypeDesc (m, desc);
     GenInitProcMSIR (p, desc);
     RETURN MSIR.TypeDescValue (desc);
-  END TypeDescMSIR;
+  END TypecellDescMSIR;
 
 PROCEDURE GenInitProcMSIR (t: Type.T;  desc: MSIR.TypeDesc) =
 (* Emit an internal helper procedure that applies the referent's
    language-defined initial values to a freshly allocated (zeroed) object,
    and register it as TC_initProc so RTAllocator (NewTraced / GetOpenArray
    -> InitArray) runs it.  Called once per module and type, when
-   TypeDescMSIR creates the descriptor.  The referent is initialized by
+   TypecellDescMSIR creates the descriptor.  The referent is initialized by
    Type.InitValueMSIR.  Helper-proc plumbing mirrors
    ObjectType.GenInitProcMSIR. *)
   VAR

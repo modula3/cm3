@@ -35,7 +35,7 @@ PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T);
 
 PROCEDURE InitTypecell (t: Type.T;  offset, prev: INTEGER);
 
-PROCEDURE TypecellMSIR (t: Type.T): MSIR.Value;
+PROCEDURE TypecellAddrMSIR (t: Type.T): MSIR.Value;
 (* The typecell of REF type t at a use site (NEW, RAISE).  As CG: when
    another unit owns the cell (Type.IsForeignCell), reach it through a
    TypeLink; otherwise use this module's own descriptor. *)

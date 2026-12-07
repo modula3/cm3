@@ -2012,6 +2012,17 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        name plus the suffix (or the `msir` prefix, for a field), and the
        rename lands on master's name: `ForceInitMSIR` and
        `msirInitPending` (task #40) for `ForceInit` and `initPending`.
+       A sweep of the front end's MSIR names against `pre-msir`
+       (2026-12-07) renamed the rest that would not: `CrashMSIR`
+       (`AssertStmt.Crash`), `GenGlobalMapMSIR` (`Variable.GenGlobalMap`),
+       ArrayExpr's `CompileMSIR_MSIR`/`LValueMSIR_MSIR`, and RefType's
+       `TypecellMSIR`/`TypeDescMSIR` as `TypecellAddrMSIR`/
+       `TypecellDescMSIR` (`Typecell` is an interface RefType imports, and
+       master's `TypeDesc` is the pickle type description); Variable's
+       `lang_init_msir`/`user_init_msir` bind `LangInitMSIR`/`UserInitMSIR`
+       directly, as master binds `LangInit`/`UserInit`.  One exception,
+       by decision: the lvalue family keeps `LValue` where master says
+       `LV` (Tony, 2026-12-07).
     8. *Post-excise alignment review* (Tony, 2026-11-29).  The point is to
        minimize the shock to maintainers who know the front end through
        `Compile`, `Prep` and CG: the move should read as a translation, not
@@ -2324,7 +2335,7 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     | Initialization | `LangInit`/`UserInit`, `initPending`/`initDone` | `LangInitMSIR`/`UserInitMSIR`, `msirLangDone`/`msirInitDone` | Converge at D25 step 6, when the CG routines go |
     | Unit driver | `CG.Begin_unit`/`End_unit` from `Module.Compile` | `MSIREmit.BeginUnit`/`EndUnit`, plus hooks inside CG emission (review 2d) | Converge with O17 (A) |
     | Globals and typecells | `Module` global segments, `Type.compile` | `DeclareGlobalsMSIR`, `GenCellsMSIR` | Converge with O17 (C) |
-    | Node methods | `compile`, `compileLV`, `prep*` | `compileMSIR`, `compileLValueMSIR`, `bitLocMSIR` | Aligned already; renamed at D25 step 7 |
+    | Node methods | `compile`, `compileLV`, `prep*` | `compileMSIR`, `compileLValueMSIR`, `bitLocMSIR` | Aligned; renamed at D25 step 7.  The lvalue family keeps `LValue` (`compileLValue`, `LValue`, `CompilerLValue`) rather than master's `LV` (Tony, 2026-12-07) |
   - **D29a. One Marker stack for both walks** (approved as proposed, Tony,
     2026-11-23: one `Marker`, frames with a payload per walk, both payloads
     on one push procedure; goes with O17 (A)).

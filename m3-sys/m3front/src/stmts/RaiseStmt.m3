@@ -126,7 +126,7 @@ PROCEDURE CompileMSIR (p: P) =
                 cell : MSIR.Value;
             BEGIN
               refT := Type.Check(refT);
-              cell := RefType.TypecellMSIR(refT);
+              cell := RefType.TypecellAddrMSIR(refT);
               IF cell = NIL THEN
                 MSIRBuilder.Abandon("raise: no typecell for the argument's box");
                 RETURN;

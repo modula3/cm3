@@ -100,7 +100,7 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
     RETURN Stmt.Outcomes {Stmt.Outcome.FallThrough};
   END GetOutcome;
 
-PROCEDURE DoFaultMSIR (p: P;  faultCond: MSIR.Value) =
+PROCEDURE CrashMSIR (p: P;  faultCond: MSIR.Value) =
 (* When faultCond is TRUE, fail the assertion.  With a message, call
    RTHooks__AssertFailed(module, line, msg) so the backstop prints
    `<*ASSERT*> failed: <msg>`; otherwise a `fault` with AssertFailed, which
@@ -122,7 +122,7 @@ PROCEDURE DoFaultMSIR (p: P;  faultCond: MSIR.Value) =
         MSIRBuilder.SetCurrentBlock (ok);
       END;
     END;
-  END DoFaultMSIR;
+  END CrashMSIR;
 
 PROCEDURE CompileMSIRStmt (p: P) =
 (* Raise RuntimeError.AssertFailed when the condition is false, carrying
@@ -138,10 +138,10 @@ PROCEDURE CompileMSIRStmt (p: P) =
       (* fault when the condition is false: icmp eq cond, 0 *)
       faultCond := MSIR.BuildICmp (MSIRBuilder.CurrentBlock (), "", MSIR.CmpPred.Eq,
                      cond, MSIR.ConstInt (MSIR.ValueType (cond), 0));
-      DoFaultMSIR (p, faultCond);
+      CrashMSIR (p, faultCond);
     ELSIF EnumExpr.Split (v, i, u) AND TInt.EQ (i, TInt.Zero) THEN
       (* ASSERT(FALSE): unconditional fault. *)
-      DoFaultMSIR (p, MSIR.ConstInt (MSIR.TI1 (), 1));
+      CrashMSIR (p, MSIR.ConstInt (MSIR.TI1 (), 1));
     END;
     (* ASSERT(TRUE): nothing to emit. *)
   END CompileMSIRStmt;

@@ -883,7 +883,7 @@ PROCEDURE Compile (t: T) =
            TipeMap walk (aggregates, indirect globals via PushPtr).  Must run
            after CompileInterface/CompileModule so all offsets are final. *)
         MSIR.SetModuleGcMap (MSIREmit.CurrentModule (),
-                             Variable.GenGlobalMapBytesMSIR (t.localScope));
+                             Variable.GenGlobalMapMSIR (t.localScope));
       END;
       MSIREmit.EndUnit ();
       Host.env.note_webinfo (WebInfo.Finish ());

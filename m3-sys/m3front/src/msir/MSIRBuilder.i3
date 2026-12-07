@@ -306,7 +306,7 @@ PROCEDURE SetProcRaises (READONLY excs: ARRAY OF Value.T);
 (* Analog of Type.LoadInfo: create a TypeLink entry in MI_type_cell_ptrs and
    emit a load of TypeLink.defn in the current block.  After RTLinker resolves
    the TypeLink, the loaded value is the TypeCell pointer.
-   A unit's own typecells are RefType.TypecellMSIR / InitTypecellMSIR and
+   A unit's own typecells are RefType.TypecellAddrMSIR / InitTypecellMSIR and
    ObjectType.InitTypecellMSIR. *)
 PROCEDURE TypeLinkValueForRef      (t: Type.T): MSIR.Value;
 PROCEDURE TypeLinkValueForRefArray (t: Type.T): MSIR.Value;

@@ -144,8 +144,8 @@ REVEAL
     checkUseFailure := CheckUseFailure;
     checkUseFailureMSIR := CheckUseFailureMSIR;
     capture  := Capture;
-    compileMSIR       := CompileMSIR_MSIR;
-    compileLValueMSIR := LValueMSIR_MSIR
+    compileMSIR       := CompileMSIR;
+    compileLValueMSIR := LValueMSIR
   END (*OBJECT*);
 
 (* EXPORTED: *) 
@@ -1343,7 +1343,7 @@ PROCEDURE CheckUseFailureMSIR (top: T): BOOLEAN =
    statically detected runtime error (DoGenRTAbort, e.g. an out-of-range
    element) faults unconditionally.  Called where the constructor is used
    (named-const uses materialized by ConstArrayMSIR, p270) and from
-   LValueMSIR_MSIR; fires per use, not de-duped. *)
+   LValueMSIR; fires per use, not de-duped. *)
   BEGIN
     IF top.state >= StateTyp.Checked
        AND AssignStmt.DoGenRTAbort (top.RTErrorCode) THEN
@@ -1617,7 +1617,7 @@ PROCEDURE StaticallyFails (p: T): BOOLEAN =
        AND AssignStmt.DoGenRTAbort (top.RTErrorCode);
   END StaticallyFails;
 
-PROCEDURE LValueMSIR_MSIR (p: T;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE LValueMSIR (p: T;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
 (* Materialize the array constructor into a fresh alloca and return its address.
    Handles 1-D and multi-D constructors where each element is a simple expression
    or a nested ArrayExpr.  Abandons on keyword/range elements or unsupported types. *)
@@ -1739,7 +1739,7 @@ BEGIN
      For element types with no scalar bit width (BitWidth <= 0):
        - Ptr/GcRef/GcSlot: keep the natural pointer type (procedure values etc.).
        - OpenArray/FixedArray: return NIL — cannot build constructor in MSIR yet.
-         Callers (CompileMSIR_MSIR, UserInitMSIR's initAllocated path)
+         Callers (CompileMSIR, UserInitMSIR's initAllocated path)
          handle NIL.
      For sub-byte elements (eltPack < Target.Byte): TranslateFixedArray uses
      ByteArrayFallback [N × i8], but we would build [N × iK] with K < 8, which
@@ -1763,7 +1763,7 @@ BEGIN
        packed array (ARRAY OF ARRAY OF BITS 4) reports the same innermost
        eltPack but has nested-array elements (eltBits < 0); those are built by
        the per-element memcpy loop below, each inner row packed by its own
-       recursive LValueMSIR_MSIR (p277 OArrsInOArr). *)
+       recursive LValueMSIR (p277 OArrsInOArr). *)
     IF eltPack > 0 AND eltBits > 0
        AND (eltPack < Target.Byte OR ArrayType.EltsAreBitAddressed (baseType)) THEN
       (* Bit-addressed elements, under a byte or not a multiple of the
@@ -1933,7 +1933,7 @@ BEGIN
     END;
   END;
   RETURN alloca;
-END LValueMSIR_MSIR;
+END LValueMSIR;
 
 PROCEDURE GenLiteralMSIR (p: T;  ft: MSIR.T): MSIR.Value =
 (* Static/global-initializer constant: inline ConstAggArray for a fixed-array
@@ -1945,14 +1945,14 @@ PROCEDURE GenLiteralMSIR (p: T;  ft: MSIR.T): MSIR.Value =
     RETURN NIL;
   END GenLiteralMSIR;
 
-PROCEDURE CompileMSIR_MSIR (p: T): MSIR.Value =
+PROCEDURE CompileMSIR (p: T): MSIR.Value =
   VAR addr: MSIR.Value;  arrT: MSIR.T;
   BEGIN
     addr := Expr.LValueMSIR (p);
     IF addr = NIL THEN RETURN NIL END;
     arrT := MSIR.EltType (MSIR.ValueType (addr));  (* TFixedArray(n, eltT) *)
     RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "", arrT, addr);
-  END CompileMSIR_MSIR;
+  END CompileMSIR;
 
 PROCEDURE Capture (p: T;  ca: CaptureAnalysis.T) =
   BEGIN
