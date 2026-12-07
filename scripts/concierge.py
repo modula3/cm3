@@ -300,7 +300,7 @@ class Platform:
             "ALPHA", "ALPHA32", "ALPHA64", "AMD64", "ARM", "ARMEL", "ARM32",
             "ARM64", "ARM64EC", "IA64", "I386", "PPC", "PPC32", "PPC64",
             "SPARC", "SPARC32", "SPARC64", "MIPS32", "MIPS64EL", "MIPS64",
-            "PA32", "PA64", "RISCV64", "SH"
+            "PA32", "PA64", "RISCV64", "S390X", "SH"
         ]
         systems = [
             "AIX",  "CE", "CYGWIN", "DARWIN", "FREEBSD", "HAIKU",

@@ -200,6 +200,7 @@ PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): 
 
     (* 32bit or 64bit *)
     IF (TextUtils.StartsWith(system, "ALPHA") OR
+        TextUtils.StartsWith(system, "S390X") OR  (* IBM Z: no "64" in name *)
         TextUtils.Contains(system, "64")) AND NOT
         TextUtils.Contains(system, "32") THEN (* possibly IA64, Alpha *)
       Init64();
@@ -226,7 +227,8 @@ PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): 
         OR TextUtils.StartsWith(system, "PPC")  (* ambiguous *)
         OR TextUtils.StartsWith(system, "SPARC")
         OR TextUtils.StartsWith(system, "SOL")
-        OR TextUtils.StartsWith(system, "IA64_HPUX") THEN
+        OR TextUtils.StartsWith(system, "IA64_HPUX")
+        OR TextUtils.StartsWith(system, "S390X") THEN
       endian := Endian.Big;
     END;
 

@@ -1063,8 +1063,12 @@ Process__RegisterExitor(void (__cdecl*)(void));
 // unknown endian and wordsize; use uname
 #error untested __linux target
 #define GET_PC(context) ((context)->uc_mcontext.sc_pc)
+#elif defined(__s390x__)
+#define M3_HOST_S390X_LINUX 1
+#define M3_HOST "S390X_LINUX"
+#define GET_PC(context) ((context)->uc_mcontext.psw.addr)
 #elif defined(__s390__)
-// unknown wordsize; use uname
+// 31-bit s390: not supported
 #error untested __linux target
 #define GET_PC(context) ((context)->uc_mcontext.sregs.regs.psw.addr
 #elif defined(__riscv) || defined(__riscv64)
