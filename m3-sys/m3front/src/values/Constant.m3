@@ -232,6 +232,14 @@ PROCEDURE Declarer (t: T): BOOLEAN =
   END Declarer;
 
 PROCEDURE DeclareGlobalMSIR (t: T) =
+  VAR save := Scanner.offset;
+  BEGIN
+    Scanner.offset := t.origin;  (* for its errors *)
+    DeclareImageMSIR (t);
+    Scanner.offset := save;
+  END DeclareGlobalMSIR;
+
+PROCEDURE DeclareImageMSIR (t: T) =
   VAR m := MSIREmit.CurrentModule ();  image: MSIR.Value := NIL;  mt: MSIR.T;
   BEGIN
     IF m = NIL OR NOT t.structured OR t.imported THEN RETURN END;
@@ -260,7 +268,7 @@ PROCEDURE DeclareGlobalMSIR (t: T) =
     END;
     MSIR.ModuleNoteGlobal (m, (t.offset + Target.Address.size) DIV Target.Byte);
     MSIR.ModuleAddGlobalInit (m, t.offset DIV Target.Byte, image);
-  END DeclareGlobalMSIR;
+  END DeclareImageMSIR;
 
 (* Externally dispatched-to: *)
 PROCEDURE ConstInit (t: T) =

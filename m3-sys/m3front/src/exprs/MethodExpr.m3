@@ -9,7 +9,7 @@
 MODULE MethodExpr;
 
 IMPORT M3, Expr, ExprRep, Type, ObjectType, M3Buf, Target;
-IMPORT Value, ProcType, Method, M3ID, M3RT;
+IMPORT Value, ProcType, Method, M3ID, M3RT, Error;
 IMPORT MSIR, MSIRBuilder;
 
 TYPE
@@ -30,6 +30,7 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := GenFPLiteral;
+        genLiteralMSIR := GenLiteralMSIR;
         note_write   := ExprRep.NotWritable;
         exprAlign    := ExprRep.ExprAddrAlign; 
         compileMSIR  := CompileMSIR;
@@ -74,6 +75,11 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  x: M3.EqAssumption): BOOLEAN =
 
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
   BEGIN
+    IF MSIRBuilder.CurrentBlock () = NIL THEN
+      (* no procedure to load it in: wanted as static data *)
+      NoStaticImage (p);
+      RETURN NIL;
+    END;
     RETURN LoadMSIR (p.object, p.method, p.holder);
   END CompileMSIR;
 
@@ -129,6 +135,23 @@ PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
     M3ID.Put   (buf, p.name);
     M3Buf.PutChar (buf, '>');
   END GenFPLiteral;
+
+PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
+  (* Inside a procedure the caller compiles the value instead. *)
+  BEGIN
+    IF MSIRBuilder.CurrentBlock () = NIL THEN NoStaticImage (p) END;
+    RETURN NIL;
+  END GenLiteralMSIR;
+
+PROCEDURE NoStaticImage (p: P) =
+  (* A method value has no static image: its procedure is in the typecell's
+     method suite, set up at run time.  As static data, a global's or a
+     constant's initializer built outside any procedure, that is CM3's
+     restriction. *)
+  BEGIN
+    Error.ID (p.name,
+      "CM3 restriction: default method must be a compile-time constant");
+  END NoStaticImage;
 
 BEGIN
 END MethodExpr.

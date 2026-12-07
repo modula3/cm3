@@ -421,8 +421,11 @@ PROCEDURE DeclareGlobalMSIR (t: T;  weak: BOOLEAN := FALSE) =
        sole initializer, so UserInitMSIR's module-body store must be
        suppressed. *)
     IF t.initExpr # NIL AND NOT t.initZero THEN
-      VAR cv := Expr.ConstLiteralMSIR (t.initExpr, mt);
+      VAR cv: MSIR.Value;  save := Scanner.offset;
       BEGIN
+        Scanner.offset := t.origin;  (* for its errors *)
+        cv := Expr.ConstLiteralMSIR (t.initExpr, mt);
+        Scanner.offset := save;
         IF cv # NIL THEN
           MSIR.ModuleAddGlobalInit (m, byteOff, cv);
           IF MSIREmit.Authoritative () THEN
