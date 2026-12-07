@@ -2677,8 +2677,16 @@ CONST Prefix = ARRAY OF TEXT {
  * Class vs. typename, C-style cast vs. reinterpret_cast to cater
  * to older compilers. (The main value of targeting C++ instead of C
  * is portable optimized exception handling.)
+ * Reading `u` through a T* breaks the strict-aliasing rules, which gcc
+ * and clang optimize on, so they copy the bits instead; the copy folds
+ * to a register move, with no call even unoptimized.  MSVC does not
+ * optimize on type-based aliasing, so it keeps the cast.
  *)
+"#if defined(__GNUC__) || defined(__clang__)",
+"template<class T, class U> inline T m3_loophole(U u) { T t; __builtin_memcpy(&t, &u, sizeof t); return t; }",
+"#else",
 "template<class T, class U> inline T m3_loophole(U u) { return *(T*)&u; }",
+"#endif",
 
 "#ifdef _MSC_VER",
 "#define _CRT_SECURE_NO_DEPRECATE 1",
