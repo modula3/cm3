@@ -1,0 +1,40 @@
+ArrayRange: An enumeration or subrange value was out of range.
+PackedRange: An enumeration or subrange value was out of range.
+ArrayNarrow: An explicit or implicit NARROW() operation failed.
+ArrayEnum: An enumeration or subrange value was out of range.
+rows: 1 call, last row 1
+scalars: 1 call, last 1
+packed: 1 call, last 1
+DotsOnce: no error
+open element: 789
+OpenElement: no error
+OpenElementShape: An open array had the wrong shape.
+RecordRange: An enumeration or subrange value was out of range.
+RecordEnum: An enumeration or subrange value was out of range.
+RecordNarrow: An explicit or implicit NARROW() operation failed.
+NewRange: An enumeration or subrange value was out of range.
+NewNarrow: An explicit or implicit NARROW() operation failed.
+NewObjRange: An enumeration or subrange value was out of range.
+NewObjNarrow: An explicit or implicit NARROW() operation failed.
+top-level 0: no error
+top-level 1: no error
+top-level 2: no error
+top-level 3: no error
+top-level 4: no error
+nested 0: An explicit or implicit NARROW() operation failed.
+nested 1: An explicit or implicit NARROW() operation failed.
+nested 2: An explicit or implicit NARROW() operation failed.
+nested 3: An explicit or implicit NARROW() operation failed.
+nested 4: An explicit or implicit NARROW() operation failed.
+sets: TRUEFALSETRUEFALSE
+SetOk: no error
+SetRangeHi: An enumeration or subrange value was out of range.
+SetRangeLo: An enumeration or subrange value was out of range.
+SetRangeEmpty: An enumeration or subrange value was out of range.
+BigSetRange: An enumeration or subrange value was out of range.
+few
+CaseOk: no error
+Case: No handler specified for the current CASE value.
+char
+TypecaseOk: no error
+Typecase: No handler specified for the current type in a TYPECASE statement.
