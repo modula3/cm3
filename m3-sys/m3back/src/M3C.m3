@@ -4436,7 +4436,7 @@ PROCEDURE DeclareGlobal(
     cgtype: CGType;
     typeid: TypeUID;
     exported: BOOLEAN;
-    <*UNUSED*>inited: BOOLEAN;
+    inited: BOOLEAN;
     const: BOOLEAN;
     <*UNUSED*>typename: Name): M3CG.Var =
 CONST DeclTag = ARRAY BOOLEAN OF TEXT { "declare_global", "declare_constant" };
@@ -4455,7 +4455,19 @@ VAR var := NEW(Var_t,
 BEGIN
     self.comment(DeclTag [const]);
     <* ASSERT (byte_size MOD alignment) = 0 *>
-    print(self, var.Declare() & ";\n");
+    IF inited THEN
+        (* Its initializer follows (begin_init .. end_init, as for -Z's
+           coverage table), and end_init defines it, with a struct of its
+           own, as it does a segment.  A declaration here as well would
+           define it twice, with two types, which C++ refuses.  Name the
+           struct now, as declare_segment does. *)
+        WITH text = NameT(var.name) DO
+            print(self, "/*declare_global*/struct " & text & "_t;\n");
+            print(self, "/*declare_global*/typedef struct " & text & "_t " & text & "_t;\n");
+        END;
+    ELSE
+        print(self, var.Declare() & ";\n");
+    END;
     RETURN var;
 END DeclareGlobal;
 
