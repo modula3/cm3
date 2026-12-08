@@ -9,7 +9,7 @@
 MODULE TypeFP;
 
 IMPORT Text, Convert;
-IMPORT M3, M3FP, M3Buf, Host, Type, TypeRep, ErrType;
+IMPORT M3, M3FP, M3Buf, Host, Type, TypeRep, ErrType, Scanner;
 
 (*
    The "scc_id" field of an "Node" "n" is used as follows:
@@ -75,15 +75,22 @@ PROCEDURE Reset () =
 (*-------------------------------------------------------- FP computation ---*)
 
 PROCEDURE FromType (t: Type.T): M3FP.T =
-  VAR n: Node;
+  VAR n: Node;  save_main: BOOLEAN;
   BEGIN
     <*ASSERT NOT busy *> busy := TRUE;
     IF (t = NIL) THEN RETURN M3FP.Zero; END;
     n := Type.Check (t);
     n := GetRep (n);
     IF (n.uid = TypeRep.NO_UID) THEN
+      (* A type's fingerprint is computed once per cm3 run, in whichever
+         unit first needs it, and it does not depend on that unit.  The
+         names it looks up, e.g. in a formal's default, are not uses by
+         that unit. *)
+      save_main := Scanner.in_main;
+      Scanner.in_main := FALSE;
       dfs_cnt := DFS_reset;
       EVAL Visit_SCC (n);
+      Scanner.in_main := save_main;
     END;
     IF (n # t) THEN
       t.fp  := n.fp;
