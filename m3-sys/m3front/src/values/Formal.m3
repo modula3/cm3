@@ -1021,12 +1021,15 @@ PROCEDURE CompileNCopyStructWInWord
         CG.Load_indirect (Target.Word.cg_type, 0, actSize);
       END;
     END;
-    CG.Store_int (Target.Word.cg_type, actTempVar);
-    IF Target.endian = Target.Endian.Big
-    THEN
+    IF Target.endian = Target.Endian.Big AND actSize < Target.Word.size THEN
+      (* The value is in the word's low-order actSize bits, but the struct
+         starts at the copy's first byte, which on a big-endian target holds
+         the high-order bits: left-justify it before storing.  (This came
+         after the store, with nothing on the stack to shift.) *)
       CG.Load_intt (Target.Word.size - actSize);
       CG.Shift_left (Target.Word.cg_type);
     END;
+    CG.Store_int (Target.Word.cg_type, actTempVar);
     CG.Load_addr_of (actTempVar, 0, Target.Word.align);
   END CompileNCopyStructWInWord;
 
