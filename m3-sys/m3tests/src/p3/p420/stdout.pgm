@@ -1,0 +1,6 @@
+RAISES {}: caught
+through RAISES {}: caught
+through RAISES {Plain}: caught
+subscript fault in RAISES {}: caught, An array subscript was out of range.
+subscript fault through RAISES {Plain}: caught, An array subscript was out of range.
+done

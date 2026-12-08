@@ -532,13 +532,16 @@ PROCEDURE ModuleProc(m: Module;  i: INTEGER): Proc;
 
 (* A per-exception static descriptor: { uid: i64, name: ptr, implicit: i64 }.
    Created by NewExcDesc; emitted as a module-level internal global.
+   implicit: the exception was declared <*IMPLICIT*> (RuntimeError.E), so
+   under ex_frame it passes a RAISES frame that does not list it.
    uid = M3FP.ToInt(fingerprint of exception global name) — 32-bit hash.
    The Value returned by ExcDescValue has ptr type; MSIRRuntime passes it
    as RTHooks.RaiseEx's exception argument when it expands raise (D35). *)
 TYPE ExcDesc <: REFANY;
 
 PROCEDURE NewExcDesc(name: TEXT;  uid: INTEGER;  display: TEXT := NIL;
-                     argType: T := NIL;  argByRef := FALSE): ExcDesc;
+                     argType: T := NIL;  argByRef := FALSE;
+                     implicit := FALSE): ExcDesc;
 PROCEDURE ExcDescArgType (d: ExcDesc): T;    (* the argument's type; NIL if none *)
 (* TRUE if the raise passes the argument's address rather than its value in
    the activation's argument word (the front end's convention). *)
@@ -552,6 +555,7 @@ PROCEDURE ExcDescBoxCell (d: ExcDesc): Value;
 PROCEDURE ExcDescName (d: ExcDesc): TEXT;    (* LLVM global symbol *)
 PROCEDURE ExcDescUID  (d: ExcDesc): INTEGER;
 PROCEDURE ExcDescDisplay (d: ExcDesc): TEXT; (* qualified name, e.g. "Main.a"; NIL if none *)
+PROCEDURE ExcDescImplicit (d: ExcDesc): BOOLEAN;
 PROCEDURE ExcDescValue(d: ExcDesc): Value;   (* ptr to descriptor *)
 
 PROCEDURE ModuleAddExcDesc  (m: Module;  d: ExcDesc);

@@ -5645,7 +5645,9 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
     EmitTypeLinks(wr, m, forRuntime);
 
     (* Exception descriptors: RT0.ExceptionDesc = { INTEGER uid, ptr name,
-       INTEGER implicit = 0 }; layout checked against M3RT.ED_* (D24).
+       INTEGER implicit }; layout checked against M3RT.ED_* (D24).  implicit
+       is ORD of the exception's <*IMPLICIT*>: under ex_frame it lets the
+       exception through a RAISES frame that does not list it.
        The `name` field must point at the qualified name string ("Module.Exc")
        so RTException.Crash can print it (a null name there prints blank and
        then SEGVs in M3toC.StoT). *)
@@ -5669,7 +5671,8 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
           Wr.PutText(wr, "@" & MSIR.ExcDescName(d)
                          & " = internal global { " & ipT & ", ptr, " & ipT
                          & " } { " & ipT & " " & Fmt.Int(MSIR.ExcDescUID(d))
-                         & ", " & nameRef & ", " & ipT & " 0 }\n");
+                         & ", " & nameRef & ", " & ipT & " "
+                         & Fmt.Int(ORD(MSIR.ExcDescImplicit(d))) & " }\n");
         END;
       END;
     END;

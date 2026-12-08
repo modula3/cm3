@@ -1827,7 +1827,8 @@ PROCEDURE ExcDescFor (v: Value.T): MSIR.ExcDesc =
        exception: Module.Exc"; a null name there prints blank and then SEGVs. *)
     desc := MSIR.NewExcDesc(name, uid,
               Value.GlobalName(v, dots := TRUE, with_module := TRUE),
-              argType := mt, argByRef := byRef);
+              argType := mt, argByRef := byRef,
+              implicit := Exceptionz.IsImplicit(v));
     MSIR.ModuleAddExcDesc(m, desc);
     RETURN desc;
   END ExcDescFor;

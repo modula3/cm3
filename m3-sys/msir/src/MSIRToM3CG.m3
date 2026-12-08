@@ -1577,6 +1577,7 @@ PROCEDURE EmitExc (it: ExcItem) =
   BEGIN
     InitInt (it.off + B (M3RT.ED_uid), MSIR.ExcDescUID (it.d), Int);
     InitPtr (it.off + B (M3RT.ED_name), cseg, it.name);
+    InitInt (it.off + B (M3RT.ED_implicit), ORD (MSIR.ExcDescImplicit (it.d)), Int);
   END EmitExc;
 
 PROCEDURE EmitTextMethods (it: TextMethodsItem) =
