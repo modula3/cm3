@@ -133,7 +133,7 @@ PROCEDURE Compile (t: T): BOOLEAN =
     (*IF NOT t.imported THEN*)
       uid  := Type.GlobalUID (t.value);
       name := Value.GlobalName (t, dots := TRUE, with_module := FALSE); (* Type, not Module.Type, not Module__Type *)
-      CG.Declare_typename (uid, M3ID.Add (name));
+      IF CG.ModuleWork () THEN CG.Declare_typename (uid, M3ID.Add (name)) END;
       WebInfo.Declare_typename (uid, t);
     (*END;*)
     (* The declared type in the unit's debug information, as the CG walk's

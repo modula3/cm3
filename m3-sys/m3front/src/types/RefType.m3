@@ -209,7 +209,7 @@ PROCEDURE Compiler (p: P) =
     END;
     CG.Declare_pointer (typeid, Type.GlobalUID (p.target),
                         Brand.ToText (p.brand), p.isTraced, target_typename);
-    IF user_name # NIL THEN
+    IF user_name # NIL AND CG.ModuleWork () THEN
       CG.Declare_typename (typeid, target_typename);
     END;
   END Compiler;

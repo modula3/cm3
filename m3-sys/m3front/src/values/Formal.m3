@@ -178,6 +178,21 @@ PROCEDURE EmitDeclaration (formal: Value.T;  types_only, param: BOOLEAN) =
       Type.Typename (TypeOf (t), typename);
     END;
 
+    IF NOT CG.ModuleWork () THEN
+      (* the types' link notes: Compile above, and a scalar parameter's
+         representation type below; and what WebInfo records *)
+      IF (types_only) THEN
+        IF indirect THEN t.cg_type := CG.Declare_indirect (t.cg_type, typename) END;
+      ELSIF (param) THEN
+        IF NOT indirect AND NOT Type.IsStructured (TypeOf (t)) THEN
+          Type.Compile (Type.StripPacked (TypeOf (t)));
+        END;
+      ELSE
+        CG.Declare_formal (t.name, t.cg_type, typename);
+      END;
+      RETURN;
+    END;
+
     IF (types_only) THEN
       IF indirect THEN (* lo-level pass by reference. *)
         CG.Declare_typename (t.cg_type, typename);

@@ -110,7 +110,7 @@ PROCEDURE HandlerName (uid: INTEGER): TEXT =
 PROCEDURE EmitDecl (x: HandlerProc) =
   VAR p := x.self;  par: CG.Proc := NIL;
   BEGIN
-    IF (p.viaProc) THEN
+    IF (p.viaProc) AND CG.ModuleWork () THEN
       IF (x.parent # NIL) THEN par := x.parent.cg_proc; END;
       x.cg_proc := CG.Declare_procedure (M3ID.Add (x.name), 1, CG.Type.Void,
                                          x.level, Target.DefaultCall,

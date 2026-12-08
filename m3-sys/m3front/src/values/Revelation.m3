@@ -595,14 +595,18 @@ PROCEDURE AddInheritedMSIR (s: Set) =
 
 PROCEDURE GenList (s: Set;  cnt: INTEGER;  eq: BOOLEAN): INTEGER =
   VAR
-    base := Module.Allocate (cnt * M3RT.RV_SIZE + Target.Integer.size,
-                             Target.Integer.align, TRUE, "revelations");
-    offs := base;
+    base := -1;
+    offs : INTEGER;
     iter : Iterator;
     l    : List;
     seq   := s.seq;
     array : REF ARRAY OF PersistentRevelation.T;
   BEGIN
+    IF CG.ModuleWork () THEN
+      base := Module.Allocate (cnt * M3RT.RV_SIZE + Target.Integer.size,
+                               Target.Integer.align, TRUE, "revelations");
+    END;
+    offs := base;
 
     (* Collect into array in hash order, sort, and output. *)
 
@@ -624,9 +628,11 @@ PROCEDURE GenList (s: Set;  cnt: INTEGER;  eq: BOOLEAN): INTEGER =
     PersistentRevelationArraySort.Sort(SUBARRAY(array^, 0, seq.sz));
 
     FOR i := 0 TO seq.sz - 1 DO
-      CG.Init_intt (offs + M3RT.RV_lhs_id, Target.Integer.size, array[i].lhs_id, TRUE);
-      CG.Init_intt (offs + M3RT.RV_rhs_id, Target.Integer.size, array[i].rhs_id, TRUE);
-      INC (offs, M3RT.RV_SIZE);
+      IF CG.ModuleWork () THEN
+        CG.Init_intt (offs + M3RT.RV_lhs_id, Target.Integer.size, array[i].lhs_id, TRUE);
+        CG.Init_intt (offs + M3RT.RV_rhs_id, Target.Integer.size, array[i].rhs_id, TRUE);
+        INC (offs, M3RT.RV_SIZE);
+      END;
       IF MSIREmit.IsEnabled() THEN
         MSIRBuilder.AddRevelation(array[i].lhs_id, array[i].rhs_id,
                                   partial := NOT eq);

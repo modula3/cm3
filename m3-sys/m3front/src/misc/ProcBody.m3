@@ -57,7 +57,7 @@ PROCEDURE EmitAll (VAR proc_info: INTEGER) =
     base        : INTEGER := 0;
     n_base      : INTEGER;
     n, total    : INTEGER;
-    consts      : CG.Var := Module.GlobalData (is_const := TRUE);
+    consts      : CG.Var;
   BEGIN
     proc_info := -1;
 
@@ -68,6 +68,10 @@ PROCEDURE EmitAll (VAR proc_info: INTEGER) =
       EmitDecl (t);             (* generate their declarations *)
       EmitBody (t);             (* generate their bodies & build "done" list *)
     END;
+
+    (* the procedure table is MSIRToM3CG's and MSIRToLLVM's *)
+    IF NOT CG.ModuleWork () THEN RETURN END;
+    consts := Module.GlobalData (is_const := TRUE);
 
     (* count the linker registrations *)
     t := done;  n := 0;
@@ -163,10 +167,14 @@ PROCEDURE EmitBody (t: T) =
     WHILE (t # NIL) DO
       IF (Host.nested_procs_first) THEN
         EmitBody (t.children);
-        IF (t.name # NIL) THEN CG.Comment (-1, FALSE, t.name) END;
+        IF (t.name # NIL) AND CG.ModuleWork () THEN
+          CG.Comment (-1, FALSE, t.name);
+        END;
         t.gen_body ();
       ELSE
-        IF (t.name # NIL) THEN CG.Comment (-1, FALSE, t.name) END;
+        IF (t.name # NIL) AND CG.ModuleWork () THEN
+          CG.Comment (-1, FALSE, t.name);
+        END;
         t.gen_body ();
         EmitBody (t.children);
       END;

@@ -84,7 +84,10 @@ PROCEDURE LookUpNewProc (name: M3ID.T): Procedure.T =
     IF (c # Value.Class.Procedure) THEN RETURN NIL END;
     Value.Declare (v);  (* force a version stamp *)
     v := Value.Base (v);
-    CG.Set_runtime_proc (v.name, Procedure.CGName (v));
+    IF CG.ModuleWork ()
+      THEN CG.Set_runtime_proc (v.name, Procedure.CGName (v));
+      ELSE EVAL Procedure.CGName (v);
+    END;
     RETURN v;
   END LookUpNewProc;
 

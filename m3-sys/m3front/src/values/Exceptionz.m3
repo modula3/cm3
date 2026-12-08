@@ -176,6 +176,12 @@ PROCEDURE Declarer (t: T): BOOLEAN =
 
     IF t.external OR t.imported THEN
       (* don't bother to force the import *)
+    ELSIF NOT CG.ModuleWork () THEN
+      SetGlobals (t);
+      IF (t.refTipe # NIL) THEN
+        (* DeclareRaiseProc's argument type, for WebInfo *)
+        EVAL CG.Declare_indirect (Type.GlobalUID (t.tipe));
+      END;
     ELSE (* locally declared *)
       SetGlobals (t);
       name := Value.GlobalName (t);

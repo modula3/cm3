@@ -972,6 +972,18 @@ PROCEDURE Declare (t: T): BOOLEAN =
     Type.Compile (t.type);
     Type.Compile (declType);
 
+    IF NOT CG.ModuleWork () THEN
+      IF (t.indirect) THEN
+        (* its indirect type, for WebInfo *)
+        Type.Typename (t.type, typename);
+        EVAL CG.Declare_indirect (typeUID, typename);
+      END;
+      IF (t.global) AND NOT (t.external OR t.imported) AND (t.initZero) THEN
+        t.initDone := TRUE;
+      END;
+      RETURN TRUE;
+    END;
+
     t.cg_var  := NIL;
     t.bss_var := NIL;
 
@@ -1113,7 +1125,7 @@ PROCEDURE ConstInit (t: T) =
       constInitExpr := Expr.ConstValue (t.initExpr);
       <* ASSERT constInitExpr # NIL *>
       IF (t.indirect) THEN
-        typeUID  := CG.Declare_indirect (typeUID);
+        typeUID := CG.Declare_indirect (typeUID);
         initSize  := Target.Address.size;
         initAlign := Target.Address.align;
         initName := t.qualName & "_INIT_INDIRECT_";
@@ -1140,10 +1152,12 @@ PROCEDURE ConstInit (t: T) =
         := Module.Allocate
              (initSize, initAlign, TRUE, "init value for ", initM3ID);
       t.initAllocated := TRUE;
-      CG.Declare_global_field
-        (t.name, t.initValOffset, initSize, typeUID, TRUE);
-      CG.Comment
-        (t.initValOffset, TRUE, "init value for ", initName);
+      IF CG.ModuleWork () THEN
+        CG.Declare_global_field
+          (t.name, t.initValOffset, initSize, typeUID, TRUE);
+        CG.Comment
+          (t.initValOffset, TRUE, "init value for ", initName);
+      END;
     END;
 
     IF (t.global) THEN

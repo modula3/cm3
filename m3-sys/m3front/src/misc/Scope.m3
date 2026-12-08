@@ -250,7 +250,7 @@ PROCEDURE Enter (t: T) =
   VAR v: Value.T;  c: Value.Class;
   BEGIN
     IF (t = NIL) THEN RETURN END;
-    IF (t.nested) THEN CG.Begin_block () END;
+    IF (t.nested) AND CG.ModuleWork () THEN CG.Begin_block () END;
     v := t.head;
     WHILE (v #  NIL) DO
       c := Value.ClassOf (v);
@@ -310,7 +310,7 @@ PROCEDURE ForEachValue (t: T;  visit: ValueVisitor) =
 
 PROCEDURE Exit (t: T) =
   BEGIN
-    IF (t.nested) THEN CG.End_block () END;
+    IF (t.nested) AND CG.ModuleWork () THEN CG.End_block () END;
   END Exit;
 
 PROCEDURE WarnUnused (t: T) =

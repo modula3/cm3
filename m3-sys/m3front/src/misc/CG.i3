@@ -58,6 +58,15 @@ VAR (* maximum possible machine alignment *)
 PROCEDURE Init ();
 (* creates a fresh, initialized code generator *)
 
+PROCEDURE ModuleWork (): BOOLEAN;
+(* 6b.3 step 1: TRUE only with @M3cgmodule.  The module-level CG work
+   (declarations, global data, typecells, the procedure table, ...) runs
+   only then, as the reference for comparison; its output goes to
+   M3CG_DoNothing either way.  What that work does for the MSIR path
+   (allocation, version stamps, initDone, link notes, the procedure
+   scheduling) runs whatever this says.  Goes with that work in 6b.3's
+   step 2. *)
+
 (*----------------------------------------------------------- ID counters ---*)
 
 PROCEDURE Next_label (n_labels := 1): Label;
@@ -317,6 +326,10 @@ PROCEDURE EmitText (t: TEXT;  is_const: BOOLEAN): INTEGER;
   value of 'nested_procs_first', clients compile nested procedures
   either immediately before or after their enclosing procedure.
 *)
+
+PROCEDURE NoteProcName (n: Name): BOOLEAN;
+(* 6b.3 step 1, the walk off: TRUE the first time a procedure is named in
+   the unit, as Import_procedure's "new" (which WebInfo's order follows). *)
 
 PROCEDURE Import_procedure (n: Name;  n_params: INTEGER;  ret_type: Type;
                             cc: CallingConvention;

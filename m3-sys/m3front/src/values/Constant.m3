@@ -213,6 +213,9 @@ PROCEDURE Declarer (t: T): BOOLEAN =
 
     IF (t.imported) THEN
       EVAL Scope.ToUnit (t); (* force the module to be imported *)
+    ELSIF NOT CG.ModuleWork () THEN
+      SetGlobals (t);
+      EVAL CG.Declare_indirect (typeUID);  (* for WebInfo *)
     ELSE
       SetGlobals (t);
       CG.Declare_global_field
@@ -273,7 +276,7 @@ PROCEDURE DeclareImageMSIR (t: T) =
 (* Externally dispatched-to: *)
 PROCEDURE ConstInit (t: T) =
   BEGIN
-    IF t.gen_init THEN
+    IF t.gen_init AND CG.ModuleWork () THEN
       t.gen_init := FALSE;
       CG.Comment (t.offset, FALSE, "Address of constant ", t.qualName);
       CG.Init_var (t.offset, Module.GlobalData (TRUE), t.coffset, FALSE);

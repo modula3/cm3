@@ -155,6 +155,16 @@ VAR (*CONST*)
 
 (*---------------------------------------------------------------------------*)
 
+VAR moduleWork := -1;  (* unknown; 0 or 1 once read *)
+
+PROCEDURE ModuleWork (): BOOLEAN =
+  BEGIN
+    IF moduleWork < 0 THEN
+      moduleWork := ORD (RTParams.IsPresent ("cgmodule"));
+    END;
+    RETURN moduleWork = 1;
+  END ModuleWork;
+
 PROCEDURE Init () =
   BEGIN
     Max_alignment := Target.Alignments [LAST (Target.Alignments)];
@@ -235,13 +245,13 @@ PROCEDURE IsInsideProc () : BOOLEAN =
 
 PROCEDURE Import_unit (n: Name) =
   BEGIN
-    cg.import_unit (n);
+    IF ModuleWork () THEN cg.import_unit (n) END;
     WebInfo.Import_unit (n);
   END Import_unit;
 
 PROCEDURE Export_unit (n: Name) =
   BEGIN
-    cg.export_unit (n);
+    IF ModuleWork () THEN cg.export_unit (n) END;
     WebInfo.Export_unit (n);
   END Export_unit;
 
@@ -281,62 +291,64 @@ PROCEDURE Declare_typename (t: TypeUID;  n: Name) =
 
 PROCEDURE Declare_array (t: TypeUID;  index, elt: TypeUID;  s: Size) =
   BEGIN
-    cg.declare_array (t, index, elt, s);
+    IF ModuleWork () THEN cg.declare_array (t, index, elt, s) END;
     WebInfo.Declare_array (t, index, elt, s);
   END Declare_array;
 
 PROCEDURE Declare_open_array (t: TypeUID;  elt: TypeUID;  s: Size) =
   BEGIN
-    cg.declare_open_array (t, elt, s);
+    IF ModuleWork () THEN cg.declare_open_array (t, elt, s) END;
     WebInfo.Declare_open_array (t, elt, s);
   END Declare_open_array;
 
 PROCEDURE Declare_enum (t: TypeUID;  n_elts: INTEGER;  s: Size) =
   BEGIN
-    cg.declare_enum (t, n_elts, s);
+    IF ModuleWork () THEN cg.declare_enum (t, n_elts, s) END;
     WebInfo.Declare_enum (t, n_elts, s);
   END Declare_enum;
 
 PROCEDURE Declare_enum_elt (n: Name) =
   BEGIN
-    cg.declare_enum_elt (n);
+    IF ModuleWork () THEN cg.declare_enum_elt (n) END;
     WebInfo.Declare_enum_elt (n);
   END Declare_enum_elt;
 
 PROCEDURE Declare_packed (t: TypeUID;  s: Size;  base: TypeUID) =
   BEGIN
-    cg.declare_packed (t, s, base);
+    IF ModuleWork () THEN cg.declare_packed (t, s, base) END;
     WebInfo.Declare_packed (t, s, base);
   END Declare_packed;
 
 PROCEDURE Declare_record (t: TypeUID;  s: Size;  n_fields: INTEGER) =
   BEGIN
-    cg.declare_record (t, s, n_fields);
+    IF ModuleWork () THEN cg.declare_record (t, s, n_fields) END;
     WebInfo.Declare_record (t, s, n_fields);
   END Declare_record;
 
 PROCEDURE Declare_field (n: Name;  o: Offset;  s: Size;  t: TypeUID) =
   BEGIN
-    cg.declare_field (n, o, s, t);
+    IF ModuleWork () THEN cg.declare_field (n, o, s, t) END;
     WebInfo.Declare_field (n, o, s, t);
   END Declare_field;
 
 PROCEDURE Declare_set (t, domain: TypeUID;  s: Size) =
   BEGIN
-    cg.declare_set (t, domain, s);
+    IF ModuleWork () THEN cg.declare_set (t, domain, s) END;
     WebInfo.Declare_set (t, domain, s);
   END Declare_set;
 
 PROCEDURE Declare_subrange (t, domain: TypeUID;  READONLY min, max: Target.Int;
                                                  s: Size) =
   BEGIN
-    cg.declare_subrange (t, domain, min, max, s);
+    IF ModuleWork () THEN cg.declare_subrange (t, domain, min, max, s) END;
     WebInfo.Declare_subrange (t, domain, min, max, s);
   END Declare_subrange;
 
 PROCEDURE Declare_pointer (t, target: TypeUID;  brand: TEXT;  traced: BOOLEAN; target_typename: M3ID.T) =
   BEGIN
-    cg.declare_pointer (t, target, brand, traced, target_typename);
+    IF ModuleWork () THEN
+      cg.declare_pointer (t, target, brand, traced, target_typename);
+    END;
     WebInfo.Declare_pointer (t, target, brand, traced);
   END Declare_pointer;
 
@@ -346,7 +358,7 @@ PROCEDURE Declare_indirect (target: TypeUID; target_typename: Name): TypeUID =
     IF (indirects = NIL) THEN indirects := NewIntTbl () END;
     IF NOT indirects.get (target, x) THEN
       x := Word.Not (target);  (* !! fingerprint HACK !! *)
-      cg.declare_indirect (x, target, target_typename);
+      IF ModuleWork () THEN cg.declare_indirect (x, target, target_typename) END;
       WebInfo.Declare_indirect (x, target);
       EVAL indirects.put (target, x);
     END;
@@ -357,19 +369,21 @@ PROCEDURE Declare_proctype (t: TypeUID;  n_formals: INTEGER;
                             result: TypeUID;  n_raises: INTEGER;
                             cc: CallingConvention; result_typename: Name) =
   BEGIN
-    cg.declare_proctype (t, n_formals, result, n_raises, cc, result_typename);
+    IF ModuleWork () THEN
+      cg.declare_proctype (t, n_formals, result, n_raises, cc, result_typename);
+    END;
     WebInfo.Declare_proctype (t, n_formals, result, n_raises);
   END Declare_proctype;
 
 PROCEDURE Declare_formal (n: Name;  t: TypeUID; typename: Name) =
   BEGIN
-    cg.declare_formal (n, t, typename);
+    IF ModuleWork () THEN cg.declare_formal (n, t, typename) END;
     WebInfo.Declare_formal (n, t);
   END Declare_formal;
 
 PROCEDURE Declare_raises (n: Name) =
   BEGIN
-    cg.declare_raises (n);
+    IF ModuleWork () THEN cg.declare_raises (n) END;
     WebInfo.Declare_raises (n);
   END Declare_raises;
 
@@ -378,15 +392,17 @@ PROCEDURE Declare_object (t, super: TypeUID;  brand: TEXT;  traced: BOOLEAN;
                            field_size: Size;
                            field_offset, method_offset : INTEGER) =
   BEGIN
-    cg.declare_object (t, super, brand, traced,
-                       n_fields, n_methods, field_size, field_offset, method_offset);
+    IF ModuleWork () THEN
+      cg.declare_object (t, super, brand, traced,
+                         n_fields, n_methods, field_size, field_offset, method_offset);
+    END;
     WebInfo.Declare_object (t, super, brand, traced,
                             n_fields, n_methods, n_overrides, field_size);
   END Declare_object;
 
 PROCEDURE Declare_method (n: Name;  signature: TypeUID;  dfault: M3.Expr) =
   BEGIN
-    cg.declare_method (n, signature);
+    IF ModuleWork () THEN cg.declare_method (n, signature) END;
     WebInfo.Declare_method (n, signature, dfault);
   END Declare_method;
 
@@ -397,13 +413,13 @@ PROCEDURE Declare_override (n: Name;  dfault: M3.Expr) =
 
 PROCEDURE Declare_opaque (t, super: TypeUID) =
   BEGIN
-    cg.declare_opaque (t, super);
+    IF ModuleWork () THEN cg.declare_opaque (t, super) END;
     WebInfo.Declare_opaque (t, super);
   END Declare_opaque;
 
 PROCEDURE Reveal_opaque (lhs, rhs: TypeUID) =
   BEGIN
-    cg.reveal_opaque (lhs, rhs);
+    IF ModuleWork () THEN cg.reveal_opaque (lhs, rhs) END;
     WebInfo.Reveal_opaque (lhs, rhs);
   END Reveal_opaque;
 
@@ -1389,6 +1405,17 @@ PROCEDURE EmitText (t: TEXT;  is_const: BOOLEAN): INTEGER =
   END EmitText;
 
 (*------------------------------------------------------------ procedures ---*)
+
+PROCEDURE NoteProcName (n: Name): BOOLEAN =
+  (* TRUE the first time n is named; as Import_procedure and
+     Declare_procedure record it, without the code generator *)
+  VAR ref: REFANY;
+  BEGIN
+    IF (procedures = NIL) THEN procedures := NewNameTbl() END;
+    IF procedures.get (n, ref) THEN RETURN FALSE END;
+    EVAL procedures.put (n, NIL);
+    RETURN TRUE;
+  END NoteProcName;
 
 PROCEDURE Import_procedure (n: Name;  n_params: INTEGER;  ret_type: Type;
                             cc: CallingConvention;

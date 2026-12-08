@@ -476,6 +476,20 @@ PROCEDURE ImportProc (p: T;  name: TEXT;  n_formals: INTEGER;
       RTIO.Flush ();
     END;
 
+    IF NOT CG.ModuleWork () THEN
+      (* the formals' types, for their link notes and WebInfo, the first
+         time the procedure is named, as Import_procedure's "new" *)
+      IF NOT CG.NoteProcName (id) THEN
+        (* declared already *)
+      ELSIF (p.syms # NIL) THEN
+        zz := Scope.Push (p.syms);
+        Scope.Enter (p.syms);
+        Scope.Pop (zz);
+      ELSE
+        DeclareFormals (p, cc);
+      END;
+      RETURN;
+    END;
     <*ASSERT p.cg_proc = NIL*>
     p.next_cg_proc := cg_procs;  cg_procs := p;
     p.cg_proc := CG.Import_procedure (id, n_formals,
@@ -519,7 +533,11 @@ PROCEDURE DeclareFormals (p: T;  cc: CG.CallingConvention) =
 PROCEDURE DeclareResult (result: Type.T) =
   VAR result_id : INTEGER;
   BEGIN
-    IF (result # NIL) AND ProcType.LargeResult (result) THEN
+    IF (result # NIL) AND ProcType.LargeResult (result)
+       AND NOT CG.ModuleWork () THEN
+      (* the result's indirect type, for WebInfo *)
+      EVAL CG.Declare_indirect (Type.GlobalUID (result));
+    ELSIF (result # NIL) AND ProcType.LargeResult (result) THEN
       IF (returnName = M3ID.NoID) THEN returnName := M3ID.Add ("_return"); END;
       result_id := CG.Declare_indirect (Type.GlobalUID (result));
       EVAL CG.Declare_param (returnName, Target.Address.size,
@@ -593,16 +611,20 @@ PROCEDURE Declarer (p: T): BOOLEAN =
       END;
     END;
 
-    IF (p.body.parent # NIL) THEN parent := p.body.parent.cg_proc END;
+    IF NOT CG.ModuleWork () THEN
+      EVAL CG.NoteProcName (M3ID.Add (name));
+    ELSE
+      IF (p.body.parent # NIL) THEN parent := p.body.parent.cg_proc END;
 
-    p.next_cg_proc := cg_procs;  cg_procs := p;
-    p.cg_proc := CG.Declare_procedure (M3ID.Add (name),
-                    n_formals, cg_result, p.body.level,  cconv,
-                    exported := (p.exported OR p.imported),
-                    parent := parent,
-                    return_typeid := result_typeid,
-                    return_typename := ProcType.ResultTypename (p.signature));
-    p.body.cg_proc := p.cg_proc;
+      p.next_cg_proc := cg_procs;  cg_procs := p;
+      p.cg_proc := CG.Declare_procedure (M3ID.Add (name),
+                      n_formals, cg_result, p.body.level,  cconv,
+                      exported := (p.exported OR p.imported),
+                      parent := parent,
+                      return_typeid := result_typeid,
+                      return_typename := ProcType.ResultTypename (p.signature));
+      p.body.cg_proc := p.cg_proc;
+    END;
     Scanner.offset := p.origin;
     IF (p.syms # NIL) THEN
       zz := Scope.Push (p.syms);
@@ -932,8 +954,10 @@ PROCEDURE GenBody (p: T) =
     tresult := ProcType.Result (p.signature);
     cconv   := ProcType.CallConv (p.signature);
 
-    CG.Gen_location (p.origin);
-    CG.Begin_procedure (p.cg_proc);
+    IF CG.ModuleWork () THEN
+      CG.Gen_location (p.origin);
+      CG.Begin_procedure (p.cg_proc);
+    END;
     IF NOT msirSkip THEN
       EVAL MSIRBuilder.BeginProc (Value.GlobalName (p, dots := FALSE, with_module := TRUE),
                                   ProcType.Formals (p.signature),
@@ -982,7 +1006,7 @@ PROCEDURE GenBody (p: T) =
     IF NOT msirSkip THEN
       MSIRBuilder.EndProc ();
     END;
-    CG.End_procedure (p.cg_proc);
+    IF CG.ModuleWork () THEN CG.End_procedure (p.cg_proc) END;
 
     Scope.Pop (zz);
     Tracer.Restore (outer);

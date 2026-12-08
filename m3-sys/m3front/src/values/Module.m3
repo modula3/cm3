@@ -858,26 +858,32 @@ PROCEDURE Compile (t: T) =
     yy := Revelation.Push (t.revelations);
     zz := Scope.Push (t.localScope);
       WebInfo.Reset ();
-      CG.Begin_unit ();
+      IF CG.ModuleWork () THEN CG.Begin_unit () END;
       MSIREmit.BeginUnit (t.name, t.interface);
-      CG.Widechar_size (Target.WideCharSize());
-      CG.Gen_location (t.origin);
+      IF CG.ModuleWork () THEN
+        CG.Widechar_size (Target.WideCharSize());
+        CG.Gen_location (t.origin);
+      END;
       Host.env.note_unit (t.name, t.interface);
-      DeclareGlobalData (t);
-      IF (t.body # NIL) THEN EmitDecl (t.body); END;
+      IF CG.ModuleWork () THEN
+        DeclareGlobalData (t);
+        IF (t.body # NIL) THEN EmitDecl (t.body); END;
+      END;
       Type.CompileAll ();
       IF (t.interface)
         THEN CompileInterface (t);
         ELSE CompileModule (t);
       END;
       IF (load_map[FALSE] # NIL) THEN
-        CG.Comment (-1, FALSE, "load map", Wr.EOL,
-                    M3Buf.ToText (load_map[FALSE]),
-                    M3Buf.ToText (load_map[TRUE]));
+        IF CG.ModuleWork () THEN
+          CG.Comment (-1, FALSE, "load map", Wr.EOL,
+                      M3Buf.ToText (load_map[FALSE]),
+                      M3Buf.ToText (load_map[TRUE]));
+        END;
         load_map[FALSE] := NIL;
         load_map[TRUE]  := NIL;
       END;
-      CG.End_unit ();
+      IF CG.ModuleWork () THEN CG.End_unit () END;
       IF MSIREmit.IsEnabled () AND MSIREmit.CurrentModule () # NIL THEN
         (* Module-global GC map for RT0.ModuleInfo.gc_map/var_map: the full
            TipeMap walk (aggregates, indirect globals via PushPtr).  Must run
@@ -924,7 +930,9 @@ PROCEDURE CompileInterface (t: T) =
     (* generate any internal procedures *)
     ProcBody.EmitAll (proc_info);
 
-    type_map := Variable.GenGlobalMap (t.localScope);
+    IF CG.ModuleWork () THEN
+      type_map := Variable.GenGlobalMap (t.localScope);
+    END;
 
     GenLinkerInfo (t, proc_info, type_map, rev_full, rev_part);
 
@@ -954,13 +962,15 @@ PROCEDURE CompileModule (t: T) =
     Type.GenCellsMSIR ();
 
     (* generate the tables for coverage *)
-    Coverage.GenerateTables ();
+    IF CG.ModuleWork () THEN Coverage.GenerateTables () END;
     Coverage.GenerateTablesMSIR ();
 
     (* generate any internal procedures *)
     ProcBody.EmitAll (proc_info);
 
-    type_map := Variable.GenGlobalMap (t.localScope);
+    IF CG.ModuleWork () THEN
+      type_map := Variable.GenGlobalMap (t.localScope);
+    END;
 
     (* declare my imports *)
     External.GenImports (t.externals);
@@ -1141,15 +1151,22 @@ PROCEDURE BuildImportLink (nm: M3ID.T;  binder: TEXT): INTEGER =
   VAR
     new_proc  : BOOLEAN;
     prev_link : INTEGER;
-    offset    := Allocate (M3RT.II_SIZE, Target.Address.align, FALSE,
-                           "import ", nm);
+    offset    : INTEGER;
+    proc      : CG.Proc;
+  BEGIN
+    IF NOT CG.ModuleWork () THEN
+      (* MSIRToM3CG and MSIRToLLVM lay out the import records themselves *)
+      MSIREmit.RegisterImport (binder);
+      RETURN 0;
+    END;
+    offset := Allocate (M3RT.II_SIZE, Target.Address.align, FALSE,
+                        "import ", nm);
     (* return_typename is needed, in order to get it correct/consistent everywhere,
      * because RTLinkerX.i3 declares some of these functions this way.
      *)
-    proc      := CG.Import_procedure (M3ID.Add (binder), 1, CG.Type.Addr,
-                                      Target.DefaultCall, new_proc,
-                                      return_typename := M3ID_RT0_ModulePtr ());
-  BEGIN
+    proc := CG.Import_procedure (M3ID.Add (binder), 1, CG.Type.Addr,
+                                 Target.DefaultCall, new_proc,
+                                 return_typename := M3ID_RT0_ModulePtr ());
     EVAL BinderDeclareParam ();
     IF (curModule.last_import = 0)
       THEN prev_link := M3RT.MI_imports;
@@ -1179,7 +1196,7 @@ PROCEDURE ImportImplementations () =
 PROCEDURE EmitDecl (x: InitBody) =
   VAR t := x.self;
   BEGIN
-    IF (x.cg_proc # NIL) THEN RETURN END;
+    IF (x.cg_proc # NIL) OR NOT CG.ModuleWork () THEN RETURN END;
     Scanner.offset := t.body_origin;
     CG.Gen_location (t.body_origin);
     (* return_typename is needed, in order to get it correct/consistent everywhere,
@@ -1192,9 +1209,10 @@ PROCEDURE EmitDecl (x: InitBody) =
   END EmitDecl;
 
 PROCEDURE EmitBody (x: InitBody) =
-  VAR t := x.self;  zz: Scope.T;   skip := CG.Next_label ();
+  VAR t := x.self;  zz: Scope.T;   skip: CG.Label;
       msirOk: BOOLEAN;
   BEGIN
+    IF CG.ModuleWork () THEN skip := CG.Next_label () END;
     (* MSIR: open the module init proc before the cg_proc guard, so the body
        is compiled for MSIR whatever the CG walk does. *)
     msirOk := MSIRBuilder.BeginModuleInit (x.name);
@@ -1204,16 +1222,19 @@ PROCEDURE EmitBody (x: InitBody) =
     zz := Scope.Push (t.localScope);
 
     (* generate my initialization procedure *)
-    CG.Comment (-1, FALSE, "module main body ", x.name);
+    IF CG.ModuleWork () THEN
+      CG.Comment (-1, FALSE, "module main body ", x.name);
+    END;
     Scanner.offset := t.body_origin;
     (* Single point recording this unit's source file for RT0.ModuleInfo.file
        (MSIR path) — the Scanner is now positioned at the body origin. *)
     IF msirOk THEN MSIRBuilder.NoteModuleSrcFile () END;
-    CG.Gen_location (t.body_origin);
-    CG.Begin_procedure (x.cg_proc);
-
-    CG.Load_int (Target.Integer.cg_type, x.arg);
-    CG.If_false (skip, CG.Never);
+    IF CG.ModuleWork () THEN
+      CG.Gen_location (t.body_origin);
+      CG.Begin_procedure (x.cg_proc);
+      CG.Load_int (Target.Integer.cg_type, x.arg);
+      CG.If_false (skip, CG.Never);
+    END;
 
     IF msirOk THEN
       (* The unit's scopes' initialization, then the main body. *)
@@ -1237,11 +1258,12 @@ PROCEDURE EmitBody (x: InitBody) =
       MSIRBuilder.EndProc ();
     END;
 
-    CG.Set_label (skip);
-
-    CG.Load_addr_of (t.globals[FALSE].seg, 0, CG.Max_alignment);
-    CG.Exit_proc (CG.Type.Addr);
-    CG.End_procedure (x.cg_proc);
+    IF CG.ModuleWork () THEN
+      CG.Set_label (skip);
+      CG.Load_addr_of (t.globals[FALSE].seg, 0, CG.Max_alignment);
+      CG.Exit_proc (CG.Type.Addr);
+      CG.End_procedure (x.cg_proc);
+    END;
 
     Scope.Pop (zz);
   END EmitBody;
@@ -1253,8 +1275,14 @@ PROCEDURE GenLinkerInfo (t: T;  proc_info, type_map, rev_full, rev_part: INTEGER
     file: TEXT;
     line, offs: INTEGER;
     type_cells, type_cell_ptrs: INTEGER;
-    exception_scopes := Marker.EmitScopeTable ();
+    exception_scopes: INTEGER;
   BEGIN
+    IF NOT CG.ModuleWork () THEN
+      (* the typecells' MSIR halves and link notes *)
+      EVAL Type.GenCells ();
+      RETURN;
+    END;
+    exception_scopes := Marker.EmitScopeTable ();
     Scanner.offset := t.origin;
     IF (t.genericFile # NIL) THEN
       file := t.genericFile;
