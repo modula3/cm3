@@ -5508,6 +5508,83 @@ Nothing is deleted yet; this is for approval.
     source differs.  m3tests: 565 tests through M3C, 0 failing, through
     MSIRToM3CG and plain; through the gcc back end 565, 1 failing, the
     known failure, both ways.
+- *Step 2, the deletion (2026-12-08).*  Five commits on msir-6b3, each
+  building and passing m3tests: the CG code nothing called
+  (`073dadce5f`); the types' declarations (`0eca0cc263`); the values'
+  (`e94faa381a`); the module's tables (`5f898af4a4`); and the unit
+  (`edf465c6e4`).  Together they delete 7,891 lines and add 291.  The
+  front end now emits no M3CG at all and `@M3cgmodule` is gone.  `CG`
+  keeps only the M3CG types its clients still name (`RuntimeError`,
+  `Type`, `Var`, `Label`, `CallingConvention`, …), an opaque `Val`, and
+  `GCD`: 87 lines, down from 5,122.
+  - *Types.*  The eleven types' `Compiler` methods, `Tipe.Compile`,
+    `Field`/`Formal.EmitDeclaration`, `ESet`'s raises lists and
+    `Revelation`'s `Reveal_opaque` now call `WebInfo` directly, as
+    decision (b) planned.  The 21 `CG` wrappers that fed WebInfo are
+    gone.  `WebInfo.Indirect` replaces `CG.Declare_indirect`: it keeps a
+    per-unit table, writes the `Q` record the first time, and returns
+    the indirect's id.  `ObjectType.Compiler` keeps `GetOffsets (p,
+    TRUE)` for the offsets' link notes (`FindMagic`).  The typecells'
+    CG halves are deleted, along with `Brand.Compile`, the method-list
+    emitters and `FillMethods`.
+  - *Values.*  The declare methods of `Variable`, `Constant`,
+    `Exceptionz` and `Procedure` keep only what the MSIR path needs from
+    declaring a value:
+    - the types' link notes (`Type.Compile`);
+    - an indirect's type for WebInfo;
+    - the global storage (`SetGlobals`) and, for a zeroed global,
+      `initDone`;
+    - for a procedure, its formals the first time the unit names it.
+
+    `Procedure.NoteName` replaces `CG.NoteProcName`.  Each method still
+    returns TRUE when the value's uses need a version stamp.  So decision
+    6's "predicate" is a predicate with these recording side effects,
+    not a pure one: what declaring a value records has to happen
+    somewhere, and these methods are where it happens.  Also deleted:
+    the `_RAISE` procedures (decision 5; RT0's field stays NIL), the
+    constants' `const_init`, and the variables' CG state.
+  - *Tables.*  MSIRToM3CG and MSIRToLLVM build the unit's tables, so the
+    front end's CG versions go: the RT0.ProcInfo table, the try-scope
+    table, the coverage table, the global type map, the typecell
+    pointers, the type-descriptor and exception-list emitters, the
+    string initializers, and `GenLinkerInfo`'s CG half.  Also gone: the
+    CG halves of `Scope.Enter` (`Scope.Exit` itself goes) and
+    `TryFinStmt`'s handler declaration.  `RunTyme` notes a runtime hook
+    used with `Procedure.NoteUsedMSIR` (`CGName` goes).
+  - *The unit.*  `M3Front.DoCompile` calls
+    `Host.env.init_code_generator` where `CG.Init` did, because the
+    builder opens the unit's object file and back end there; the M3CG
+    stream it returns is unused.  `Module.Compile` loses begin/end unit,
+    the widechar size, the segments and the body's declaration.  The
+    module body's procedures take MSIR names (decision (a)):
+    `EmitDeclMSIR` does nothing (`MSIRBuilder.BeginModuleInit` declares
+    it) and `EmitBodyMSIR` compiles it.  An import link is only
+    registered with MSIR (`NoteImportLink`).  The load map goes
+    (decision 4): `Module.Allocate` loses its tag and id, and
+    `-load_map` is accepted and ignored.  `Revelation.Declare` returns
+    nothing and `GenList` feeds MSIR only.  External's and the
+    interface's unit records go to WebInfo directly.
+  - *What stays for later.*  `Marker`'s frames still carry CG labels,
+    variables and `e_set`, and its `Push*` procedures take them; these
+    are procedure-level vestiges, not step 2's.  `ArrayExpr` and others
+    still declare `CG.Val` fields.  `GCD` and the type names leave `CG`
+    with 6b.4.
+  - *Verified* (magpie, AMD64_LINUX, M3C and the gcc back end), each
+    commit against step 1's walk-off build (1b):
+    - The tree's C (`.mc`/`.ic` for gcc), `.m3x`, `.mx` and `.M3WEB`
+      are byte-identical except m3front's own `.m3x` and `.M3WEB`.
+    - The front packages built with the new compiler are byte-identical
+      except m3front's own files.
+    - The diagnostics are the same.
+    - m3tests: 565 tests through M3C, 0 failing, through MSIRToM3CG
+      (`ci-m3cg`: 888 units lowered, none falling back) and plain;
+      through the gcc back end 565, 1 failing, the known failure, both
+      ways.
+
+    The audit scoreboard on the last commit: 273 probes, 273 SAME.  So removing the
+    walk's `M3ID.Add` calls (load-map names, procedure names) changed
+    nothing else: since 1a, nothing in the output depends on M3ID
+    numbering.
 
 ### Known Limitations
 
