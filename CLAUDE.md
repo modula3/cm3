@@ -116,23 +116,18 @@ Each target has a config file at `m3-sys/cminstall/src/config/<TARGET>`. These a
 
 ## Exception Handling: `ex_frame` vs `ex_stack`
 
-CM3 has two EH implementations selected by `M3_USE_STACK_WALKER`:
+CM3 has two EH implementations, selected by the platform config's `M3_USE_STACK_WALKER` together with the back end:
 
-- **`ex_frame`** (default): setjmp/longjmp. Every `TRY` pushes a `jmp_buf`. Portable but has overhead on every `TRY` entry.
-- **`ex_stack`** (ARM64_DARWIN, AMD64_DARWIN, AMD64_LINUX): C++ zero-cost EH. `RAISE` calls `RTStack__ThrowM3Exc()`, which executes `throw _M3Exc{act}`. The C++ runtime unwinds via DWARF tables. Zero cost when no exception is raised.
+- **`ex_frame`** (the default): setjmp/longjmp. Every `TRY` pushes a frame with a `jmp_buf`. Portable, but each protected region costs something on entry. Runtime: `m3-libs/m3core/src/runtime/ex_frame/RTExFrame.m3`.
+- **`ex_stack`**: C++ zero-cost EH. Nothing is pushed on entry. M3C emits `try { … } catch (_M3Exc& _m3exc) { … }` around protected regions, and the generated file is compiled as C++ (it is named `.cpp`), so the C++ compiler emits the unwind tables. `RAISE` calls `RTStack__ThrowM3Exc`, which does `throw _M3Exc{act}`; the C++ runtime (libc++abi/libstdc++ with the system unwinder) finds the landing pad. An exception nobody catches reaches `std::terminate`, where m3core's terminate handler reports it through `RTException.ReportUnhandled`. Runtime: `m3-libs/m3core/src/runtime/ex_stack/`.
 
-`ex_stack` **requires** `M3_BACKEND_MODE = "C"`. The native x86 assembler backend does not implement `Start_try`/`End_try`/`Landing_pad`.
+Which configs ask for `ex_stack` (`M3_USE_STACK_WALKER = TRUE`): ARM64_DARWIN, AMD64_DARWIN, ARM64_NT; AMD64_LINUX with the C or MSIR back ends; AMD64_NT, NT386 and I386_LINUX with the C back end when the compiler has the `cpp_source` builtin. The setting must come **before** the `include(...)` calls.
 
-On Darwin, libunwind is part of `libSystem.B.dylib` — no extra link flags. On Linux, `libunwind-dev` must be installed separately.
+m3core then picks its runtime in `m3-libs/m3core/src/runtime/m3makefile`: `M3CORE_EX_STACK` is TRUE when the config asks for it and the back end is C (`ex_stack/`) or LLVM (`ex_stack_llvm/`); otherwise `ex_frame/`. The native x86 assembler back end does not implement `Start_try`/`End_try`/`Landing_pad`, so it is always `ex_frame`.
 
-The `ex_stack` selection is controlled by `m3-libs/m3core/src/runtime/m3makefile`:
-```quake
-readonly HAS_STACK_WALKER = {
-  "AMD64_LINUX"  : TRUE,
-  "AMD64_DARWIN" : TRUE,
-  "ARM64_DARWIN" : TRUE,
-}
-```
+`HAS_STACK_WALKER` in the same m3makefile no longer selects the EH model. It selects the stack walker used for stack dumps (`RTStack`): `walker/RTStackC.c` (libunwind) on AMD64_LINUX, AMD64_DARWIN and ARM64_DARWIN under `ex_stack`; `unwind_walker/` (`_Unwind_Backtrace`) on other POSIX targets; `no_walker/` stubs elsewhere. On Darwin, libunwind is part of `libSystem.B.dylib` (no extra link flags); AMD64_LINUX links libunwind (`HAS_LIBUNWIND`), so `libunwind-dev` must be installed.
+
+Direction (MSIR-design.md, A4, adopted 2026-12-08): M3C is meant to return to `ex_frame` everywhere, and zero-cost EH to come from MSIR's LLVM lowering. M3C on `ex_stack` is transitional; its known deviation from the language definition is #1637 (FINALLY and LOCK clauses are treated as handlers).
 
 ---
 
@@ -155,9 +150,9 @@ This is implemented in:
 | `m3-sys/m3front/src/stmts/TryStmt.m3` | Compiles `TRY/EXCEPT`; selects `Compile1` (ex_stack) or `Compile2` (ex_frame) based on `Target.Has_stack_walker` |
 | `m3-sys/m3front/src/stmts/TryFinStmt.m3` | Compiles `TRY/FINALLY`; `End_try` placement is critical (must be before the FINALLY body label) |
 | `m3-libs/m3core/src/runtime/ex_stack/RTExStack.m3` | `ex_stack` raise/resume; activation record must be heap-allocated before throw |
-| `m3-libs/m3core/src/runtime/ARM64_DARWIN/RTStackC.c` | libunwind primitives + `RTStack__ThrowM3Exc` (ARM64) |
-| `m3-libs/m3core/src/runtime/AMD64_DARWIN/RTStackC.c` | Same for x86_64 macOS |
-| `m3-libs/m3core/src/runtime/AMD64_LINUX/RTStackC.c` | Same for x86_64 Linux |
+| `m3-libs/m3core/src/runtime/ex_stack/RTExStackImpl.h` | `RTStack__ThrowM3Exc` (`throw _M3Exc{act}`) and the `std::terminate` handler that reports unhandled exceptions |
+| `m3-libs/m3core/src/runtime/ex_frame/RTExFrame.m3` | `ex_frame` raise/resume over the per-thread handler-frame list, including the RAISES check |
+| `m3-libs/m3core/src/runtime/walker/RTStackC.c` | libunwind stack walker for stack dumps (`unwind_walker/` and `no_walker/` elsewhere) |
 | `m3-sys/cminstall/src/config/ARM64_DARWIN` | Platform config for Apple Silicon |
 | `m3-sys/cminstall/src/config/AMD64_DARWIN` | Platform config for x86_64 macOS |
 | `scripts/version` | Canonical version string (e.g., `CM3VERSION d5.12.1`) |
