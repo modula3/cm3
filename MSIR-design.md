@@ -5391,6 +5391,15 @@ Nothing is deleted yet; this is for approval.
      either MSIRToM3CG emits what they use, or their debug information
      differs.  Recommended: compare first, with the debugging audit's
      method, and emit what they actually use.
+     *Corrected in step 1:* these declarations are not debug-only.  21
+     of `CG.m3`'s wrappers (`Import_unit`, `Export_unit`, the
+     `Declare_*` type, field, formal, method and override declarations,
+     `Declare_opaque`, `Reveal_opaque`) also feed `WebInfo`, which writes
+     the package's `.M3WEB`, shipped and read by cm3ide's BrowserDB and
+     m3browser; and `WebInfo.Declare_method`/`Declare_override` evaluate
+     the default procedure (`UserProc.IsProcedureLiteral`), which marks
+     it used, so the unit's version stamps and type notes depend on them
+     too.  See step 1.
   4. The load map, already lost: drop it, or print one from MSIRToM3CG,
      which now decides the layout.  Recommended: drop; it was a comment
      in the generated code.
@@ -5406,6 +5415,99 @@ Nothing is deleted yet; this is for approval.
   MSIRToM3CG never emits, then emit that from MSIRToM3CG; the load map
   goes; `try_scopes` and the `_RAISE` procedures go, RT0's field left
   NIL; the declare methods become a "needs a version stamp" predicate.
+- *Step 0, the gaps (2026-12-08).*  Branch msir-6b3.  `554f80367e`: an
+  MSIR exception descriptor records `<*IMPLICIT*>`
+  (`Exceptionz.IsImplicit`), and MSIRToM3CG and MSIRToLLVM write it at
+  `ED_implicit`; m3tests p420.  `29b833000a`: MSIR records partial
+  revelations too, MSIRToM3CG fills `MI_part_rev` and MSIRToLLVM emits
+  `_M3_part_rev`; m3tests r011, whose partial revelation contradicts the
+  full one, stops at startup as on master.  Each test fails on msir
+  before its fix and passes after it and with master's compiler.
+  - *The `ex_frame` target.*  I386_LINUX with the C back end uses C++ EH
+    since #1585, so it is no longer an `ex_frame` target.  The `ex_frame`
+    checks use AMD64_LINUX through the gcc back end
+    (`M3_BACKEND_MODE = "ExternalAssembly"`, known failures in
+    `AMD64_LINUX-msircg-gcc`).  There p420 stops before the fix with
+    `Exception "Main.Imp" not in RAISES list`.
+  - *On `ex_stack` neither is read.*  No `ex_stack` target checks a RAISES
+    clause at run time: master's `Procedure.StartRaises` gives the frame
+    no size when there is a stack walker, MSIRToM3CG pushes a RAISES
+    frame only under `ex_frame`, MSIRToLLVM pushes none, and `RTExStack`
+    has no RAISES handling.  So the descriptor's implicit flag is written
+    but not read there, and an exception that escapes a RAISES clause is
+    not reported, on master as on msir.
+- *Step 1, the walk off (2026-12-08).*  `CG.ModuleWork ()` is FALSE
+  unless `@M3cgmodule` is given; the module-level CG parts run only when
+  it holds.  Allocation that MSIR reads (`SetGlobals`), version stamps,
+  `initDone`, the link notes and the procedure scheduling run either way.
+  The first comparison, on the merged tree with the walk off and on
+  (AMD64_LINUX, M3C and the gcc back end), found the generated C the
+  same as a multiset of lines but in a different order in a few hundred
+  files, with padding fields (`L_n`) renumbered, and m3core's `.m3x`
+  missing 13 `RTHeap` records.  Two causes, two decisions, and the step
+  in two commits:
+  - *Revelation order.*  `Revelation`'s iterator walked a checked set in
+    hash-bucket order, keyed by `OpaqueType.UID`, an M3ID number.  The
+    M3ID table is global to the cm3 run, and the walk's `M3ID.Add` calls
+    shift every later number, so with the walk off `DeclareRevelation`
+    ran in a different order; that changed `ModuleRetainDbgType`'s
+    order and so MSIRToM3CG's type order and its `L_n` numbering.  Bisected
+    with an instrumented compiler (the first unit whose revelation order
+    differs, then the M3ID numbers).  On master the same order depends on
+    the units compiled earlier in the run, so a clean build and an
+    incremental one give `.m3x` files with the `R`/`O` records in a
+    different order: branch `revelation-decl-order`, for master, with a
+    demonstration.  A second, separate cause of build-history-dependent
+    link information (state left by earlier units in the run, seen in
+    m3tk) is written up as an issue for master.
+  - *WebInfo* (the `RTHeap` records).  `WebInfo.Declare_method` and
+    `Declare_override` evaluate the default procedure
+    (`UserProc.IsProcedureLiteral` → `Expr.ConstValue`), which marks it
+    used, so with the walk off `RTHeap`'s default methods got no version
+    stamps (`i`) or type notes (`t`).  The 21 wrappers that feed WebInfo
+    (decision 3, corrected) also produce the shipped `.M3WEB`.
+  - *Decided (Tony, 2026-12-08).*  (a) No separate MSIR declaration
+    phase: `Module.EmitDecl`/`EmitBody` without their CG halves already
+    are the MSIR path's declaration and body phases (they may take
+    `EmitDeclMSIR`/`EmitBodyMSIR`-style names when step 2 deletes the CG
+    parts).  (b) Keep `.M3WEB`: the front end feeds WebInfo itself at the
+    21 sites, walk on or off.  In step 1 the wrappers skip only their
+    `cg.*` call when the walk is off, and the walk-off paths make the
+    calls the walk made for WebInfo (`Declare_indirect` for indirect
+    variables, constants, exceptions and large results;
+    `Declare_formal`; `Import_unit`/`Export_unit`).  In step 2 the types'
+    `Compiler` methods keep a declaration part that only feeds WebInfo.
+    Done means `.M3WEB` and the `RTHeap` records are byte-identical with
+    the walk on and off.  (c) Step 1 in two commits: *1a*, revelations in
+    declaration order, with the walk on; *1b*, the walk off,
+    byte-identical to 1a.
+  - *1a, verified* (magpie, AMD64_LINUX).  Against msir (step 0) on M3C,
+    1,630 files of C, `.m3x` and `.mx`: 1,500 identical; 125 only
+    reordered (105 C files, 94 of them m3tk's; two `.mx`; 18 `.m3x` with
+    the same records); 4 C files reordered with `L_n` renumbered (m3tk,
+    sgml); and m3front's own `.m3x` (`Revelation.Set` has a new field).  Through the gcc back
+    end, 1,704 files: 1,511 identical; 20 reordered (`.M3WEB`s and an
+    `.mx`) and 18 `.m3x` with the same records; 153 `.mc`/`.ic`
+    (m3tk, netobj, arithmetic, sgml and a few others) that, printed by
+    `m3cgcat`, are the same lines reordered, except `M3CLex`, whose two
+    local subrange type ids swap; and m3front's `.m3x` and `.M3WEB`.  m3tests through M3C: 565
+    tests, 0 failing, through MSIRToM3CG (`ci-m3cg`) and plain; through
+    the gcc back end 565 tests, 1 failing, the known failure, through
+    MSIRToM3CG and plain.  The audit scoreboard: 273 probes, 273
+    SAME, as on msir.
+  - *1b, verified* (magpie, AMD64_LINUX, M3C and the gcc back end).
+    The walk off and on (`@M3cgmodule`) give byte-identical C (`.mc`/
+    `.ic` for gcc), `.m3x`, `.mx` and `.M3WEB` across the tree (1,688
+    files for M3C, 1,704 for gcc, sgml included), and the same 14
+    diagnostics.  The front packages (m3core, libm3, set, sysutils,
+    m3middle, m3objfile, m3linker, m3back, msir, m3cggen, m3quake,
+    m3front, m3cgcat, mklib, cm3), built both ways with the new compiler:
+    code, `.m3x` (m3core's 13 `RTHeap` records among them), `.mx` and
+    `.M3WEB` byte-identical.  1b's tree with the walk off against 1a's:
+    byte-identical except m3front's own `.m3x` and `.M3WEB`, whose
+    source differs.  m3tests: 565 tests through M3C, 0 failing, through
+    MSIRToM3CG and plain; through the gcc back end 565, 1 failing, the
+    known failure, both ways.
 
 ### Known Limitations
 
