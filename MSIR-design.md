@@ -4650,14 +4650,18 @@ agree between the two lowerings.
   B77 (#1477), B76 (#1478), B80 (#1479); `NUMBER` and `LAST` of a
   non-constant open constructor (#1481); equality evaluating an operand
   twice (#1482); M3C's width of a packed integer type (#1483); `..` in a
-  nested constructor (#1484).  All are merged here.  PRs open: a global of
+  nested constructor (#1484).  All are merged here.  Also fixed on master
+  and merged here (#1490 to #1495): a global of
   fixed array type whose initial value is an open array constant was
   allocated a dope's space and initialized with a dope
   (`Variable.AllocGlobalVarSpace` and `ArrayExpr.GenLiteral` went by the
   constant's representation, not the variable's type), so it overlapped
-  the next global (#1490; the allocation is fixed here too, and MSIR's
-  static image of it then no longer trips M3C's `offset >=
-  self.current_offset`); FOR with a constant zero step and FROM above TO
+  the next global (#1490; `AllocGlobalVarSpace` now gives a dope's space
+  only when the variable's own type is an open array; master's
+  `GenLiteral` now writes only the elements for a fixed array type, and
+  here, where the CG `GenLiteral` is gone, `GenLiteralMSIR` builds the
+  image from the variable's fixed array type, so it no longer trips M3C's
+  `offset >= self.current_offset`); FOR with a constant zero step and FROM above TO
   ran once (#1491); a subscript of an open constructor (#1492) and an open
   constructor compared with an open array (#1493), both because the
   constructor was not told it is wanted as an open array
