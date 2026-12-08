@@ -876,7 +876,6 @@ PROCEDURE AllocGlobalVarSpace (t: T) =
   VAR size, align: INTEGER;
   VAR constInitExpr: Expr.T;
   VAR initRepType: Type.T := NIL;
-  VAR varID: M3ID.T;
   BEGIN
     (* Type.SetGlobals (t.type); *)
     (* IF (t.initExpr # NIL) THEN Type.SetGlobals (Expr.TypeOf (t.initExpr)) END; *)
@@ -892,7 +891,6 @@ PROCEDURE AllocGlobalVarSpace (t: T) =
     IF (t.indirect) THEN
       size  := Target.Address.size;
       align := Target.Address.align;
-      varID := M3ID.Add (t.qualName & "_INDIRECT_");
     ELSIF OpenArrayType.Is (t.type) AND OpenArrayType.Is (initRepType) THEN
       (* Only a variable that is itself an open array is a dope.  A fixed
          array whose initial value is an open array constant
@@ -901,15 +899,13 @@ PROCEDURE AllocGlobalVarSpace (t: T) =
       size  := Target.Address.size
                + OpenArrayType.OpenDepth(initRepType) * Target.Integer.size;
       align := MAX (Target.Address.align, Target.Integer.align);
-      varID := M3ID.Add (t.qualName & "_DOPE_");
     ELSE
       size  := t.size;
       align := t.align;
-      varID := M3ID.Add (t.qualName);
     END;
 
     (* declare the actual variable *)
-    t.offset := Module.Allocate (size, align, FALSE, id := varID);
+    t.offset := Module.Allocate (size, align, FALSE);
     t.allocated := TRUE;
   END AllocGlobalVarSpace;
 
@@ -967,8 +963,6 @@ PROCEDURE ConstInit (t: T) =
     initRepType : Type.T;
     initDepth : INTEGER;
     constInitExpr : Expr.T;
-    initName      : TEXT;
-    initM3ID      : M3ID.T;
     initInfo : Type.Info;
   BEGIN
     IF t.external OR t.imported THEN RETURN END;
@@ -982,7 +976,6 @@ PROCEDURE ConstInit (t: T) =
         EVAL WebInfo.Indirect (Type.GlobalUID (t.type));
         initSize  := Target.Address.size;
         initAlign := Target.Address.align;
-        initName := t.qualName & "_INIT_INDIRECT_";
       ELSE
         initRepType := Expr.RepTypeOf (constInitExpr);
         EVAL Type.CheckInfo (initRepType, initInfo);
@@ -992,19 +985,15 @@ PROCEDURE ConstInit (t: T) =
           (* Allocate space for the dope only. *)
           initSize := Target.Address.pack + initDepth * Target.Integer.pack;
           initAlign := MAX (Target.Address.align, Target.Integer.align);
-          initName := t.qualName & "_INIT_DOPE_";
         ELSE
           initSize  := initInfo.size;
           initAlign := initInfo.alignment;
-          initName := t.qualName & "_INIT_";
         END;
       END;
-      initM3ID := M3ID.Add (initName);
 (* TODO: Eliminate duplicate copies of same value, including reused,
          named constant. *)
       t.initValOffset
-        := Module.Allocate
-             (initSize, initAlign, TRUE, "init value for ", initM3ID);
+        := Module.Allocate (initSize, initAlign, TRUE);
       t.initAllocated := TRUE;
     END;
 

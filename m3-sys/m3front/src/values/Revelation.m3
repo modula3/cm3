@@ -9,8 +9,8 @@
 MODULE Revelation;
 
 IMPORT M3ID, Value, Type, Error, OpaqueType, Scope, Decl, Host;
-IMPORT ObjectType, RefType, Scanner, Token, Module, ValueRep, CG;
-IMPORT M3RT, Target, Reff, MSIRBuilder, MSIREmit, MSIR, MSIRType;
+IMPORT ObjectType, RefType, Scanner, Token, Module, ValueRep;
+IMPORT Reff, MSIRBuilder, MSIREmit, MSIR, MSIRType;
 IMPORT PersistentRevelation, PersistentRevelationArraySort, PersistentRevelationSeq, PersistentRevelationSeqRep;
 IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
@@ -531,7 +531,7 @@ PROCEDURE Reuse (s: Set) =
     END;
   END Reuse;
 
-PROCEDURE Declare (s: Set;  VAR full_info, partial_info: INTEGER) =
+PROCEDURE Declare (s: Set) =
   VAR l: List;  n_full, n_partial := 0;  iter: Iterator;  more: BOOLEAN;
   BEGIN
     (* generate the link info for the revelations defined or used here
@@ -552,14 +552,8 @@ PROCEDURE Declare (s: Set;  VAR full_info, partial_info: INTEGER) =
       END;
     UNTIL NOT more;
 
-    full_info := -1;
-    partial_info := -1;
-    IF (n_full > 0) THEN
-      full_info := GenList (s, n_full, TRUE);
-    END;
-    IF (n_partial > 0) THEN
-      partial_info := GenList (s, n_partial, FALSE);
-    END;
+    IF (n_full > 0) THEN GenList (s, TRUE) END;
+    IF (n_partial > 0) THEN GenList (s, FALSE) END;
   END Declare;
 
 PROCEDURE AddInheritedMSIR (s: Set) =
@@ -594,21 +588,14 @@ PROCEDURE AddInheritedMSIR (s: Set) =
     END;
   END AddInheritedMSIR;
 
-PROCEDURE GenList (s: Set;  cnt: INTEGER;  eq: BOOLEAN): INTEGER =
+PROCEDURE GenList (s: Set;  eq: BOOLEAN) =
+  (* the exported full (eq) or partial revelations, sorted, for MSIR *)
   VAR
-    base := -1;
-    offs : INTEGER;
     iter : Iterator;
     l    : List;
     seq   := s.seq;
     array : REF ARRAY OF PersistentRevelation.T;
   BEGIN
-    IF CG.ModuleWork () THEN
-      base := Module.Allocate (cnt * M3RT.RV_SIZE + Target.Integer.size,
-                               Target.Integer.align, TRUE, "revelations");
-    END;
-    offs := base;
-
     (* Collect into array in hash order, sort, and output. *)
 
     seq.sz := 0;
@@ -629,18 +616,11 @@ PROCEDURE GenList (s: Set;  cnt: INTEGER;  eq: BOOLEAN): INTEGER =
     PersistentRevelationArraySort.Sort(SUBARRAY(array^, 0, seq.sz));
 
     FOR i := 0 TO seq.sz - 1 DO
-      IF CG.ModuleWork () THEN
-        CG.Init_intt (offs + M3RT.RV_lhs_id, Target.Integer.size, array[i].lhs_id, TRUE);
-        CG.Init_intt (offs + M3RT.RV_rhs_id, Target.Integer.size, array[i].rhs_id, TRUE);
-        INC (offs, M3RT.RV_SIZE);
-      END;
       IF MSIREmit.IsEnabled() THEN
         MSIRBuilder.AddRevelation(array[i].lhs_id, array[i].rhs_id,
                                   partial := NOT eq);
       END;
     END;
-
-    RETURN base;
   END GenList;
 
 PROCEDURE DeclareRevelation (t: T;  exported: BOOLEAN;

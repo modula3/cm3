@@ -135,8 +135,8 @@ PROCEDURE SetGlobals (t: T) =
     IF (t.refTipe # NIL) THEN INC (size, Target.Address.size) END;
     INC (size, (Text.Length (name) + 1) * Target.Char.size);
     t.offset := Module.Allocate (Target.Address.size, Target.Address.align,
-                                 FALSE, name);
-    t.coffset := Module.Allocate (size, Target.Address.align, TRUE, name);
+                                 FALSE);
+    t.coffset := Module.Allocate (size, Target.Address.align, TRUE);
     t.uid := M3FP.ToInt (M3FP.FromText (name));
   END SetGlobals;
 

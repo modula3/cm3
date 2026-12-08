@@ -435,7 +435,7 @@ PROCEDURE AddCell (t: T) =
     c.next   := cur.full_cells;  cur.full_cells := c;
     c.type   := t;
     c.unit   := cur.module;
-    c.offset := Module.Allocate (size, Target.Address.align, FALSE, "typecell");
+    c.offset := Module.Allocate (size, Target.Address.align, FALSE);
     EVAL TypeTbl.Put (visible_cells, t, c);
   END AddCell;
 

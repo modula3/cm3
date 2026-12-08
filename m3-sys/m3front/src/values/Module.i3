@@ -42,8 +42,7 @@ PROCEDURE GetNextCounter (VAR c: ARRAY [0..4] OF CHAR);
 (* Return the next counter value for the current module and
    increment the counter. *)
 
-PROCEDURE Allocate (size, align: INTEGER;  is_const: BOOLEAN;
-                    tag: TEXT := NIL;  id := M3ID.NoID): INTEGER;
+PROCEDURE Allocate (size, align: INTEGER;  is_const: BOOLEAN): INTEGER;
 (* allocate 'size' bits of space with the specified alignment
    in the current module's global data or constant segment.  Return the
    bit offset of allocated data. *)

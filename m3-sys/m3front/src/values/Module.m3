@@ -9,18 +9,12 @@
 UNSAFE MODULE Module;
 
 IMPORT M3, M3ID, CG, Value, ValueRep, Scope, Stmt, Error, ESet,  External;
-IMPORT Variable, Type, Procedure, Ident, M3Buf, BlockStmt, Int;
+IMPORT Variable, Type, Procedure, Ident, M3Buf, BlockStmt;
 IMPORT Host, Token, Revelation, Coverage, Decl, Scanner, WebInfo;
-IMPORT ProcBody, Target, M3RT, File, Tracer, Wr;
+IMPORT ProcBody, Target, M3RT, File, Tracer;
 IMPORT MSIR, MSIREmit, MSIRBuilder, Text, Constant;
 
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
-
-TYPE
-  DataSeg = RECORD
-    size : INTEGER;
-    seg  : CG.Var;
-  END;
 
 REVEAL
   T = Value.T BRANDED "Module.T" OBJECT
@@ -42,10 +36,8 @@ REVEAL
         end_origin  : INTEGER;  (* the body's END, for its fall-through return *)
         visit_age   : INTEGER;
         compile_age : INTEGER;
-        globals     : ARRAY BOOLEAN (*const*) OF DataSeg;
-        import_offs : INTEGER;
-        last_import : INTEGER;
-        data_name   : TEXT;
+        globals     : ARRAY BOOLEAN (*const*) OF INTEGER; (* sizes *)
+        linked      : BOOLEAN;  (* its import link is registered *)
         trace       : Tracer.T;
         type_info   : Type.ModuleInfo;
         value_info  : Value.T;
@@ -69,10 +61,9 @@ REVEAL
 TYPE
   InitBody = ProcBody.T OBJECT
     self: T;
-    arg: CG.Var := NIL;
   OVERRIDES
-    gen_decl := EmitDecl;
-    gen_body := EmitBody;
+    gen_decl := EmitDeclMSIR;
+    gen_body := EmitBodyMSIR;
   END;
 
 TYPE
@@ -90,30 +81,15 @@ VAR
   visit_age   : INTEGER  := 0;
   visit_proc  : Visitor  := NIL;
   compile_age := 0;
-  m3id_RT0_ModulePtr := 0; (* M3.Add ("RT0__ModulePtr") *)
-
-CONST
-  ModuleTypeUID = -1;  (* special CG.TypeUID used for all interface records *)
 
 CONST
   InitialCounter = ARRAY [0..4] OF CHAR { '_', '0', '0', '0', '0' };
 
 CONST
-  GlobalDataPrefix = ARRAY (*t.interface*)BOOLEAN OF TEXT { "M_", "I_"   };
   MainBodySuffix   = ARRAY (*t.interface*)BOOLEAN OF TEXT { "_M3", "_I3" };
   UnitKindRW = ARRAY (*t.interface*)BOOLEAN OF TEXT { "MODULE ", "INTERFACE " };
   UnitKindText = ARRAY (*t.interface*)BOOLEAN OF TEXT { "module", "interface" };
   UnitKindSuffix = ARRAY (*t.interface*)BOOLEAN OF TEXT { ".mg", ".ig" };
-
-PROCEDURE M3ID_RT0_ModulePtr (): M3ID.T =
-VAR id := m3id_RT0_ModulePtr;
-BEGIN
-  IF id = 0 THEN
-    id := M3ID.Add ("RT0__ModulePtr");
-    m3id_RT0_ModulePtr := id;
-  END;
-  RETURN id;
-END M3ID_RT0_ModulePtr;
 
 PROCEDURE Reset () =
   BEGIN
@@ -142,17 +118,13 @@ PROCEDURE Create (name: M3ID.T): T =
     t.body        := NIL;
     t.revelations := Revelation.NewSet (t);
     t.fails       := NIL;
-    t.data_name   := NIL;
     t.body_origin := Scanner.offset;
     t.end_origin  := Scanner.offset;
     t.visit_age   := 0;
     t.compile_age := compile_age;
-    t.globals[FALSE].size := 0;
-    t.globals[FALSE].seg  := NIL;
-    t.globals[TRUE].size := 0;
-    t.globals[TRUE].seg  := NIL;
-    t.import_offs := -1;
-    t.last_import := 0;
+    t.globals[FALSE] := 0;
+    t.globals[TRUE]  := 0;
+    t.linked      := FALSE;
     t.trace       := NIL;
     t.type_info   := NIL;
     t.value_info  := NIL;
@@ -550,10 +522,7 @@ PROCEDURE MakeCurrent (t: T) =
   BEGIN
     IF (t # NIL) AND (t.compile_age < compile_age) THEN
       t.compile_age := compile_age;
-      t.globals[FALSE].seg := NIL;
-      t.globals[TRUE].seg  := NIL;
-      t.import_offs := -1;
-      t.last_import := 0;
+      t.linked      := FALSE;
       t.used        := FALSE;
       t.imported    := TRUE;
       t.exported    := FALSE;
@@ -665,14 +634,8 @@ PROCEDURE SetGlobals (t: T) =
   VAR v := Scope.ToList (t.localScope);
   BEGIN
     IF (t.has_errors) THEN (*don't bother *) RETURN END;
-    IF (Host.verbose) OR (Host.load_map AND Scanner.in_main) THEN
-      Out (TRUE, Wr.EOL, Wr.EOL, " global constants for ");
-      Out (TRUE, DataName (t), Wr.EOL);
-      Out (FALSE, Wr.EOL, Wr.EOL, " global data allocation for ");
-      Out (FALSE, DataName (t), Wr.EOL);
-    END;
-    IF (t.globals[FALSE].size = 0) THEN
-      EVAL Allocate (M3RT.MI_SIZE, Target.Address.align, FALSE, "*module info*");
+    IF (t.globals[FALSE] = 0) THEN
+      EVAL Allocate (M3RT.MI_SIZE, Target.Address.align, FALSE);
     END;
     Type.BeginSetGlobals ();
     WHILE (v # NIL) DO
@@ -682,56 +645,16 @@ PROCEDURE SetGlobals (t: T) =
     Type.SetGlobals (LAST (INTEGER));
   END SetGlobals;
 
-PROCEDURE Allocate (size, align: INTEGER;  is_const : BOOLEAN;
-                    tag: TEXT := NIL;  id := M3ID.NoID): INTEGER =
+PROCEDURE Allocate (size, align: INTEGER;  is_const : BOOLEAN): INTEGER =
   VAR offset: INTEGER;
   BEGIN
     align  := MAX (align, Target.Byte);
     align  := (align + Target.Byte - 1) DIV Target.Byte * Target.Byte;
     size   := (size  + Target.Byte - 1) DIV Target.Byte * Target.Byte;
-    offset := (curModule.globals[is_const].size + align - 1) DIV align * align;
-    curModule.globals[is_const].size := offset + size;
-
-    IF (Host.verbose) OR (Host.load_map AND Scanner.in_main) THEN
-      OutI (offset DIV Target.Byte, 6, is_const);
-      OutI (size   DIV Target.Byte, 6, is_const);
-      OutI (align  DIV Target.Byte, 3, is_const);
-      Out  (is_const, "  ", tag);
-      IF (id # M3ID.NoID) THEN M3ID.Put (load_map[is_const], id); END;
-      Out  (is_const, Wr.EOL);
-    END;
-
+    offset := (curModule.globals[is_const] + align - 1) DIV align * align;
+    curModule.globals[is_const] := offset + size;
     RETURN offset;
   END Allocate;
-
-VAR load_map := ARRAY BOOLEAN (*is_const*) OF M3Buf.T { NIL, NIL };
-CONST Pads = ARRAY [0..5] OF TEXT { "", " ", "  ", "   ", "    ", "     " };
-
-PROCEDURE InitLoadMap () =
-  BEGIN
-    IF (load_map[FALSE] = NIL) THEN
-      load_map[FALSE] := M3Buf.New ();
-      load_map[TRUE]  := M3Buf.New ();
-    END;
-  END InitLoadMap;
-
-PROCEDURE OutI (n, width: INTEGER;  is_const: BOOLEAN) =
-  VAR x := 10;  pad := width - 1;
-  BEGIN
-    IF (load_map[FALSE] = NIL) THEN InitLoadMap (); END;
-    WHILE (pad > 0) AND (n >= x) DO DEC (pad); x := 10*x; END;
-    IF (pad > 0) THEN M3Buf.PutText (load_map[is_const], Pads[pad]) END;
-    M3Buf.PutInt (load_map[is_const], n);
-  END OutI;
-
-PROCEDURE Out (is_const: BOOLEAN;  a, b, c, d: TEXT := NIL) =
-  BEGIN
-    IF (load_map[FALSE] = NIL) THEN InitLoadMap (); END;
-    IF (a # NIL) THEN M3Buf.PutText (load_map[is_const], a) END;
-    IF (b # NIL) THEN M3Buf.PutText (load_map[is_const], b) END;
-    IF (c # NIL) THEN M3Buf.PutText (load_map[is_const], c) END;
-    IF (d # NIL) THEN M3Buf.PutText (load_map[is_const], d) END;
-  END Out;
 
 PROCEDURE CheckDuplicates (t: T) =
   VAR
@@ -858,32 +781,13 @@ PROCEDURE Compile (t: T) =
     yy := Revelation.Push (t.revelations);
     zz := Scope.Push (t.localScope);
       WebInfo.Reset ();
-      IF CG.ModuleWork () THEN CG.Begin_unit () END;
       MSIREmit.BeginUnit (t.name, t.interface);
-      IF CG.ModuleWork () THEN
-        CG.Widechar_size (Target.WideCharSize());
-        CG.Gen_location (t.origin);
-      END;
       Host.env.note_unit (t.name, t.interface);
-      IF CG.ModuleWork () THEN
-        DeclareGlobalData (t);
-        IF (t.body # NIL) THEN EmitDecl (t.body); END;
-      END;
       Type.CompileAll ();
       IF (t.interface)
         THEN CompileInterface (t);
         ELSE CompileModule (t);
       END;
-      IF (load_map[FALSE] # NIL) THEN
-        IF CG.ModuleWork () THEN
-          CG.Comment (-1, FALSE, "load map", Wr.EOL,
-                      M3Buf.ToText (load_map[FALSE]),
-                      M3Buf.ToText (load_map[TRUE]));
-        END;
-        load_map[FALSE] := NIL;
-        load_map[TRUE]  := NIL;
-      END;
-      IF CG.ModuleWork () THEN CG.End_unit () END;
       IF MSIREmit.IsEnabled () AND MSIREmit.CurrentModule () # NIL THEN
         (* Module-global GC map for RT0.ModuleInfo.gc_map/var_map: the full
            TipeMap walk (aggregates, indirect globals via PushPtr).  Must run
@@ -900,11 +804,10 @@ PROCEDURE Compile (t: T) =
   END Compile;
 
 PROCEDURE CompileInterface (t: T) =
-  VAR rev_full, rev_part: INTEGER;
   BEGIN
     (* declare the modules that I import & export *)
     (** EVAL GlobalData (t); **)
-    CG.Export_unit (t.name);
+    WebInfo.Export_unit (t.name);
     Host.env.note_interface_use (t.name, imported := FALSE);
 
     IF (t.genericBase # M3ID.NoID) THEN
@@ -919,7 +822,7 @@ PROCEDURE CompileInterface (t: T) =
     Scope.Enter (t.localScope);
 
     (* declare any visible revelations *)
-    Revelation.Declare (t.revelations, rev_full, rev_part);
+    Revelation.Declare (t.revelations);
 
     (* MSIR: the module's globals and type cells, with the scopes entered;
        after Revelation.Declare, so their type queries do not add to the
@@ -935,7 +838,6 @@ PROCEDURE CompileInterface (t: T) =
   END CompileInterface;
 
 PROCEDURE CompileModule (t: T) =
-  VAR rev_full, rev_part: INTEGER;
   BEGIN
     (* declare the modules that I import & export *)
     IF (t.genericBase # M3ID.NoID) THEN
@@ -949,7 +851,7 @@ PROCEDURE CompileModule (t: T) =
     Scope.Enter (t.localScope);
 
     (* declare any visible revelations *)
-    Revelation.Declare (t.revelations, rev_full, rev_part);
+    Revelation.Declare (t.revelations);
 
     (* MSIR: the module's globals and type cells, with the scopes entered;
        after Revelation.Declare, so their type queries do not add to the
@@ -972,16 +874,6 @@ PROCEDURE CompileModule (t: T) =
     GenLinkerInfo ();
 
   END CompileModule;
-
-PROCEDURE DeclareGlobalData (t: T) =
-  BEGIN
-    CG.Comment (-1, FALSE, "module global constants");
-    t.globals[TRUE].seg := CG.Declare_segment (M3ID.NoID,
-                                                ModuleTypeUID, is_const := TRUE);
-    CG.Comment (-1, FALSE, "module global data");
-    t.globals[FALSE].seg := CG.Declare_segment (M3ID.Add (DataName (t)),
-                                                ModuleTypeUID, is_const := FALSE);
-  END DeclareGlobalData;
 
 PROCEDURE ExportedViaImportScope (t: T;  v: Variable.T): BOOLEAN =
   (* TRUE if v (a localScope variable) is also present in t's importScope as an
@@ -1109,45 +1001,19 @@ PROCEDURE DeclareGlobalsMSIR (t: T) =
 PROCEDURE ImportInterface (t: T) =
   BEGIN
     <*ASSERT t.compile_age >= compile_age*>
-    IF (t # curModule) AND (t.import_offs < 0) THEN
+    IF (t # curModule) AND NOT t.linked THEN
       (* this is the first reference to the imported interface 't' *)
-      t.import_offs := BuildImportLink (t.name, BinderName (t.name, t.interface));
+      t.linked := TRUE;
+      NoteImportLink (BinderName (t.name, t.interface));
     END;
   END ImportInterface;
 
-PROCEDURE BuildImportLink (nm: M3ID.T;  binder: TEXT): INTEGER =
-  VAR
-    new_proc  : BOOLEAN;
-    prev_link : INTEGER;
-    offset    : INTEGER;
-    proc      : CG.Proc;
+PROCEDURE NoteImportLink (binder: TEXT) =
+  (* MSIRToM3CG and MSIRToLLVM lay out the import records (RT0.ImportInfo)
+     and their links *)
   BEGIN
-    IF NOT CG.ModuleWork () THEN
-      (* MSIRToM3CG and MSIRToLLVM lay out the import records themselves *)
-      MSIREmit.RegisterImport (binder);
-      RETURN 0;
-    END;
-    offset := Allocate (M3RT.II_SIZE, Target.Address.align, FALSE,
-                        "import ", nm);
-    (* return_typename is needed, in order to get it correct/consistent everywhere,
-     * because RTLinkerX.i3 declares some of these functions this way.
-     *)
-    proc := CG.Import_procedure (M3ID.Add (binder), 1, CG.Type.Addr,
-                                 Target.DefaultCall, new_proc,
-                                 return_typename := M3ID_RT0_ModulePtr ());
-    EVAL BinderDeclareParam ();
-    IF (curModule.last_import = 0)
-      THEN prev_link := M3RT.MI_imports;
-      ELSE prev_link := curModule.last_import + M3RT.II_next;
-    END;
-    curModule.last_import := offset;
-    CG.Init_var (prev_link, curModule.globals[FALSE].seg, offset, FALSE);
-    CG.Init_proc (offset + M3RT.II_binder, proc, FALSE);
-    (* Register the binder with MSIR so EmitModuleBinder can build the
-       RT0.ImportInfo chain in the LLVM module descriptor. *)
-    MSIREmit.RegisterImport(binder);
-    RETURN offset;
-  END BuildImportLink;
+    MSIREmit.RegisterImport (binder);
+  END NoteImportLink;
 
 PROCEDURE ImportImplementations () =
   (* Generate the import and initialization links that cause the
@@ -1156,85 +1022,53 @@ PROCEDURE ImportImplementations () =
   VAR x := Host.env.get_implementations (curModule.name);
   BEGIN
     WHILE (x # NIL) DO
-      EVAL BuildImportLink (x.impl, BinderName (x.impl, interface := FALSE));
+      NoteImportLink (BinderName (x.impl, interface := FALSE));
       x := x.next;
     END;
   END ImportImplementations;
 
-PROCEDURE EmitDecl (x: InitBody) =
-  VAR t := x.self;
+PROCEDURE EmitDeclMSIR (<*UNUSED*> x: InitBody) =
   BEGIN
-    IF (x.cg_proc # NIL) OR NOT CG.ModuleWork () THEN RETURN END;
-    Scanner.offset := t.body_origin;
-    CG.Gen_location (t.body_origin);
-    (* return_typename is needed, in order to get it correct/consistent everywhere,
-     * because RTLinkerX.i3 declares some of these functions this way.
-     *)
-    x.cg_proc := CG.Declare_procedure (M3ID.Add (x.name), 1, CG.Type.Addr,
-       lev := 0, cc := Target.DefaultCall, exported := TRUE, parent := NIL,
-       return_typename := M3ID_RT0_ModulePtr ());
-    x.arg := BinderDeclareParam ();
-  END EmitDecl;
+    (* Nothing: MSIRBuilder.BeginModuleInit declares the module's
+       initialization procedure. *)
+  END EmitDeclMSIR;
 
-PROCEDURE EmitBody (x: InitBody) =
-  VAR t := x.self;  zz: Scope.T;   skip: CG.Label;
-      msirOk: BOOLEAN;
+PROCEDURE EmitBodyMSIR (x: InitBody) =
+  VAR t := x.self;  zz: Scope.T;
   BEGIN
-    IF CG.ModuleWork () THEN skip := CG.Next_label () END;
-    (* MSIR: open the module init proc before the cg_proc guard, so the body
-       is compiled for MSIR whatever the CG walk does. *)
-    msirOk := MSIRBuilder.BeginModuleInit (x.name);
-    IF (x.cg_proc = NIL) AND NOT msirOk THEN RETURN END;
+    IF NOT MSIRBuilder.BeginModuleInit (x.name) THEN RETURN END;
 
     (* restore my environment *)
     zz := Scope.Push (t.localScope);
 
     (* generate my initialization procedure *)
-    IF CG.ModuleWork () THEN
-      CG.Comment (-1, FALSE, "module main body ", x.name);
-    END;
     Scanner.offset := t.body_origin;
     (* Single point recording this unit's source file for RT0.ModuleInfo.file
        (MSIR path) — the Scanner is now positioned at the body origin. *)
-    IF msirOk THEN MSIRBuilder.NoteModuleSrcFile () END;
-    IF CG.ModuleWork () THEN
-      CG.Gen_location (t.body_origin);
-      CG.Begin_procedure (x.cg_proc);
-      CG.Load_int (Target.Integer.cg_type, x.arg);
-      CG.If_false (skip, CG.Never);
-    END;
+    MSIRBuilder.NoteModuleSrcFile ();
 
-    IF msirOk THEN
-      (* The unit's scopes' initialization, then the main body. *)
-      Coverage.RegisterMSIR ();
-      Scope.InitValuesMSIR (t.importScope);
-      Scope.InitValuesMSIR (t.localScope);
-      Tracer.Push (t.trace);
-      TRY
-        Stmt.CompileMSIR (t.block);
-        (* Where the body falls through, the return EndProc adds is at
-           END, as a procedure's is (Procedure.EndBodyMSIR), so a
-           debugger stops there and not on the last statement. *)
-        IF NOT MSIRBuilder.CurrentBlockTerminated () THEN
-          Scanner.offset := t.end_origin;
-          MSIRBuilder.GenLocation ();
-        END;
-      EXCEPT ELSE
-        MSIRBuilder.Abandon ("uncaught exception in module body MSIR compilation");
+    (* The unit's scopes' initialization, then the main body. *)
+    Coverage.RegisterMSIR ();
+    Scope.InitValuesMSIR (t.importScope);
+    Scope.InitValuesMSIR (t.localScope);
+    Tracer.Push (t.trace);
+    TRY
+      Stmt.CompileMSIR (t.block);
+      (* Where the body falls through, the return EndProc adds is at
+         END, as a procedure's is (Procedure.EndBodyMSIR), so a
+         debugger stops there and not on the last statement. *)
+      IF NOT MSIRBuilder.CurrentBlockTerminated () THEN
+        Scanner.offset := t.end_origin;
+        MSIRBuilder.GenLocation ();
       END;
-      Tracer.Pop (t.trace);
-      MSIRBuilder.EndProc ();
+    EXCEPT ELSE
+      MSIRBuilder.Abandon ("uncaught exception in module body MSIR compilation");
     END;
-
-    IF CG.ModuleWork () THEN
-      CG.Set_label (skip);
-      CG.Load_addr_of (t.globals[FALSE].seg, 0, CG.Max_alignment);
-      CG.Exit_proc (CG.Type.Addr);
-      CG.End_procedure (x.cg_proc);
-    END;
+    Tracer.Pop (t.trace);
+    MSIRBuilder.EndProc ();
 
     Scope.Pop (zz);
-  END EmitBody;
+  END EmitBodyMSIR;
 
 PROCEDURE GenLinkerInfo () =
   (* MSIRToM3CG and MSIRToLLVM build the module's linker information *)
@@ -1266,28 +1100,10 @@ PROCEDURE Name (t: T): M3ID.T =
     RETURN t.name;
   END Name;
 
-PROCEDURE DataName (t: T): TEXT =
-  BEGIN
-    IF (t = NIL) THEN t := curModule; END;
-    IF (t = NIL) THEN RETURN "";      END;
-    IF (t.data_name = NIL) THEN
-      t.data_name := GlobalDataPrefix [t.interface] & M3ID.ToText (t.name);
-    END;
-    RETURN t.data_name;
-  END DataName;
-
 PROCEDURE BinderName (nm: M3ID.T;  interface: BOOLEAN): TEXT =
   BEGIN
     RETURN M3ID.ToText (nm) & MainBodySuffix[interface];
   END BinderName;
-
-PROCEDURE BinderDeclareParam (): CG.Var =
-BEGIN
-  RETURN CG.Declare_param (M3ID.Add ("mode"), Target.Integer.size,
-                           Target.Integer.align, Target.Integer.cg_type,
-                           Type.GlobalUID (Int.T), (*in_memory*) FALSE,
-                           (*up_level*) FALSE, (*frequency*) CG.Always);
-END BinderDeclareParam;
 
 PROCEDURE GetNextCounter (VAR c: ARRAY [0..4] OF CHAR) =
   BEGIN

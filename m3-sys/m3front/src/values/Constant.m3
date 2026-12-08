@@ -169,7 +169,6 @@ PROCEDURE SetGlobals (t: T) =
   VAR align, depth: INTEGER;
   VAR repType: Type.T;
   VAR info: Type.Info;
-  VAR valID, addrID: M3ID.T;
   BEGIN
     (* Type.SetGlobals (t.tipe); *)
     IF (t.offset # 0) OR (NOT t.structured) THEN RETURN END;
@@ -188,11 +187,9 @@ PROCEDURE SetGlobals (t: T) =
     END;
 
 (* TODO: Eliminate duplicate copies of same value. *)
-    valID := M3ID.Add (t.qualName);
-    t.coffset := Module.Allocate (t.size, align, TRUE, "constant ", id := valID );
-    addrID := M3ID.Add (t.qualName & "_ADDR_");
+    t.coffset := Module.Allocate (t.size, align, TRUE);
     t.offset  := Module.Allocate (Target.Address.size, Target.Address.align,
-                                  FALSE, "constant", id := addrID);
+                                  FALSE);
   END SetGlobals;
 
 (* Externally dispatched-to: what declaring t records -- its type's link

@@ -13,7 +13,7 @@ IMPORT Token, Error, Scanner, Value, Scope, M3String, M3WString, Brand;
 IMPORT Module, Type, BuiltinTypes, Host, Tracer, M3Header, InfoModule;
 IMPORT BuiltinOps, WordModule, LongModule, M3, Time, Coverage, Marker, TypeFP;
 IMPORT Ident, TextExpr, Procedure, SetExpr, TipeDesc, Pathname;
-IMPORT ESet, CG, TextWr, Target, ProcBody, RunTyme, M3ID;
+IMPORT ESet, TextWr, Target, ProcBody, RunTyme, M3ID;
 IMPORT Text;
 IMPORT AtomicAddrModule, AtomicBoolModule, AtomicCharrModule, AtomicIntModule;
 IMPORT AtomicLIntModule, AtomicReffModule, AtomicWCharrModule;
@@ -202,7 +202,11 @@ PROCEDURE DoCompile () =
     IF Failed () THEN RETURN END;
 
     StartPhase ("emitting code");
-    CG.Init ();
+    (* The builder opens the unit's object file and back end here; the
+       front end's own M3CG stream is unused (MSIR builds the unit). *)
+    IF Host.env.init_code_generator () = NIL THEN
+      Error.Msg ("unable to create a code generator");
+    END;
     IF Failed () THEN RETURN END;
     IF (Host.emitBuiltins) THEN
       Module.MakeCurrent (builtins);
