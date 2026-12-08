@@ -2065,6 +2065,11 @@ PROCEDURE PrepRecurse
 	       top.shallowestDynDepth < 0 OR depth + 1 = top.shallowestDynDepth *>
 	  <* ASSERT NOT OpenArrayType.Is (constr.semType ) *>
 	  <* ASSERT argFlatOffset >= 0 *>
+	  (* argFlatOffset is the last explicit argument's, which the fill
+	     copies.  eltAlign was set above only if that argument was not
+	     itself a constructor, so set it here for every case. *)
+	  eltAlign
+	    := CG.GCD (top.topEltsAlign, argFlatOffset MOD Target.Word.size);
           argConstr := ArrayConstrExpr (lArgExpr);
 	  CASE top.resultKind OF
 
