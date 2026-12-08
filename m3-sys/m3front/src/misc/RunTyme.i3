@@ -12,7 +12,7 @@ IMPORT M3, M3ID, Module, Procedure, CG;
 TYPE
   Hook = {
     CheckIsType, ScanTypecase,
-    RaiseEx, ResumeRaiseEx, PushEFrame, PopEFrame,
+    RaiseEx, ResumeRaiseEx, CheckRaisesEx, PushEFrame, PopEFrame,
     Concat, MultiCat,
     NewTracedObj, NewTracedRef, NewTracedArray,
     NewUntracedObj, NewUntracedRef, NewUntracedArray,

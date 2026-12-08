@@ -13,7 +13,7 @@ IMPORT M3, M3ID, CG, Value, ValueRep, Type, Scope, Error, Host;
 IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage, M3RT;
 IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal, Jmpbufs;
-IMPORT Module;
+IMPORT Module, RunTyme;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
 VAR debug := FALSE;
@@ -705,26 +705,33 @@ PROCEDURE StartRaises (t: T;  VAR(*OUT*)l: CG.Label; VAR(*OUT*)frame: CG.Var) =
     IF ESet.RaisesAny (raises) THEN RETURN END;
 
     IF Target.Has_stack_walker THEN
-      frame_size := 0;
+      (* No frame: the body is a try region whose landing pad checks an
+         exception leaving the procedure against its RAISES clause
+         (EndRaises).  'frame' holds the activation the pad catches. *)
+      frame := CG.Declare_local (M3ID.NoID, Target.Address.size,
+                                 Target.Address.align, CG.Type.Addr, 0,
+                                 in_memory := TRUE, up_level := FALSE,
+                                 f := CG.Never);
+      l := CG.Next_label (4);
+      CG.Set_label (l, barrier := TRUE);
+      CG.Start_try ();
+      Marker.PushRaises (l, l+1, raises, frame, l_stopBody := l+2);
+      Marker.SaveFrame ();
+      RETURN;
     ELSIF ESet.RaisesNone (raises) THEN
       frame_size := M3RT.EF_SIZE;
     ELSE
       frame_size := M3RT.EF3_SIZE;
     END;
-    frame := NIL;
-    IF frame_size # 0 THEN
-      frame := CG.Declare_local (M3ID.NoID, frame_size, Target.Address.align,
-                                 CG.Type.Struct, 0, in_memory := TRUE,
-                                 up_level := FALSE, f := CG.Never);
-    END;
+    frame := CG.Declare_local (M3ID.NoID, frame_size, Target.Address.align,
+                               CG.Type.Struct, 0, in_memory := TRUE,
+                               up_level := FALSE, f := CG.Never);
 
     l := CG.Next_label (2);
     CG.Set_label (l, barrier := TRUE);
     Marker.PushRaises (l, l+1, raises, frame);
 
-    IF Target.Has_stack_walker THEN
-      Marker.SaveFrame ();
-    ELSIF ESet.RaisesNone (raises) THEN
+    IF ESet.RaisesNone (raises) THEN
       Marker.PushFrame (frame, M3RT.HandlerClass.RaisesNone);
     ELSE
       ESet.GetAddress (raises, eset, eoffset);
@@ -735,17 +742,56 @@ PROCEDURE StartRaises (t: T;  VAR(*OUT*)l: CG.Label; VAR(*OUT*)frame: CG.Var) =
   END StartRaises;
 
 PROCEDURE EndRaises (t: T;  l: CG.Label;  frame: CG.Var;  fallThru: BOOLEAN) =
-  VAR raises: ESet.T;
+  VAR raises: ESet.T;  eset: CG.Var;  eoffset: INTEGER;  proc: T;
+      catches := ARRAY [0..0] OF CG.TypeUID {0};
   BEGIN
     IF (NOT Host.doRaisesChk) OR (NOT t.needs_raises) THEN RETURN END;
     raises := ProcType.Raises (t.signature);
     IF ESet.RaisesAny (raises) THEN RETURN END;
-    CG.Set_label (l+1, barrier := TRUE);
-    Marker.Pop ();
     IF Target.Has_stack_walker THEN
-      (* nothing to do on exit *)
-    ELSIF fallThru THEN
-      Marker.PopFrame (frame);
+      Marker.Pop ();
+      (* Jump over the landing pad: only an exception reaches it. *)
+      IF fallThru THEN CG.Jump (l+3) END;
+      CG.End_try ();
+
+      (* The landing pad: catch every exception leaving the body. *)
+      CG.Set_label (l+1, barrier := TRUE);
+      CG.Landing_pad (l+1, catches);
+      CG.Store_addr (frame);
+
+      (* An unmatched exception from a TRY-EXCEPT in the body may jump here
+         too, its activation in 'frame' (TryStmt.Compile1).  CheckRaises
+         returns if the clause lets it through, and it is then resumed, as
+         TryStmt.Compile1 resumes one no handler matched; otherwise the
+         backstop reports it, as RTExFrame does on the first pass.  The
+         back ends know ResumeRaise does not return, so the end of a
+         function is not reachable through the pad. *)
+      CG.Set_label (l+2);
+      proc := RunTyme.LookUpProc (RunTyme.Hook.CheckRaisesEx);
+      StartCall (proc);
+      CG.Load_addr (frame, 0, Target.Address.align);
+      CG.Pop_param (CG.Type.Addr);
+      IF ESet.RaisesNone (raises) THEN
+        CG.Load_nil ();
+      ELSE
+        ESet.GetAddress (raises, eset, eoffset);
+        CG.Load_addr_of (eset, eoffset, Target.Address.align);
+      END;
+      CG.Pop_param (CG.Type.Addr);
+      EmitCall (proc);
+      proc := RunTyme.LookUpProc (RunTyme.Hook.ResumeRaiseEx);
+      StartCall (proc);
+      CG.Load_addr (frame, 0, Target.Address.align);
+      CG.Pop_param (CG.Type.Addr);
+      EmitCall (proc);
+
+      IF fallThru THEN CG.Set_label (l+3, barrier := TRUE) END;
+    ELSE
+      CG.Set_label (l+1, barrier := TRUE);
+      Marker.Pop ();
+      IF fallThru THEN
+        Marker.PopFrame (frame);
+      END;
     END;
   END EndRaises;
 

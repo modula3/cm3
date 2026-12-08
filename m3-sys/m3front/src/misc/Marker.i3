@@ -44,7 +44,13 @@ PROCEDURE PushExit (l_stop: CG.Label);
 PROCEDURE ExitOK   (): BOOLEAN;
 
 (* TRY-PASSING (RAISES) *)
-PROCEDURE PushRaises (l_start, l_stop: CG.Label;  ex: ESet.T;  info: CG.Var);
+PROCEDURE PushRaises (l_start, l_stop: CG.Label;  ex: ESet.T;  info: CG.Var;
+                      l_stopBody: CG.Label := CG.No_label);
+(* A procedure's RAISES clause.  Under a stack walker, 'l_stopBody' is the
+   label of the code that checks an exception leaving the procedure against
+   the clause, with its activation in 'info', and 'l_stop' that of its
+   landing pad; NextHandler then treats the clause as a handler.  Without
+   a stack walker, 'info' is the RAISES frame and 'l_stopBody' is unused. *)
 
 (* PROCEDURE-RETURN *)
 PROCEDURE PushProcedure (t: Type.T;  v: Variable.T;  cc: CG.CallingConvention);
