@@ -8,7 +8,7 @@
 
 MODULE QualifyExpr;
 
-IMPORT M3, M3ID, CG, Expr, ExprRep, Value, Type, Module;
+IMPORT M3, M3ID, M3CG, Expr, ExprRep, Value, Type, Module;
 IMPORT RecordType, ObjectType, OpaqueType, Variable, VarExpr, Scope;
 IMPORT EnumType, RefType, DerefExpr, NamedExpr, Error, ProcType;
 IMPORT ErrType, RecordExpr, TypeExpr, MethodExpr, ProcExpr;
@@ -33,7 +33,6 @@ TYPE
         rhsValue    : Value.T;
         holder      : Type.T; (* Visible supertype of the Q-expr. *) 
         objType     : Type.T;
-        temp        : CG.Val;
         name        : M3ID.T;
         class       : Class;
         addr_align  : INTEGER := Target.Word8.align;
@@ -291,7 +290,7 @@ PROCEDURE QualifyExprAlign (p: P): Type.BitAlignT =
     
     CASE p.class <*NOWARN*>
     OF Class.recField =>
-        result := CG.GCD (Expr.Alignment (p.lhsExpr), fieldInfo.offset);
+        result := Expr.GCD (Expr.Alignment (p.lhsExpr), fieldInfo.offset);
         <*ASSERT result MOD fieldTypeAlign = 0 *>
         RETURN result;
     | Class.objField =>
@@ -309,7 +308,7 @@ PROCEDURE QualifyExprAlign (p: P): Type.BitAlignT =
           fieldsAlign
             := MAX (fieldsAlign, ObjectType.FieldAlignment (lhsRepType) );
         END;
-        result := CG.GCD (MAX (fieldsAlign, fieldTypeAlign), fieldInfo.offset);
+        result := Expr.GCD (MAX (fieldsAlign, fieldTypeAlign), fieldInfo.offset);
         <*ASSERT result MOD fieldTypeAlign = 0 *>
         RETURN result;
     END (*CASE*)
@@ -556,7 +555,7 @@ PROCEDURE ObjDataBaseMSIR (p: P;  obj: MSIR.Value): MSIR.Value =
       intT := MSIR.TI (Target.Integer.size);
   BEGIN
     IF Host.doNilChk THEN
-      MSIRBuilder.EmitNilCheck (obj, ORD (CG.RuntimeError.BadMemoryReference));
+      MSIRBuilder.EmitNilCheck (obj, ORD (M3CG.RuntimeError.BadMemoryReference));
     END;
     b       := MSIRBuilder.CurrentBlock ();
     tcPtr   := MSIRBuilder.TypeLinkValueForObject (p.holder);

@@ -8,7 +8,7 @@
 
 INTERFACE Type;
 
-IMPORT M3, CG, Target, M3ID, MSIR;
+IMPORT M3, M3CG, Target, M3ID, MSIR;
 
 TYPE
   T          = M3.Type;
@@ -33,11 +33,11 @@ TYPE
     min_size  : INTEGER;  (* minimum size in bits. *)
     alignment : INTEGER;  (* minimum alignment in bits *)
     addr_align: INTEGER := Target.Word8.align;
-    (* ^When stk_type = CG.Type.Addr, the alignment of dereferenced location. *)
+    (* ^When stk_type = M3CG.Type.Addr, the alignment of dereferenced location. *)
     hash      : INTEGER;  (* internal hash code *)
     name      := M3ID.NoID;
-    stk_type  : CG.Type;  (* code generator representation on operator stack *)
-    mem_type  : CG.Type;  (* code generator representation as a variable *)
+    stk_type  : M3CG.Type;  (* code generator representation on operator stack *)
+    mem_type  : M3CG.Type;  (* code generator representation as a variable *)
     class     : Class;
     isTraced  : M3.Flag;
     isEmpty   : M3.Flag;
@@ -87,7 +87,7 @@ PROCEDURE StripPacked (t: T): T;
 PROCEDURE Base (t: T): T;
 (* return the base type of 't' (strip renaming, packing & subranges) *)
 
-PROCEDURE CGType (t: T;  in_memory: BOOLEAN := FALSE): CG.Type;
+PROCEDURE CGType (t: T;  in_memory: BOOLEAN := FALSE): M3CG.Type;
 (* returns the code generator's representation for 't', either
    as a variable in memory or as an operand on the evaluation stack
    depending on 'in_memory' *)

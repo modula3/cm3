@@ -11,7 +11,7 @@ MODULE SetExpr;
 
 IMPORT Text, Fmt, CaptureAnalysis;
 
-IMPORT M3, CG, Expr, ExprRep, Type, Error, IntegerExpr, EnumExpr;
+IMPORT M3, M3CG, Expr, ExprRep, Type, Error, IntegerExpr, EnumExpr;
 IMPORT RangeExpr, KeywordExpr, SetType, AssignStmt, CheckExpr;
 IMPORT M3ID, Target, TInt, TWord, Bool, M3Buf;
 IMPORT MSIR, MSIRBuilder, MSIRType;
@@ -34,7 +34,7 @@ TYPE
         minI, maxI  : INTEGER; (* Of the set's element type. *)
         minT, maxT  : Target.Int;
         RTErrorMsg  : TEXT := NIL;
-        RTErrorCode := CG.RuntimeError.Unknown;
+        RTErrorCode := M3CG.RuntimeError.Unknown;
         mapped      : BOOLEAN;
         is_const    : BOOLEAN;
         broken      : BOOLEAN;
@@ -90,7 +90,7 @@ PROCEDURE New (type: Type.T;  args: Expr.List): Expr.T =
     p.nOthers := -1;
     p.is_const := TRUE;
     p.checked := FALSE;
-    p.RTErrorCode := CG.RuntimeError.Unknown;
+    p.RTErrorCode := M3CG.RuntimeError.Unknown;
     p.RTErrorMsg := NIL;
     RETURN p;
   END New;
@@ -111,7 +111,7 @@ PROCEDURE NewFromTree (p: P;  node: Node): Expr.T =
     c.others  := NIL;
     c.nOthers := -1;
     c.is_const := TRUE;
-    p.RTErrorCode := CG.RuntimeError.Unknown;
+    p.RTErrorCode := M3CG.RuntimeError.Unknown;
     p.RTErrorMsg := NIL;
     RETURN c;
   END NewFromTree;
@@ -489,7 +489,7 @@ PROCEDURE NormalizeTree (n: Node): Node =
     RETURN n;
   END NormalizeTree;
 
-PROCEDURE MergeRTError (p: P; Code: CG.RuntimeError; Msg: TEXT) =
+PROCEDURE MergeRTError (p: P; Code: M3CG.RuntimeError; Msg: TEXT) =
   BEGIN
     IF p.RTErrorMsg = NIL THEN
       p.RTErrorCode := Code;
@@ -505,7 +505,7 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     argExpr, value   : Expr.T;
     key              : M3ID.T;
     RTErrorMsg       : TEXT;
-    RTErrorCode      : CG.RuntimeError;
+    RTErrorCode      : M3CG.RuntimeError;
     buf: ARRAY [0..TInt.Size] OF CHAR;
 (*  argType          : Type.T;
     minT, maxT       : Target.Int;
@@ -690,19 +690,19 @@ PROCEDURE SetConstrExpr (expr: Expr.T): P =
 
 (*EXPORTED:*)
 PROCEDURE CheckStaticRTErrEval
-  (expr: Expr.T; VAR(*OUT*) Code: CG.RuntimeError; VAR(*OUT*) Msg: TEXT) =
+  (expr: Expr.T; VAR(*OUT*) Code: M3CG.RuntimeError; VAR(*OUT*) Msg: TEXT) =
 (* Set Code and Msg if they are not set and expr is known to produce a
    statically unconditional runtime error when evaluated. *)
 (* Return the first-discovered error found and stored during Check. *)
   VAR constrExpr: P;
   BEGIN
-    IF Code # CG.RuntimeError.Unknown THEN RETURN END;
+    IF Code # M3CG.RuntimeError.Unknown THEN RETURN END;
     constrExpr := SetConstrExpr (expr);
     TYPECASE constrExpr OF
     | NULL =>
     | P(p) =>
       <* ASSERT p.checked *>
-      IF p.RTErrorCode # CG.RuntimeError.Unknown THEN
+      IF p.RTErrorCode # M3CG.RuntimeError.Unknown THEN
         Code := p.RTErrorCode;
         Msg := p.RTErrorMsg;
       END;
@@ -820,11 +820,11 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
                range is empty. *)
             loV := Expr.CompileMSIR (lo);  IF loV = NIL THEN RETURN NIL END;
             loV := CheckExpr.EmitChecksMSIR (loV, lo, p.minT, p.maxT,
-                                             CG.RuntimeError.ValueOutOfRange);
+                                             M3CG.RuntimeError.ValueOutOfRange);
             IF loV = NIL THEN RETURN NIL END;
             hiV := Expr.CompileMSIR (hi);  IF hiV = NIL THEN RETURN NIL END;
             hiV := CheckExpr.EmitChecksMSIR (hiV, hi, p.minT, p.maxT,
-                                             CG.RuntimeError.ValueOutOfRange);
+                                             M3CG.RuntimeError.ValueOutOfRange);
             IF hiV = NIL THEN RETURN NIL END;
             blk := MSIRBuilder.CurrentBlock ();
             IF MSIRBuilder.IsWideSet (ti) THEN
@@ -875,7 +875,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
             BEGIN
               MSIRBuilder.EmitRangeCheck (e, MSIR.ConstInt (iT, p.minI),
                                           MSIR.ConstInt (iT, p.maxI), FALSE,
-                                          ORD (CG.RuntimeError.ValueOutOfRange));
+                                          ORD (M3CG.RuntimeError.ValueOutOfRange));
               blk := MSIRBuilder.CurrentBlock ();
               IF minOrd # 0 THEN
                 e := MSIR.BuildISub (blk, "", e, MSIR.ConstInt (iT, minOrd));
@@ -895,7 +895,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
              a computed value not folded at compile time). *)
           MSIRBuilder.EmitRangeCheck (elt, MSIR.ConstInt (ti, p.minI),
                                       MSIR.ConstInt (ti, p.maxI), FALSE,
-                                      ORD (CG.RuntimeError.ValueOutOfRange));
+                                      ORD (M3CG.RuntimeError.ValueOutOfRange));
           blk := MSIRBuilder.CurrentBlock ();
           IF minOrd # 0 THEN
             elt := MSIR.BuildISub (blk, "", elt,

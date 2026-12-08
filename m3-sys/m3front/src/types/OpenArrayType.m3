@@ -8,7 +8,7 @@
 
 MODULE OpenArrayType;
 
-IMPORT M3, CG, Type, TypeRep, Error, Target, TInt, Word;
+IMPORT M3, M3CG, Type, TypeRep, Error, Target, TInt, Word;
 IMPORT ArrayType, PackedType, RecordType, TipeMap, TipeDesc;
 IMPORT MSIR, MSIRBuilder, M3RT;
 IMPORT WebInfo;
@@ -177,8 +177,8 @@ PROCEDURE Check (p: P) =
     p.info.min_size  := -1;
     p.info.alignment := dope_align;
     p.info.addr_align:= p.NonopenEltAlign;
-    p.info.mem_type  := CG.Type.Addr;
-    p.info.stk_type  := CG.Type.Addr;
+    p.info.mem_type  := M3CG.Type.Addr;
+    p.info.stk_type  := M3CG.Type.Addr;
     p.info.class     := Type.Class.OpenArray;
     p.info.isTraced  := NonopenEltInfo.isTraced;
     p.info.isEmpty   := NonopenEltInfo.isEmpty;

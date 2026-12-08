@@ -8,7 +8,7 @@
 
 MODULE OpaqueType;
 
-IMPORT M3, M3ID, CG, Type, TypeRep, Target, Reff, Error, Mutex;
+IMPORT M3, M3ID, M3CG, Type, TypeRep, Target, Reff, Error, Mutex;
 IMPORT Revelation, Scope, M3Buf, Textt, Value, Host, MSIR, MSIREmit;
 IMPORT WebInfo;
 
@@ -95,8 +95,8 @@ PROCEDURE Check (p: P) =
       (* ^The revelations are not generally available in this compilation.
          One of them could require MaxAlign, which would exceed Address.align
          on a 32-bit target, but we can't assume that.*)
-    p.info.mem_type  := CG.Type.Addr;
-    p.info.stk_type  := CG.Type.Addr;
+    p.info.mem_type  := M3CG.Type.Addr;
+    p.info.stk_type  := M3CG.Type.Addr;
     p.info.class     := Type.Class.Opaque;
     p.info.isTraced  := info.isTraced;
     p.info.isEmpty   := FALSE;

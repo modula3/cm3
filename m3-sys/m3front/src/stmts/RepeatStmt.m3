@@ -8,7 +8,7 @@
 
 MODULE RepeatStmt;
 
-IMPORT CG, Expr, Type, Bool, Error, Stmt, StmtRep;
+IMPORT M3CG, Expr, Type, Bool, Error, Stmt, StmtRep;
 IMPORT Token, Scanner, Marker;
 IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
 
@@ -40,7 +40,7 @@ PROCEDURE Parse (): Stmt.T =
 PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
   VAR t: Type.T;
   BEGIN
-    Marker.PushExit (CG.No_label);
+    Marker.PushExit (M3CG.No_label);
     Stmt.TypeCheck (p.body, cs);
     Marker.Pop ();
     Expr.TypeCheck (p.expr, cs);

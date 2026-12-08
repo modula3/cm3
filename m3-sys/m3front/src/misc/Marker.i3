@@ -9,7 +9,7 @@
 
 INTERFACE Marker;
 
-IMPORT CG, Type, Variable, ESet, MSIR;
+IMPORT M3CG, Type, Variable, ESet, MSIR;
 
 CONST
   Return_exception = -1;
@@ -19,31 +19,31 @@ PROCEDURE Pop ();
 PROCEDURE InvokeSeen () : BOOLEAN;
 
 (* TRY-EXCEPT *)
-PROCEDURE PushTry     (l_start, l_stop, l_stopBody: CG.Label := CG.No_label;
-                       info: CG.Var := NIL;  ex: ESet.T := NIL;
+PROCEDURE PushTry     (l_start, l_stop, l_stopBody: M3CG.Label := M3CG.No_label;
+                       info: M3CG.Var := NIL;  ex: ESet.T := NIL;
                        msirScope: MSIR.Scope := NIL);
-PROCEDURE PushTryElse (l_start, l_stop, l_stopBody: CG.Label := CG.No_label;
-                       info: CG.Var := NIL;  msirElse: MSIR.Block := NIL;
+PROCEDURE PushTryElse (l_start, l_stop, l_stopBody: M3CG.Label := M3CG.No_label;
+                       info: M3CG.Var := NIL;  msirElse: MSIR.Block := NIL;
                        msirScope: MSIR.Scope := NIL);
 (* The C walk passes the labels and info; the MSIR walk passes the ELSE
    code, where an EXIT or RETURN in the protected body goes, and the EH
    scope of the protected body (as for PushTry and PushFinally). *)
 
 (* TRY-FINALLY *)
-PROCEDURE PushFinally     (l_start, l_stop, l_stopBody: CG.Label := CG.No_label;
-                           info: CG.Var := NIL;  msirScope: MSIR.Scope := NIL);
+PROCEDURE PushFinally     (l_start, l_stop, l_stopBody: M3CG.Label := M3CG.No_label;
+                           info: M3CG.Var := NIL;  msirScope: MSIR.Scope := NIL);
 (* LOCK-END *)
-PROCEDURE PushLock (l_start, l_stop: CG.Label;  mutex: CG.Var);
+PROCEDURE PushLock (l_start, l_stop: M3CG.Label;  mutex: M3CG.Var);
 
 (* LOOP-EXIT *)
-PROCEDURE PushExit (l_stop: CG.Label := CG.No_label;
+PROCEDURE PushExit (l_stop: M3CG.Label := M3CG.No_label;
                     msirExit: MSIR.Block := NIL);
 (* The C walk passes the loop's exit label; the MSIR walk its exit block. *)
 PROCEDURE ExitOK   (): BOOLEAN;
 
 (* TRY-PASSING (RAISES) *)
 (* PROCEDURE-RETURN *)
-PROCEDURE PushProcedure (t: Type.T;  v: Variable.T;  cc: CG.CallingConvention);
+PROCEDURE PushProcedure (t: Type.T;  v: Variable.T;  cc: M3CG.CallingConvention);
 PROCEDURE ReturnVar     (VAR(*OUT*) t: Type.T;  VAR(*OUT*) v: Variable.T);
 PROCEDURE ReturnOK      (): BOOLEAN;
 

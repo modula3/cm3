@@ -8,7 +8,7 @@
 
 MODULE SubrangeType;
 
-IMPORT M3, CG, Type, TypeRep, Int, LInt, Expr, Token, Card, M3Buf;
+IMPORT M3, M3CG, Type, TypeRep, Int, LInt, Expr, Token, Card, M3Buf;
 IMPORT Error, IntegerExpr, EnumExpr, Word, TipeMap, TipeDesc;
 IMPORT Target, TInt, TWord, TargetMap, LCard;
 IMPORT Charr, WCharr; 
@@ -21,7 +21,7 @@ TYPE
         baseType   : Type.T;
         minE, maxE : Expr.T;
         min,  max  : Target.Int;
-        rep        : CG.Type;
+        rep        : M3CG.Type;
         builtin    : BOOLEAN;  (* => CARDINAL *)
         sealed     : BOOLEAN;
       OVERRIDES
@@ -336,14 +336,14 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
     END;
 
     CASE p.rep OF
-    | CG.Type.Word8  => rep_min := Target.Word8.min;  rep_max := Target.Word8.max;
-    | CG.Type.Word16 => rep_min := Target.Word16.min; rep_max := Target.Word16.max;
-    | CG.Type.Word32 => rep_min := Target.Word32.min; rep_max := Target.Word32.max;
-    | CG.Type.Word64 => rep_min := Target.Word64.min; rep_max := Target.Word64.max;
-    | CG.Type.Int8   => rep_min := Target.Int8.min;   rep_max := Target.Int8.max;
-    | CG.Type.Int16  => rep_min := Target.Int16.min;  rep_max := Target.Int16.max;
-    | CG.Type.Int32  => rep_min := Target.Int32.min;  rep_max := Target.Int32.max;
-    | CG.Type.Int64  => rep_min := Target.Int64.min;  rep_max := Target.Int64.max;
+    | M3CG.Type.Word8  => rep_min := Target.Word8.min;  rep_max := Target.Word8.max;
+    | M3CG.Type.Word16 => rep_min := Target.Word16.min; rep_max := Target.Word16.max;
+    | M3CG.Type.Word32 => rep_min := Target.Word32.min; rep_max := Target.Word32.max;
+    | M3CG.Type.Word64 => rep_min := Target.Word64.min; rep_max := Target.Word64.max;
+    | M3CG.Type.Int8   => rep_min := Target.Int8.min;   rep_max := Target.Int8.max;
+    | M3CG.Type.Int16  => rep_min := Target.Int16.min;  rep_max := Target.Int16.max;
+    | M3CG.Type.Int32  => rep_min := Target.Int32.min;  rep_max := Target.Int32.max;
+    | M3CG.Type.Int64  => rep_min := Target.Int64.min;  rep_max := Target.Int64.max;
     ELSE                rep_min := TInt.Zero;         rep_max := TInt.MOne;
     END;
 

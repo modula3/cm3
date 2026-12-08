@@ -4,7 +4,7 @@
 
 GENERIC MODULE Shift (Rep);
 
-IMPORT CG, CallExpr, Expr, ExprRep, Procedure, Type, SubrangeType, Formal;
+IMPORT M3CG, CallExpr, Expr, ExprRep, Procedure, Type, SubrangeType, Formal;
 IMPORT Int, IntegerExpr, Value, ProcType, CheckExpr, Target, TInt, TWord;
 IMPORT MSIR, MSIRBuilder;
 FROM Rep IMPORT T;
@@ -145,7 +145,7 @@ PROCEDURE ShiftLeftMSIR (ce: CallExpr.T): MSIR.Value =
     IF x = NIL OR n = NIL THEN RETURN NIL END;
     (* n is in [0..Size-1], or ValueOutOfRange. *)
     n := CheckExpr.EmitChecksMSIR (n, ce.args[1], TInt.Zero, max,
-                                   CG.RuntimeError.ValueOutOfRange);
+                                   M3CG.RuntimeError.ValueOutOfRange);
     IF n = NIL THEN RETURN NIL END;
     b := MSIRBuilder.CurrentBlock ();
     xb := MSIR.BitWidth (MSIR.ValueType (x));
@@ -176,7 +176,7 @@ PROCEDURE ShiftRightMSIR (ce: CallExpr.T): MSIR.Value =
     IF x = NIL OR n = NIL THEN RETURN NIL END;
     (* n is in [0..Size-1], or ValueOutOfRange. *)
     n := CheckExpr.EmitChecksMSIR (n, ce.args[1], TInt.Zero, max,
-                                   CG.RuntimeError.ValueOutOfRange);
+                                   M3CG.RuntimeError.ValueOutOfRange);
     IF n = NIL THEN RETURN NIL END;
     b := MSIRBuilder.CurrentBlock ();
     xb := MSIR.BitWidth (MSIR.ValueType (x));

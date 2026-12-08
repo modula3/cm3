@@ -8,7 +8,7 @@
 
 UNSAFE MODULE Module;
 
-IMPORT M3, M3ID, CG, Value, ValueRep, Scope, Stmt, Error, ESet,  External;
+IMPORT M3, M3ID, M3CG, Value, ValueRep, Scope, Stmt, Error, ESet, External;
 IMPORT Variable, Type, Procedure, Ident, M3Buf, BlockStmt;
 IMPORT Host, Token, Revelation, Coverage, Decl, Scanner, WebInfo;
 IMPORT ProcBody, Target, M3RT, File, Tracer;
@@ -190,7 +190,7 @@ PROCEDURE Parse (interfaceOnly : BOOLEAN := FALSE): T =
     yy: Revelation.Set;
     topLevel := NOT interfaceOnly;
     n_errs, n_warns, n_initial_errs: INTEGER;
-    cc: CG.CallingConvention;
+    cc: M3CG.CallingConvention;
     got_cc: BOOLEAN;
   BEGIN
     (* ETimer.Push (M3Timers.parse); *)

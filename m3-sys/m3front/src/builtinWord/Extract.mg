@@ -4,7 +4,7 @@
 
 GENERIC MODULE Extract (Rep);
 
-IMPORT CG, CallExpr, Expr, ExprRep, Procedure;
+IMPORT M3CG, CallExpr, Expr, ExprRep, Procedure;
 IMPORT IntegerExpr, Type, ProcType, Host, Card;
 IMPORT Target, TInt, TWord, Value, Formal, CheckExpr, Error;
 IMPORT MSIR, MSIRBuilder;
@@ -57,10 +57,10 @@ PROCEDURE CheckBitsMSIR (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
   VAR intT := MSIR.TI (Target.Integer.size);  blk: MSIR.Block;
   BEGIN
     i := CheckExpr.EmitChecksMSIR (i, ie, TInt.Zero, Target.Integer.max,
-                                   CG.RuntimeError.ValueOutOfRange);
+                                   M3CG.RuntimeError.ValueOutOfRange);
     IF i = NIL THEN RETURN FALSE END;
     n := CheckExpr.EmitChecksMSIR (n, ne, TInt.Zero, Target.Integer.max,
-                                   CG.RuntimeError.ValueOutOfRange);
+                                   M3CG.RuntimeError.ValueOutOfRange);
     IF n = NIL THEN RETURN FALSE END;
     IF Host.doRangeChk THEN
       blk := MSIRBuilder.CurrentBlock ();
@@ -69,7 +69,7 @@ PROCEDURE CheckBitsMSIR (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
                                  MSIRBuilder.CoerceToMSIR (blk, n, intT)),
         MSIR.ConstInt (intT, FIRST (INTEGER)),
         MSIR.ConstInt (intT, Word_types[rep].size), FALSE,
-        ORD (CG.RuntimeError.ValueOutOfRange));
+        ORD (M3CG.RuntimeError.ValueOutOfRange));
     END;
     RETURN TRUE;
   END CheckBitsMSIR;

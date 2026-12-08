@@ -8,7 +8,7 @@
 
 MODULE Formal;
 
-IMPORT M3, M3ID, CG, Value, ValueRep, Type, Error, Expr, ProcType;
+IMPORT M3, M3ID, M3CG, Value, ValueRep, Type, Error, Expr, ProcType;
 IMPORT KeywordExpr, OpenArrayType, RefType, CheckExpr, PackedType;
 IMPORT ArrayType, ArrayExpr, Host, NarrowExpr, NamedExpr, M3Buf, Tracer;
 IMPORT Variable, Procedure, UserProc, Target, M3RT;
@@ -25,7 +25,7 @@ TYPE
         repType  : Type.T     := NIL;
         dfault   : Expr.T     := NIL;
         refType  : Type.T     := NIL; (* Needed to copy an open array. *)
-        cg_type  : CG.TypeUID := 0;
+        cg_type  : M3CG.TypeUID := 0;
         mode     : Mode       := FIRST (Mode);
         kind     : Type.Class := FIRST (Type.Class);
         trace    : Tracer.T   := NIL;
@@ -686,7 +686,7 @@ PROCEDURE OpenActualToFixedRefMSIR (form: T;  lval: MSIR.Value): MSIR.Value =
         cnt   := MSIR.BuildOpenArraySize (blk, "", dope, k);
         wantN := MSIR.ConstInt (intT, ni);
         MSIRBuilder.EmitShapeCheck
-          (cnt, wantN, ORD (CG.RuntimeError.IncompatibleArrayShape));
+          (cnt, wantN, ORD (M3CG.RuntimeError.IncompatibleArrayShape));
         mt3 := eltT3;
       END;
     END;
@@ -867,7 +867,7 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
                 wantN  := MSIR.ConstInt (intT, MSIR.FixedArrayLen (formT));
             BEGIN
               MSIRBuilder.EmitShapeCheck
-                (cnt, wantN, ORD (CG.RuntimeError.IncompatibleArrayShape));
+                (cnt, wantN, ORD (M3CG.RuntimeError.IncompatibleArrayShape));
             END;
             VAR blk2 := MSIRBuilder.CurrentBlock ();
                 dPtr := MSIRBuilder.OpenArrayDataPtr (blk2, actVal);
@@ -885,7 +885,7 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
         BEGIN
           IF Type.GetBounds (form.type, min, max) THEN
             actVal := CheckExpr.EmitChecksMSIR (actVal, actual, min, max,
-                                                CG.RuntimeError.ValueOutOfRange);
+                                                M3CG.RuntimeError.ValueOutOfRange);
           END;
         END;
       END;

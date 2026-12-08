@@ -7,14 +7,14 @@
 
 INTERFACE TryStmt;
 
-IMPORT Stmt, CG;
+IMPORT Stmt, M3CG;
 
 PROCEDURE Parse (): Stmt.T;
 
 PROCEDURE InHandler (): BOOLEAN;
 (* Returns "TRUE" if we're currently typechecking the body of a handler *)
 
-PROCEDURE PushHandler (info: CG.Var;  offset: INTEGER;   direct: BOOLEAN);
+PROCEDURE PushHandler (info: M3CG.Var;  offset: INTEGER;   direct: BOOLEAN);
 PROCEDURE PopHandler ();
 (* Records the entry & exit from handler code *)
 

@@ -9,7 +9,7 @@
 INTERFACE ArrayExpr;
 (* An array constructor. *) 
 
-IMPORT Type, Expr, Target, CG, Value, MSIR;
+IMPORT Type, Expr, Target, M3CG, Value, MSIR;
 
 TYPE T <: Expr.T;
 
@@ -55,13 +55,13 @@ PROCEDURE ConstSubscript (array, index: Expr.T;  VAR expr: Expr.T): BOOLEAN;
 (* Will look through a ConsExpr. *)
 
 PROCEDURE CheckStaticRTErrEval
-  (expr: Expr.T; VAR(*OUT*) Code: CG.RuntimeError; VAR(*OUT*) Msg: TEXT);
+  (expr: Expr.T; VAR(*OUT*) Code: M3CG.RuntimeError; VAR(*OUT*) Msg: TEXT);
 (* Set Code and Msg if they are not set and expr is known to produce a
    statically unconditional runtime error when evaluated. *)
 
 PROCEDURE CheckStaticRTErrAssign
   (lhsType: Type.T; expr: Expr.T;
-   VAR(*OUT*) Code: CG.RuntimeError; VAR(*OUT*) Msg: TEXT);
+   VAR(*OUT*) Code: M3CG.RuntimeError; VAR(*OUT*) Msg: TEXT);
 (* PRE: expr has been Checked. *)
 (* Set Code and Msg if they are not set and expr is known to produce a
    statically unconditional runtime error when assigned to a variable

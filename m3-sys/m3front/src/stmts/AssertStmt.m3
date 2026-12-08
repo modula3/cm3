@@ -8,7 +8,7 @@
 
 MODULE AssertStmt;
 
-IMPORT CG, Expr, Token, Scanner, Stmt, StmtRep, Error;
+IMPORT M3CG, Expr, Token, Scanner, Stmt, StmtRep, Error;
 IMPORT Host, EnumExpr, Type, Bool, Target, TInt, ErrType;
 IMPORT Textt, NarrowExpr, AssignStmt;
 IMPORT TextExpr, M3String, CaptureAnalysis;
@@ -118,7 +118,7 @@ PROCEDURE CrashMSIR (p: P;  faultCond: MSIR.Value) =
         MSIR.BuildCondBr (MSIRBuilder.CurrentBlock (), faultCond,
                           fail, ARRAY OF MSIR.Value {}, ok, ARRAY OF MSIR.Value {});
         MSIRBuilder.SetCurrentBlock (fail);
-        MSIRBuilder.EmitFault (ORD (CG.RuntimeError.AssertFailed));
+        MSIRBuilder.EmitFault (ORD (M3CG.RuntimeError.AssertFailed));
         MSIRBuilder.SetCurrentBlock (ok);
       END;
     END;

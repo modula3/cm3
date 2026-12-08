@@ -9,7 +9,7 @@
 
 MODULE ObjectType;
 
-IMPORT M3, M3ID, CG, Type, TypeRep, Scope, Expr, Host, UserProc;
+IMPORT M3, M3ID, M3CG, Type, TypeRep, Scope, Expr, Host, UserProc;
 IMPORT Value, Error, RecordType, ProcType, OpaqueType, Revelation;
 IMPORT Field, Reff, Addr, Word, M3Buf, ErrType, Procedure;
 IMPORT ObjectAdr, ObjectRef, Token, Module, Method, Brand;
@@ -363,8 +363,8 @@ PROCEDURE Check (p: P) =
     p.info.min_size  := Target.Address.size;
     p.info.alignment := Target.Address.align;
     p.info.addr_align:= Target.Word8.align;
-    p.info.mem_type  := CG.Type.Addr;
-    p.info.stk_type  := CG.Type.Addr;
+    p.info.mem_type  := M3CG.Type.Addr;
+    p.info.stk_type  := M3CG.Type.Addr;
     p.info.class     := Type.Class.Object;
     p.info.isEmpty   := FALSE;
     p.info.isSolid   := TRUE;

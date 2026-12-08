@@ -8,7 +8,7 @@
 
 MODULE Dec;
 
-IMPORT CG, CallExpr, Expr, ExprRep, Type, Procedure, Error, Int, LInt, Module;
+IMPORT M3CG, CallExpr, Expr, ExprRep, Type, Procedure, Error, Int, LInt, Module;
 IMPORT M3ID, Addr, Target, TInt, Host, NamedExpr, MSIR, MSIRBitLoc, MSIRBuilder, MSIRType;
 IMPORT CaptureAnalysis, CheckExpr, OverflowChk;
 
@@ -212,7 +212,7 @@ PROCEDURE Arith (ce: CallExpr.T;  old: MSIR.Value;  dec: BOOLEAN): MSIR.Value =
         CheckExpr.EmitBoundsMSIR (r, bmin, bmax,
                                   doLo := TInt.LT (tmin, bmin),
                                   doHi := TInt.LT (bmax, tmax),
-                                  err  := CG.RuntimeError.ValueOutOfRange);
+                                  err  := M3CG.RuntimeError.ValueOutOfRange);
       END;
     END;
     RETURN r;

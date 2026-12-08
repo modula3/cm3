@@ -8,7 +8,7 @@
 
 MODULE ArrayType;
 
-IMPORT M3, CG, Type, TypeRep, Error, Token;
+IMPORT M3, M3CG, Type, TypeRep, Error, Token;
 IMPORT OpenArrayType, RecordType;
 IMPORT Word, Target, TInt, TipeMap, TipeDesc, ErrType;
 IMPORT MSIR, MSIRBuilder;
@@ -312,8 +312,8 @@ PROCEDURE Check (p: P) =
     p.info.size      := p.total_size;
     p.info.min_size  := min_size;
     p.info.alignment := p.alignment;
-    p.info.mem_type  := CG.Type.Struct;
-    p.info.stk_type  := CG.Type.Addr;
+    p.info.mem_type  := M3CG.Type.Struct;
+    p.info.stk_type  := M3CG.Type.Addr;
     p.info.class     := Type.Class.Array;
     p.info.isTraced  := elt_info.isTraced;
     p.info.isEmpty   := elt_info.isEmpty;

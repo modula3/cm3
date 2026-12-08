@@ -7,11 +7,11 @@
 
 INTERFACE DivExpr;
 
-IMPORT CG, Expr, MSIR;
+IMPORT M3CG, Expr, MSIR;
 
 PROCEDURE New (a, b: Expr.T): Expr.T;
 
-PROCEDURE MayOverflow (a, b: Expr.T;  t: CG.Type): BOOLEAN;
+PROCEDURE MayOverflow (a, b: Expr.T;  t: M3CG.Type): BOOLEAN;
 (* TRUE if t is INTEGER's or LONGINT's stack type and a DIV b or a MOD b
    could be FIRST (t) DIV -1 or FIRST (t) MOD -1, judging by the bounds of
    a and b.  Hardware and C division trap or are undefined there. *)

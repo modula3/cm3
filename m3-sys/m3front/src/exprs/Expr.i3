@@ -118,6 +118,10 @@ PROCEDURE Alignment (t: T): Type.BitAlignT;
    Compare to Type.T.info.alignment. 
 *)
 
+PROCEDURE GCD (a, b: INTEGER): INTEGER;
+(* The greatest x that divides both a and b: the alignment two alignments
+   or an alignment and an offset have in common. *)
+
 
 (*** phase 4 ****)
 

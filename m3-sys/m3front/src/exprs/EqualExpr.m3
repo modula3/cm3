@@ -8,7 +8,7 @@
 
 MODULE EqualExpr;
 
-IMPORT M3, CG, Expr, ExprRep, Type, TargetMap;
+IMPORT M3, M3CG, Expr, ExprRep, Type, TargetMap;
 IMPORT Bool, Int, Reel, LReel, EReel, SetExpr;
 IMPORT IntegerExpr, ReelExpr, EnumExpr, AddressExpr;
 IMPORT ProcExpr, TextExpr, Error, M3WString;
@@ -138,13 +138,13 @@ PROCEDURE SimpleStructType (READONLY info: Type.Info): BOOLEAN =
        AND (info.size >= 0)
        AND (info.size MOD info.alignment = 0)
        AND (info.size DIV info.alignment <= Max_unroll)
-       AND (FindCompareType (info.size, info.alignment) # CG.Type.Void);
+       AND (FindCompareType (info.size, info.alignment) # M3CG.Type.Void);
   END SimpleStructType;
 
-PROCEDURE FindCompareType (size, align: INTEGER): CG.Type =
-  CONST Z = ARRAY [0..3] OF CG.Type { CG.Type.Word64, CG.Type.Word32,
-                                      CG.Type.Word16, CG.Type.Word8 };
-  VAR t: CG.Type;
+PROCEDURE FindCompareType (size, align: INTEGER): M3CG.Type =
+  CONST Z = ARRAY [0..3] OF M3CG.Type { M3CG.Type.Word64, M3CG.Type.Word32,
+                                      M3CG.Type.Word16, M3CG.Type.Word8 };
+  VAR t: M3CG.Type;
   BEGIN
     FOR i := FIRST (Z) TO LAST (Z) DO
       t := Z[i];
@@ -154,7 +154,7 @@ PROCEDURE FindCompareType (size, align: INTEGER): CG.Type =
         RETURN t;
       END;
     END;
-    RETURN CG.Type.Void;
+    RETURN M3CG.Type.Void;
   END FindCompareType;
 
 PROCEDURE EqCheck (a: P;  e: Expr.T;  x: M3.EqAssumption): BOOLEAN =
@@ -1096,12 +1096,12 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
         RETURN MSIR.BuildICmp (blk, "", pred, lv, rv);
       END;
       (* SimpleStruct: load each chunk as integer and compare chunk-by-chunk. *)
-      VAR cmpT: CG.Type;  chunkBits, nChunks: INTEGER;
+      VAR cmpT: M3CG.Type;  chunkBits, nChunks: INTEGER;
           iT: MSIR.T;  addrA, addrB, cmpVal, result: MSIR.Value;
           msirT: MSIR.T;
       BEGIN
         cmpT := FindCompareType (taInfo.size, taInfo.alignment);
-        IF cmpT = CG.Type.Void THEN
+        IF cmpT = M3CG.Type.Void THEN
           MSIRBuilder.Abandon ("non-scalar equality: no compare chunk type");
           RETURN NIL;
         END;

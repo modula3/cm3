@@ -9,7 +9,7 @@
 MODULE LockStmt;
 
 IMPORT Expr, Mutex, Error, Type, Stmt, StmtRep, Token, Marker;
-IMPORT CG, Target, M3RT, Scanner;
+IMPORT M3CG, Target, M3RT, Scanner;
 IMPORT MSIR, MSIRBuilder, CaptureAnalysis, TryFinStmt;
 FROM Scanner IMPORT Match;
 
@@ -47,7 +47,7 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
     IF NOT Type.IsSubtype (t, Mutex.T) THEN
       Error.Msg ("expression must be a mutex");
     END;
-    Marker.PushLock (CG.No_label, CG.No_label, NIL);
+    Marker.PushLock (M3CG.No_label, M3CG.No_label, NIL);
     Stmt.TypeCheck (p.body, cs);
     Marker.Pop ();
   END Check;

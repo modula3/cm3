@@ -8,7 +8,7 @@
 
 MODULE WhileStmt;
 
-IMPORT CG, Expr, Type, Bool, Error, Marker, ErrType;
+IMPORT M3CG, Expr, Type, Bool, Error, Marker, ErrType;
 IMPORT Stmt, StmtRep, Token, Scanner;
 IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
 
@@ -44,7 +44,7 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
     IF (Type.Base (t) # Bool.T) AND (t # ErrType.T) THEN
       Error.Msg ("WHILE condition must be a BOOLEAN");
     END;
-    Marker.PushExit (CG.No_label);
+    Marker.PushExit (M3CG.No_label);
     Stmt.TypeCheck (p.body, cs);
     Marker.Pop ();
   END Check;

@@ -9,7 +9,7 @@
 MODULE Val;
 
 IMPORT CallExpr, Expr, ExprRep, Type, Procedure, Error, TypeExpr, Int, LInt;
-IMPORT IntegerExpr, EnumExpr, EnumType, CheckExpr, Target, TInt, CG, MSIR, MSIRBuilder, MSIRType;
+IMPORT IntegerExpr, EnumExpr, EnumType, CheckExpr, Target, TInt, M3CG, MSIR, MSIRBuilder, MSIRType;
 
 VAR Z: CallExpr.MethodList;
 
@@ -46,17 +46,17 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
         IF TInt.LT (maxt, maxu) THEN
           (* we also need an upper bound check *)
           ce.args[0] := CheckExpr.New (ce.args[0], mint, maxt,
-                                          CG.RuntimeError.ValueOutOfRange);
+                                          M3CG.RuntimeError.ValueOutOfRange);
           Expr.TypeCheck (ce.args[0], cs);
         ELSE
           ce.args[0] := CheckExpr.NewLower (ce.args[0], mint,
-                                          CG.RuntimeError.ValueOutOfRange);
+                                          M3CG.RuntimeError.ValueOutOfRange);
           Expr.TypeCheck (ce.args[0], cs);
         END;
       ELSIF TInt.LT (maxt, maxu) THEN
         (* we need an upper bound check *)
         ce.args[0] := CheckExpr.NewUpper (ce.args[0], maxt,
-                                          CG.RuntimeError.ValueOutOfRange);
+                                          M3CG.RuntimeError.ValueOutOfRange);
         Expr.TypeCheck (ce.args[0], cs);
       END;
     END;

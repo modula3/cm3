@@ -23,7 +23,7 @@ MODULE ArrayExpr;
 
 IMPORT Fmt, CaptureAnalysis;
 
-IMPORT M3, M3ID, CG, Expr, ExprRep, Error, Type, ArrayType, PackedType;
+IMPORT M3, M3ID, M3CG, Expr, ExprRep, Error, Type, ArrayType, PackedType;
 
 IMPORT KeywordExpr, RangeExpr, NamedExpr, OpenArrayType, Module;
 IMPORT IntegerExpr, EnumExpr, ConsExpr, SubrangeType, Target, TInt, Int, M3Buf;
@@ -43,11 +43,6 @@ TYPE LevelInfoTyp = RECORD
     semType           : Type.T := NIL;
     repType           : Type.T := NIL (* Packed stripped, top level only. *);
     repIndexType      : Type.T := NIL;
-    fixingLenVal      : CG.Val := NIL;
-                        (* If this is a dynamic level, its runtime length. *)
-    eltBytepackVal    : CG.Val := NIL;
-                        (* If this is a dynamic level, its runtime element
-                           packing in bytes. *)
     staticLen         : Expr.lengthTyp := Expr.lengthNonArray;
     staticFlatEltCt   : INTEGER := 1;
                         (* Product of non-neg. staticLen values for this
@@ -106,12 +101,10 @@ REVEAL
     globalOffset      : INTEGER := FIRST (INTEGER) (* Means uninitialized. *);
     globalEltsOffset  : INTEGER := FIRST (INTEGER) (* Means uninitialized. *);
     refType           : Type.T; (* If needed, type REF repType. *)
-    buildAddrVal      : CG.Val;
-    buildEltsAddrVal  : CG.Val;
-    buildTempVar      : CG.Var;
+    buildTempVar      : M3CG.Var;
     shallowestDynDepth: INTEGER := FIRST (INTEGER);
     deepestDynDepth   : INTEGER := FIRST (INTEGER);
-    heapTempPtrVar    : CG.Var := NIL;
+    heapTempPtrVar    : M3CG.Var := NIL;
     staticEltsSize    : INTEGER; (* Excluding any dope.  Zero if not fully static. *)
     dopeSize          : INTEGER;
     totalSize         : INTEGER; (* Including any dope. *) 
@@ -120,7 +113,7 @@ REVEAL
     lastArgExpr       : Expr.T := NIL;
     levels            : LevelsTyp;
     RTErrorMsg        : TEXT := NIL;
-    RTErrorCode       := CG.RuntimeError.Unknown;
+    RTErrorCode       := M3CG.RuntimeError.Unknown;
     topEltsAlign      : Type.BitAlignT; (* The entire block of elements. *)
     inConstArea       : BOOLEAN;
     useTargetVar      : BOOLEAN := FALSE;
@@ -176,7 +169,7 @@ PROCEDURE New (type: Type.T; args: Expr.List; dots: BOOLEAN): Expr.T =
     constr.shallowestDynDepth   := FIRST (INTEGER); (* < 0 => none exists. *)
     constr.deepestDynDepth      := FIRST (INTEGER); (* < 0 => none exists. *)
     constr.heapTempPtrVar       := NIL;
-    constr.RTErrorCode          := CG.RuntimeError.Unknown;
+    constr.RTErrorCode          := M3CG.RuntimeError.Unknown;
     constr.RTErrorMsg           := NIL;
     RETURN constr;
   END New;
@@ -350,7 +343,7 @@ PROCEDURE Check (top: T;  VAR cs: Expr.CheckState) =
     top.checked := TRUE;
   END Check;
 
-PROCEDURE MergeRTError (top: T; Code: CG.RuntimeError; Msg: TEXT) =
+PROCEDURE MergeRTError (top: T; Code: M3CG.RuntimeError; Msg: TEXT) =
   BEGIN
     IF Msg # NIL AND top.RTErrorMsg = NIL THEN
       top.RTErrorCode := Code;
@@ -369,7 +362,7 @@ PROCEDURE CheckRecurse
   VAR value, minE, maxE: Expr.T;
   VAR argConstr: T;
   VAR key: M3ID.T;
-  VAR RTErrorCode: CG.RuntimeError;
+  VAR RTErrorCode: M3CG.RuntimeError;
   VAR RTErrorMsg: TEXT;
   VAR eltTypeInfo: Type.Info;
   BEGIN
@@ -952,7 +945,7 @@ PROCEDURE Represent (top: T) =
                  "Shape mismatch will occur at runtime (2.3.1), at depth "
                  & Fmt.Int (depth));
               MergeRTError
-                (top, CG.RuntimeError.IncompatibleArrayShape,
+                (top, M3CG.RuntimeError.IncompatibleArrayShape,
                  "Shape mismatch, depth " & Fmt.Int (depth));
               top.broken := TRUE;
               top.state := StateTyp.Represented;
@@ -1258,19 +1251,19 @@ PROCEDURE UsesAssignProtocol (expr: Expr.T): BOOLEAN =
 
 (*EXPORTED:*)
 PROCEDURE CheckStaticRTErrEval
-  (expr: Expr.T; VAR(*OUT*) Code: CG.RuntimeError; VAR(*OUT*) Msg: TEXT) =
+  (expr: Expr.T; VAR(*OUT*) Code: M3CG.RuntimeError; VAR(*OUT*) Msg: TEXT) =
 (* Set Code and Msg if they are not set and expr is known to produce a
    statically unconditional runtime error when evaluated. *)
 (* Return the first-discovered error found and stored during Check. *)
   VAR constrExpr: T;
   BEGIN
-    IF Code # CG.RuntimeError.Unknown THEN RETURN END;
+    IF Code # M3CG.RuntimeError.Unknown THEN RETURN END;
     constrExpr := ArrayConstrExpr (expr);
     TYPECASE constrExpr OF
     | NULL =>
     | T(top) =>
       <* ASSERT top.state >= StateTyp.Checked *>
-      IF top.RTErrorCode # CG.RuntimeError.Unknown THEN
+      IF top.RTErrorCode # M3CG.RuntimeError.Unknown THEN
         Code := top.RTErrorCode;
         Msg := top.RTErrorMsg;
       END;
@@ -1280,7 +1273,7 @@ PROCEDURE CheckStaticRTErrEval
 (*EXPORTED:*)
 PROCEDURE CheckStaticRTErrAssign
   (lhsType: Type.T; expr: Expr.T;
-   VAR(*OUT*) Code: CG.RuntimeError; VAR(*OUT*) Msg: TEXT) =
+   VAR(*OUT*) Code: M3CG.RuntimeError; VAR(*OUT*) Msg: TEXT) =
 (* PRE: expr has been Checked. *)
 (* Set Code and Msg if they are not set and expr is known to produce a
    statically unconditional runtime error when assigned to a variable
@@ -1318,8 +1311,8 @@ PROCEDURE CheckStaticRTErrAssign
                    & ", must be " & Fmt.Int (lhsNumber) & "(2.3.1.)";
               Error.Warn
                 (2, "Will raise runtime error if executed: " & locMsg);
-              IF Code = CG.RuntimeError.Unknown THEN (* It's the first. *)
-                Code := CG.RuntimeError.IncompatibleArrayShape;
+              IF Code = M3CG.RuntimeError.Unknown THEN (* It's the first. *)
+                Code := M3CG.RuntimeError.IncompatibleArrayShape;
                 Msg := locMsg;
               END
             END
@@ -1470,7 +1463,7 @@ PROCEDURE DynOpenConstructorMSIR (p: T;  innerT: Type.T;
             ELSE
               blk := MSIRBuilder.CurrentBlock ();
               MSIRBuilder.EmitShapeCheck
-                (szK, dims[k], ORD (CG.RuntimeError.IncompatibleArrayShape));
+                (szK, dims[k], ORD (M3CG.RuntimeError.IncompatibleArrayShape));
             END;
           END;
         END;
@@ -1594,7 +1587,7 @@ PROCEDURE StaticEltsOfMSIR (p: T;  arg: Expr.T;  src: MSIR.Value;
              MSIRBuilder.BuildPtrByteOff (b, "", src,
                (M3RT.OA_sizes + k * Target.Integer.pack) DIV Target.Byte));
       MSIRBuilder.EmitShapeCheck (n, MSIR.ConstInt (intT, want),
-                                  ORD (CG.RuntimeError.IncompatibleArrayShape));
+                                  ORD (M3CG.RuntimeError.IncompatibleArrayShape));
       IF lenT # NIL AND MSIR.Kind (lenT) = MSIR.TypeKind.FixedArray THEN
         lenT := MSIR.EltType (lenT);
       END;

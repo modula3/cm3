@@ -9,7 +9,7 @@
 
 MODULE Procedure;
 
-IMPORT M3, M3ID, CG, Value, ValueRep, Type, Scope, Error, Host;
+IMPORT M3, M3ID, M3CG, Value, ValueRep, Type, Scope, Error, Host;
 IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage;
 IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal;
@@ -40,7 +40,7 @@ REVEAL
         fails        : ESet.T;
         assignable   : BOOLEAN;
         (* ^Can be assigned to a variable and passed as a parameter. *) 
-        cg_proc      : CG.Proc;
+        cg_proc      : M3CG.Proc;
         end_origin   : INTEGER;
         captures     : REF ARRAY OF CaptureAnalysis.Capture := NIL;
         (* ^MSIR: a nested procedure's capture list (SetCaptures). *)
@@ -342,7 +342,7 @@ PROCEDURE CheckBody (p: T;  VAR cs: Value.CheckState) =
     raises    : ESet.T;
     save      : Value.CheckState;
     f_info    : Formal.Info;
-    cconv     : CG.CallingConvention;
+    cconv     : M3CG.CallingConvention;
   BEGIN
     IF (p.body = NIL) THEN RETURN END;
 
@@ -443,7 +443,7 @@ PROCEDURE CheckValueUse (v: Value.T): BOOLEAN =
     RETURN ok;
   END CheckValueUse;
 
-PROCEDURE ImportProc (p: T;  name: TEXT;  cc: CG.CallingConvention) =
+PROCEDURE ImportProc (p: T;  name: TEXT;  cc: M3CG.CallingConvention) =
   (* the formals' types, for their link notes and WebInfo, the first time
      the unit names the procedure *)
   VAR zz: Scope.T;
@@ -469,7 +469,7 @@ PROCEDURE NoteName (n: M3ID.T): BOOLEAN =
     RETURN TRUE;
   END NoteName;
 
-PROCEDURE DeclareFormals (p: T;  cc: CG.CallingConvention) =
+PROCEDURE DeclareFormals (p: T;  cc: M3CG.CallingConvention) =
   VAR
     v       : Value.T;
     formals := ProcType.Formals (p.signature);
@@ -714,7 +714,7 @@ PROCEDURE EndBodyMSIR (p: T) =
     Scanner.offset := p.end_origin;
     MSIRBuilder.GenLocation ();
     IF ProcType.Result (p.signature) # NIL AND Host.doReturnChk THEN
-      MSIRBuilder.EmitFault (ORD (CG.RuntimeError.NoReturnValue));
+      MSIRBuilder.EmitFault (ORD (M3CG.RuntimeError.NoReturnValue));
     END;
   END EndBodyMSIR;
 
@@ -820,7 +820,7 @@ PROCEDURE GenBody (p: T) =
   VAR
     tresult  : Type.T;
     zz       : Scope.T;
-    cconv    : CG.CallingConvention;
+    cconv    : M3CG.CallingConvention;
     msirSkip : BOOLEAN;
     outer    : Tracer.T := NIL;
   BEGIN

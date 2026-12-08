@@ -326,6 +326,20 @@ PROCEDURE Alignment (t: T): Type.BitAlignT =
     RETURN t.align;     
   END Alignment;
 
+(* EXPORTED: *)
+PROCEDURE GCD (a, b: INTEGER): INTEGER =
+  VAR c: INTEGER;
+  BEGIN
+    a := ABS (a);
+    b := ABS (b);
+    IF (b = 0) THEN RETURN a END;
+    LOOP
+      c := a MOD b;
+      IF (c = 0) THEN RETURN b END;
+      a := b; b := c;
+    END;
+  END GCD;
+
 (* Multi-use overrides for exprAlign, declared in ExprRep:  *)
 
 PROCEDURE ExprAlignDefault (e: T): Type.BitAlignT =

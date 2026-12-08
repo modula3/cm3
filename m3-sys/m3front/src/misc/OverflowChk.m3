@@ -2,16 +2,16 @@
 
 MODULE OverflowChk;
 
-IMPORT CG, Target, TInt, MSIR, MSIRBuilder;
+IMPORT M3CG, Target, TInt, MSIR, MSIRBuilder;
 
-PROCEDURE Signed (t: CG.Type): BOOLEAN =
+PROCEDURE Signed (t: M3CG.Type): BOOLEAN =
   BEGIN
     RETURN (t = Target.Integer.cg_type) OR (t = Target.Longint.cg_type);
   END Signed;
 
 (*--------------------------------------------------------------- MSIR ---*)
 
-CONST Code = ORD (CG.RuntimeError.IntegerOverflow);
+CONST Code = ORD (M3CG.RuntimeError.IntegerOverflow);
 
 PROCEDURE ArithMSIR (op: MSIR.Op;  a, b: MSIR.Value): MSIR.Value =
   BEGIN

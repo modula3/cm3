@@ -8,7 +8,7 @@
 
 MODULE ProcType;
 
-IMPORT M3, M3ID, CG, Expr, Type, TypeRep, Value, Scope, Target;
+IMPORT M3, M3ID, M3CG, Expr, Type, TypeRep, Value, Scope, Target;
 IMPORT Formal, UserProc, Token, Ident, CallExpr, Word, Error;
 IMPORT ESet, TipeMap, TipeDesc, ErrType, M3Buf, Variable, OpenArrayType, RTIO;
 IMPORT RTParams;
@@ -24,7 +24,7 @@ TYPE
         nFormals   : INTEGER;
         result     : Type.T;
         raises     : ESet.T;
-        callConv   : CG.CallingConvention;
+        callConv   : M3CG.CallingConvention;
       OVERRIDES
         check      := Check;
         no_straddle:= TypeRep.AddrNoStraddle;
@@ -52,7 +52,7 @@ PROCEDURE Parse (): Type.T =
 CONST FormalStart = Token.Set {Token.T.tVALUE, Token.T.tVAR, Token.T.tREADONLY,
                                Token.T.tIDENT, Token.T.tUNUSED};
 
-PROCEDURE ParseSignature (name: M3ID.T;  cc: CG.CallingConvention): Type.T =
+PROCEDURE ParseSignature (name: M3ID.T;  cc: M3CG.CallingConvention): Type.T =
   TYPE  TK = Token.T;
   VAR   p: P := NIL;
 
@@ -254,8 +254,8 @@ PROCEDURE Check (p: P) =
     p.info.min_size  := Target.Address.size;
     p.info.alignment := Target.Address.align;
     p.info.addr_align:= Target.Address.align;
-    p.info.mem_type  := CG.Type.Addr;
-    p.info.stk_type  := CG.Type.Addr;
+    p.info.mem_type  := M3CG.Type.Addr;
+    p.info.stk_type  := M3CG.Type.Addr;
     p.info.class     := Type.Class.Procedure;
     p.info.isTraced  := FALSE;
     p.info.isEmpty   := FALSE;
@@ -275,7 +275,7 @@ PROCEDURE Check (p: P) =
   END Check;
 
 PROCEDURE Compiler (p: P) =
-  VAR n_formals, n_raises: INTEGER;  v: Value.T;  result_id: CG.TypeUID;
+  VAR n_formals, n_raises: INTEGER;  v: Value.T;  result_id: M3CG.TypeUID;
   BEGIN
     IF (p.result = NIL) THEN
       result_id := 0;
@@ -415,19 +415,19 @@ PROCEDURE Result (t: Type.T): Type.T =
     END;
   END Result;
 
-PROCEDURE CGResult (t: Type.T): CG.Type =
+PROCEDURE CGResult (t: Type.T): M3CG.Type =
   VAR p := Reduce (t);
   BEGIN
     IF (p = NIL) OR (p.result = NIL) THEN
-      RETURN CG.Type.Void;
+      RETURN M3CG.Type.Void;
     ELSIF NOT LargeResult (p.result) THEN
       RETURN Type.CGType (p.result, in_memory := TRUE);
       (*** 2/27/96 WKK:  in_memory = TRUE => so that Win32 code generator
            can convert register return values to their full 32-bit width! ***)
     ELSIF p.callConv.standard_structs THEN
-      RETURN CG.Type.Void;
+      RETURN M3CG.Type.Void;
     ELSE
-      RETURN CG.Type.Struct;
+      RETURN M3CG.Type.Struct;
     END;
   END CGResult;
 
@@ -463,7 +463,7 @@ PROCEDURE Methods (t: Type.T): CallExpr.MethodList =
     END;
   END Methods;
 
-PROCEDURE CallConv  (t: Type.T): CG.CallingConvention =
+PROCEDURE CallConv  (t: Type.T): M3CG.CallingConvention =
   VAR p := Reduce (t);
   BEGIN
     IF (p # NIL)

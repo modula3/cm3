@@ -9,7 +9,7 @@
 INTERFACE SetExpr;
 (* For set constructors. *)
 
-IMPORT Type, Expr, CG;
+IMPORT Type, Expr, M3CG;
 
 PROCEDURE New (type: Type.T;  args: Expr.List): Expr.T;
 
@@ -25,7 +25,7 @@ PROCEDURE Include       (set, elt: Expr.T;  VAR c: Expr.T): BOOLEAN;
 PROCEDURE Exclude       (set, elt: Expr.T;  VAR c: Expr.T): BOOLEAN;
 PROCEDURE Member        (set, elt: Expr.T;  VAR c: Expr.T): BOOLEAN;
 PROCEDURE CheckStaticRTErrEval
-  (expr: Expr.T; VAR(*OUT*) Code: CG.RuntimeError; VAR(*OUT*) Msg: TEXT);
+  (expr: Expr.T; VAR(*OUT*) Code: M3CG.RuntimeError; VAR(*OUT*) Msg: TEXT);
 (* Set Code and Msg if they are not set and expr is known to produce a
    statically unconditional runtime error when evaluated. *)
 

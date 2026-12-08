@@ -10,7 +10,7 @@ MODULE SetType;
 
 IMPORT Fmt;
 
-IMPORT M3, CG, Type, TypeRep, Target, TInt, TargetMap, Error, Token, Scanner;
+IMPORT M3, M3CG, Type, TypeRep, Target, TInt, TargetMap, Error, Token, Scanner;
 IMPORT Word, TipeMap, TipeDesc, ErrType;
 IMPORT WebInfo;
 
@@ -172,9 +172,9 @@ PROCEDURE Check (p: P) =
               p.info.size := Word.Times (wordCtW, Target.Word.size);
               p.info.min_size  := p.info.size;
               p.info.alignment := Target.Word.align;
-              p.info.stk_type  := CG.Type.Addr;
+              p.info.stk_type  := M3CG.Type.Addr;
               p.info.addr_align := Target.Address.align;
-              p.info.mem_type  := CG.Type.Struct;
+              p.info.mem_type  := M3CG.Type.Struct;
               EXIT;
             ELSE
               INC (i)

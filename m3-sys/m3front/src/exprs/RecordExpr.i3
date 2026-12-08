@@ -8,7 +8,7 @@
 INTERFACE RecordExpr;
 (* A record constructor. *) 
 
-IMPORT M3ID, Type, Expr, CG;
+IMPORT M3ID, Type, Expr, M3CG;
 
 PROCEDURE New (type: Type.T;  args: Expr.List): Expr.T;
 
@@ -26,7 +26,7 @@ PROCEDURE PackConstMSIR (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
    out as bytes because something in them is packed. *)
 
 PROCEDURE CheckStaticRTErrEval
-  (expr: Expr.T; VAR(*OUT*) Code: CG.RuntimeError; VAR(*OUT*) Msg: TEXT);
+  (expr: Expr.T; VAR(*OUT*) Code: M3CG.RuntimeError; VAR(*OUT*) Msg: TEXT);
 (* Set Code and Msg if they are not set and expr is known to produce a
    statically unconditional runtime error when evaluated. *)
 

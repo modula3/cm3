@@ -8,7 +8,7 @@
 
 MODULE TryFinStmt;
 
-IMPORT M3ID, CG, Token, Scanner, Stmt, StmtRep, Marker, Target;
+IMPORT M3ID, M3CG, Token, Scanner, Stmt, StmtRep, Marker, Target;
 IMPORT ProcBody, Scope, Fmt, TryStmt, Module;
 IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
 FROM Stmt IMPORT Outcome;
@@ -67,7 +67,7 @@ PROCEDURE Parse (body: Stmt.T;  ): Stmt.T =
 PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
   VAR zz: Scope.T;  oc: Stmt.Outcomes;  name: INTEGER;
   BEGIN
-    Marker.PushFinally (CG.No_label, CG.No_label, CG.No_label, NIL);
+    Marker.PushFinally (M3CG.No_label, M3CG.No_label, M3CG.No_label, NIL);
     Stmt.TypeCheck (p.body, cs);
     Marker.Pop ();
     TryStmt.PushHandler (NIL, 0, FALSE);

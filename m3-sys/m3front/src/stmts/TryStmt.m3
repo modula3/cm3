@@ -8,7 +8,7 @@
 
 MODULE TryStmt;
 
-IMPORT M3ID, CG, Variable, Scope, Exceptionz, Value, Error, Marker;
+IMPORT M3ID, M3CG, Variable, Scope, Exceptionz, Value, Error, Marker;
 IMPORT Type, Stmt, StmtRep, TryFinStmt, Token;
 IMPORT Scanner, ESet, Tracer;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
@@ -168,14 +168,14 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
     WHILE (h # NIL) DO CheckLabels (h, p.scope, cs); h := h.next; END;
 
     IF (p.hasElse) THEN
-      Marker.PushTryElse (CG.No_label, CG.No_label, CG.No_label, NIL);
+      Marker.PushTryElse (M3CG.No_label, M3CG.No_label, M3CG.No_label, NIL);
       handled := ESet.NewAny ();
     ELSE
       handled := ESet.NewEmpty (p.scope);
       h := p.handles;
       WHILE (h # NIL) DO PushRaises (h, handled); h := h.next; END;
       p.handled := handled;
-      Marker.PushTry (CG.No_label, CG.No_label, CG.No_label, NIL, handled);
+      Marker.PushTry (M3CG.No_label, M3CG.No_label, M3CG.No_label, NIL, handled);
     END;
     ESet.TypeCheck (handled);
 
@@ -406,7 +406,7 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
 
 TYPE
   HandlerInfo = RECORD
-    info   : CG.Var;
+    info   : M3CG.Var;
     offset : INTEGER;
     direct : BOOLEAN;
   END;
@@ -415,7 +415,7 @@ VAR (* for "Compiler.ThisException()" *)
   tos   : INTEGER := 0;
   stack : ARRAY [0..50] OF HandlerInfo;
 
-PROCEDURE PushHandler (info: CG.Var;  offset: INTEGER;   direct: BOOLEAN) =
+PROCEDURE PushHandler (info: M3CG.Var;  offset: INTEGER;   direct: BOOLEAN) =
   BEGIN
     WITH z = stack [tos] DO
       z.info   := info;

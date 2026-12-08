@@ -8,7 +8,7 @@
 
 MODULE RefType;
 
-IMPORT M3, M3ID, CG, Token, Type, TypeRep, Scanner, ObjectType, Target;
+IMPORT M3, M3ID, M3CG, Token, Type, TypeRep, Scanner, ObjectType, Target;
 IMPORT Null, Reff, Addr, Error, Module, M3Buf, Brand;
 IMPORT Revelation, OpenArrayType, TipeMap, TipeDesc, TypeFP;
 IMPORT ProcType, ObjectAdr, Word, M3RT;
@@ -161,8 +161,8 @@ PROCEDURE Check (p: P) =
     p.info.size      := Target.Address.size;
     p.info.min_size  := Target.Address.size;
     p.info.alignment := Target.Address.align;
-    p.info.mem_type  := CG.Type.Addr;
-    p.info.stk_type  := CG.Type.Addr;
+    p.info.mem_type  := M3CG.Type.Addr;
+    p.info.stk_type  := M3CG.Type.Addr;
     p.info.class     := Type.Class.Ref;
     p.info.isTraced  := p.isTraced;
     p.info.isEmpty   := FALSE;

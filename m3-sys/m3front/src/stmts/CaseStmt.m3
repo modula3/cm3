@@ -8,7 +8,7 @@
 
 MODULE CaseStmt;
 
-IMPORT CG, Expr, Stmt, StmtRep, Type, Error, Target, TInt, Host;
+IMPORT M3CG, Expr, Stmt, StmtRep, Type, Error, Target, TInt, Host;
 IMPORT EnumExpr, Token, IntegerExpr, Scanner, ErrType;
 FROM Scanner IMPORT Match, GetToken, Fail, cur;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
@@ -393,7 +393,7 @@ PROCEDURE CompileMSIR (p: P) =
     IF p.hasElse THEN
       Stmt.CompileMSIR (p.elseBody);
     ELSIF (NOT p.complete) AND (Host.doCaseChk) THEN
-      MSIRBuilder.EmitFault (ORD (CG.RuntimeError.UnhandledCase));
+      MSIRBuilder.EmitFault (ORD (M3CG.RuntimeError.UnhandledCase));
     END;
     IF MSIRBuilder.InProc () AND NOT MSIRBuilder.CurrentBlockTerminated () THEN
       MSIR.BuildBr (MSIRBuilder.CurrentBlock (), mergeBlk, ARRAY OF MSIR.Value{});

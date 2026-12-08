@@ -9,7 +9,7 @@
 
 INTERFACE AssignStmt;
 
-IMPORT Expr, Stmt, Type, CG, MSIR;
+IMPORT Expr, Stmt, Type, M3CG, MSIR;
 
 PROCEDURE Parse (): Stmt.T;
 
@@ -20,10 +20,10 @@ PROCEDURE Check
 
 PROCEDURE CheckStaticRTErrExec
   (tlhs: Type.T;  rhsExpr: Expr.T;  VAR cs: Stmt.CheckState;
-   VAR Code: CG.RuntimeError; VAR Msg: TEXT; IsError := FALSE);
+   VAR Code: M3CG.RuntimeError; VAR Msg: TEXT; IsError := FALSE);
 (* Like Check, but if a warning is produced for a runtime error that is
    statically inevitable whenever this code is executed, return the RT error
-   Code # CG.RuntimeError.Unknown and a message text in Msg.*)
+   Code # M3CG.RuntimeError.Unknown and a message text in Msg.*)
 
 PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhs: Expr.T;
                            rhsVal: MSIR.Value): MSIR.Value;
@@ -54,7 +54,7 @@ PROCEDURE FixedArrayValueMSIR (tlhs: Type.T;  rhs: Expr.T;
    if it is an open array, its elements are loaded.  NIL if the procedure
    was abandoned. *)
 
-PROCEDURE DoGenRTAbort (Code: CG.RuntimeError): BOOLEAN;
+PROCEDURE DoGenRTAbort (Code: M3CG.RuntimeError): BOOLEAN;
 (* Does Code create runtime errors? *)
 
 END AssignStmt.

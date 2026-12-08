@@ -9,7 +9,7 @@
 
 MODULE Marker;
 
-IMPORT CG, Error, Type, Variable, ESet;
+IMPORT M3CG, Error, Type, Variable, ESet;
 IMPORT MSIR, MSIRBuilder;
 
 TYPE
@@ -22,16 +22,16 @@ TYPE
     returnSeen : BOOLEAN;
     exitSeen   : BOOLEAN;
     invokeSeen : BOOLEAN;
-    info       : CG.Var;
-    start      : CG.Label;
-    stop       : CG.Label;
-    stopBody   : CG.Label;
+    info       : M3CG.Var;
+    start      : M3CG.Label;
+    stop       : M3CG.Label;
+    stopBody   : M3CG.Label;
     type       : Type.T;     (* kind = PROC *)
     variable   : Variable.T; (* kind = PROC *)
-    tmp_result : CG.Var;     (* kind = PROC *)
+    tmp_result : M3CG.Var;     (* kind = PROC *)
     e_set      : ESet.T;     (* kind = RAISES, TRY *)
-    callConv   : CG.CallingConvention;
-    handler    : CG.Proc;
+    callConv   : M3CG.CallingConvention;
+    handler    : M3CG.Proc;
     h_level    : INTEGER;
     msirExit   : MSIR.Block; (* kind = EXIT: exit block; TRYELSE: ELSE code *)
     msirScope  : MSIR.Scope; (* kind = TRY, TRYELSE, FINALLY: the EH scope *)
@@ -51,7 +51,7 @@ VAR
     <*ASSERT save_depth >= 0*>
   END Pop;
 
-PROCEDURE PushFinally (l_start, l_stop, l_stopBody: CG.Label;  info: CG.Var;
+PROCEDURE PushFinally (l_start, l_stop, l_stopBody: M3CG.Label;  info: M3CG.Var;
                        msirScope: MSIR.Scope) =
   BEGIN
     Push (Kind.zFINALLY, l_start, l_stop, info);
@@ -61,12 +61,12 @@ PROCEDURE PushFinally (l_start, l_stop, l_stopBody: CG.Label;  info: CG.Var;
     END;
   END PushFinally;
 
-PROCEDURE PushLock (l_start, l_stop: CG.Label;  mutex: CG.Var) =
+PROCEDURE PushLock (l_start, l_stop: M3CG.Label;  mutex: M3CG.Var) =
   BEGIN
     Push (Kind.zLOCK, l_start, l_stop, mutex);
   END PushLock;
 
-PROCEDURE PushTry (l_start, l_stop, l_stopBody: CG.Label;  info: CG.Var;  ex: ESet.T;
+PROCEDURE PushTry (l_start, l_stop, l_stopBody: M3CG.Label;  info: M3CG.Var;  ex: ESet.T;
                    msirScope: MSIR.Scope) =
   BEGIN
     Push (Kind.zTRY, l_start, l_stop, info, ex);
@@ -76,7 +76,7 @@ PROCEDURE PushTry (l_start, l_stop, l_stopBody: CG.Label;  info: CG.Var;  ex: ES
     END;
   END PushTry;
 
-PROCEDURE PushTryElse (l_start, l_stop, l_stopBody: CG.Label;  info: CG.Var;
+PROCEDURE PushTryElse (l_start, l_stop, l_stopBody: M3CG.Label;  info: M3CG.Var;
                        msirElse: MSIR.Block;  msirScope: MSIR.Scope) =
   BEGIN
     Push (Kind.zTRYELSE, l_start, l_stop, info);
@@ -87,7 +87,7 @@ PROCEDURE PushTryElse (l_start, l_stop, l_stopBody: CG.Label;  info: CG.Var;
     END;
   END PushTryElse;
 
-PROCEDURE PushExit (l_stop: CG.Label;  msirExit: MSIR.Block) =
+PROCEDURE PushExit (l_stop: M3CG.Label;  msirExit: MSIR.Block) =
   BEGIN
     Push (Kind.zEXIT, l_stop := l_stop);
     WITH z = stack[tos - 1] DO
@@ -96,7 +96,7 @@ PROCEDURE PushExit (l_stop: CG.Label;  msirExit: MSIR.Block) =
     END;
   END PushExit;
 
-PROCEDURE PushProcedure (t: Type.T; v: Variable.T; cc: CG.CallingConvention) =
+PROCEDURE PushProcedure (t: Type.T; v: Variable.T; cc: M3CG.CallingConvention) =
   BEGIN
     <* ASSERT (t = NIL) = (v = NIL) *>
     Push (Kind.zPROC);
@@ -107,8 +107,8 @@ PROCEDURE PushProcedure (t: Type.T; v: Variable.T; cc: CG.CallingConvention) =
     END;
   END PushProcedure;
 
-PROCEDURE Push (k: Kind;  l_start, l_stop: CG.Label := CG.No_label;
-                info: CG.Var := NIL;  ex: ESet.T := NIL) =
+PROCEDURE Push (k: Kind;  l_start, l_stop: M3CG.Label := M3CG.No_label;
+                info: M3CG.Var := NIL;  ex: ESet.T := NIL) =
   BEGIN
     WITH z = stack[tos] DO
       z.kind       := k;

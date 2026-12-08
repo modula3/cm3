@@ -6,7 +6,7 @@
 
 GENERIC MODULE CompareSwap (Rep, Atomic);
 
-IMPORT CG, CallExpr, Expr, ExprRep, Procedure, Target, TInt, M3ID;
+IMPORT M3CG, CallExpr, Expr, ExprRep, Procedure, Target, TInt, M3ID;
 IMPORT Value, Formal, Type, ProcType, Error, EnumExpr, Bool;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 
@@ -19,28 +19,28 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     EVAL Formal.CheckArgs (cs, ce.args, formals, ce.proc);
     IF EnumExpr.Split (ce.args[3], order, t) AND TInt.ToInt (order, success) THEN
       CASE success OF
-      | ORD(CG.MemoryOrder.Sequential) =>
+      | ORD(M3CG.MemoryOrder.Sequential) =>
         (* ok *)
       ELSE
         Error.Warn (0, "CompareSwap currently only supports Order.Sequential");
       END;
     ELSE
-      success := ORD(CG.MemoryOrder.Sequential);
+      success := ORD(M3CG.MemoryOrder.Sequential);
       Error.Msg ("success must be an enumeration constant");
     END;
     IF EnumExpr.Split (ce.args[4], order, t) AND TInt.ToInt (order, failure) THEN
       CASE failure OF
-      | ORD(CG.MemoryOrder.Release) =>
+      | ORD(M3CG.MemoryOrder.Release) =>
         Error.Msg ("Order.Release not allowed for failure");
-      | ORD(CG.MemoryOrder.AcquireRelease) =>
+      | ORD(M3CG.MemoryOrder.AcquireRelease) =>
         Error.Msg ("Order.AcquireRelease not allowed for failure");
-      | ORD(CG.MemoryOrder.Sequential) =>
+      | ORD(M3CG.MemoryOrder.Sequential) =>
         (* ok *)
       ELSE
         Error.Warn (0, "CompareSwap currently only supports Order.Sequential");
       END;
     ELSE
-      failure := ORD(CG.MemoryOrder.Sequential);
+      failure := ORD(M3CG.MemoryOrder.Sequential);
       Error.Msg ("failure must be an enumeration constant");
     END;
     IF failure > success THEN

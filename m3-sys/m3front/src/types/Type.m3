@@ -8,7 +8,7 @@
 
 UNSAFE MODULE Type EXPORTS Type, TypeRep;
 
-IMPORT CG, Error, Token, Scanner, NamedType, Word;
+IMPORT M3CG, Error, Token, Scanner, NamedType, Word;
 IMPORT ArrayType, PackedType, EnumType, ObjectType, RefType;
 IMPORT ProcType, UserProc, RecordType, SetType, SubrangeType, OpaqueType;
 IMPORT Value, Module, Host, TypeFP, TypeTbl, WCharr, Brand;
@@ -303,7 +303,7 @@ PROCEDURE Base (t: T): T =
   END Base;
 
 (*EXPORTED*)
-PROCEDURE CGType (t: T;  in_memory: BOOLEAN): CG.Type =
+PROCEDURE CGType (t: T;  in_memory: BOOLEAN): M3CG.Type =
   BEGIN
     t := Check (t);
     IF (in_memory)
