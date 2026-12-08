@@ -719,7 +719,6 @@ typedef struct {
 #define Usocket__socklen_t                     Usocket__socklen_t                     /* inhibit m3c type */
 typedef       M3SockAddrUnionAll*              Usocket__struct_sockaddr_in_star;
 typedef const M3SockAddrUnionAll*              Usocket__const_struct_sockaddr_in_star;
-typedef m3_socklen_t                           Usocket__socklen_t;
 typedef m3_socklen_t*                          Usocket__socklen_t_star;
 
 int __cdecl Usocket__listen(int s, int backlog);
