@@ -12,6 +12,7 @@ IMPORT M3ID, Value, Type, Error, OpaqueType, Scope, Decl, Host;
 IMPORT ObjectType, RefType, Scanner, Token, Module, ValueRep, CG;
 IMPORT M3RT, Target, Reff, MSIRBuilder, MSIREmit, MSIR, MSIRType;
 IMPORT PersistentRevelation, PersistentRevelationArraySort, PersistentRevelationSeq, PersistentRevelationSeqRep;
+IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
 FROM M3 IMPORT QID;
 
@@ -665,7 +666,7 @@ PROCEDURE DeclareRevelation (t: T;  exported: BOOLEAN;
                              lhs_uid, rhs_uid, t.equal, NOT exported);
     IF (exported) THEN
       IF (t.equal) THEN
-        CG.Reveal_opaque (lhs_uid, rhs_uid);
+        WebInfo.Reveal_opaque (lhs_uid, rhs_uid);
         IF MSIREmit.IsEnabled () AND MSIREmit.CurrentModule () # NIL THEN
           MSIR.ModuleAddReveal (MSIREmit.CurrentModule (), lhs_uid, rhs_uid);
         END;

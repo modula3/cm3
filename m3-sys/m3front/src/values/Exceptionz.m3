@@ -11,6 +11,7 @@ MODULE Exceptionz;
 IMPORT M3, M3ID, M3FP, CG, Value, ValueRep, Type, Scope, M3RT;
 IMPORT Error, Token, Decl, Text, Procedure, Addr, Scanner;
 IMPORT Target, RefType, ProcBody, Module, RunTyme, M3Buf, Int;
+IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
 TYPE
@@ -180,7 +181,7 @@ PROCEDURE Declarer (t: T): BOOLEAN =
       SetGlobals (t);
       IF (t.refTipe # NIL) THEN
         (* DeclareRaiseProc's argument type, for WebInfo *)
-        EVAL CG.Declare_indirect (Type.GlobalUID (t.tipe));
+        EVAL WebInfo.Indirect (Type.GlobalUID (t.tipe));
       END;
     ELSE (* locally declared *)
       SetGlobals (t);
@@ -218,7 +219,7 @@ PROCEDURE DeclareRaiseProc (t: T): CG.Proc =
                       parent := NIL);
     r.arg     := CG.Declare_param (M3ID.NoID, Target.Address.size,
                       Target.Address.align, CG.Type.Addr,
-                      CG.Declare_indirect (Type.GlobalUID (t.tipe)),
+                      WebInfo.Indirect (Type.GlobalUID (t.tipe)),
                       in_memory := FALSE, up_level := FALSE, f := CG.Always);
     r.module  := CG.Declare_param (M3ID.NoID, Target.Address.size,
                       Target.Address.align, CG.Type.Addr,

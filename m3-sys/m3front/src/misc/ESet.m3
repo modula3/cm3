@@ -9,6 +9,7 @@ MODULE ESet;
 
 IMPORT M3, M3ID, CG, Value, Token, Scope, Scanner, M3Buf;
 IMPORT Error, Word, Exceptionz, Target, Module;
+IMPORT WebInfo;
 FROM Scanner IMPORT Match, MatchID, GetToken, cur;
 FROM M3 IMPORT QID;
 
@@ -495,7 +496,7 @@ PROCEDURE EmitNames (t: T) =
     e := t.elts;
     WHILE (e # NIL) DO
       IF (e.except # NIL) THEN
-        CG.Declare_raises (M3ID.Add (Value.GlobalName (e.except)));
+        WebInfo.Declare_raises (M3ID.Add (Value.GlobalName (e.except)));
       END;
       e := e.next;
     END;

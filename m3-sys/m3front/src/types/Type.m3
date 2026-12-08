@@ -873,20 +873,11 @@ PROCEDURE GenCells (): INTEGER =
   BEGIN
     IF (cell = NIL) THEN RETURN -1; END;
     WHILE (cell # NIL) DO
-      IF CG.ModuleWork () THEN
-        CG.Comment (cell.offset, FALSE, "typecell for ", Name (cell.type));
-      END;
       IF (cell.type.info.class = Class.Ref) THEN
-        IF CG.ModuleWork () THEN
-          RefType.InitTypecell (cell.type, cell.offset, prev);
-        END;
         RefType.InitTypecellMSIR (cell.type);
       ELSE
-        IF CG.ModuleWork () THEN
-          ObjectType.InitTypecell (cell.type, cell.offset, prev);
-        END;
-        (* The object-layout link note belongs to this step, not to either
-           payload, so it is made once whichever payloads run (D29). *)
+        (* The object-layout link note belongs to this step, not to the
+           typecell, so it is made once (D29). *)
         ObjectType.NoteOffsets      (cell.type, cell.type);
         ObjectType.InitTypecellMSIR (cell.type);
       END;

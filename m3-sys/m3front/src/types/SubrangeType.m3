@@ -13,6 +13,7 @@ IMPORT Error, IntegerExpr, EnumExpr, Word, TipeMap, TipeDesc;
 IMPORT Target, TInt, TWord, TargetMap, LCard;
 IMPORT Charr, WCharr; 
 IMPORT MSIR, MSIRBuilder;
+IMPORT WebInfo;
 FROM Scanner IMPORT Match;
 
 TYPE 
@@ -205,8 +206,8 @@ PROCEDURE NoStraddle
 PROCEDURE Compiler (p: P) =
   BEGIN
     Type.Compile (p.baseType);
-    CG.Declare_subrange (Type.GlobalUID (p), Type.GlobalUID (p.baseType),
-                         p.min, p.max, TargetMap.CG_Size[p.rep]);
+    WebInfo.Declare_subrange (Type.GlobalUID (p), Type.GlobalUID (p.baseType),
+                              p.min, p.max, TargetMap.CG_Size[p.rep]);
   END Compiler;
 
 PROCEDURE Base (t: Type.T): Type.T =

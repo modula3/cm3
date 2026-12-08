@@ -8,7 +8,7 @@
 
 MODULE Tipe;
 
-IMPORT M3, M3ID, CG, Value, ValueRep, Scope, OpaqueType, WebInfo, TypeRep;
+IMPORT M3, M3ID, Value, ValueRep, Scope, OpaqueType, WebInfo, TypeRep;
 IMPORT Token, Type, Decl, Scanner, NamedType, RefType, ObjectType, Module;
 IMPORT MSIR, MSIREmit, MSIRType;
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
@@ -127,15 +127,11 @@ PROCEDURE Check (t: T;  <*UNUSED*> VAR cs: Value.CheckState) =
   END Check;
 
 PROCEDURE Compile (t: T): BOOLEAN =
-  VAR uid: INTEGER;  name: TEXT;
+  VAR uid: INTEGER;
   BEGIN
     Type.Compile (t.value);
-    (*IF NOT t.imported THEN*)
-      uid  := Type.GlobalUID (t.value);
-      name := Value.GlobalName (t, dots := TRUE, with_module := FALSE); (* Type, not Module.Type, not Module__Type *)
-      IF CG.ModuleWork () THEN CG.Declare_typename (uid, M3ID.Add (name)) END;
-      WebInfo.Declare_typename (uid, t);
-    (*END;*)
+    uid := Type.GlobalUID (t.value);
+    WebInfo.Declare_typename (uid, t);
     (* The declared type in the unit's debug information, as the CG walk's
        Type.Compile declares it: a debugger reads a unit's types (RT0's
        Typecell, for m3gdb to show any object) even where no variable

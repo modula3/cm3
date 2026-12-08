@@ -12,6 +12,7 @@ IMPORT Fmt;
 
 IMPORT M3, CG, Type, TypeRep, Target, TInt, TargetMap, Error, Token, Scanner;
 IMPORT Word, TipeMap, TipeDesc, ErrType;
+IMPORT WebInfo;
 
 TYPE
   P = Type.T OBJECT
@@ -205,7 +206,8 @@ PROCEDURE Compiler (p: P) =
   BEGIN
     Type.Compile (p.domType);
     EVAL Type.CheckInfo (p, info);
-    CG.Declare_set (Type.GlobalUID (p), Type.GlobalUID (p.domType), info.size);
+    WebInfo.Declare_set (Type.GlobalUID (p), Type.GlobalUID (p.domType),
+                         info.size);
   END Compiler;
 
 PROCEDURE EqualChk (a: P;  t: Type.T;  x: Type.Assumption): BOOLEAN =

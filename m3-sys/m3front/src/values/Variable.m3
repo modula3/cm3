@@ -18,6 +18,7 @@ IMPORT Expr, IntegerExpr, ArrayExpr, TextExpr, NamedExpr;
 IMPORT Type, OpenArrayType, ArrayType, ErrType, TipeMap;
 IMPORT RTIO, RTParams, MSIR, MSIRBuilder, MSIRType, MSIREmit;
 IMPORT Text, Scanner;
+IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, cur;
 
 VAR debug := FALSE;
@@ -974,9 +975,7 @@ PROCEDURE Declare (t: T): BOOLEAN =
 
     IF NOT CG.ModuleWork () THEN
       IF (t.indirect) THEN
-        (* its indirect type, for WebInfo *)
-        Type.Typename (t.type, typename);
-        EVAL CG.Declare_indirect (typeUID, typename);
+        EVAL WebInfo.Indirect (typeUID);
       END;
       IF (t.global) AND NOT (t.external OR t.imported) AND (t.initZero) THEN
         t.initDone := TRUE;
@@ -991,7 +990,7 @@ PROCEDURE Declare (t: T): BOOLEAN =
 
     IF (t.indirect) THEN
       Type.Typename (t.type, typename);
-      typeUID := CG.Declare_indirect (typeUID, typename);
+      typeUID := WebInfo.Indirect (typeUID);
       typename := M3ID.NoID;
       size := Target.Address.size;
       align := Target.Address.align;
@@ -1125,7 +1124,7 @@ PROCEDURE ConstInit (t: T) =
       constInitExpr := Expr.ConstValue (t.initExpr);
       <* ASSERT constInitExpr # NIL *>
       IF (t.indirect) THEN
-        typeUID := CG.Declare_indirect (typeUID);
+        typeUID := WebInfo.Indirect (typeUID);
         initSize  := Target.Address.size;
         initAlign := Target.Address.align;
         initName := t.qualName & "_INIT_INDIRECT_";

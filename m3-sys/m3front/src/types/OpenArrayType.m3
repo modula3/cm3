@@ -11,6 +11,7 @@ MODULE OpenArrayType;
 IMPORT M3, CG, Type, TypeRep, Error, Target, TInt, Word;
 IMPORT ArrayType, PackedType, RecordType, TipeMap, TipeDesc;
 IMPORT MSIR, MSIRBuilder, M3RT;
+IMPORT WebInfo;
 
 TYPE
   P = Type.T BRANDED "OpenArrayType.P" OBJECT
@@ -213,7 +214,8 @@ PROCEDURE Compiler (p: P) =
   VAR size := Target.Address.pack + OpenDepth (p) * Target.Integer.pack;
   BEGIN
     Type.Compile (p.EltType);
-    CG.Declare_open_array (Type.GlobalUID(p), Type.GlobalUID(p.EltType), size);
+    WebInfo.Declare_open_array (Type.GlobalUID(p), Type.GlobalUID(p.EltType),
+                                size);
   END Compiler;
 
 (* Externally dispatched-to: *)

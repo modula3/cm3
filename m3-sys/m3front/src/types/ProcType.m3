@@ -12,6 +12,7 @@ IMPORT M3, M3ID, CG, Expr, Type, TypeRep, Value, Scope, Target;
 IMPORT Formal, UserProc, Token, Ident, CallExpr, Word, Error;
 IMPORT ESet, TipeMap, TipeDesc, ErrType, M3Buf, Variable, OpenArrayType, RTIO;
 IMPORT RTParams;
+IMPORT WebInfo;
 FROM Scanner IMPORT Match, GetToken, cur;
 
 VAR debug := FALSE;
@@ -291,8 +292,8 @@ PROCEDURE Compiler (p: P) =
       v := v.next;
     END;
     n_raises := ESet.EmitTypes (p.raises);
-    CG.Declare_proctype (Type.GlobalUID (p), n_formals, result_id, n_raises,
-                         p.callConv); (* TODO result_typename *)
+    WebInfo.Declare_proctype (Type.GlobalUID (p), n_formals, result_id,
+                              n_raises);
     v := Scope.ToList (p.formals);
     WHILE (v # NIL) DO
       Formal.EmitDeclaration (v, FALSE, FALSE);

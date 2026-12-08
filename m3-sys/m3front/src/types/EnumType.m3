@@ -8,7 +8,7 @@
 
 MODULE EnumType;
 
-IMPORT M3, M3ID, CG, Type, TypeRep, Value, Scope, Scanner, Ident;
+IMPORT M3, M3ID, WebInfo, Type, TypeRep, Value, Scope, Scanner, Ident;
 IMPORT EnumElt, Token, Bool, M3Buf, Word, Error, TipeMap, TipeDesc;
 IMPORT Target, TInt, TWord, TargetMap, Charr, WCharr, SubrangeType;
 
@@ -187,10 +187,10 @@ PROCEDURE NoStraddle
 PROCEDURE Compiler (p: P) =
   VAR v := Scope.ToList (p.scope);
   BEGIN
-    CG.Declare_enum (Type.GlobalUID (p), p.n_elts,
-                     TargetMap.Word_types[p.rep].size);
+    WebInfo.Declare_enum (Type.GlobalUID (p), p.n_elts,
+                          TargetMap.Word_types[p.rep].size);
     WHILE (v # NIL) DO
-      CG.Declare_enum_elt (Value.CName (v));
+      WebInfo.Declare_enum_elt (Value.CName (v));
       v := v.next;
     END;
   END Compiler;

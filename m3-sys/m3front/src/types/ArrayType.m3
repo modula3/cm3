@@ -12,6 +12,7 @@ IMPORT M3, CG, Type, TypeRep, Error, Token;
 IMPORT OpenArrayType, RecordType;
 IMPORT Word, Target, TInt, TipeMap, TipeDesc, ErrType;
 IMPORT MSIR, MSIRBuilder;
+IMPORT WebInfo;
 FROM Scanner IMPORT Match, GetToken, cur;
 
 VAR MaxBitSize := LAST (INTEGER);
@@ -373,7 +374,7 @@ PROCEDURE Compiler (p: P) =
     self  := Type.GlobalUID (p);
     index := Type.GlobalUID (p.indexType);
     elt   := Type.GlobalUID (p.elementType);
-    CG.Declare_array (self, index, elt, p.total_size);
+    WebInfo.Declare_array (self, index, elt, p.total_size);
   END Compiler;
 
 (* Externally dispatched-to: *) 

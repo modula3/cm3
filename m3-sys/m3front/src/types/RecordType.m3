@@ -13,6 +13,7 @@ IMPORT M3, M3ID, CG, Type, TypeRep, Scope, Expr, Value, Token;
 IMPORT Error, Field, Ident, PackedType, Target, TipeDesc;
 IMPORT Word, M3Buf;
 IMPORT MSIR, MSIRBuilder;
+IMPORT WebInfo;
 FROM Scanner IMPORT Match, GetToken, cur;
 
 VAR MaxBitSize := LAST (INTEGER);
@@ -345,7 +346,7 @@ PROCEDURE Compiler (p: P) =
       o := o.next;
       INC (n);
     END;
-    CG.Declare_record (Type.GlobalUID (p), p.recSize, n);
+    WebInfo.Declare_record (Type.GlobalUID (p), p.recSize, n);
     o := fields;
     WHILE (o # NIL) DO  Field.EmitDeclaration (o);  o := o.next;  END;
   END Compiler;

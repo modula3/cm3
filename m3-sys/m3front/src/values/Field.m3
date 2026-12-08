@@ -8,7 +8,7 @@
 
 MODULE Field;
 
-IMPORT M3, CG, Value, ValueRep, Type, Expr, Error;
+IMPORT M3, WebInfo, Value, ValueRep, Type, Expr, Error;
 IMPORT AssignStmt, Module, M3Buf;
 
 REVEAL
@@ -80,7 +80,7 @@ PROCEDURE EmitDeclaration (field: Value.T) =
   BEGIN
     EVAL Type.CheckInfo (t.tipe, info);
     Type.Compile (t.tipe);
-    CG.Declare_field (t.name, t.offset, info.size, Type.GlobalUID (t.tipe));
+    WebInfo.Declare_field (t.name, t.offset, info.size, Type.GlobalUID (t.tipe));
   END EmitDeclaration;
 
 (*EXPORTED:*)

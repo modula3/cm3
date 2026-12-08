@@ -10,6 +10,7 @@ MODULE OpaqueType;
 
 IMPORT M3, M3ID, CG, Type, TypeRep, Target, Reff, Error, Mutex;
 IMPORT Revelation, Scope, M3Buf, Textt, Value, Host, MSIR, MSIREmit;
+IMPORT WebInfo;
 
 TYPE
   P = Type.T OBJECT
@@ -107,7 +108,7 @@ PROCEDURE Compiler (p: P) =
   VAR self := Type.GlobalUID (p);  super := Type.GlobalUID (p.super);
   VAR typeId: M3ID.T; 
   BEGIN
-    CG.Declare_opaque (self, super);
+    WebInfo.Declare_opaque (self, super);
     IF MSIREmit.IsEnabled () AND MSIREmit.CurrentModule () # NIL THEN
       MSIR.ModuleAddOpaque (MSIREmit.CurrentModule (), self, super);
     END;

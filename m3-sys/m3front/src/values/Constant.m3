@@ -11,6 +11,7 @@ IMPORT M3, M3ID, CG, Value, ValueRep, Type, Expr, Scope, Error;
 IMPORT Token, AssignStmt, Scanner, UserProc, Target, M3Buf;
 IMPORT Decl, ProcType, Procedure, OpenArrayType, Module, ErrType;
 IMPORT ArrayExpr, ExprRep, MSIR, MSIREmit, MSIRBuilder, MSIRType;
+IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
 REVEAL
@@ -215,12 +216,12 @@ PROCEDURE Declarer (t: T): BOOLEAN =
       EVAL Scope.ToUnit (t); (* force the module to be imported *)
     ELSIF NOT CG.ModuleWork () THEN
       SetGlobals (t);
-      EVAL CG.Declare_indirect (typeUID);  (* for WebInfo *)
+      EVAL WebInfo.Indirect (typeUID);  (* for WebInfo *)
     ELSE
       SetGlobals (t);
       CG.Declare_global_field
         (t.name, t.offset, Target.Address.size,
-         CG.Declare_indirect (typeUID), is_const := FALSE);
+         WebInfo.Indirect (typeUID), is_const := FALSE);
       IF depth > 0 THEN (* t.tipe is an open array *)
         size := Target.Address.pack + depth * Target.Integer.pack;
       ELSE

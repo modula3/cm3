@@ -10,7 +10,7 @@ MODULE CG;
 
 IMPORT Text, IntIntTbl, IntRefTbl, Fmt, Word;
 IMPORT Scanner, Error, Module, RunTyme, WebInfo;
-IMPORT M3, M3CG, M3CG_Ops, M3CG_Check, M3ID, RTIO, RTParams;
+IMPORT M3CG, M3CG_Ops, M3CG_Check, M3ID, RTIO, RTParams;
 IMPORT Host, Target, TInt, TFloat, TWord, TargetMap, M3RT (**, RTObject **);
 
 VAR debug := FALSE;
@@ -276,147 +276,6 @@ PROCEDURE Gen_location (here: INTEGER) =
   END Gen_location;
 
 (*------------------------------------------- debugging type declarations ---*)
-
-PROCEDURE Declare_typename (t: TypeUID;  n: Name) =
-  BEGIN
-    IF n # M3ID.NoID THEN
-      cg.declare_typename (t, n);
-    END;
-  END Declare_typename;
-
-PROCEDURE Declare_array (t: TypeUID;  index, elt: TypeUID;  s: Size) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_array (t, index, elt, s) END;
-    WebInfo.Declare_array (t, index, elt, s);
-  END Declare_array;
-
-PROCEDURE Declare_open_array (t: TypeUID;  elt: TypeUID;  s: Size) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_open_array (t, elt, s) END;
-    WebInfo.Declare_open_array (t, elt, s);
-  END Declare_open_array;
-
-PROCEDURE Declare_enum (t: TypeUID;  n_elts: INTEGER;  s: Size) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_enum (t, n_elts, s) END;
-    WebInfo.Declare_enum (t, n_elts, s);
-  END Declare_enum;
-
-PROCEDURE Declare_enum_elt (n: Name) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_enum_elt (n) END;
-    WebInfo.Declare_enum_elt (n);
-  END Declare_enum_elt;
-
-PROCEDURE Declare_packed (t: TypeUID;  s: Size;  base: TypeUID) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_packed (t, s, base) END;
-    WebInfo.Declare_packed (t, s, base);
-  END Declare_packed;
-
-PROCEDURE Declare_record (t: TypeUID;  s: Size;  n_fields: INTEGER) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_record (t, s, n_fields) END;
-    WebInfo.Declare_record (t, s, n_fields);
-  END Declare_record;
-
-PROCEDURE Declare_field (n: Name;  o: Offset;  s: Size;  t: TypeUID) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_field (n, o, s, t) END;
-    WebInfo.Declare_field (n, o, s, t);
-  END Declare_field;
-
-PROCEDURE Declare_set (t, domain: TypeUID;  s: Size) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_set (t, domain, s) END;
-    WebInfo.Declare_set (t, domain, s);
-  END Declare_set;
-
-PROCEDURE Declare_subrange (t, domain: TypeUID;  READONLY min, max: Target.Int;
-                                                 s: Size) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_subrange (t, domain, min, max, s) END;
-    WebInfo.Declare_subrange (t, domain, min, max, s);
-  END Declare_subrange;
-
-PROCEDURE Declare_pointer (t, target: TypeUID;  brand: TEXT;  traced: BOOLEAN; target_typename: M3ID.T) =
-  BEGIN
-    IF ModuleWork () THEN
-      cg.declare_pointer (t, target, brand, traced, target_typename);
-    END;
-    WebInfo.Declare_pointer (t, target, brand, traced);
-  END Declare_pointer;
-
-PROCEDURE Declare_indirect (target: TypeUID; target_typename: Name): TypeUID =
-  VAR x: INTEGER;
-  BEGIN
-    IF (indirects = NIL) THEN indirects := NewIntTbl () END;
-    IF NOT indirects.get (target, x) THEN
-      x := Word.Not (target);  (* !! fingerprint HACK !! *)
-      IF ModuleWork () THEN cg.declare_indirect (x, target, target_typename) END;
-      WebInfo.Declare_indirect (x, target);
-      EVAL indirects.put (target, x);
-    END;
-    RETURN x;
-  END Declare_indirect;
-
-PROCEDURE Declare_proctype (t: TypeUID;  n_formals: INTEGER;
-                            result: TypeUID;  n_raises: INTEGER;
-                            cc: CallingConvention; result_typename: Name) =
-  BEGIN
-    IF ModuleWork () THEN
-      cg.declare_proctype (t, n_formals, result, n_raises, cc, result_typename);
-    END;
-    WebInfo.Declare_proctype (t, n_formals, result, n_raises);
-  END Declare_proctype;
-
-PROCEDURE Declare_formal (n: Name;  t: TypeUID; typename: Name) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_formal (n, t, typename) END;
-    WebInfo.Declare_formal (n, t);
-  END Declare_formal;
-
-PROCEDURE Declare_raises (n: Name) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_raises (n) END;
-    WebInfo.Declare_raises (n);
-  END Declare_raises;
-
-PROCEDURE Declare_object (t, super: TypeUID;  brand: TEXT;  traced: BOOLEAN;
-                           n_fields, n_methods, n_overrides: INTEGER;
-                           field_size: Size;
-                           field_offset, method_offset : INTEGER) =
-  BEGIN
-    IF ModuleWork () THEN
-      cg.declare_object (t, super, brand, traced,
-                         n_fields, n_methods, field_size, field_offset, method_offset);
-    END;
-    WebInfo.Declare_object (t, super, brand, traced,
-                            n_fields, n_methods, n_overrides, field_size);
-  END Declare_object;
-
-PROCEDURE Declare_method (n: Name;  signature: TypeUID;  dfault: M3.Expr) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_method (n, signature) END;
-    WebInfo.Declare_method (n, signature, dfault);
-  END Declare_method;
-
-PROCEDURE Declare_override (n: Name;  dfault: M3.Expr) =
-  BEGIN
-    WebInfo.Declare_override (n, dfault);
-  END Declare_override;
-
-PROCEDURE Declare_opaque (t, super: TypeUID) =
-  BEGIN
-    IF ModuleWork () THEN cg.declare_opaque (t, super) END;
-    WebInfo.Declare_opaque (t, super);
-  END Declare_opaque;
-
-PROCEDURE Reveal_opaque (lhs, rhs: TypeUID) =
-  BEGIN
-    IF ModuleWork () THEN cg.reveal_opaque (lhs, rhs) END;
-    WebInfo.Reveal_opaque (lhs, rhs);
-  END Reveal_opaque;
 
 PROCEDURE Declare_global_field (n: Name;  o: Offset;  s: Size;  t: TypeUID;
                                 is_const: BOOLEAN) =
@@ -4046,11 +3905,6 @@ PROCEDURE ErrI (n: INTEGER;  msg: TEXT) =
     Error.Int (n, msg);
     cg.comment (msg, ": ", Fmt.Int (n));
   END ErrI;
-
-PROCEDURE NewIntTbl (): IntIntTbl.T =
-  BEGIN
-    RETURN NEW (IntIntTbl.Default).init ();
-  END NewIntTbl;
 
 PROCEDURE NewNameTbl (): IntRefTbl.T =
   BEGIN

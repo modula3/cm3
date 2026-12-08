@@ -15,6 +15,7 @@ IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal;
 IMPORT Module, Int;
 IMPORT MSIRBuilder, CaptureAnalysis;
+IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
 VAR debug := FALSE;
@@ -536,10 +537,10 @@ PROCEDURE DeclareResult (result: Type.T) =
     IF (result # NIL) AND ProcType.LargeResult (result)
        AND NOT CG.ModuleWork () THEN
       (* the result's indirect type, for WebInfo *)
-      EVAL CG.Declare_indirect (Type.GlobalUID (result));
+      EVAL WebInfo.Indirect (Type.GlobalUID (result));
     ELSIF (result # NIL) AND ProcType.LargeResult (result) THEN
       IF (returnName = M3ID.NoID) THEN returnName := M3ID.Add ("_return"); END;
-      result_id := CG.Declare_indirect (Type.GlobalUID (result));
+      result_id := WebInfo.Indirect (Type.GlobalUID (result));
       EVAL CG.Declare_param (returnName, Target.Address.size,
                 Target.Address.align, CG.Type.Addr, result_id,
                 in_memory := FALSE, up_level := FALSE, f := CG.Maybe);

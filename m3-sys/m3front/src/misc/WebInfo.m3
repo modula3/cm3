@@ -7,10 +7,11 @@
 MODULE WebInfo;
 
 IMPORT Word, Target, M3Buf, M3ID, Value, Scope, Module, Scanner;
-IMPORT Expr, UserProc, Wr;
+IMPORT Expr, UserProc, Wr, IntIntTbl;
 
 VAR
   info: M3Buf.T := NIL;
+  indirects: IntIntTbl.T := NIL;  (* target -> its indirect's uid, this unit *)
 
 (*------------------------------------------------------ set up/tear down ---*)
 
@@ -19,6 +20,7 @@ PROCEDURE Reset () =
   VAR file: TEXT;  line: INTEGER;
   BEGIN
     IF (info = NIL) THEN info := M3Buf.New (); END;
+    indirects := NIL;
 
     Scanner.LocalHere (file, line);
     OutC ('@');
@@ -149,12 +151,19 @@ PROCEDURE Declare_pointer (t, target: TypeUID;  brand: TEXT; traced: BOOLEAN) =
     NL ();
   END Declare_pointer;
 
-PROCEDURE Declare_indirect (t, target: TypeUID) =
+PROCEDURE Indirect (target: TypeUID): TypeUID =
+  VAR t: INTEGER;
   BEGIN
-    OutX (t, 'Q');
-    OutU (target);
-    NL ();
-  END Declare_indirect;
+    IF (indirects = NIL) THEN indirects := NEW (IntIntTbl.Default).init () END;
+    IF NOT indirects.get (target, t) THEN
+      t := Word.Not (target);  (* !! fingerprint HACK !! *)
+      OutX (t, 'Q');
+      OutU (target);
+      NL ();
+      EVAL indirects.put (target, t);
+    END;
+    RETURN t;
+  END Indirect;
 
 PROCEDURE Declare_proctype (t: TypeUID; n_formals: INTEGER;
                             result: TypeUID;  n_raises: INTEGER) =

@@ -8,7 +8,7 @@
 
 INTERFACE CG;
 
-IMPORT Target, M3CG, M3, M3ID;
+IMPORT Target, M3CG, M3ID;
 
 (*
 This interface provides a single front-end specific, sometimes
@@ -98,46 +98,9 @@ PROCEDURE Gen_location (here: INTEGER);
    units. The following procedures generate the symbol table entries needed
    to describe Modula-3 types to the debugger. *)
 
-PROCEDURE Declare_typename (t: TypeUID;  n: Name);
-
-PROCEDURE Declare_array (t: TypeUID;  index, elt: TypeUID;  s: Size);
-PROCEDURE Declare_open_array (t: TypeUID;  elt: TypeUID;  s: Size);
-
-PROCEDURE Declare_enum (t: TypeUID;  n_elts: INTEGER;  s: Size);
-PROCEDURE Declare_enum_elt (n: Name);
-
-PROCEDURE Declare_packed  (t: TypeUID;  s: Size;  base: TypeUID);
-
-PROCEDURE Declare_record (t: TypeUID;  s: Size;  n_fields: INTEGER);
-PROCEDURE Declare_field (n: Name;  o: Offset;  s: Size;  t: TypeUID);
-
 PROCEDURE Declare_global_field (n: Name;  o: Offset;  s: Size;  t: TypeUID;
                                 is_const: BOOLEAN);
 PROCEDURE Emit_global_record (s: Size;  is_const: BOOLEAN);
-
-PROCEDURE Declare_set (t, domain: TypeUID;  s: Size);
-
-PROCEDURE Declare_subrange (t, domain: TypeUID;  READONLY min, max: Target.Int;
-                   s: Size);
-
-PROCEDURE Declare_pointer (t, target: TypeUID;  brand: TEXT;  traced: BOOLEAN; target_typename := M3ID.NoID);
-
-PROCEDURE Declare_indirect (target: TypeUID; target_typename := M3ID.NoID): TypeUID;
-(* an automatically dereferenced pointer! (WITH variables, VAR formals, ...) *)
-
-PROCEDURE Declare_proctype (t: TypeUID; n_formals: INTEGER;
-                            result: TypeUID;  n_raises: INTEGER;
-                            cc: CallingConvention; <*UNUSED*>result_typename := M3ID.NoID);
-PROCEDURE Declare_formal (n: Name;  t: TypeUID; <*UNUSED*>typename := M3ID.NoID);
-PROCEDURE Declare_raises (n: Name);
-
-PROCEDURE Declare_object (t, super: TypeUID;  brand: TEXT;  traced: BOOLEAN;
-                 n_fields, n_methods, n_overrides: INTEGER;  field_size: Size;
-                 field_offset, method_offset : INTEGER);
-PROCEDURE Declare_method (n: Name;  signature: TypeUID;  dfault: M3.Expr);
-PROCEDURE Declare_override (n: Name;  dfault: M3.Expr);
-PROCEDURE Declare_opaque (t, super: TypeUID);
-PROCEDURE Reveal_opaque (lhs, rhs: TypeUID);
 
 PROCEDURE Declare_exception (n: Name;  arg_type: TypeUID;  raise_proc: BOOLEAN;
                              base: Var;  offset: INTEGER);

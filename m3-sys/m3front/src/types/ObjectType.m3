@@ -9,12 +9,13 @@
 
 MODULE ObjectType;
 
-IMPORT M3, M3ID, CG, Type, TypeRep, Scope, Expr, Host, TInt, UserProc;
+IMPORT M3, M3ID, CG, Type, TypeRep, Scope, Expr, Host, UserProc;
 IMPORT Value, Error, RecordType, ProcType, OpaqueType, Revelation;
-IMPORT Field, Reff, Addr, Word, M3Buf, ErrType, Procedure, AddressExpr;
+IMPORT Field, Reff, Addr, Word, M3Buf, ErrType, Procedure;
 IMPORT ObjectAdr, ObjectRef, Token, Module, Method, Brand;
 IMPORT M3RT, Scanner, TipeMap, TipeDesc, TypeFP, Target;
 IMPORT MSIR, MSIREmit, MSIRBuilder, MSIRType, Fmt, Text, Typecell;
+IMPORT WebInfo;
 FROM Scanner IMPORT Match, GetToken, cur;
 
 CONST
@@ -534,13 +535,13 @@ PROCEDURE Compiler (p: P) =
     GenOverrides (methods, FALSE);
     GenFields (fields, FALSE);
 
+    (* the offsets' link notes (FindMagic) *)
     GetOffsets(p, TRUE);
 
     (* declare myself, my fields, and my methods *)
-    CG.Declare_object (Type.GlobalUID (p), Type.GlobalUID (p.superType),
-                       Brand.ToText (p.brand), p.isTraced, nFields,
-                       nMethods, nOverrides, p.fieldSize,
-                       p.fieldOffset, p.methodOffset);
+    WebInfo.Declare_object (Type.GlobalUID (p), Type.GlobalUID (p.superType),
+                            Brand.ToText (p.brand), p.isTraced, nFields,
+                            nMethods, nOverrides, p.fieldSize);
     GenMethods (methods, TRUE);
     GenOverrides (methods, TRUE);
     GenFields (fields, TRUE);
@@ -566,8 +567,9 @@ PROCEDURE GenMethods (methods: Value.T;  declare: BOOLEAN) =
       IF (method.override) THEN
         (* skip *)
       ELSIF (declare) THEN
-        CG.Declare_method (method.name, Type.GlobalUID (method.signature),
-                           method.dfault);
+        WebInfo.Declare_method (method.name,
+                                Type.GlobalUID (method.signature),
+                                method.dfault);
       ELSE
         Type.Compile (method.signature);
       END;
@@ -581,7 +583,7 @@ PROCEDURE GenOverrides (methods: Value.T;  declare: BOOLEAN) =
     WHILE (methods # NIL) DO
       Method.SplitX (methods, method);
       IF (method.override) AND (declare) THEN
-        CG.Declare_override (method.name, method.dfault);
+        WebInfo.Declare_override (method.name, method.dfault);
       END;
       methods := methods.next;
     END;
@@ -641,73 +643,6 @@ PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T) =
   END Describe;
 
 (*EXPORTED*)
-PROCEDURE InitTypecell (t: Type.T;  offset, prev: INTEGER) =
-  VAR
-    p         : P := t;
-    d         : Typecell.T;
-    brand, type_map, gc_map, type_desc, defaults: INTEGER;
-    initProc, linkProc: CG.Proc;
-    isz       : INTEGER := Target.Integer.size;
-    name_offs : INTEGER := 0;
-    globals   := Module.GlobalData (is_const := FALSE);
-    consts    := Module.GlobalData (is_const := TRUE);
-  BEGIN
-    Describe (p, d);
-    brand     := Brand.Compile (d.brand);
-    type_map  := TipeMap.Emit (d.typeMap, "type map for ", Type.Name (p));
-    gc_map    := TipeMap.Emit (d.gcMap, "type map for ", Type.Name (p));
-    type_desc := TipeDesc.Emit (d.typeDesc, "type description for ",
-                                Type.Name (p));
-    defaults  := GenMethodList (p);
-    (* MSIR registers its own (GenInitProcMSIR, GenLinkProcMSIR) *)
-    initProc  := NIL;
-    linkProc  := NIL;
-
-    IF (d.name # NIL) THEN
-      name_offs := CG.EmitText (d.name, is_const := TRUE);
-    END;
-
-    (* generate my Type cell info *)
-    CG.Init_intt   (offset + M3RT.TC_selfID, isz, d.uid, FALSE);
-    FOR i := FIRST (d.fp.byte) TO LAST (d.fp.byte) DO
-      CG.Init_intt (offset + M3RT.TC_fp + i * 8, 8, d.fp.byte[i], FALSE);
-    END;
-    CG.Init_intt (offset + M3RT.TC_traced, 8, ORD (d.traced), FALSE);
-    CG.Init_intt (offset + M3RT.TC_kind, 8, ORD (d.kind), FALSE);
-    CG.Init_intt (offset + M3RT.TC_dataAlignment, 8, d.dataAlign, FALSE);
-    CG.Init_intt (offset + M3RT.TC_dataSize, isz, d.dataSize, FALSE);
-    IF (type_map >= 0) THEN
-      CG.Init_var (offset + M3RT.TC_type_map, consts, type_map, FALSE);
-    END;
-    IF (gc_map >= 0) THEN
-      CG.Init_var (offset + M3RT.TC_gc_map, consts, gc_map, FALSE);
-    END;
-    IF (type_desc >= 0) THEN
-      CG.Init_var (offset + M3RT.TC_type_desc, consts, type_desc, FALSE);
-    END;
-    IF (initProc # NIL) THEN
-      CG.Init_proc (offset + M3RT.TC_initProc, initProc, FALSE);
-    END;
-    IF (brand >= 0) THEN
-      CG.Init_var (offset + M3RT.TC_brand, consts, brand, FALSE);
-    END;
-    IF (d.name # NIL) THEN
-      CG.Init_var (offset + M3RT.TC_name,  consts, name_offs, FALSE);
-    END;
-    IF (prev # 0) THEN
-      CG.Init_var (offset + M3RT.TC_next,  globals, prev, FALSE);
-    END;
-
-    (* OBJECT specific extensions to the typecell *)
-    CG.Init_intt (offset + M3RT.OTC_parentID, isz, d.parentUID, FALSE);
-    IF (linkProc # NIL) THEN
-      CG.Init_proc (offset + M3RT.OTC_linkProc, linkProc, FALSE);
-    END;
-    CG.Init_intt (offset + M3RT.OTC_methodSize, isz, d.methodSize, FALSE);
-    IF (defaults >= 0) THEN
-      CG.Init_var (offset + M3RT.OTC_defaultMethods, consts, defaults, FALSE);
-    END;
-  END InitTypecell;
 
 PROCEDURE GetVtableMSIR (t: Type.T;
                          VAR nSlots     : INTEGER;
@@ -1078,7 +1013,7 @@ PROCEDURE FillMethodNames (p: P;  VAR m: ARRAY OF TEXT): BOOLEAN =
         (* abstract or non-constant default — leave slot NIL; a concrete
            subtype's OVERRIDES will fill it in on the next recursion level *)
       ELSIF UserProc.IsProcedureLiteral (expr, proc) THEN
-        Procedure.NoteUsedMSIR (proc);  (* as FillMethods' CGName *)
+        Procedure.NoteUsedMSIR (proc);
         m[mOff] := Value.GlobalName (proc, dots := FALSE, with_module := TRUE);
       ELSE
         (* NIL default or unknown expr — leave slot NIL for caller to detect *)
@@ -1127,126 +1062,6 @@ PROCEDURE FieldsDesc (p: P;  fields: Value.T): Typecell.Bytes =
 
     RETURN TipeDesc.FinishBytes ();
   END FieldsDesc;
-
-CONST
-  MaxShortMethodList = 32;
-TYPE
-  MethodValue = RECORD known: BOOLEAN;  proc: CG.Proc;  END;
-
-PROCEDURE GenMethodList (p: P): INTEGER =
-  VAR n := MethodOffset (p);
-  BEGIN
-    IF n < 0 THEN RETURN -1; (* don't know! *) END;
-
-    (* # of methods *)
-    n := (n + p.methodSize) DIV Target.Address.size;
-
-    IF (n <= 0) THEN
-      RETURN -1;
-    ELSIF (n <= MaxShortMethodList) THEN
-      RETURN GenShortMethodList (p, n);
-    ELSE
-      RETURN GenLongMethodList (p, n);
-    END;
-  END GenMethodList;
-
-PROCEDURE GenShortMethodList (p: P;  n_methods: CARDINAL): INTEGER =
-  VAR methods: ARRAY [0..MaxShortMethodList-1] OF MethodValue;
-  BEGIN
-    RETURN DoMethodList (p, SUBARRAY (methods, 0, n_methods));
-  END GenShortMethodList;
-
-PROCEDURE GenLongMethodList (p: P;  n_methods: CARDINAL): INTEGER =
-  VAR methods := NEW (REF ARRAY OF MethodValue, n_methods);
-  BEGIN
-    RETURN DoMethodList (p, methods^);
-  END GenLongMethodList;
-
-PROCEDURE DoMethodList (p: P;  VAR m: ARRAY OF MethodValue): INTEGER =
-  VAR offset: INTEGER;
-  BEGIN
-    FOR i := FIRST (m) TO LAST (m) DO
-      m[i].known := FALSE;
-    END;
-
-    IF NOT FillMethods (p, m) THEN RETURN -1; END;
-
-    FOR i := FIRST (m) TO LAST (m) DO
-      IF NOT m[i].known THEN RETURN -1; END;
-    END;
-
-    offset := Module.Allocate (NUMBER (m) * Target.Address.size,
-                               Target.Address.align, TRUE, "method list");
-    FOR i := FIRST (m) TO LAST (m) DO
-      VAR p := m[i].proc; BEGIN
-        IF p # NIL THEN
-          CG.Init_proc (offset + i * Target.Address.size, p, TRUE);
-        END;
-      END;
-    END;
-    RETURN offset;
-  END DoMethodList;
-
-PROCEDURE FillMethods (t: Type.T;  VAR m: ARRAY OF MethodValue): BOOLEAN =
-  VAR
-    p         : P;
-    v         : Value.T;
-    method    : Method.Info;
-    b         : BOOLEAN;
-    top       : Value.T;
-    tVisible  : Type.T;
-    m_offset  : INTEGER;
-    expr      : Expr.T;
-    proc      : Value.T;
-    addr      : Target.Int;
-  BEGIN
-    IF (t = NIL) THEN RETURN TRUE; END;
-
-    p := Confirm (t);
-    IF p = NIL THEN RETURN FALSE; END;
-
-    IF NOT FillMethods (p.superType, m) THEN RETURN FALSE; END;
-      
-    (* try splitting each of my methods/overrides *)
-    v := Scope.ToList (p.methods);
-    WHILE (v # NIL) DO
-      Method.SplitX (v, method);
-      b := LookUp (p, method.name, top, tVisible); <* ASSERT b *>
-      m_offset := MethodOffset (tVisible);
-      IF (m_offset < 0) THEN RETURN FALSE; END;
-      m_offset := (m_offset + method.offset) DIV Target.Address.size;
-      WITH info = m[m_offset] DO
-        expr := Expr.ConstValue (method.dfault);
-        IF (expr = NIL) THEN
-          (* no method default specified or it is not a constant! *)
-          info.known := FALSE;
-          info.proc  := NIL;
-        ELSIF UserProc.IsProcedureLiteral (expr, proc) THEN
-          (* method default is a named procedure *)
-          info.known := TRUE;
-          info.proc  := Procedure.CGName (proc);
-        ELSIF AddressExpr.Split (expr, addr) AND TInt.EQ (addr, TInt.Zero) THEN
-          (* method default is NIL *)
-          (*************************
-            The runtime will initialize this slot to a routine that
-            raises an "undefined method" exception.  If we generate
-            a constant *read-only* method list, the runtime initialization
-            will fail!
-          info.known := TRUE;
-          info.proc  := NIL;
-          *************************)
-          info.known := FALSE;
-          info.proc  := NIL;
-        ELSE
-          info.known := FALSE;
-          info.proc  := NIL;
-        END;
-      END;
-      v := v.next;
-    END;
-
-    RETURN TRUE;
-  END FillMethods;
 
 (*Externally dispatched-to.*)
 PROCEDURE EqualChk (a: P;  t: Type.T;  x: Type.Assumption): BOOLEAN =

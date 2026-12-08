@@ -63,7 +63,9 @@ PROCEDURE Declare_subrange (t, domain: TypeUID;  READONLY min, max: Target.Int;
 
 PROCEDURE Declare_pointer (t, target: TypeUID;  brand: TEXT;  traced: BOOLEAN);
 
-PROCEDURE Declare_indirect (t, target: TypeUID);
+PROCEDURE Indirect (target: TypeUID): TypeUID;
+(* The uid of 'target' passed by reference (its bitwise complement),
+   declared the first time the unit asks for it. *)
 
 PROCEDURE Declare_proctype (t: TypeUID; n_formals: INTEGER;
                             result: TypeUID;  n_raises: INTEGER);
