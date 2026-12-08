@@ -656,6 +656,7 @@ p_test ("p3", "p390", "an ordinal packed into more bits than it needs, outside a
 p_test ("p3", "p399", "a field's default value is part of its record or object type")
 p_test ("p3", "p396", "locals, value formals, WITH aliases of values and exception arguments of a packed scalar type")
 p_test ("p3", "p415", "a variable read by its own initializer sees its default value")
+p_test ("p3", "p345", "a program compiled for coverage (-Z)")
 p_test ("p3", "p320", "Results of nested procedures passed to READONLY formals")
 p_test ("p3", "p319", "Constant arrays of multi-word sets, read by subscript")
 p_test ("p3", "p327", "FOR variables passed by reference; enumeration actuals to READONLY formals")
