@@ -1,0 +1,5 @@
+% -Z: count lines and procedures for analyze_coverage.
+M3_OPTIONS += "-Z"
+implementation("Main")
+build_standalone()
+include ("../../Test.common")
