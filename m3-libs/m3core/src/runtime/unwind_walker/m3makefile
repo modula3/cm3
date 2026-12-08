@@ -1,0 +1,7 @@
+% The RTStack walker over the base ABI's _Unwind_Backtrace, for targets
+% where the libunwind walker (walker/) is not built.  It gives each
+% frame's pc and CFA, for stack dumps and allocation-site traces.  Where
+% the C compiler is not GNU C, has no <unwind.h>, or the stack grows up
+% (HPPA), RTStackC.c compiles to no_walker's stubs instead.
+
+c_source ("RTStackC")

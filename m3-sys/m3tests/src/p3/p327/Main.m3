@@ -1,7 +1,7 @@
 (* FOR variables whose address is taken (passed to a READONLY formal), so
    their slots keep the storage width: an enumeration, and CHAR over its
    whole range (the counter must not wrap); and an enumeration actual that
-   is not a designator (B39). *)
+   is not a designator. *)
 
 MODULE Main;
 IMPORT IO, Fmt;

@@ -1,5 +1,6 @@
 (* Stores of negative values into signed packed fields and elements
-   leave their neighbours alone (the MSIR store did not mask the value). *)
+   leave their neighbours alone: the value is masked to the field's width
+   before it is stored. *)
 
 MODULE Main;
 IMPORT IO, Fmt;

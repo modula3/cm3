@@ -2,9 +2,9 @@ UNSAFE MODULE Main;
 
 (* LOOPHOLE of a record value to a scalar, where the record comes from a
    call whose argument needs a range check, or from an element whose
-   subscript needs a bounds check.  The check splits the block; MSIR's
-   record-to-scalar LOOPHOLE emitted its spill into the block before the
-   check, after its branch (failed MSIR verification). *)
+   subscript needs a bounds check.  The check ends one block of code and
+   begins another, and the record must be stored in the block that reads
+   it. *)
 
 IMPORT IO, Fmt;
 

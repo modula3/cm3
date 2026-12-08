@@ -5,9 +5,9 @@
    procedure nested deeper; an inner procedure that uses only the
    variables of the outermost, from two activations of the middle one;
    procedures declared in an inner block and in a block of the module's
-   body.  MSIR compared the code alone.  A closure's environment now
-   begins with the address of a hidden variable of the scope the
-   procedure is declared in, and that is compared too. *)
+   body.  Comparing the code alone is not enough: two activations give
+   two closures of one procedure that are not equal, and closures of one
+   activation built at different depths must be equal. *)
 MODULE Main;
 IMPORT IO, Fmt;
 

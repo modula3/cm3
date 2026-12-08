@@ -1,5 +1,5 @@
 (* Nested procedures that use a WITH alias of a designator with no byte
-   address (B50): a bit-packed record field and a packed array element at a
+   address: a bit-packed record field and a packed array element at a
    dynamic index, through a direct call, through a procedure value (a
    closure), two levels down, and read-only.  Writes through the alias reach
    the field or element and leave its neighbours alone. *)

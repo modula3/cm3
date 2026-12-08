@@ -1,6 +1,5 @@
-(* A procedure with 600 locals, read by a nested procedure and through WITH.
-   MSIRBuilder kept its variables in a fixed 512-entry map and gave up on
-   larger procedures (B55). *)
+(* A procedure with 600 locals, read by a nested procedure and through
+   WITH. *)
 
 MODULE Main;
 IMPORT IO;
