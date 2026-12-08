@@ -530,6 +530,16 @@ PROCEDURE ParseFinalEndID (t: T; goal: M3ID.T) =
     END;
   END ParseFinalEndID;
 
+PROCEDURE BeginDefn (t: T): Value.T =
+  BEGIN
+    RETURN Value.SetModule (t.value_info);
+  END BeginDefn;
+
+PROCEDURE EndDefn (t: T;  saved: Value.T) =
+  BEGIN
+    t.value_info := Value.SetModule (saved);
+  END EndDefn;
+
 PROCEDURE PushInterface (name: M3ID.T): BOOLEAN =
   VAR i: INTEGER;
   BEGIN

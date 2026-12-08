@@ -21,7 +21,7 @@ PROCEDURE Initialize (name: TEXT) =
     Two   = Target.Int{2,0,..};
     Three = Target.Int{3,0,..};
     Four  = Target.Int{4,0,..};
-  VAR zz, elts: Scope.T;  rep: Field.Info;  cs: Value.CheckState;
+  VAR zz, elts: Scope.T;  vv: Value.T;  rep: Field.Info;  cs: Value.CheckState;
   BEGIN
     M := Module.NewDefn (name, TRUE, NIL);
 
@@ -29,6 +29,7 @@ PROCEDURE Initialize (name: TEXT) =
         as the actual Atomic.ig file, otherwise the version
         stamps will be messed up! *)
 
+    vv := Module.BeginDefn (M);
     zz := Scope.Push (Module.ExportScope (M));
 
     elts := Scope.PushNew (FALSE, M3ID.NoID);
@@ -69,6 +70,7 @@ PROCEDURE Initialize (name: TEXT) =
     FetchXor.Initialize ();
     FetchAnd.Initialize ();
     Scope.Pop (zz);
+    Module.EndDefn (M, vv);
   END Initialize;
 
 BEGIN
