@@ -191,6 +191,122 @@ Commitments:
   (`Bad(msg) =>`) become block parameters loaded from the activation.
 - `try_finally` lowers with the FINALLY body **duplicated**: once on the
   normal/return path, once in a cleanup landingpad.
+- **TRY FINALLY and LOCK get `cleanup` landing pads, not catch clauses**
+  (issue #1637; in the MSIR plan by Tony's decision, 2026-12-09).
+  - *The problem.*  On `ex_stack`, M3C closes TRY FINALLY and LOCK with
+    `catch (_M3Exc&)` (`M3C.end_try`), so the C++ search phase takes
+    them for handlers.  An exception that no TRY EXCEPT handles then
+    runs the FINALLY and LOCK clauses before it is reported, on a stack
+    already unwound.  A FINALLY that returns or exits hides the error
+    altogether.
+  - *What the language says.*  By 2.3.7 an exception with no handler
+    makes the RAISE itself the checked runtime error.  `ex_frame` and
+    Windows SEH get this right.
+  - *Why not in M3C.*  It won't be fixed there, because a C++
+    destructor cannot express a FINALLY body that returns, exits or
+    raises.
+  - *Where MSIR stands today.*  MSIR's lowering has the same shape:
+    `MSIREH.FinallyPad` builds `landingpad ... catch ptr @_ZTI6_M3Exc`
+    (`isCleanup := FALSE`).
+  - *The plan.*  The LLVM lowering gives a Finally scope (TRY FINALLY,
+    and LOCK, which is one) a `landingpad ... cleanup` pad.  The
+    personality's search phase then skips it, and an exception with no
+    handler is reported at the RAISE with the stack intact.  On the
+    cleanup path the FINALLY code ends in `resume`.
+  - *To check with it.*  The runtime's raise must report when the
+    search phase finds no handler, rather than leave that to
+    `std::terminate`.
+  - *Tests.*  The issue's example (a FINALLY that RETURNs), and the same
+    case without the RETURN.
+  - *A deliberate improvement over master*, which is still wrong here
+    (M3C).  So master and msir will differ on these programs by design.
+  - *Documentation, with the fix* (Tony).  Say how unhandled exceptions
+    and cleanups interact, so that the note ships when the MSIR fix
+    lands:
+    - FINALLY and LOCK clauses run for any exception that something
+      handles, `RuntimeError.E` included.
+    - CM3 maps the 2.3.7 error (raising outside every handler) to
+      `RuntimeError.E (UnhandledException)`; see
+      `RTException.DefaultBackstop`.
+    - So a long-running program or thread that wants its cleanups to run
+      on unexpected failures should handle `RuntimeError.E` at its top
+      level.  Unwinding to that handler runs every FINALLY and LOCK on
+      the way, as Java does.
+    - Without such a handler, an unhandled exception stops the program
+      at the RAISE without running them, with the stack intact, as SEH
+      does and as C# does for unhandled exceptions.
+
+    *Rationale* (Tony, 2026-12-08): Modula-3 lets the programmer choose
+    between surviving with cleanups and failing fast, where Java always
+    survives per thread.  The definition (2.3.7) stays the rule.  The
+    note goes in `docs/`: a short page there, or the exceptions section
+    of the user guide.
+- **The back ends' EH architecture** (adopted by Tony, 2026-12-09; plan
+  only, nothing switches now).
+  1. *Intended architecture.*
+     - *M3C → `ex_frame`.*  Conforming (with #1635), portable C, and
+       possibly plain C again, with no C++ runtime.
+     - *LLVM via MSIR → `ex_stack`.*  Conforming once FINALLY and LOCK
+       are cleanup landing pads (#1637, above), and zero-cost.
+     - *M3C `ex_stack` is transitional.*  #1637 is its documented known
+       deviation until the target moves to LLVM.
+
+     *What else makes M3C emit C++* (a first scan of M3C's output, 2026-12-09):
+     - The Builder names M3C's output `.cpp` (`Builder.m3`, `CCodeName`),
+       so gcc and clang compile it as C++ by extension, with or without
+       `-x c++`.
+     - `m3_loophole` is a function template, used by every `loophole`
+       (`m3_loophole<T>(x)`).  It is not under `#ifdef __cplusplus`.  C
+       would need a macro (gcc/clang `__typeof__` with
+       `__builtin_memcpy`, or a union) and something for MSVC's C.
+     - `struct _M3Exc` sits between an unguarded `} /* extern "C" */`
+       and `extern "C" {` in the prelude.
+     - `INFINITY`/`NAN` fall back to `#include <limits>` and
+       `std::numeric_limits` for compilers without the builtins (old
+       MSVC).  C has them in `<math.h>`.
+     - `M3_ALIGNED` uses `alignas` only under `__cplusplus`, after the
+       gcc/clang/MSVC attributes, so it is already C-ready.
+
+     The definitive check is compiling M3C's `ex_frame` output with `gcc
+     -x c` across the tree.
+  2. *M3CG cleanup encoding.*  Needed now for the LLVM path, and cheap.
+     - *Today.*  `landing_pad`'s catch list is `{0}` for TRY FINALLY,
+       LOCK and EXCEPT ELSE (master's `TryFinStmt`, `LockStmt` and
+       `TryStmt`; on msir, `MSIRToM3CG.FinallyPad`).  So M3CG cannot
+       tell a cleanup from a catch-all.
+     - *Proposal.*  An empty catch list (`NUMBER (catches) = 0`) means a
+       cleanup.
+     - *Consumers.*  M3C, the M3CG readers and writers, MSIRToM3CG, and
+       the integrated LLVM back end while it exists.  The gcc back end is
+       `ex_frame` and is unaffected.
+     - *Watch.*  `MSIRToM3CG.ExceptPad` passes the named handlers' uids
+       only, so a TRY whose only handler is ELSE gives an empty list
+       today.  Under the proposal it must pass `{0}` (catch-all).
+     - *When.*  With 6b.4, when the types move to `M3CG` anyway.
+  3. *Switching a target from M3C `ex_stack` to M3C `ex_frame`.*
+     - Only once MSIR's LLVM path is the default there, or earlier if
+       the measurement below shows the cost is negligible.
+     - Target by target, each with the reverse two-phase bootstrap, and
+       the config, CI and known-failures updates.
+  4. *Measurement* (after d5.12.3, on magpie, AMD64_LINUX, M3C).  The
+     concrete commands, the micro-benchmark and the results table are
+     prepared and kept outside the tree until the run.
+     - Build the same tree twice: `ex_stack` (current) and `ex_frame`
+       (`M3_USE_STACK_WALKER` unset).
+     - Measure:
+       - (a) cm3 compiling itself plus the full-upgrade package set,
+         wall and user time, 3 runs each;
+       - (b) the m3tests run time;
+       - (c) micro-benchmarks: a TRY/FINALLY loop, a LOCK loop, a call
+         to a RAISES-checked procedure, and a RAISE caught one frame up
+         (the raise path, where `ex_frame` should win);
+       - (d) the text size of m3core, libm3 and cm3.
+     - Also note any `volatile` or setjmp handling the `ex_frame` build
+       needs.  M3C marks no local `volatile` in a procedure that calls
+       setjmp.  C11 7.13.2.1 leaves a non-volatile local that is
+       modified between setjmp and longjmp indeterminate, so check that
+       the `ex_frame` path keeps such locals in memory.
+     - The results go here as a table.
 - Lowering is **target-conditional**: `Has_stack_walker` targets emit
   `invoke`/`landingpad`/`resume`; non-stack-walker targets fall back to
   setjmp scaffolding, with the same MSIR input.
@@ -5564,11 +5680,22 @@ Nothing is deleted yet; this is for approval.
     `-load_map` is accepted and ignored.  `Revelation.Declare` returns
     nothing and `GenList` feeds MSIR only.  External's and the
     interface's unit records go to WebInfo directly.
-  - *What stays for later.*  `Marker`'s frames still carry CG labels,
-    variables and `e_set`, and its `Push*` procedures take them; these
-    are procedure-level vestiges, not step 2's.  `ArrayExpr` and others
-    still declare `CG.Val` fields.  `GCD` and the type names leave `CG`
-    with 6b.4.
+  - *What stays for later* (Tony, 2026-12-09).
+    1. *The declare methods* stay as they are.  `declare ()` returns
+       "needs a version stamp" and also records the link notes,
+       `WebInfo.Indirect` and `initDone`.  A later change could split
+       the BOOLEAN out as a pure `needs_stamp ()`.  The pattern is
+       inherited from master's `ValueRep.declare (): BOOLEAN`, and step
+       2's comments on each method say what it records.
+    2. *`init_code_generator`* stays for now.  `M3Front.DoCompile` calls
+       the hook only because the builder opens the unit's object file
+       and back end there.  Moving that into the driver is a later
+       clean-up.
+    3. *Procedure-level vestiges.*  `Marker`'s frames still carry CG
+       labels, variables and `e_set`, and its `Push*` procedures take
+       them.  Some unused CG-typed fields remain elsewhere.  (Step 3
+       removes the `CG.Val` fields, since `Val` has no `M3CG`
+       counterpart.)
   - *Verified* (magpie, AMD64_LINUX, M3C and the gcc back end), each
     commit against step 1's walk-off build (1b):
     - The tree's C (`.mc`/`.ic` for gcc), `.m3x`, `.mx` and `.M3WEB`
@@ -5585,6 +5712,37 @@ Nothing is deleted yet; this is for approval.
     walk's `M3ID.Add` calls (load-map names, procedure names) changed
     nothing else: since 1a, nothing in the output depends on M3ID
     numbering.
+- *Step 3, 6b.4: `CG` goes (2026-12-09).*  One commit, `07769b65a7`
+  (78 files, 330 lines added, 408 deleted).  `misc/CG.i3` and `CG.m3`
+  are gone.
+  - *The types.*  The front end names the M3CG types directly:
+    `CG.RuntimeError`, `Type`, `Var`, `Label`, `Proc`,
+    `CallingConvention`, `MemoryOrder`, `TypeUID` and `No_label` become
+    `M3CG`'s.
+  - *GCD* moves to `Expr`, beside `Alignment`, whose companions use it
+    (`SubarrayExprAlign`, `QualifyExprAlign`, `SubscriptExprAlign`).
+  - *`CG.Val`* had no `M3CG` counterpart, so its five fields go
+    (`ArrayExpr`'s level info, `QualifyExpr.temp`); nothing read them.
+  - *Comments* that name master's CG procedures (`CG.Check_byte_aligned`,
+    `CG.Copy`, ...) keep those names.
+  - *The driver.*  It already hands each unit's MSIR module to
+    MSIRToM3CG (`M3Backend`, `MSIREmit.LastModule`) or MSIRToLLVM.
+    `M3Front` still takes an `M3CG.T` through `init_code_generator`,
+    which stays for now (later list, item 2).
+  - *Verified* (magpie, AMD64_LINUX, M3C and the gcc back end), against
+    step 1's walk-off build, as step 2 was:
+    - The tree's generated code, `.m3x`, `.mx` and `.M3WEB` are
+      byte-identical except m3front's own `.m3x` and `.M3WEB`.
+    - The front packages are byte-identical except m3front's own files.
+    - The diagnostics are the same 14.
+    - m3tests through M3C: 565 tests, 0 failing, through MSIRToM3CG (888
+      units lowered, none falling back) and plain.  Through gcc: 565, 1
+      failing (the known failure), both ways.
+    - The audit scoreboard: 273 probes, 273 SAME.
+  - *Still open before 6b.3 ends:* decision 3's comparison, which asks
+    what the integrated x86 and gcc back ends use of the declarations
+    MSIRToM3CG never emits (`declare_exception`, `declare_method`,
+    begin/end block, ...).
 
 ### Known Limitations
 
