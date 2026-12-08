@@ -5262,6 +5262,140 @@ end's methods and procedures and checked by hand where it was unsure.
   (magpie, 2026-12-07): 561/561 through M3C and 561/561 through
   MSIRToM3CG, 879 units lowered, none falling back.
 
+**The 6b.3 inventory and plan (2026-12-08).**  An inventory of the CG
+calls left in m3front after 6b.2, made on `8ad5f3a554` with a scan of
+every procedure outside `misc/CG.m3` that names a `CG.i3` procedure or
+`M3CG` directly, a call graph of the survivors, and a reading of each.
+Nothing is deleted yet; this is for approval.
+- *Where the calls go.*  In every mode the front end's M3CG stream is
+  `M3CG_DoNothing`: `M3Backend.Open` returns it when `LowersM3CG` holds
+  (MSIR → M3CG, the default), and `Builder.Pass0_InitCodeGenerator` in
+  the MSIR modes.  MSIRToM3CG and MSIRToLLVM build the unit from its MSIR
+  module alone.  So nothing the remaining calls emit reaches a back end;
+  what matters is their side effects on the front end's own state (below).
+  The unit's load map (`Host.load_map`, on by default) is printed as a
+  `CG.Comment` in `Module.Compile`, so it is already lost.
+- *Size.*  84 procedures outside `CG.m3` still call it: 2,778 lines, 413
+  calls.  91 of `CG.i3`'s 175 procedures have a caller; 84 have none, and
+  88 of `CG.m3`'s 252 procedures (956 lines) are reachable only from
+  those.  By group (lines are of the whole procedures; in most, only
+  the CG part goes):
+
+  | Group | Procedures | Lines | On the MSIR path |
+  |---|---|---|---|
+  | Already dead | `EqualExpr`'s CG comparison (`CompileTest` … `CompileSolid`, 7), `ArrayType.GenIndex`, `Marker.SetLock`/`PopFrame`, `RunTyme.EmitCheckLoadTracedBlock`/`PassBlockParam` | 506 | nothing calls them; their callers went in 6b.2 |
+  | The unit | `M3Front.DoCompile` (`CG.Init`), `Module.Compile`/`CompileInterface` (begin/end unit, `export_unit`, `widechar_size`, the load map), `External.GenLinkInfo` (`import_unit`/`export_unit`), `RunTyme.LookUpNewProc` (`set_runtime_proc`) | 170 | MSIRToM3CG's own begin/end unit, `widechar_size`, `set_runtime_proc` |
+  | Global data | `Module.DeclareGlobalData`/`LoadGlobalAddr`, `Variable.Declare`/`ConstInit`, `Constant.Declarer`/`ConstInit`, `M3String`/`M3WString.Init_chars`, `ESet.Declare`/`EmitNames`, `Exceptionz.Declarer`/`LoadSelf` | 423 | the data and constant segments, globals at the front end's offsets (`DeclareGlobalsMSIR`), text literals, RAISES lists, exception descriptors (`EmitExc`) |
+  | Types | `Type.GenCells`/`GenCellPtrs`/`LoadInfo`, `RefType` and `ObjectType` typecells and method suites, eleven types' `Compiler` methods (the `declare_*` type information), `Brand.Compile`, `TipeDesc.Emit`, `TipeMap.Emit`, `Tipe.Compile`, `Field`/`Formal.EmitDeclaration` | 588 | TypeDescs (`GenCellsMSIR`, `InitTypecellMSIR`, `GenInitProcMSIR`, `GenLinkProcMSIR`); MSIRToM3CG's `DeclareTypes`/`EmitType` |
+  | Revelations, coverage | `Revelation.GenList`/`DeclareRevelation`, `Coverage.GenerateTables` | 176 | full revelations (`AddRevelation`, `EmitRevs`), `GenerateTablesMSIR`; partial revelations: nothing (gap 2) |
+  | Procedures | `ProcBody.EmitAll`/`EmitBody` (the RT0.ProcInfo table), `Procedure.ImportProc`/`DeclareResult`/`Declarer`, `GenBody`'s begin/end procedure, `StartCall`/`EmitCall`/`EmitValueCall`, `Scope.Enter`/`Exit` (begin/end block), `TryFinStmt.EmitDecl`, `Marker.EmitScopeTable`/`EmitExceptionTest`/`CaptureResult`, `Exceptionz.DeclareRaiseProc`/`EmitBody` | 596 | `DeclareProc`, the proc-info table, `PushRaisesFrame`; the try-scope table and the `_RAISE` procedures have no counterpart and no reader |
+  | Linking, module body | `Module.EmitDecl`/`EmitBody` (their CG halves), `BuildImportLink`, `GenLinkerInfo`, `BinderDeclareParam` | 184 | `EmitModuleInfo`, `EmitImports`, `GenBinder`, `GenLinkProcs` |
+  | Not code generation | `CG.GCD` (`Subarray`/`Qualify`/`SubscriptExprAlign`), the `M3CG.RuntimeError` type (`Adr.CompileMSIR`, `MSIRBuilder.CheckCallee`) | 135 | stay; `GCD` leaves `CG.m3` with 6b.4 |
+
+- *Gaps: what the CG half writes that the MSIR path does not.*  Two are
+  bugs on msir today, independent of 6b.3:
+  1. *An exception's `implicit` flag.*  `Exceptionz.Declarer` stores
+     `ORD (t.implicit)` at `M3RT.ED_implicit`; MSIR's descriptor has no
+     such field (`EmitExc` writes the uid and name, MSIRToLLVM a 0).
+     `RuntimeError.E` is `<*IMPLICIT*>`, and under `ex_frame`
+     `RTExFrame` lets an implicit exception through a RAISES frame
+     (`ScopeKind.Raises`/`RaisesNone`) and blocks any other the clause
+     does not list.  MSIRToM3CG pushes those frames (`PushRaisesFrame`),
+     so on an `ex_frame` target a runtime error raised inside a
+     procedure whose RAISES clause is enforced is reported as blocked,
+     where master lets it reach a handler.
+  2. *Partial revelations.*  `GenList (eq := FALSE)` builds
+     `RT0.ModuleInfo.partial_rev`, which `RTLinker.VerifyModuleTypes`
+     checks at startup (`RTTypeSRC.VerifyPartialRevelation`).  MSIR
+     records only full revelations, so a program built on msir never
+     makes that check.
+
+  Not gaps, because nothing reads them: `ModuleInfo.try_scopes`
+  (`Marker.EmitScopeTable`; RT0 says `RTExStack.Scope`, and nothing in
+  m3core reads it); the `<Exc>_RAISE` procedures and the descriptor slot
+  after `ED_SIZE` that points at one (only the CG walk's RAISE called
+  them).  To check, not assumed: the operations MSIRToM3CG never emits
+  (`import_unit`, `export_unit`, `begin_block`, `end_block`,
+  `declare_exception`, `declare_method`, `declare_override`,
+  `note_procedure_origin`).  M3C ignores them; the integrated x86 and
+  gcc back ends may use some for debug information, which the debugging
+  audit's comparisons should cover before 6b.3 ends.
+- *What removal needs first.*
+  (1) *Allocation.*  User globals get their offsets at type check
+  (`Module.SetGlobals`, `Variable.AllocGlobalVarSpace`) and MSIR places
+  them there; a VAR's fingerprint includes its offset (`AddFPTag`,
+  `@offset`).  The CG halves' `Module.Allocate` calls (proc info,
+  typecells, brands, method lists, revelations, import records, constant
+  images, ...) come at compile time, after `SetGlobals`, and MSIRToM3CG
+  lays out its own items after the globals, so dropping them should
+  change only the front end's own segment sizes; step 1 confirms it.
+  `Constant`'s MSIR half calls `SetGlobals` itself.
+  (2) *Version stamps.*  `Value.Declare` notes a stamp when
+  `t.declare ()` returns TRUE, and the declare methods (`Variable.Declare`,
+  `Procedure.Declarer`, `Constant.Declarer`, `Exceptionz.Declarer`) both
+  emit the CG declarations and decide that.  They split into a predicate
+  that stays and a CG part that goes; `Value.Declare` keeps the stamp
+  and `t.declared`, and `Scope.Enter` keeps calling it.
+  (3) *State the MSIR half reads.*  `Variable.ConstInit` sets
+  `initDone`, allocates the constant image (`initStatic`,
+  `initAllocated`) and gives the compile-time error "Variable's initial
+  value contains runtime assignability failure(s)"; those stay.  The
+  procedure scheduling (`ProcBody.Schedule`, `EmitAll`, `EmitBody`)
+  drives `GenBody`'s MSIR half and `Module.EmitBody`'s, and stays without
+  the proc-info table.  `cg_proc` is non-NIL everywhere (DoNothing's
+  sentinel) and is read by `ProcBody.EmitAll`, `Module.EmitDecl`/
+  `EmitBody`/`GenLinkerInfo`, `Procedure` and `TryFinStmt`; each test
+  goes with the CG code it guards, or becomes the MSIR condition it
+  stands for.
+  (4) *Link notes* (O17 (B)) inside procedures that lose their CG part
+  stay where they are: `Type.Compile`'s `note_type`,
+  `OpaqueType.Compiler`'s `note_opaque`, `DeclareRevelation`'s
+  `note_revelation`, `CompileInterface`'s `note_interface_use` and
+  `note_generic_use`, `Module.Compile`'s `note_unit`.
+  (5) *Diagnostics.*  The scan finds no other error in the CG parts:
+  `Variable.ConstInit`'s stays (3), and `M3Front.DoCompile`'s file-name
+  warning is not CG's.  Step 1 probes each group with both walks, as
+  6b.2's did.
+  (6) *6b.4.*  `CG.i3`'s types (`CG.Var`, `CG.Proc`, `CG.Type`, ...)
+  remain as field and parameter types across the front end
+  (`cg_type` alone has 271 uses, and MSIR reads it); they become
+  `M3CG`'s with 6b.4, when `M3Front` stops taking an `M3CG.T` and
+  `CG.m3` goes.
+- *Order.*
+  0. Gaps 1 and 2, on msir, each with an m3test (gap 1 needs an
+     `ex_frame` target: I386_LINUX or AMD64_NT).
+  1. The walk off, as 6b.2's step 1: the module-level CG parts stop
+     running behind one switch, keeping allocation, stamps, `initDone`,
+     link notes and the scheduling.  Verified on magpie: generated C and
+     `.m3x` of m3core, libm3 and the std packages unchanged with and
+     without it (AMD64_LINUX, and I386_LINUX for `ex_frame`), m3tests
+     through M3C and through MSIRToM3CG.
+  2. The deletion, by group, each commit building and passing m3tests:
+     the already dead (506 lines, then `CG.m3`'s 956), types, values,
+     misc, the unit.  About 2,100 lines of module-level procedures lose
+     their CG parts.
+  3. 6b.4: `CG.m3`'s remaining wrappers, `M3Front` without `M3CG.T`.
+- *Decisions.*
+  1. Fix gaps 1 and 2 before 6b.3, as msir bugs, each its own commit.
+     Recommended: yes.
+  2. Delete the already-dead group now, as 6b.2's remainder.
+     Recommended: yes, as 6b.3's first commit.
+  3. Debug-only declarations (the types' `Compiler` methods,
+     `Formal`/`Field.EmitDeclaration`, begin/end block,
+     `declare_exception`, `declare_method`): MSIRToM3CG's `DeclareTypes`
+     covers what M3C uses.  For the integrated x86 and gcc back ends,
+     either MSIRToM3CG emits what they use, or their debug information
+     differs.  Recommended: compare first, with the debugging audit's
+     method, and emit what they actually use.
+  4. The load map, already lost: drop it, or print one from MSIRToM3CG,
+     which now decides the layout.  Recommended: drop; it was a comment
+     in the generated code.
+  5. `try_scopes` and the `_RAISE` procedures: drop without replacement,
+     leaving RT0's field NIL.  Recommended: yes; removing the field from
+     RT0 is a runtime change for master, later.
+  6. The declare methods: a "needs a version stamp" predicate, or keep
+     the methods with empty CG parts.  Recommended: the predicate.
+
 ### Known Limitations
 
 All p0/p1/p2 test-suite procedures now compile without abandons.  The
