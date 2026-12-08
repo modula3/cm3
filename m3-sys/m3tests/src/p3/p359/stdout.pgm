@@ -1,0 +1,12 @@
+FALSE TRUE FALSE : fixed = open of 2, 4, 6
+FALSE TRUE FALSE : open of 2, 4, 6 = fixed
+TRUE FALSE TRUE : fixed # open of 2, 4, 6
+FALSE FALSE TRUE TRUE : formal of 2
+TRUE TRUE FALSE FALSE : formal of 4
+FALSE FALSE TRUE TRUE : formal of 6
+TRUE TRUE FALSE FALSE : the fixed array itself
+TRUE TRUE FALSE FALSE : SUBARRAY (r6^, 0, 4)
+FALSE FALSE TRUE TRUE : SUBARRAY (r6^, 1, 4)
+FALSE FALSE : same shape, last element differs
+TRUE TRUE FALSE FALSE TRUE : two dimensions
+TRUE FALSE TRUE FALSE : rows
