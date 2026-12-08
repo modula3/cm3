@@ -1,0 +1,7 @@
+../Main.m3, line 12: in N: outer text 5
+../Main.m3, line 12: in N: changed 6
+../Main.m3, line 18: condition holds, k = 1
+../Main.m3, line 25: in Inner: 7
+../Main.m3, line 12: in N: outer text 5
+../Main.m3, line 12: in N: changed 6
+../Main.m3, line 25: in Inner: 6
