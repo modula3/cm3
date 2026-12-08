@@ -468,19 +468,6 @@ PROCEDURE LargeResult (t: Type.T): BOOLEAN =
     RETURN Type.IsStructured (t);
   END LargeResult;
 
-PROCEDURE NFormals (t: Type.T): INTEGER =
-  VAR p := Reduce (t);  v: Value.T;  n: INTEGER;
-  BEGIN
-    IF (p = NIL) THEN RETURN 0 END;
-    v := Scope.ToList (p.formals);
-    n := 0;
-    WHILE (v # NIL) DO  v := v.next;  INC (n);  END;
-    IF (p.result # NIL) AND LargeResult (p.result) THEN
-      INC (n); (* large results are passed as an extra VAR parameter *)
-    END;
-    RETURN n;
-  END NFormals;
-
 PROCEDURE Formals (t: Type.T): Value.T =
   VAR p := Reduce (t);
   BEGIN

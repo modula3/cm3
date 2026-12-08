@@ -98,16 +98,7 @@ PROCEDURE Gen_location (here: INTEGER);
    units. The following procedures generate the symbol table entries needed
    to describe Modula-3 types to the debugger. *)
 
-PROCEDURE Declare_global_field (n: Name;  o: Offset;  s: Size;  t: TypeUID;
-                                is_const: BOOLEAN);
 PROCEDURE Emit_global_record (s: Size;  is_const: BOOLEAN);
-
-PROCEDURE Declare_exception (n: Name;  arg_type: TypeUID;  raise_proc: BOOLEAN;
-                             base: Var;  offset: INTEGER);
-(* declares an exception named 'n' identified with the address 'base+offset'
-   that carries an argument of type 'arg_type'.  If 'raise_proc', then
-   'base+offset+BYTESIZE(ADDRESS)' is a pointer to the procedure that
-   packages the argument and calls the runtime to raise the exception. *)
 
 PROCEDURE Widechar_size (size: INTEGER);
 (* Informs that the WIDECHAR has BITSIZE size. *) 
@@ -159,13 +150,6 @@ PROCEDURE Bind_segment (seg: Var;  s: Size;  a: Alignment;  t: Type;
 PROCEDURE Declare_global (n: Name;  s: Size;  a: Alignment;  t: Type;
                           m3t: TypeUID;  exported, init: BOOLEAN): Var;
 (* declares a global variable. *)
-
-PROCEDURE Declare_local (n: Name;  s: Size;  a: Alignment;  t: Type;
-                         m3t: TypeUID;  in_memory, up_level: BOOLEAN;
-                         f: Frequency): Var;
-(* declares a local variable.  Local variables must be declared in the
-   procedure that contains them.  The lifetime of a local variable extends
-   from the beginning to end of the closest enclosing begin_block/end_block. *)
 
 PROCEDURE Declare_param (n: Name;  s: Size;  a: Alignment;  t: Type;
                          m3t: TypeUID;  in_memory, up_level: BOOLEAN;
@@ -282,10 +266,6 @@ PROCEDURE EmitText (t: TEXT;  is_const: BOOLEAN): INTEGER;
   value of 'nested_procs_first', clients compile nested procedures
   either immediately before or after their enclosing procedure.
 *)
-
-PROCEDURE NoteProcName (n: Name): BOOLEAN;
-(* 6b.3 step 1, the walk off: TRUE the first time a procedure is named in
-   the unit, as Import_procedure's "new" (which WebInfo's order follows). *)
 
 PROCEDURE Import_procedure (n: Name;  n_params: INTEGER;  ret_type: Type;
                             cc: CallingConvention;
@@ -405,10 +385,6 @@ PROCEDURE Load_int (t: IType;  v: Var;  o: Offset := 0);
    It actually means load the *contents* of v and gives it integer type t. *)
 (* == Load (v, o, t.size, t.align, t) *)
 
-PROCEDURE Load_addr 
-  (v: Var;  o: Offset; addr_align: Alignment := Target.Word8.align);
-(* 'Load_as_addr' would have been a more meaningful name here. 
-   It actually means load the *contents* of v and give it type Addr. *)
 (* == Load (v, o, Target.Address.size, Target.Address.align, addr_align, Type.Addr) *)
 
 PROCEDURE Store (v: Var;  o: Offset;  s: Size;  a: Alignment(*of Var*);  t: Type);

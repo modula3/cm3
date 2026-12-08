@@ -749,47 +749,7 @@ PROCEDURE NoteTypes (m: Module.T) =
     END;
   END NoteTypes;
 
-PROCEDURE AddCellPtr (t: T): CellPtr =
-  VAR c := NEW (CellPtr);
-  BEGIN
-    c.next   := cur.cell_ptrs;  cur.cell_ptrs := c;
-    c.type   := t;
-    c.offset := Module.Allocate (2 * Target.Address.pack,
-                                 Target.Address.align, FALSE, "typecell ptr");
-    RETURN c;
-  END AddCellPtr;
-
-PROCEDURE FindCell (t: T): CellPtr =
-  VAR c := cur.cell_ptrs;  u := Check (t);
-  BEGIN
-    LOOP
-      IF (c = NIL) THEN RETURN AddCellPtr (u); END;
-      IF IsEqual (c.type, u, NIL) THEN RETURN c; END;
-      c := c.next;
-    END;
-  END FindCell;
-
 (*EXPORTED*)
-PROCEDURE LoadInfo (t: T;  offset: INTEGER;  addr: BOOLEAN := FALSE) =
-  VAR
-    c := FindCell (t);
-    v := Module.GlobalData (FALSE);
-  BEGIN
-    IF (offset < 0) THEN
-      <*ASSERT NOT addr*>
-      CG.Load_addr (v, c.offset, M3RT.TC_ALIGN);
-    ELSIF (offset = M3RT.TC_typecode) THEN
-      CG.Load_int (Target.Integer.cg_type, v, c.offset + Target.Address.pack);
-    ELSE
-      CG.Load_addr (v, c.offset, M3RT.TC_ALIGN);
-      IF (addr) THEN
-        CG.Load_indirect (CG.Type.Addr, offset, Target.Address.size);
-        CG.Boost_addr_alignment (Target.Address.align);
-      ELSE
-        CG.Load_indirect (Target.Integer.cg_type, offset, Target.Integer.size);
-      END;
-    END;
-  END LoadInfo;
 
 (*EXPORTED*)
 PROCEDURE InitCost (t: T;  ifZeroed: BOOLEAN): INTEGER =

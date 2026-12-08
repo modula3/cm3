@@ -30,9 +30,6 @@ PROCEDURE Push (t: T);
 PROCEDURE Pop ();
 (* pops the current procedure *)
 
-PROCEDURE Schedule (t: T);
-(* schedules "t" to be written as a top-level procedure *)
-
 PROCEDURE EmitAll (VAR proc_info: INTEGER);
 (* generate all the procedure bodies and build the global proc table. *)
 

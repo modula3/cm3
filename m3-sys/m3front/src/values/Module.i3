@@ -51,8 +51,6 @@ PROCEDURE Allocate (size, align: INTEGER;  is_const: BOOLEAN;
 PROCEDURE GlobalData (is_const: BOOLEAN): CG.Var;
 (* returns the current module's global data segment.  *)
 
-PROCEDURE LoadGlobalAddr (t: T;  offset: INTEGER;  is_const: BOOLEAN);
-(* generate code to load the address of 't's global constant/data + 'offset'. *)
 (* PRE: t = Current () OR NOT is_const. *)
 
 PROCEDURE ImportInterface (t: T);

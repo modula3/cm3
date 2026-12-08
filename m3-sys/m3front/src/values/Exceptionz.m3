@@ -8,9 +8,9 @@
 
 MODULE Exceptionz;
 
-IMPORT M3, M3ID, M3FP, CG, Value, ValueRep, Type, Scope, M3RT;
-IMPORT Error, Token, Decl, Text, Procedure, Addr, Scanner;
-IMPORT Target, RefType, ProcBody, Module, RunTyme, M3Buf, Int;
+IMPORT M3, M3ID, M3FP, Value, ValueRep, Type, Scope, M3RT;
+IMPORT Error, Token, Decl, Text, Scanner;
+IMPORT Target, RefType, Module, M3Buf;
 IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
@@ -37,17 +37,6 @@ TYPE
         add_fp_tag  := AddFPTag;
         fp_type     := FPType;
       END;
-
-TYPE
-  Raiser = ProcBody.T OBJECT
-    self   : T;
-    arg    : CG.Var;
-    module : CG.Var;
-    line   : CG.Var;
-  OVERRIDES
-    gen_decl := EmitDecl;
-    gen_body := EmitBody;
-  END;
 
 (* EXPORTED: *)
 PROCEDURE ParseDecl (READONLY att: Decl.Attributes) =
@@ -77,17 +66,6 @@ PROCEDURE ParseDecl (READONLY att: Decl.Attributes) =
       Match (TK.tSEMI);
     END;
   END ParseDecl;
-
-PROCEDURE LoadSelf (t: T) =
-  BEGIN
-    IF (t.imported) THEN
-      Module.LoadGlobalAddr (Scope.ToUnit (t), t.offset, is_const := FALSE);
-      CG.Load_indirect (CG.Type.Addr, 0, Target.Address.size);
-      CG.Boost_addr_alignment (Target.Address.align);
-    ELSE
-      Module.LoadGlobalAddr (Scope.ToUnit (t), t.coffset, is_const := TRUE);
-    END;
-  END LoadSelf;
 
 (* EXPORTED: *)
 PROCEDURE ArgByReference (type: Type.T): BOOLEAN =
@@ -162,136 +140,21 @@ PROCEDURE SetGlobals (t: T) =
     t.uid := M3FP.ToInt (M3FP.FromText (name));
   END SetGlobals;
 
-(* Externally dispatched-to: *)
+(* Externally dispatched-to: what declaring t records -- its types' link
+   notes and, for a local exception, its storage and its argument's
+   indirect type for WebInfo; TRUE: its uses need a version stamp *)
 PROCEDURE Declarer (t: T): BOOLEAN =
-  VAR
-    name: TEXT;
-    globals, consts: CG.Var;
-    arg_type: CG.TypeUID := 0;
-    size: INTEGER;
-    proc: CG.Proc;
   BEGIN
     Type.Compile (t.tipe);
     Type.Compile (t.refTipe);
-    IF (t.tipe # NIL) THEN arg_type := Type.GlobalUID (t.tipe) END;
-
-    IF t.external OR t.imported THEN
-      (* don't bother to force the import *)
-    ELSIF NOT CG.ModuleWork () THEN
+    IF NOT (t.external OR t.imported) THEN
       SetGlobals (t);
       IF (t.refTipe # NIL) THEN
-        (* DeclareRaiseProc's argument type, for WebInfo *)
         EVAL WebInfo.Indirect (Type.GlobalUID (t.tipe));
       END;
-    ELSE (* locally declared *)
-      SetGlobals (t);
-      name := Value.GlobalName (t);
-      globals := Module.GlobalData (is_const := FALSE);
-      consts  := Module.GlobalData (is_const := TRUE);
-      size := M3RT.ED_SIZE;
-      IF (t.refTipe # NIL) THEN
-        INC (size, Target.Address.pack);
-        proc := DeclareRaiseProc (t);
-      END;
-      CG.Declare_exception (t.name, arg_type, (t.refTipe#NIL), consts, t.coffset);
-      CG.Declare_global_field (t.name, t.offset, Target.Address.size, 0, FALSE);
-      CG.Declare_global_field (t.name, t.coffset, size, 0, TRUE);
-      CG.Init_var  (t.offset, consts, t.coffset, FALSE);
-      CG.Init_intt (t.coffset + M3RT.ED_uid, Target.Integer.size, t.uid, TRUE);
-      CG.Init_var  (t.coffset + M3RT.ED_name, consts, t.coffset + size, TRUE);
-      CG.Init_intt (t.coffset + M3RT.ED_implicit, Target.Integer.size,
-                                                       ORD (t.implicit), TRUE);
-      IF (t.refTipe # NIL) THEN
-        CG.Init_proc (t.coffset + M3RT.ED_SIZE, proc, TRUE);
-      END;
-      CG.Init_chars (t.coffset + size, name, TRUE);
     END;
     RETURN TRUE;
   END Declarer;
-
-PROCEDURE DeclareRaiseProc (t: T): CG.Proc =
-  VAR r := NEW (Raiser, self := t);
-  BEGIN
-    r.name    := Value.GlobalName (t, dots := FALSE);
-    r.name    := r.name & "_RAISE";
-    r.cg_proc := CG.Declare_procedure (M3ID.Add (r.name), 3, CG.Type.Void,
-                      lev := 0, cc := Target.DefaultCall, exported := FALSE,
-                      parent := NIL);
-    r.arg     := CG.Declare_param (M3ID.NoID, Target.Address.size,
-                      Target.Address.align, CG.Type.Addr,
-                      WebInfo.Indirect (Type.GlobalUID (t.tipe)),
-                      in_memory := FALSE, up_level := FALSE, f := CG.Always);
-    r.module  := CG.Declare_param (M3ID.NoID, Target.Address.size,
-                      Target.Address.align, CG.Type.Addr,
-                      Type.GlobalUID (Addr.T), in_memory := FALSE,
-                      up_level := FALSE, f := CG.Always);
-    r.line    := CG.Declare_param (M3ID.NoID, Target.Integer.size,
-                      Target.Integer.align, Target.Integer.cg_type,
-                      Type.GlobalUID (Int.T), in_memory := FALSE,
-                      up_level := FALSE, f := CG.Always);
-    ProcBody.Schedule (r);
-    RETURN r.cg_proc;
-  END DeclareRaiseProc;
-
-(* Externally dispatched-to: *)
-PROCEDURE EmitDecl (<*UNUSED*> x: Raiser) =
-  BEGIN
-  END EmitDecl;
-
-(* Externally dispatched-to: *)
-PROCEDURE EmitBody (x: Raiser) =
-  VAR
-    t := x.self;
-    ptr: CG.Val;
-    align: INTEGER;
-    proc: Procedure.T;
-    info: Type.Info;
-  BEGIN
-    CG.Gen_location (t.origin);
-    CG.Begin_procedure (x.cg_proc);
-    EVAL Type.CheckInfo (t.tipe, info);
-    align := info.alignment;
-
-    (* ptr := NEW (REF t.type) *)
-    proc := RunTyme.LookUpProc (RunTyme.Hook.NewTracedRef);
-    Procedure.StartCall (proc);
-    Type.LoadInfo (t.refTipe, -1);
-    CG.Pop_param (CG.Type.Addr);
-    ptr := Procedure.EmitValueCall (proc);
-
-    (* ptr^ := arg^ *)
-    CG.Push (ptr);
-    CG.Boost_addr_alignment (align);
-    CG.Load_addr (x.arg, 0, align);
-    CG.Copy (info.size, overlap := FALSE);
-
-    (* RAISE (e, ptr) *)
-    proc := RunTyme.LookUpProc (RunTyme.Hook.RaiseEx);
-    Procedure.StartCall (proc);
-    IF Target.DefaultCall.args_left_to_right THEN
-      LoadSelf (t);
-      CG.Pop_param (CG.Type.Addr);
-      CG.Push (ptr);
-      CG.Pop_param (CG.Type.Addr);
-      CG.Load_addr (x.module, 0, Target.Address.align);
-      CG.Pop_param (CG.Type.Addr);
-      CG.Load_int (Target.Integer.cg_type, x.line);
-      CG.Pop_param (Target.Integer.cg_type);
-    ELSE
-      CG.Load_int (Target.Integer.cg_type, x.line);
-      CG.Pop_param (Target.Integer.cg_type);
-      CG.Load_addr (x.module, 0, Target.Address.align);
-      CG.Pop_param (CG.Type.Addr);
-      CG.Push (ptr);
-      CG.Pop_param (CG.Type.Addr);
-      LoadSelf (t);
-      CG.Pop_param (CG.Type.Addr);
-    END;
-    Procedure.EmitCall (proc);
-
-    CG.Free (ptr);
-    CG.End_procedure (x.cg_proc);
-  END EmitBody;
 
 (* EXPORTED: *)
 PROCEDURE AddFPSetTag (tt: Value.T;  VAR x: M3.FPInfo): CARDINAL =

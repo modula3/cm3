@@ -159,10 +159,6 @@ PROCEDURE AddCell (t: T);
    time by Module.SetGlobals, but that only gets types created during
    the Check phase.  This is for types that can be only created later. *)
 
-PROCEDURE LoadInfo (t: T;  offset: INTEGER;  addr := FALSE);
-(* loads the specified field of 't's typecell.  If 'offset' is less than
-   zero, 'LoadInfo' loads the address of the typecell.  *)
-
 PROCEDURE InitValueMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
                          zeroed: BOOLEAN);
 (* Initialize the storage of type t that starts bitOff bits past the

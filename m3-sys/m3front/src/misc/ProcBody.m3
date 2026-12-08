@@ -45,12 +45,6 @@ PROCEDURE Pop () =
     DEC (depth);
   END Pop;
 
-PROCEDURE Schedule (t: T) =
-  BEGIN
-    t.sibling := head;
-    head := t;
-  END Schedule;
-
 PROCEDURE EmitAll (VAR proc_info: INTEGER) =
   VAR
     t           : T;

@@ -111,6 +111,4 @@ PROCEDURE DeclLine (t: T): INTEGER;
 
 PROCEDURE ScheduleTrace (t: T);
 
-PROCEDURE Reset ();
-
 END Variable.

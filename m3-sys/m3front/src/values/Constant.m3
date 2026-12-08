@@ -7,7 +7,7 @@
 
 MODULE Constant;
 
-IMPORT M3, M3ID, CG, Value, ValueRep, Type, Expr, Scope, Error;
+IMPORT M3, M3ID, Value, ValueRep, Type, Expr, Scope, Error;
 IMPORT Token, AssignStmt, Scanner, UserProc, Target, M3Buf;
 IMPORT Decl, ProcType, Procedure, OpenArrayType, Module, ErrType;
 IMPORT ArrayExpr, ExprRep, MSIR, MSIREmit, MSIRBuilder, MSIRType;
@@ -29,12 +29,10 @@ REVEAL
              If constant has open array representation, this will be
              for dope only. *)
         structured : BOOLEAN;
-        gen_init   : BOOLEAN;
       OVERRIDES
         typeCheck   := Check;
         set_globals := SetGlobals;
         declare     := Declarer;
-        const_init  := ConstInit;
         need_init   := ValueRep.Never;
         toExpr      := ToExpr;
         toType      := ValueRep.NoType;
@@ -78,7 +76,6 @@ PROCEDURE Create (name: M3ID.T): T =
     t.offset     := 0;
     t.coffset    := 0;
     t.structured := FALSE;
-    t.gen_init   := FALSE;
     RETURN t;
   END Create;
 
@@ -198,40 +195,20 @@ PROCEDURE SetGlobals (t: T) =
                                   FALSE, "constant", id := addrID);
   END SetGlobals;
 
-(* Externally dispatched-to: *)
+(* Externally dispatched-to: what declaring t records -- its type's link
+   notes and, for a structured constant, its storage and its indirect
+   type for WebInfo; TRUE: its uses need a version stamp *)
 PROCEDURE Declarer (t: T): BOOLEAN =
-  VAR typeUID: CG.TypeUID;
-  VAR size, depth: INTEGER;
-  VAR info: Type.Info;
   BEGIN
     IF (t.exported) THEN Type.Compile (t.tipe) END;
     IF (NOT t.structured) THEN RETURN TRUE END;
-
-    EVAL Type.CheckInfo (t.tipe, info);
     Type.Compile (t.tipe);
-    typeUID  := Type.GlobalUID (t.tipe);
-    depth := OpenArrayType.OpenDepth (t.tipe);
-
     IF (t.imported) THEN
       EVAL Scope.ToUnit (t); (* force the module to be imported *)
-    ELSIF NOT CG.ModuleWork () THEN
-      SetGlobals (t);
-      EVAL WebInfo.Indirect (typeUID);  (* for WebInfo *)
     ELSE
       SetGlobals (t);
-      CG.Declare_global_field
-        (t.name, t.offset, Target.Address.size,
-         WebInfo.Indirect (typeUID), is_const := FALSE);
-      IF depth > 0 THEN (* t.tipe is an open array *)
-        size := Target.Address.pack + depth * Target.Integer.pack;
-      ELSE
-        size  := info.size;
-      END;
-      CG.Declare_global_field
-        (t.name, t.coffset, size, typeUID, is_const := TRUE);
-      t.gen_init := TRUE;
+      EVAL WebInfo.Indirect (Type.GlobalUID (t.tipe));
     END;
-
     RETURN TRUE;
   END Declarer;
 
@@ -273,18 +250,6 @@ PROCEDURE DeclareImageMSIR (t: T) =
     MSIR.ModuleNoteGlobal (m, (t.offset + Target.Address.size) DIV Target.Byte);
     MSIR.ModuleAddGlobalInit (m, t.offset DIV Target.Byte, image);
   END DeclareImageMSIR;
-
-(* Externally dispatched-to: *)
-PROCEDURE ConstInit (t: T) =
-  BEGIN
-    IF t.gen_init AND CG.ModuleWork () THEN
-      t.gen_init := FALSE;
-      CG.Comment (t.offset, FALSE, "Address of constant ", t.qualName);
-      CG.Init_var (t.offset, Module.GlobalData (TRUE), t.coffset, FALSE);
-
-      CG.Comment (t.coffset, TRUE, "Contents of constant ", t.qualName);
-    END;
-  END ConstInit;
 
 (* Externally dispatched-to: *)
 PROCEDURE ToExpr (t: T): Expr.T =

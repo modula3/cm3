@@ -277,13 +277,6 @@ PROCEDURE Gen_location (here: INTEGER) =
 
 (*------------------------------------------- debugging type declarations ---*)
 
-PROCEDURE Declare_global_field (n: Name;  o: Offset;  s: Size;  t: TypeUID;
-                                is_const: BOOLEAN) =
-  BEGIN
-    fields[is_const] := NEW (FieldNode, next := fields[is_const],
-                             n := n, o := o, s := s, t := t);
-  END Declare_global_field;
-
 PROCEDURE DumpField (x: FieldNode) =
   BEGIN
     (* DumpNode (x);  -- no file & line number info *)
@@ -305,12 +298,6 @@ PROCEDURE Emit_global_record (s: Size;  is_const: BOOLEAN) =
     FOR i := 0 TO LAST (xx^) DO  xx[i].dump () END;
     fields[is_const] := NIL;
   END Emit_global_record;
-
-PROCEDURE Declare_exception (n: Name;  arg_type: TypeUID;
-                           raise_proc: BOOLEAN;  base: Var;  offset: INTEGER) =
-  BEGIN
-    cg.declare_exception (n, arg_type, raise_proc, base, ToBytes (offset));
-  END Declare_exception;
 
 PROCEDURE Widechar_size (size: INTEGER) =
   BEGIN
@@ -367,14 +354,6 @@ PROCEDURE Declare_global (n: Name;  s: Size;  a: Alignment;  t: Type;
     RETURN cg.declare_global (n, ToVarSize (s, a), ByteAlign (a),
                               t, m3t, exported, init);
   END Declare_global;
-
-PROCEDURE Declare_local (n: Name;  s: Size;  a: Alignment;  t: Type;
-                         m3t: TypeUID;  in_memory, up_level: BOOLEAN;
-                         f: Frequency): Var =
-  BEGIN
-    RETURN cg.declare_local (n, ToVarSize (s, a), ByteAlign (a),
-                             t, m3t, in_memory, up_level, f);
-  END Declare_local;
 
 PROCEDURE Declare_param (n: Name;  s: Size;  a: Alignment;  t: Type;
                          m3t: TypeUID;  in_memory, up_level: BOOLEAN;
@@ -1247,17 +1226,6 @@ PROCEDURE EmitText (t: TEXT;  is_const: BOOLEAN): INTEGER =
 
 (*------------------------------------------------------------ procedures ---*)
 
-PROCEDURE NoteProcName (n: Name): BOOLEAN =
-  (* TRUE the first time n is named; as Import_procedure and
-     Declare_procedure record it, without the code generator *)
-  VAR ref: REFANY;
-  BEGIN
-    IF (procedures = NIL) THEN procedures := NewNameTbl() END;
-    IF procedures.get (n, ref) THEN RETURN FALSE END;
-    EVAL procedures.put (n, NIL);
-    RETURN TRUE;
-  END NoteProcName;
-
 PROCEDURE Import_procedure (n: Name;  n_params: INTEGER;  ret_type: Type;
                             cc: CallingConvention;
                             VAR(*OUT*) new: BOOLEAN;
@@ -1566,14 +1534,6 @@ PROCEDURE Load_int (t: IType;  v: Var;  o: Offset := 0) =
   BEGIN
     SimpleLoad (v, o, t, TargetMap.CG_Align[t], Target.Word8.align);
   END Load_int;
-
-PROCEDURE Load_addr
-  (v: Var;  o: Offset; addr_align: Alignment := Target.Word8.align) =
-(* Actually, this means load the *value* of v and give it type Addr. *) 
-(* == Load (v, o, Target.Address.size, Target.Address.align, addr_align, Type.Addr) *)
-  BEGIN
-    SimpleLoad (v, o, Type.Addr, Target.Address.align, addr_align);
-  END Load_addr;
 
 PROCEDURE Load_indirect
   (t: Type;  addedOffset: Offset;  s: Size; addr_align: Alignment := Target.Word8.align) =

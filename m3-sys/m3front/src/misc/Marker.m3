@@ -9,7 +9,7 @@
 
 MODULE Marker;
 
-IMPORT CG, Error, Type, Variable, ProcType, ESet;
+IMPORT CG, Error, Type, Variable, ESet;
 IMPORT M3RT, Target, Module;
 IMPORT MSIR, MSIRBuilder;
 
@@ -153,11 +153,6 @@ PROCEDURE Push (k: Kind;  l_start, l_stop: CG.Label := CG.No_label;
     INC (tos);
   END Push;
 
-PROCEDURE Invoked () =
-  BEGIN
-    stack[tos - 1].invokeSeen := TRUE;
-  END Invoked;
-
 PROCEDURE InvokeSeen () : BOOLEAN =
   BEGIN
     RETURN stack[tos - 1].invokeSeen;
@@ -293,105 +288,6 @@ PROCEDURE EmitScopeTable (doEmit : BOOLEAN := FALSE): INTEGER =
 
     RETURN base;
   END EmitScopeTable;
-
-PROCEDURE EmitExceptionTest (signature: Type.T;  need_value: BOOLEAN): CG.Val =
-  VAR
-    i: INTEGER;
-    value  : CG.Val := NIL;
-    result := ProcType.CGResult (signature);
-    (** ex := ProcType.Raises (signature); **)
-  BEGIN
-    IF need_value THEN value := CaptureResult (result); END;
-
-    IF NOT Target.Has_stack_walker THEN  RETURN value;  END;
-
-    (** nope -- any procedure could raise an <*IMPLICIT*> exception 
-    IF ESet.RaisesNone (ex) THEN  RETURN value;  END;
-    ***)
-
-    (* scan the frame stack looking for the first active handler *)
-    i := tos - 1;
-    LOOP
-      IF (i < 0) THEN  RETURN value;  END;
-      WITH z = stack[i] DO
-        CASE z.kind OF
-        | Kind.zTRYELSE     => EXIT;
-        | Kind.zFINALLYPROC => (* ignore the runtime does it *)
-        | Kind.zFINALLY     => EXIT;
-        | Kind.zLOCK        => (* ignore *)
-        | Kind.zEXIT        => (* ignore *)
-        | Kind.zTRY         => EXIT;
-        | Kind.zRAISES      => (* ignore *)
-        | Kind.zPROC        => RETURN value;  (* no relevent handlers *)
-        END;
-      END;
-      DEC (i);
-    END;
-
-    IF NOT need_value THEN
-      value := CaptureResult (result);
-    END;
-
-    (* generate the conditional branch to the handler *)
-    (* Dont really need this code after every call - to check if an exception
-       raised. It only works with the old copy exception model.
- 
-    CG.Load_addr (stack[i].info, M3RT.EA_exception, Target.Address.align);
-    CG.Load_nil ();
-    CG.If_compare (CG.Type.Addr, CG.Cmp.NE, stack[i].stop, CG.Never);
-    *)
-    IF NOT need_value AND (value # NIL) THEN
-      CG.Push (value);
-      CG.Free (value);
-      value := NIL;
-    END;
-
-    RETURN value;
-  END EmitExceptionTest;
-
-PROCEDURE CaptureResult (result: CG.Type): CG.Val =
-  BEGIN
-    IF (result = CG.Type.Void) THEN
-      RETURN NIL;
-    ELSIF (result # CG.Type.Struct) THEN
-      RETURN CG.Pop ();
-    ELSE
-      CG.Discard (result);
-      RETURN NIL;
-    END;
-  END CaptureResult;
-
-PROCEDURE NextHandler (VAR(*OUT*) handler: CG.Label;
-                       VAR(*OUT*) handler_body: CG.Label;
-                       VAR(*OUT*) info: CG.Var): BOOLEAN =
-  VAR i: INTEGER;
-  BEGIN
-    IF NOT Target.Has_stack_walker THEN RETURN FALSE END;
-
-    (* scan the frame stack looking for the first active handler *)
-    i := tos - 1;
-    LOOP
-      IF (i < 0) THEN RETURN FALSE END;
-      WITH z = stack[i] DO
-        CASE z.kind OF
-        | Kind.zTRYELSE     => EXIT;
-        | Kind.zFINALLYPROC => (* ignore the runtime does it *)
-        | Kind.zFINALLY     => EXIT;
-        | Kind.zLOCK        => (* ignore *)
-        | Kind.zEXIT        => (* ignore *)
-        | Kind.zTRY         => EXIT;
-        | Kind.zRAISES      => (* ignore *)
-        | Kind.zPROC        => RETURN FALSE;  (* didn't find any handlers *)
-        END;
-      END;
-      DEC (i);
-    END;
-
-    handler_body := stack[i].stopBody;
-    handler := stack[i].stop;
-    info := stack[i].info;
-    RETURN TRUE;
-  END NextHandler;
 
 (*----------------------------------------------------------------- misc. ---*)
 

@@ -17,8 +17,6 @@ CONST
 
 PROCEDURE Pop ();
 PROCEDURE InvokeSeen () : BOOLEAN;
-PROCEDURE Invoked ();
-(* pop to top scope. *)
 
 (* TRY-EXCEPT *)
 PROCEDURE PushTry     (l_start, l_stop, l_stopBody: CG.Label := CG.No_label;
@@ -58,10 +56,6 @@ PROCEDURE EmitReturnMSIR (v: MSIR.Value);
 (* RETURN, with v the result (NIL for none): to an enclosing TRY EXCEPT
    ELSE's ELSE code, which drops v, or out of the procedure. *)
 PROCEDURE EmitScopeTable (doEmit : BOOLEAN := FALSE): INTEGER;
-PROCEDURE EmitExceptionTest (signature: Type.T;  need_value: BOOLEAN): CG.Val;
-PROCEDURE NextHandler (VAR(*OUT*) handler: CG.Label;
-                       VAR(*OUT*) handler_body: CG.Label;
-                       VAR(*OUT*) info: CG.Var): BOOLEAN;
 PROCEDURE Reset ();
 
 END Marker.
