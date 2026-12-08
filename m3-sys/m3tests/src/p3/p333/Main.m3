@@ -1,5 +1,5 @@
 (* Unreachable statements after RETURN and RAISE, and after a statically
-   failing check, compile: MSIR used to append them after the terminator. *)
+   failing check, compile. *)
 
 MODULE Main;
 IMPORT IO, Fmt;

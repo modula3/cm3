@@ -1,7 +1,5 @@
-(* Equality of a fixed array with an open one, either way round.  The MSIR
-   lowering took the open-array path only when the left operand was the
-   open one; with the fixed array on the left it compared a fixed number
-   of bytes with no regard to the open array's shape (B81). *)
+(* Equality of a fixed array with an open one, either way round: the
+   comparison takes the open array's shape whichever side it is on. *)
 
 MODULE Main;
 IMPORT IO, Fmt;

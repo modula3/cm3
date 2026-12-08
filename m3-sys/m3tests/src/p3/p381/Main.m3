@@ -1,9 +1,7 @@
 (* Signed values held in three bytes: BITS 24 FOR a range with negative
    members, as a variable, a referent, a parameter, a field of a record or
-   an object, and in constants.  The MSIR walk widened what it loaded by
-   zero, so -2 read back 16777214; the three-byte storage type said nothing
-   of sign.  A constant record with such a field was laid out, lowered to
-   C, with the field as a whole word. *)
+   an object, and in constants.  A load widens by the sign: -2 must not
+   read back as 16777214. *)
 MODULE Main;
 IMPORT IO, Fmt;
 

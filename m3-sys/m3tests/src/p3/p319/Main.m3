@@ -2,8 +2,8 @@
 (* See file COPYRIGHT-CMASS for details.                                *)
 
 (* A constant array of multi-word sets, read by subscript and copied: the
-   sets are data in the constant's image (sgml's SymSet; MSIR crashed in
-   MSIR.addInsn building them as instructions with no block). *)
+   sets are data in the constant's image (as in sgml's SymSet), not code
+   that builds them. *)
 
 MODULE Main;
 

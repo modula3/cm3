@@ -1,11 +1,8 @@
 (* A record of whole bytes whose fields are not where their own alignment
-   would put them: BITS 16 FOR ... at an odd byte.  MSIR gave the record a
-   struct type and each lowering laid the struct out for itself, a 16-bit
-   member at an even byte, so the struct was not the record.  Fields read
-   in place were right.  A constant of the record tripped an assertion in
-   M3C, and lowered to LLVM a constant or a copy of the whole record (by
-   value, an assignment) had its fields in the wrong bytes.  Such a record
-   is now bytes to MSIR, as one with a field under a byte is. *)
+   would put them: BITS 16 FOR ... at an odd byte.  A struct laid out by
+   the C compiler or LLVM would put a 16-bit member at an even byte, so the
+   record is not such a struct.  Fields read in place, a constant of the
+   record, and copies of the whole record (by value, an assignment). *)
 MODULE Main;
 IMPORT IO, Fmt;
 

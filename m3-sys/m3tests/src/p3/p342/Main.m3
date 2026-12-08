@@ -1,8 +1,7 @@
-(* Record and array constants with a SET field wider than a word.  MSIR
-   builds the set as an array of words, while the field's slot type is a
-   wide integer; MSIRToM3CG took the array shape from the slot type and
-   crashed (NIL element type) compiling m3tk's M3CParse.  Both the global
-   initialiser and the store of a constant into a local are exercised. *)
+(* Record and array constants with a SET field wider than a word (as in
+   m3tk's M3CParse): the set is an array of words in a field laid out as
+   one wide integer.  Both the global initialiser and the store of a
+   constant into a local are exercised. *)
 
 MODULE Main;
 
