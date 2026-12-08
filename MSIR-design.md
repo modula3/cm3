@@ -5395,6 +5395,13 @@ Nothing is deleted yet; this is for approval.
      RT0 is a runtime change for master, later.
   6. The declare methods: a "needs a version stamp" predicate, or keep
      the methods with empty CG parts.  Recommended: the predicate.
+- *Decided (Tony, 2026-12-08).*  All six as recommended: gaps 1 and 2
+  first, as msir bugs, each its own commit with an m3test; the
+  already-dead group is 6b.3's first deletion commit; for the integrated
+  x86 and gcc back ends, compare what they use of the declarations
+  MSIRToM3CG never emits, then emit that from MSIRToM3CG; the load map
+  goes; `try_scopes` and the `_RAISE` procedures go, RT0's field left
+  NIL; the declare methods become a "needs a version stamp" predicate.
 
 ### Known Limitations
 
