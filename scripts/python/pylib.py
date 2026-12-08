@@ -313,7 +313,7 @@ def _GetAllTargets():
     for proc in ["ALPHA", "ALPHA32", "ALPHA64", "AMD64", "ARM", "ARMEL",
                  "ARM32", "ARM64", "ARM64EC", "IA64", "I386", "PPC", "PPC32",
                  "PPC64", "SPARC", "SPARC32", "SPARC64", "MIPS32", "MIPS64EL",
-                 "MIPS64", "PA32", "PA64", "RISCV64", "SH"]:
+                 "MIPS64", "PA32", "PA64", "RISCV64", "S390X", "SH"]:
         for os in ["AIX",  "CE", "CYGWIN", "DARWIN",  "FREEBSD", "HAIKU",
                    "HPUX", "HPUX32", "HPUX64", "INTERIX", "IRIX", "LINUX",
                    "MINGW", "NETBSD", "NT", "NT32", "NT64", "OPENBSD", "OSF",
