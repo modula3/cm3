@@ -2,7 +2,9 @@
    that is at a whole byte; the initial value of a long array of elements
    under a byte whose type excludes zero; an open array assigned to a
    fixed-array view of a variable of another type; INC and DEC of fields
-   and elements of elements of packed arrays. *)
+   and elements of elements of packed arrays; the initial values of a
+   packed array whose element type excludes zero, stored in the elements'
+   own bits, not past the array. *)
 UNSAFE MODULE Main;
 IMPORT IO, Fmt;
 
@@ -28,6 +30,8 @@ VAR
   chars: AW;
   pr: PR;  ae: ARRAY [0 .. 1] OF PE;  rows: ARRAY [0 .. 3] OF Row;
   rp := NEW (REF PR);  sq: ARRAY [0 .. 3], [0 .. 3] OF BITS 4 FOR [0 .. 15];
+  nr := NEW (REF RECORD a: ARRAY [0 .. 299] OF BITS 4 FOR [-8 .. -1];
+                       tail: BITS 8 FOR [0 .. 255] END);
 
 PROCEDURE I (v: INTEGER) = BEGIN IO.Put (Fmt.Int (v) & " ") END I;
 
@@ -88,4 +92,5 @@ BEGIN
   T1 (chars);  T2 (chars);  T3 (chars);  T4 (chars);  T5 (chars);  T6 (chars);  T7 ();
   IO.Put ("\n");
   Incs ();
+  I (nr.a[0]);  I (nr.a[299]);  I (nr.tail);  IO.Put ("\n");
 END Main.
