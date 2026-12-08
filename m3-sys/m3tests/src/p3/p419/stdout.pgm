@@ -1,0 +1,8 @@
+a 257
+b 257
+c 233
+d 233
+a = b TRUE
+t = u TRUE
+length 3
+t[1] 65533
