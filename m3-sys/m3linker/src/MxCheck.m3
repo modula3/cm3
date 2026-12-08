@@ -143,7 +143,7 @@ PROCEDURE DumpImportErrors (VAR s: State;  err: ImportError) =
 PROCEDURE DumpImportErrorList (VAR s: State;  err: ImportError) =
   VAR name := M3ID.ToText (err.import_name);
   BEGIN
-    Err (s, "missing compiled interface \"", name, ".i3.obj\" imported by:  ");
+    Err (s, "missing compiled interface \"", name, "\" imported by:  ");
     WHILE (err # NIL) DO
       Err (s, MxRep.UnitName (err.importer), "  ");
       err := err.next;

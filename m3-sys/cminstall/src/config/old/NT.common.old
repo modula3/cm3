@@ -289,7 +289,7 @@ if FALSE % If you want a Unixy file names for Cygwin
 
 readonly TARGET_NAMING = {"WIN32" : "2", "POSIX" : "0" }{OS_TYPE}
 %
-% Until 5.12, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3.
+% Through 5.12.2, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3.
 %
 %                                        object files       libraries
 %  0=Unix                          =>  .o   .i3.o   .m3.o    libXX.a
@@ -310,7 +310,7 @@ end
 
 readonly TARGET_NAMING = "2"
 %
-% Until 5.12, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3.
+% Through 5.12.2, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3.
 %
 %                                        object files       libraries
 %  0=Unix                          =>  .o   .i3.o   .m3.o    libXX.a

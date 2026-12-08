@@ -20,7 +20,7 @@ TYPE
   SMap = ARRAY Kind OF TEXT;
 
 CONST
-  (* Until 5.12, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3. *)
+  (* Through 5.12.2, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3. *)
 
   Suffix = ARRAY OSKind OF SMap {
   (* Unix *)       SMap { "", ".i3", ".ib", ".ic", ".i3.s", ".i3.o",

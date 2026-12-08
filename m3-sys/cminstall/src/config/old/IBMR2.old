@@ -60,7 +60,7 @@ END_CONFIG
 
 readonly NAMING_CONVENTIONS = "1"
 %
-% Until 5.12, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3.
+% Through 5.12.2, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3.
 %
 %                                        object files       libraries
 %  0=Unix                          =>  .o   .i3.o   .m3.o    libXX.a
