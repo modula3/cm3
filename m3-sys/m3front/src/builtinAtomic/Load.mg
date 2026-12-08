@@ -22,10 +22,8 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
         Error.Msg ("Order.Release not allowed on Load");
       | ORD(CG.MemoryOrder.AcquireRelease) =>
         Error.Msg ("Order.AcquireRelease not allowed on Load");
-      | ORD(CG.MemoryOrder.Relaxed) =>
-        (* ok *)
       ELSE
-        Error.Warn (0, "Load currently only supports Order.Relaxed");
+        (* ok *)
       END;
     ELSE
       Error.Msg ("order must be an enumeration constant");
@@ -74,8 +72,8 @@ PROCEDURE Initialize () =
                                  Compile,
                                  CallExpr.NoLValue,
                                  CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
+                                 CallExpr.PrepNoBranch,
+                                 CallExpr.NoBranch,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
