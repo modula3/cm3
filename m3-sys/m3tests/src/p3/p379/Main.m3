@@ -21,6 +21,12 @@ TYPE
   R     = RECORD c: CHAR;  a: A10;  s: SA;  d: INTEGER END;
   AA    = ARRAY [0..1] OF A10;
   I3    = ARRAY [0..2] OF INTEGER;
+  (* A field that excludes zero, at bit 4: its initial value is stored in
+     its own four bits, not in its base type's byte. *)
+  NZ    = BITS 4 FOR [-8 .. -1];
+  PE    = BITS 8 FOR RECORD y: BITS 4 FOR [0 .. 15];  x: NZ END;
+  PR1   = RECORD a: ARRAY [0 .. 1] OF PE;  tail: BITS 8 FOR [0 .. 255] END;
+  PR3   = RECORD y: BITS 4 FOR [0 .. 15];  x: NZ;  tail: BITS 8 FOR [0 .. 255] END;
 
 CONST
   C10 = A10 {1, 1000, 3};
@@ -61,6 +67,7 @@ PROCEDURE Make (x: INTEGER): A10 =
 
 VAR v, u: A10;  s: SA;  t: A12;  q: A9;  e: AE;  r, r2: R;  aa: AA;
     ra: REF A10;
+    pr1: REF PR1;  pr3: REF PR3;
 BEGIN
   v := A10 {n, 7, ..};                 Chk10 ("c1", v, I3 {1000, 7, 7});
   v[i] := 99;                          Chk10 ("c2", v, I3 {1000, 7, 99});
@@ -123,5 +130,8 @@ BEGIN
     Chk ("w1", w, 991);  w := 5;  z[0] := w;
   END;
   Chk ("w2", v[2], 5);  Chk ("w3", aa[1][0], 5);
+  pr1 := NEW (REF PR1);  pr3 := NEW (REF PR3);
+  Chk ("i1", pr1.a[0].x, -8);  Chk ("i2", pr1.a[1].y, 0);  Chk ("i3", pr1.tail, 0);
+  Chk ("i4", pr3.x, -8);  Chk ("i5", pr3.tail, 0);
   IF bad = 0 THEN IO.Put ("ok\n") ELSE IO.Put (Fmt.Int (bad) & " bad\n") END;
 END Main.
