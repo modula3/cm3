@@ -1,0 +1,17 @@
+MethodVar = 9
+MethodStmt = 8
+Adr = 7
+WithAlias = 10
+WithRead = 4
+LoopholeStore = 5
+LoopholeRead = 127
+ReadonlyActual = 150
+ViaParameter = 2
+ViaVarFormal = 5
+ClosureThenVar = 7
+ClosureThenAdr = 7
+SiblingWrites = 15
+Loop = 6
+LaterArgument = 9
+Deep = 44
+Chain = 1112

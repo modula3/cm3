@@ -1,0 +1,13 @@
+% NEW of an opaque object type, revealed as a subtype of another opaque
+% type, with a field initializer: the fields' offset is known only at run
+% time.  B is compiled before A, so the compiler cannot find A.Id's size
+% from A's link information ("magic") and must load T's dataOffset from its
+% typecell.
+interface("A")
+interface("X")
+interface("B")
+implementation("B")
+implementation("Main")
+implementation("A")
+build_standalone()
+include ("../../Test.common")

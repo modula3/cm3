@@ -1,0 +1,5 @@
+% A nested procedure that reads a module global after a call changes it:
+% the global must not be captured as a value.
+implementation("Main")
+build_standalone()
+include ("../../Test.common")

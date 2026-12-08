@@ -1,0 +1,3 @@
+INTERFACE X;
+TYPE Sym <: REFANY;
+END X.
