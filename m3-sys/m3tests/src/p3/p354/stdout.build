@@ -1,0 +1,5 @@
+"../Main.m3", line 128: warning: CASE statement does not handle all possible values
+"../Main.m3", line 132: warning: CASE statement does not handle all possible values
+"../Main.m3", line 135: warning: TYPECASE statement may not handle all cases
+"../Main.m3", line 139: warning: TYPECASE statement may not handle all cases
+4 warnings encountered
