@@ -1,0 +1,6 @@
+global record: pass
+global array[0]: pass
+global array[1]: pass
+local record: pass
+local array[0]: pass
+local array[1]: pass
