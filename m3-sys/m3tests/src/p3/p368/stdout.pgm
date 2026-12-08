@@ -1,0 +1,17 @@
+c 200
+d -7
+c' 205
+a 5
+b 17
+alias 15
+a' 7
+b' 15
+c again 205
+d again -7
+get 40
+extra -5
+T.get 40
+U.get 40
+U.extra -4
+p -3
+a after set 7
