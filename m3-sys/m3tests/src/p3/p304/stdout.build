@@ -1,0 +1,8 @@
+"../Main.m3", line 62: warning: RETURN will be caught by TRY EXCEPT ELSE clause
+"../Main.m3", line 74: warning: potentially unhandled exceptions: Main.F, Main.G
+"../Main.m3", line 92: warning: potentially unhandled exceptions: Main.E, Main.F
+"../Main.m3", line 98: warning: potentially unhandled exception: Main.G
+"../Main.m3", line 110: warning: potentially unhandled exceptions: Main.F, Main.G
+"../Main.m3", line 110: warning: potentially unhandled exceptions: Main.F, Main.G
+"../Main.m3", line 116: warning: potentially unhandled exception: Main.G
+7 warnings encountered
