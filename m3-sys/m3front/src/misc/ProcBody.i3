@@ -30,8 +30,8 @@ PROCEDURE Push (t: T);
 PROCEDURE Pop ();
 (* pops the current procedure *)
 
-PROCEDURE EmitAll (VAR proc_info: INTEGER);
-(* generate all the procedure bodies and build the global proc table. *)
+PROCEDURE EmitAll ();
+(* generate all the procedure bodies. *)
 
 PROCEDURE Reset ();
 

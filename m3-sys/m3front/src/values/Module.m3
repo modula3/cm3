@@ -11,7 +11,7 @@ UNSAFE MODULE Module;
 IMPORT M3, M3ID, CG, Value, ValueRep, Scope, Stmt, Error, ESet,  External;
 IMPORT Variable, Type, Procedure, Ident, M3Buf, BlockStmt, Int;
 IMPORT Host, Token, Revelation, Coverage, Decl, Scanner, WebInfo;
-IMPORT ProcBody, Target, M3RT, Marker, File, Tracer, Wr;
+IMPORT ProcBody, Target, M3RT, File, Tracer, Wr;
 IMPORT MSIR, MSIREmit, MSIRBuilder, Text, Constant;
 
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
@@ -900,7 +900,7 @@ PROCEDURE Compile (t: T) =
   END Compile;
 
 PROCEDURE CompileInterface (t: T) =
-  VAR proc_info, type_map, rev_full, rev_part: INTEGER;
+  VAR rev_full, rev_part: INTEGER;
   BEGIN
     (* declare the modules that I import & export *)
     (** EVAL GlobalData (t); **)
@@ -928,18 +928,14 @@ PROCEDURE CompileInterface (t: T) =
     Type.GenCellsMSIR ();
 
     (* generate any internal procedures *)
-    ProcBody.EmitAll (proc_info);
+    ProcBody.EmitAll ();
 
-    IF CG.ModuleWork () THEN
-      type_map := Variable.GenGlobalMap (t.localScope);
-    END;
-
-    GenLinkerInfo (t, proc_info, type_map, rev_full, rev_part);
+    GenLinkerInfo ();
 
   END CompileInterface;
 
 PROCEDURE CompileModule (t: T) =
-  VAR proc_info, type_map, rev_full, rev_part: INTEGER;
+  VAR rev_full, rev_part: INTEGER;
   BEGIN
     (* declare the modules that I import & export *)
     IF (t.genericBase # M3ID.NoID) THEN
@@ -962,15 +958,10 @@ PROCEDURE CompileModule (t: T) =
     Type.GenCellsMSIR ();
 
     (* generate the tables for coverage *)
-    IF CG.ModuleWork () THEN Coverage.GenerateTables () END;
     Coverage.GenerateTablesMSIR ();
 
     (* generate any internal procedures *)
-    ProcBody.EmitAll (proc_info);
-
-    IF CG.ModuleWork () THEN
-      type_map := Variable.GenGlobalMap (t.localScope);
-    END;
+    ProcBody.EmitAll ();
 
     (* declare my imports *)
     External.GenImports (t.externals);
@@ -978,7 +969,7 @@ PROCEDURE CompileModule (t: T) =
        has been generated to pick up imports that are used
        via "Value.NoteUsedMSIR", but not "Scope.LookUp". *)
 
-    GenLinkerInfo (t, proc_info, type_map, rev_full, rev_part);
+    GenLinkerInfo ();
 
   END CompileModule;
 
@@ -1115,12 +1106,6 @@ PROCEDURE DeclareGlobalsMSIR (t: T) =
     END;
   END DeclareGlobalsMSIR;
 
-PROCEDURE GlobalData (is_const: BOOLEAN): CG.Var =
-  BEGIN
-    <*ASSERT curModule.compile_age >= compile_age*>
-    RETURN curModule.globals[is_const].seg;
-  END GlobalData;
-
 PROCEDURE ImportInterface (t: T) =
   BEGIN
     <*ASSERT t.compile_age >= compile_age*>
@@ -1251,89 +1236,11 @@ PROCEDURE EmitBody (x: InitBody) =
     Scope.Pop (zz);
   END EmitBody;
 
-PROCEDURE GenLinkerInfo (t: T;  proc_info, type_map, rev_full, rev_part: INTEGER) =
-  VAR
-    v  := t.globals[FALSE].seg;
-    vc := t.globals[TRUE].seg;
-    file: TEXT;
-    line, offs: INTEGER;
-    type_cells, type_cell_ptrs: INTEGER;
-    exception_scopes: INTEGER;
+PROCEDURE GenLinkerInfo () =
+  (* MSIRToM3CG and MSIRToLLVM build the module's linker information *)
   BEGIN
-    IF NOT CG.ModuleWork () THEN
-      (* the typecells' MSIR halves and link notes *)
-      EVAL Type.GenCells ();
-      RETURN;
-    END;
-    exception_scopes := Marker.EmitScopeTable ();
-    Scanner.offset := t.origin;
-    IF (t.genericFile # NIL) THEN
-      file := t.genericFile;
-    ELSE
-      Scanner.Here (file, line);
-    END;
-    file := Target.CleanupSourcePath (file);
-    offs := CG.EmitText (file, is_const := TRUE);
-    CG.Init_var (M3RT.MI_file, vc, offs, is_const := FALSE);
-    CG.Comment (offs, TRUE, "file name");
-
-    type_cells := Type.GenCells ();
-    type_cell_ptrs := Type.GenCellPtrs ();
-    (* note: the type info cannot be generated until *all* types have
-       have been declared *)
-
-    IF (type_cells >= 0) THEN
-      CG.Init_var (M3RT.MI_type_cells, v, type_cells, FALSE);
-    END;
-    IF (type_cell_ptrs >= 0) THEN
-      CG.Init_var (M3RT.MI_type_cell_ptrs, v, type_cell_ptrs, FALSE);
-    END;
-    IF (rev_full >= 0) THEN
-      CG.Init_var (M3RT.MI_full_rev, vc, rev_full, FALSE);
-    END;
-    IF (rev_part >= 0) THEN
-      CG.Init_var (M3RT.MI_part_rev, vc, rev_part, FALSE);
-    END;
-    IF (proc_info >= 0) THEN
-      CG.Init_var (M3RT.MI_proc_info, vc, proc_info, FALSE);
-    END;
-    IF (exception_scopes >= 0) THEN
-      CG.Init_var (M3RT.MI_try_scopes, vc, exception_scopes, FALSE);
-    END;
-    IF (type_map >= 0) THEN
-      CG.Init_var (M3RT.MI_var_map, vc, type_map, FALSE);
-      CG.Init_var (M3RT.MI_gc_map, vc, type_map, FALSE);
-    END;
-    IF (t.body # NIL) AND (t.body.cg_proc # NIL) THEN
-      CG.Init_proc (M3RT.MI_binder, t.body.cg_proc, FALSE);
-    END;
-    IF (Host.doIncGC) AND (Host.doGenGC) THEN
-      CG.Init_intt (M3RT.MI_gc_flags, Target.Integer.size, 3, FALSE);
-    ELSIF (Host.doIncGC) THEN
-      CG.Init_intt (M3RT.MI_gc_flags, Target.Integer.size, 2, FALSE);
-    ELSIF (Host.doGenGC) THEN
-      CG.Init_intt (M3RT.MI_gc_flags, Target.Integer.size, 1, FALSE);
-    END;
-
-    (* finish up the global data segment allocations *)
-    EVAL Allocate (0, Target.Address.align, FALSE, "*TOTAL*");
-    EVAL Allocate (0, Target.Address.align, TRUE, "*TOTAL*");
-
-    (* generate a debugging type descriptor for the global data *)
-    CG.Comment (-1, FALSE, "global constant type descriptor");
-    CG.Emit_global_record (t.globals[TRUE].size, TRUE);
-    CG.Comment (-1, FALSE, "global data type descriptor");
-    CG.Emit_global_record (t.globals[FALSE].size, FALSE);
-
-    (* finish the global data initializations *)
-    CG.Comment (-1, TRUE, "module global constants");
-    CG.Bind_segment (t.globals[TRUE].seg, t.globals[TRUE].size, CG.Max_alignment,
-                     CG.Type.Struct, exported := FALSE, init := TRUE,
-                     is_const := TRUE);
-    CG.Comment (-1, FALSE, "module global data");
-    CG.Bind_segment (t.globals[FALSE].seg, t.globals[FALSE].size, CG.Max_alignment,
-                     CG.Type.Struct, exported := FALSE, init := TRUE,
-                     is_const := FALSE);
+    (* the typecells' MSIR halves and link notes *)
+    EVAL Type.GenCells ();
   END GenLinkerInfo;
 
 PROCEDURE AddFPTag (t: T;  VAR x: M3.FPInfo): CARDINAL =

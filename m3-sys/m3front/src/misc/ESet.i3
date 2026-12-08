@@ -7,7 +7,7 @@
 
 INTERFACE ESet;
 
-IMPORT M3, Value, Scope, CG;
+IMPORT M3, Value, Scope;
 FROM M3 IMPORT QID;
 
 TYPE
@@ -17,8 +17,6 @@ PROCEDURE ParseRaises (): T;
 PROCEDURE ParseFails  (existing: T): T;
 
 PROCEDURE Hash (t: T): INTEGER;
-PROCEDURE Declare (t: T);
-PROCEDURE GetAddress (t: T;  VAR base: CG.Var;  VAR offset: INTEGER);
 
 PROCEDURE RaisesAny (t: T): BOOLEAN;
 PROCEDURE NewAny (): T;

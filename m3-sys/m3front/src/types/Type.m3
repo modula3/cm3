@@ -37,7 +37,6 @@ REVEAL
   ModuleInfo = BRANDED "Type.ModuleInfo" REF RECORD
     module_types   : T         := NIL;
     full_cells     : CellInfo  := NIL;
-    cell_ptrs      : CellPtr   := NIL;
     next_to_set    : T         := NIL;
     module         : Module.T  := NIL;
     in_order       : BOOLEAN   := FALSE;
@@ -49,13 +48,6 @@ TYPE
     type     : T         := NIL;
     unit     : Module.T  := NIL;
     offset   : INTEGER   := 0;
-  END;
-
-TYPE
-  CellPtr = REF RECORD
-    next   : CellPtr := NIL;
-    type   : T       := NIL;
-    offset : INTEGER := 0;
   END;
 
 VAR compile_started : BOOLEAN    := FALSE;
@@ -848,23 +840,6 @@ PROCEDURE GenCells (): INTEGER =
   END GenCells;
 
 (*EXPORTED*)
-PROCEDURE GenCellPtrs (): INTEGER =
-  VAR
-    unit := Module.GlobalData (FALSE);
-    cell := cur.cell_ptrs;
-    prev := 0;
-  BEGIN
-    (* initialize the linked list of type cell pointers *)
-    IF (cell = NIL) THEN RETURN -1; END;
-    WHILE (cell # NIL) DO
-      IF (prev # 0) THEN CG.Init_var (cell.offset, unit, prev, FALSE); END;
-      CG.Init_intt (cell.offset + Target.Address.pack, Target.Integer.size,
-                      GlobalUID (cell.type), FALSE);
-      prev := cell.offset;
-      cell := cell.next;
-    END;
-    RETURN prev;
-  END GenCellPtrs;
 
 (********************** variable initialization **************************)
 

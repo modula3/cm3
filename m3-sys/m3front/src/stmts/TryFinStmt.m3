@@ -8,7 +8,7 @@
 
 MODULE TryFinStmt;
 
-IMPORT M3ID, CG, Token, Scanner, Stmt, StmtRep, Marker, Target, Type, Addr;
+IMPORT M3ID, CG, Token, Scanner, Stmt, StmtRep, Marker, Target;
 IMPORT ProcBody, Scope, Fmt, TryStmt, Module;
 IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
 FROM Stmt IMPORT Outcome;
@@ -31,7 +31,6 @@ TYPE
 TYPE
   HandlerProc = ProcBody.T OBJECT
     self: P;
-    activation: CG.Var;
   OVERRIDES
     gen_decl := EmitDecl;
     gen_body := EmitBody;
@@ -107,20 +106,9 @@ PROCEDURE HandlerName (uid: INTEGER): TEXT =
            & Fmt.Int (uid);
   END HandlerName;
 
-PROCEDURE EmitDecl (x: HandlerProc) =
-  VAR p := x.self;  par: CG.Proc := NIL;
+PROCEDURE EmitDecl (<*UNUSED*> x: HandlerProc) =
   BEGIN
-    IF (p.viaProc) AND CG.ModuleWork () THEN
-      IF (x.parent # NIL) THEN par := x.parent.cg_proc; END;
-      x.cg_proc := CG.Declare_procedure (M3ID.Add (x.name), 1, CG.Type.Void,
-                                         x.level, Target.DefaultCall,
-                                         exported := FALSE, parent := par);
-      x.activation := CG.Declare_param (M3ID.NoID, Target.Address.size,
-                                        Target.Address.align, CG.Type.Addr,
-                                        Type.GlobalUID (Addr.T),
-                                        in_memory := FALSE, up_level := FALSE,
-                                        f := CG.Always);
-    END;
+    (* Nothing: see EmitBody. *)
   END EmitDecl;
 
 PROCEDURE EmitBody (<*UNUSED*> x: HandlerProc) =

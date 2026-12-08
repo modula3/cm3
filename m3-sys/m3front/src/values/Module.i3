@@ -8,7 +8,7 @@
 
 INTERFACE Module;
 
-IMPORT M3ID, Type, Value, Scope, CG;
+IMPORT M3ID, Type, Value, Scope;
 
 TYPE T <: Value.T;
 
@@ -47,9 +47,6 @@ PROCEDURE Allocate (size, align: INTEGER;  is_const: BOOLEAN;
 (* allocate 'size' bits of space with the specified alignment
    in the current module's global data or constant segment.  Return the
    bit offset of allocated data. *)
-
-PROCEDURE GlobalData (is_const: BOOLEAN): CG.Var;
-(* returns the current module's global data segment.  *)
 
 (* PRE: t = Current () OR NOT is_const. *)
 

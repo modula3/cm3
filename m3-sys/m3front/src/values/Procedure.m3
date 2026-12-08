@@ -803,14 +803,6 @@ PROCEDURE IsNested (t: T): BOOLEAN =
     RETURN (t # NIL) AND (t.body # NIL) AND (t.body.level # 0);
   END IsNested;
 
-PROCEDURE CGName (t: T): CG.Proc =
-  BEGIN
-    IF (t.impl_peer # NIL) THEN t := t.impl_peer; END;
-    t.used := TRUE;
-    Value.Declare (t);
-    RETURN t.cg_proc;
-  END CGName;
-
 PROCEDURE EmitDecl (x: Body) =
   BEGIN
     Value.Declare (x.self);
@@ -884,7 +876,6 @@ PROCEDURE GenBody (p: T) =
       IF NOT msirSkip AND MSIRBuilder.InProc () THEN
         Scope.InitValuesMSIR (p.syms);
       END;
-      Scope.Exit (p.syms);
 
       IF NOT msirSkip AND MSIRBuilder.InProc () THEN
         Coverage.CountProcedureMSIR (p);

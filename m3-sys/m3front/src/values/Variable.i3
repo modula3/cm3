@@ -101,8 +101,6 @@ PROCEDURE SetRepType (t: T;  rep: Type.T);
 
 PROCEDURE NeedGlobalInit (t: T): BOOLEAN;
 
-PROCEDURE GenGlobalMap (s: Scope.T): INTEGER;
-
 PROCEDURE ParseTrace (): Tracer.T;
 PROCEDURE BindTrace  (t: T;  x: Tracer.T);
 PROCEDURE CheckTrace (x: Tracer.T;  VAR cs: Value.CheckState);

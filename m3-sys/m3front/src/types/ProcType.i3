@@ -18,7 +18,6 @@ PROCEDURE MethodSigAsProcSig (sig, objType: Type.T): Type.T;
 PROCEDURE Is        (t: Type.T): BOOLEAN;
 PROCEDURE Formals   (t: Type.T): Value.T (*list*);
 PROCEDURE Result    (t: Type.T): Type.T;
-PROCEDURE ResultTypename (t: Type.T): M3ID.T;
 PROCEDURE CGResult  (t: Type.T): CG.Type;
 PROCEDURE Raises    (t: Type.T): M3.ExSet;
 PROCEDURE Methods   (t: Type.T): CallExpr.MethodList;

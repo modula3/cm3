@@ -415,38 +415,6 @@ PROCEDURE Result (t: Type.T): Type.T =
     END;
   END Result;
 
-PROCEDURE ResultTypename (t: Type.T): M3ID.T =
-  VAR p := Reduce (t);
-      id: M3ID.T := M3ID.NoID;
-  BEGIN
-    Type.Compile (t);
-    (* If LargeResult AND standard_structs turned into void, return no type here. *)
-    IF p # NIL AND CGResult (p) # CG.Type.Void
-      THEN Type.Typename (p.result, id);
-    END;
-
-    IF debug THEN
-      RTIO.PutText ("ProcType.ResultTypename t:");
-      RTIO.PutRef (t);
-      RTIO.PutText (" p:");
-      RTIO.PutRef (p);
-      RTIO.PutText (" id:");
-      RTIO.PutInt (id);
-      IF p # NIL THEN
-        RTIO.PutText (" p.result:");
-        RTIO.PutRef (p.result);
-        RTIO.PutText (" CGResult (p):");
-        RTIO.PutInt (ORD (CGResult (p)));
-        RTIO.PutText (" void:");
-        RTIO.PutInt (ORD (CG.Type.Void));
-      END;
-      RTIO.PutText ("\n");
-      RTIO.Flush ();
-    END;
-
-    RETURN id;
-  END ResultTypename;
-
 PROCEDURE CGResult (t: Type.T): CG.Type =
   VAR p := Reduce (t);
   BEGIN

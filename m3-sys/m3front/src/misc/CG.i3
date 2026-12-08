@@ -98,16 +98,11 @@ PROCEDURE Gen_location (here: INTEGER);
    units. The following procedures generate the symbol table entries needed
    to describe Modula-3 types to the debugger. *)
 
-PROCEDURE Emit_global_record (s: Size;  is_const: BOOLEAN);
-
 PROCEDURE Widechar_size (size: INTEGER);
 (* Informs that the WIDECHAR has BITSIZE size. *) 
 
 (*--------------------------------------------------------- runtime hooks ---*)
   
-PROCEDURE Set_runtime_proc (n: Name;  p: Proc);
-(* declares 'n' as a runtime procedure 'p'.  *)
-
 (*------------------------------------------------- variable declarations ---*)
 
 (* Clients must declare a variable before generating any statements or
@@ -139,17 +134,6 @@ PROCEDURE Import_global (n: Name;  s: Size;  a: Alignment;
 (* imports the specified global variable. *)
 
 PROCEDURE Declare_segment (n: Name;  m3t: TypeUID;  is_const: BOOLEAN): Var;
-PROCEDURE Bind_segment (seg: Var;  s: Size;  a: Alignment;  t: Type;
-                        exported, init, is_const: BOOLEAN);
-(* Together Declare_segment and Bind_segment accomplish what
-   Declare_global("is_const = FALSE") or Declare_constant("is_const=TRUE")
-   does, but Declare_segment returns to the front-end, a
-   handle on the variable before its size, type, or initial values
-   are known.  Every declared segment must be bound exactly once. *)
-
-PROCEDURE Declare_global (n: Name;  s: Size;  a: Alignment;  t: Type;
-                          m3t: TypeUID;  exported, init: BOOLEAN): Var;
-(* declares a global variable. *)
 
 PROCEDURE Declare_param (n: Name;  s: Size;  a: Alignment;  t: Type;
                          m3t: TypeUID;  in_memory, up_level: BOOLEAN;
@@ -212,10 +196,6 @@ PROCEDURE ForceStacked (s: Size := 0);
    pairs may not be nested.  Any space in a global variable that's not
    explicitly initialized is zeroed.  *)
 
-PROCEDURE Begin_init (v: Var);
-PROCEDURE End_init (v: Var);
-(* must precede and follow any init calls *)
-
 PROCEDURE Init_int  (o: Offset;  s: Size;  READONLY value: Target.Int;  is_const: BOOLEAN);
 PROCEDURE Init_intt (o: Offset;  s: Size;  value: INTEGER;  is_const: BOOLEAN);
 (* initializes the integer static variable at 'ADR(v)+offset' with
@@ -245,9 +225,6 @@ PROCEDURE Init_chars (o: Offset;  value: TEXT;  is_const: BOOLEAN);
 PROCEDURE Init_float (o: Offset;  READONLY f: Target.Float;  is_const: BOOLEAN);
 (* initializes the static variable at 'ADR(v)+offset' with the
    floating point value 'f' *)
-
-PROCEDURE EmitText (t: TEXT;  is_const: BOOLEAN): INTEGER;
-(* Emits the zero terminated string and returns its global offset. *)
 
 (*------------------------------------------------------------ procedures ---*)
 
@@ -300,10 +277,6 @@ PROCEDURE Begin_procedure (p: Proc);
 PROCEDURE End_procedure (p: Proc);
 (* marks the end of the code for procedure 'p'.  Sets "current procedure"
    to NIL. *)
-
-PROCEDURE Begin_block ();
-PROCEDURE End_block ();
-(* marks the beginning and ending of nested anonymous blocks *)
 
 (*------------------------------------------------------------ statements ---*)
 

@@ -10,18 +10,14 @@
 MODULE Marker;
 
 IMPORT CG, Error, Type, Variable, ESet;
-IMPORT M3RT, Target, Module;
 IMPORT MSIR, MSIRBuilder;
 
 TYPE
   Kind = { zFINALLY, zFINALLYPROC, zLOCK, zEXIT, zTRY, zTRYELSE,
            zRAISES, zPROC};
 
-  FramePtr = REF Frame;
-
   Frame = RECORD
     kind       : Kind;
-    outermost  : BOOLEAN;
     saved      : BOOLEAN;
     returnSeen : BOOLEAN;
     exitSeen   : BOOLEAN;
@@ -34,7 +30,6 @@ TYPE
     variable   : Variable.T; (* kind = PROC *)
     tmp_result : CG.Var;     (* kind = PROC *)
     e_set      : ESet.T;     (* kind = RAISES, TRY *)
-    next       : FramePtr;
     callConv   : CG.CallingConvention;
     handler    : CG.Proc;
     h_level    : INTEGER;
@@ -42,21 +37,7 @@ TYPE
     msirScope  : MSIR.Scope; (* kind = TRY, TRYELSE, FINALLY: the EH scope *)
   END;
 
-CONST
-  RT_Kind = ARRAY Kind OF INTEGER {
-    ORD (M3RT.HandlerClass.Finally),
-    ORD (M3RT.HandlerClass.FinallyProc),
-    ORD (M3RT.HandlerClass.Lock),
-    -1, (* exit *)
-    ORD (M3RT.HandlerClass.Except),
-    ORD (M3RT.HandlerClass.ExceptElse),
-    ORD (M3RT.HandlerClass.Raises),
-    -1  (* proc *)
-  };
-
 VAR
-  all_frames   : FramePtr := NIL;
-  n_frames     : INTEGER  := 0;
   save_depth   : INTEGER  := 0;
   tos          : INTEGER  := 0;
   stack        : ARRAY [0..50] OF Frame;
@@ -132,7 +113,6 @@ PROCEDURE Push (k: Kind;  l_start, l_stop: CG.Label := CG.No_label;
     WITH z = stack[tos] DO
       z.kind       := k;
       z.saved      := FALSE;
-      z.outermost  := FALSE;
       z.returnSeen := FALSE;
       z.exitSeen   := FALSE;
       z.invokeSeen := FALSE;
@@ -143,7 +123,6 @@ PROCEDURE Push (k: Kind;  l_start, l_stop: CG.Label := CG.No_label;
       z.variable   := NIL;
       z.tmp_result := NIL;
       z.e_set      := ex;
-      z.next       := NIL;
       z.callConv   := NIL;
       z.handler    := NIL;
       z.h_level    := 0;
@@ -239,62 +218,10 @@ PROCEDURE EmitReturnMSIR (v: MSIR.Value) =
     MSIRBuilder.EmitRet (v);
   END EmitReturnMSIR;
 
-PROCEDURE EmitScopeTable (doEmit : BOOLEAN := FALSE): INTEGER =
-  VAR
-    Align := MAX (Target.Address.align, Target.Integer.align);
-    f: FramePtr := all_frames;
-    base, x, size, e_offset: INTEGER;
-    e_base: CG.Var;
-  BEGIN
-    (* the default is to not emit the scope table now we can
-       generate gcc_exception tables. *)
-    IF NOT doEmit THEN RETURN -1; END;
-    IF (f = NIL) OR (NOT Target.Has_stack_walker) THEN RETURN -1; END;
-
-    (* make sure that all the exception lists were declared *)
-    WHILE (f # NIL) DO
-      IF (f.e_set # NIL) THEN ESet.Declare (f.e_set) END;
-      f := f.next;
-    END;
-
-    (* declare space for the table *)
-    size := n_frames * M3RT.EX_SIZE;
-    base := Module.Allocate (size, Align, TRUE, "*exception scopes*");
-    CG.Comment (base, TRUE, "exception scopes");
-
-    (* fill in the table *)
-    f := all_frames;
-    x := base;
-    WHILE (f # NIL) DO
-      CG.Init_intt  (x + M3RT.EX_class, Target.Char.size, RT_Kind [f.kind], TRUE);
-      IF (f.outermost) THEN
-        CG.Init_intt  (x + M3RT.EX_outermost, Target.Char.size, ORD(TRUE), TRUE);
-      END;
-      IF (f.next = NIL) THEN
-        CG.Init_intt  (x + M3RT.EX_end_of_list, Target.Char.size, ORD(TRUE), TRUE);
-      END;
-      CG.Init_label (x + M3RT.EX_start, f.start, TRUE);
-      CG.Init_label (x + M3RT.EX_stop, f.stop, TRUE);
-      IF (f.info # NIL) THEN CG.Init_offset (x + M3RT.EX_offset, f.info, TRUE) END;
-      IF (f.e_set # NIL) THEN
-        ESet.GetAddress (f.e_set, e_base, e_offset);
-        IF (e_base # NIL) OR (e_offset # 0) THEN
-          CG.Init_var (x + M3RT.EX_excepts, e_base, e_offset, TRUE);
-        END;
-      END;
-      INC (x, M3RT.EX_SIZE);
-      f := f.next;
-    END;
-
-    RETURN base;
-  END EmitScopeTable;
-
 (*----------------------------------------------------------------- misc. ---*)
 
 PROCEDURE Reset () =
   BEGIN
-    all_frames   := NIL;
-    n_frames     := 0;
     save_depth   := 0;
     tos          := 0;
   END Reset;

@@ -202,10 +202,6 @@ PROCEDURE GenCellsMSIR ();
    even when the interface phase already registered the same types
    (preventing the visible_cells check from skipping them in full_cells). *)
 
-PROCEDURE GenCellPtrs (): INTEGER;
-(* generate the current module's linked list of pointers to typecells
-   and return its offset in the module global data. *)
-
 END Type.
 
 (*

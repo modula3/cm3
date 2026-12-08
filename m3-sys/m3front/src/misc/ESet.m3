@@ -7,8 +7,8 @@
 
 MODULE ESet;
 
-IMPORT M3, M3ID, CG, Value, Token, Scope, Scanner, M3Buf;
-IMPORT Error, Word, Exceptionz, Target, Module;
+IMPORT M3, M3ID, Value, Token, Scope, Scanner, M3Buf;
+IMPORT Error, Word, Exceptionz;
 IMPORT WebInfo;
 FROM Scanner IMPORT Match, MatchID, GetToken, cur;
 FROM M3 IMPORT QID;
@@ -28,8 +28,6 @@ REVEAL
     resolved : BOOLEAN := FALSE;
     used_any : BOOLEAN := FALSE;
     hash     : INTEGER := 0;
-    age      : INTEGER := 0;
-    offset   : INTEGER := 0;
   END;
 
 TYPE
@@ -47,13 +45,11 @@ VAR DefaultSet := NoneSet;
 
 TYPE HashTable = REF ARRAY OF T;
 
-VAR thisAge  : INTEGER   := 1;
 VAR hashTbl  : HashTable := NIL;
 VAR n_hashed : INTEGER   := 0;
 
 PROCEDURE Reset () =
   BEGIN
-    INC (thisAge);
     hashTbl := NIL;
   END Reset;
 
@@ -175,60 +171,6 @@ PROCEDURE ExpandHashTable () =
       IF (t # NIL) THEN EVAL LookUp (t) END;
     END;
   END ExpandHashTable;
-
-PROCEDURE Declare (t: T) =
-  VAR e: Elt;  n: INTEGER;
-  BEGIN
-    IF (t = NIL) OR (t.any) OR (t.elts = NIL) THEN RETURN END;
-    t := LookUp (t);
-    IF (t.age >= thisAge) THEN RETURN END;
-
-    (* declare each of the exceptions and size the list *)
-    e := t.elts; n := 1;
-    WHILE (e # NIL) DO
-      IF (e.except # NIL) THEN
-        Value.Declare (e.except);
-        INC (n);
-      END;
-      e := e.next;
-    END;
-
-    (* allocate the space *)
-    t.offset := Module.Allocate (n * Target.Integer.pack, Target.Integer.align,
-                                 TRUE, "*exception list*");
-
-    (* initialize the list *)
-    e := t.elts;  n := t.offset;
-    WHILE (e # NIL) DO
-      IF (e.except # NIL) THEN
-        CG.Init_intt (n, Target.Integer.size, Exceptionz.UID (e.except), TRUE);
-        INC (n, Target.Integer.pack);
-      END;
-      e := e.next;
-    END;
-
-    t.age := thisAge;
-  END Declare;
-
-PROCEDURE GetAddress (t: T;  VAR base: CG.Var;  VAR offset: INTEGER) =
-  BEGIN
-    IF (t = NIL) THEN
-      base := NIL;
-      offset := 0;
-    ELSIF (t.any) THEN
-      Error.Msg ("INTERNAL ERROR: need address of RAISES ANY list");
-      base := NIL;
-      offset := 0;
-    ELSIF (t.elts = NIL) THEN
-      base := NIL;
-      offset := 0;
-    ELSE
-      t := LookUp (t);
-      Declare (t);
-      base := Module.GlobalData (is_const := TRUE);
-      offset := t.offset;
-    END;
-  END GetAddress;
 
 PROCEDURE RaisesAny (t: T): BOOLEAN =
   BEGIN

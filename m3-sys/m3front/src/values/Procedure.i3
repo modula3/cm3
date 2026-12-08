@@ -8,7 +8,7 @@
 
 INTERFACE Procedure;
 
-IMPORT CG, Value, Type, CallExpr, Decl, Scope, CaptureAnalysis, Variable;
+IMPORT Value, Type, CallExpr, Decl, Scope, CaptureAnalysis, Variable;
 
 TYPE T <: Value.T;
 
@@ -29,9 +29,6 @@ PROCEDURE CheckBody (t: T;  VAR cs: Value.CheckState);
 
 PROCEDURE IsEqual    (a, b: Value.T): BOOLEAN;
 PROCEDURE NoteExport (impl, intf: Value.T);
-
-PROCEDURE CGName (t: T): CG.Proc;
-(* return a back-end reference to the procedure 't'. *)
 
 PROCEDURE Reset ();
 

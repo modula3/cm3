@@ -9,7 +9,7 @@
 MODULE CG;
 
 IMPORT Text, IntIntTbl, IntRefTbl, Fmt, Word;
-IMPORT Scanner, Error, Module, RunTyme, WebInfo;
+IMPORT Scanner, Error, RunTyme, WebInfo;
 IMPORT M3CG, M3CG_Ops, M3CG_Check, M3ID, RTIO, RTParams;
 IMPORT Host, Target, TInt, TFloat, TWord, TargetMap, M3RT (**, RTObject **);
 
@@ -122,7 +122,6 @@ TYPE
   OffsetNode  = Node OBJECT v: Var;  OVERRIDES dump := DumpOffset END;
   CommentNode = Node OBJECT a, b, c, d: TEXT OVERRIDES dump := DumpComment END;
   IntNode     = Node OBJECT s: Size; v: Target.Int OVERRIDES dump := DumpInt END;
-  FieldNode   = Node OBJECT n: Name; s: Size; t: TypeUID OVERRIDES dump := DumpField END;
 
 VAR
   cg_wr       : M3CG.T      := NIL;
@@ -277,39 +276,12 @@ PROCEDURE Gen_location (here: INTEGER) =
 
 (*------------------------------------------- debugging type declarations ---*)
 
-PROCEDURE DumpField (x: FieldNode) =
-  BEGIN
-    (* DumpNode (x);  -- no file & line number info *)
-    cg.declare_field (x.n, x.o, x.s, x.t);
-  END DumpField;
-
-PROCEDURE Emit_global_record (s: Size;  is_const: BOOLEAN) =
-  VAR n := fields[is_const];  cnt := 0;  xx: REF ARRAY OF Node;
-  BEGIN
-    (* build a sorted array of fields *)
-    WHILE (n # NIL) DO INC (cnt);  n := n.next END;
-    xx := NEW (REF ARRAY OF Node, cnt);
-    n := fields[is_const];  cnt := 0;
-    WHILE (n # NIL) DO xx[cnt] := n;  INC (cnt);  n := n.next;  END;
-    SortNodes (xx^);
-
-    (* finally, declare the record *)
-    cg.declare_record (-1, s, NUMBER (xx^));
-    FOR i := 0 TO LAST (xx^) DO  xx[i].dump () END;
-    fields[is_const] := NIL;
-  END Emit_global_record;
-
 PROCEDURE Widechar_size (size: INTEGER) =
   BEGIN
     cg.widechar_size (size);
   END Widechar_size;
 
 (*--------------------------------------------------------- RunTyme hooks ---*)
-
-PROCEDURE Set_runtime_proc (n: Name;  p: Proc) =
-  BEGIN
-    cg.set_runtime_proc (n, p);
-  END Set_runtime_proc;
 
 (*------------------------------------------------- variable declarations ---*)
 
@@ -336,24 +308,6 @@ PROCEDURE Declare_segment (n: Name;  m3t: TypeUID;  is_const: BOOLEAN): Var =
   BEGIN
     RETURN cg.declare_segment (n, m3t, is_const);
   END Declare_segment;
-
-PROCEDURE Bind_segment (seg: Var;  s: Size;  a: Alignment;  t: Type;
-                        exported, init, is_const: BOOLEAN) =
-  BEGIN
-    cg.bind_segment (seg, ToVarSize (s, a), ByteAlign (a), t, exported, init);
-    IF (init) THEN
-      Begin_init (seg);
-      DumpPendingNodes (is_const);
-      End_init (seg);
-    END;
-  END Bind_segment;
-
-PROCEDURE Declare_global (n: Name;  s: Size;  a: Alignment;  t: Type;
-                          m3t: TypeUID;  exported, init: BOOLEAN): Var =
-  BEGIN
-    RETURN cg.declare_global (n, ToVarSize (s, a), ByteAlign (a),
-                              t, m3t, exported, init);
-  END Declare_global;
 
 PROCEDURE Declare_param (n: Name;  s: Size;  a: Alignment;  t: Type;
                          m3t: TypeUID;  in_memory, up_level: BOOLEAN;
@@ -468,29 +422,6 @@ PROCEDURE Free_all_temps () =
     END;
     free_temps := NIL;
   END Free_all_temps;
-
-PROCEDURE Free_block_temps (block: INTEGER) = 
-  (* Emit code to deallocate busy and free temps belonging to block.
-     Allow TempWrappers and CG temps (Vars) to be GC'd. *) 
-  VAR w, prev_w: TempWrapper;
-  BEGIN
-    Free_temps ();
-    <*ASSERT busy_temps = NIL*>
-    w := free_temps;  prev_w := NIL;
-    WHILE (w # NIL) DO
-      IF (w.block = block) THEN
-        cg.free_temp (w.temp);
-        IF (prev_w # NIL)
-          THEN  prev_w.next := w.next;
-          ELSE  free_temps := w.next;
-        END;
-      END;
-(* This only works if all temps of block are on the front of the list.  
-   Either prev_w:=w here, or if the above is always true, stop the loop
-   when the first unequal block is encountered. *) 
-      w := w.next;
-    END;
-  END Free_block_temps;
 
 (*--------------------------------------------- direct stack manipulation ---*)
 
@@ -834,41 +765,6 @@ PROCEDURE ForceStacked2 (tag: TEXT;  commute: BOOLEAN): BOOLEAN =
 
 (*---------------------------------------- static variable initialization ---*)
 
-PROCEDURE Begin_init (v: Var) =
-  BEGIN
-    cg.begin_init (v);
-    in_init := TRUE;
-    init_pc := 0;
-    init_bits := TInt.Zero;
-  END Begin_init;
-
-PROCEDURE End_init (v: Var) =
-  BEGIN
-    AdvanceInit (init_pc + Target.Byte - 1); (* flush any pending bits *)
-    cg.end_init (v);
-    in_init := FALSE;
-  END End_init;
-
-PROCEDURE DumpPendingNodes (is_const: BOOLEAN) =
-  VAR n := pending[is_const];  cnt := 0;  xx: REF ARRAY OF Node;
-  BEGIN
-    WHILE (n # NIL) DO INC (cnt);  n := n.next END;
-    xx := NEW (REF ARRAY OF Node, cnt);
-    n := pending[is_const];  cnt := 0;
-    WHILE (n # NIL) DO xx[cnt] := n;  INC (cnt);  n := n.next;  END;
-    SortNodes (xx^);
-    FOR i := 0 TO LAST (xx^) DO
-      xx[i].dump ()
-    END;
-    pending[is_const] := NIL;
-  END DumpPendingNodes;
-
-PROCEDURE SortNodes (VAR x: ARRAY OF Node) =
-  BEGIN
-    QuickSort (x, 0, NUMBER (x));
-    InsertionSort (x, 0, NUMBER (x));
-  END SortNodes;
-
 PROCEDURE QuickSort (VAR a: ARRAY OF Node;  lo, hi: INTEGER) =
   CONST CutOff = 9;
   VAR i, j: INTEGER;  key, tmp: Node;
@@ -929,20 +825,6 @@ PROCEDURE QuickSort (VAR a: ARRAY OF Node;  lo, hi: INTEGER) =
 
     END; (* WHILE (hi-lo > CutOff) *)
   END QuickSort;
-
-PROCEDURE InsertionSort (VAR a: ARRAY OF Node;  lo, hi: INTEGER) =
-  VAR j: INTEGER;  key: Node;
-  BEGIN
-    FOR i := lo+1 TO hi-1 DO
-      key := a[i];
-      j := i-1;
-      WHILE (j >= lo) AND (key.o < a[j].o) DO
-        a[j+1] := a[j];
-        DEC (j);
-      END;
-      a[j+1] := key;
-    END;
-  END InsertionSort;
 
 PROCEDURE PushPending (n: Node;  is_const: BOOLEAN) =
   BEGIN
@@ -1210,20 +1092,6 @@ PROCEDURE DumpFloat (x: FloatNode) =
     Init_float (x.o, x.f, FALSE);
   END DumpFloat;
 
-PROCEDURE EmitText (t: TEXT;  is_const: BOOLEAN): INTEGER =
-  VAR  len, size, align, offset: INTEGER;
-  BEGIN
-    IF (t = NIL) THEN t := "" END;
-    len    := Text.Length (t) + 1;
-    size   := len * Target.Char.size;
-    (** align  := MAX (Target.Char.align, Target.Integer.align); **)
-    align  := Target.Char.align;
-    offset := Module.Allocate (size, align, is_const, "*string*");
-    <* ASSERT offset >= 0 *>
-    PushPending (NEW (CharsNode, o := offset, t := t), is_const);
-    RETURN offset;
-  END EmitText;
-
 (*------------------------------------------------------------ procedures ---*)
 
 PROCEDURE Import_procedure (n: Name;  n_params: INTEGER;  ret_type: Type;
@@ -1290,19 +1158,6 @@ PROCEDURE End_procedure (p: Proc) =
     ProcStackRoot := N.link; 
     cg.end_procedure (p);
   END End_procedure;
-
-PROCEDURE Begin_block () =
-  BEGIN
-    cg.begin_block ();
-    INC (block_cnt);
-  END Begin_block;
-
-PROCEDURE End_block () =
-  BEGIN
-    Free_block_temps (block_cnt);
-    DEC (block_cnt);
-    cg.end_block ();
-  END End_block;
 
 (*------------------------------------------------------------ statements ---*)
 

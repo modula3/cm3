@@ -73,21 +73,11 @@ TYPE (* This must be kept in sync with type RTTipe.m3.Op, in runtime. *)
 PROCEDURE Start ();
 (* begin the construction of a description *)
 
-PROCEDURE Finish (a, b, c, d: TEXT := NIL): INTEGER;
-(* finish the description, allocate global constant space for it and emit it.
-   Returns the offset of the generated map in the global constant pool. *)
-
 TYPE Bytes = REF ARRAY OF [0..255];
 
 PROCEDURE FinishBytes (): Bytes;
-(* finish the description and return its bytes directly (op count first,
-   then the preorder data — the same layout Finish emits), without writing
-   anything to the global constant pool.  Returns NIL if the description is
-   empty. *)
-
-PROCEDURE Emit (x: Bytes;  a, b, c, d: TEXT := NIL): INTEGER;
-(* allocate global constant space for the finished description 'x' and emit
-   it, as Finish does.  Returns -1 if 'x' is NIL. *)
+(* finish the description and return its bytes (op count first, then the
+   preorder data).  Returns NIL if the description is empty. *)
 
 PROCEDURE AddO (o: Op;  type: M3.Type): BOOLEAN;
 (* add operator 'o' to the current description.  If 'type' has already been

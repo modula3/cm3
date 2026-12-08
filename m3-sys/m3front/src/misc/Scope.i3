@@ -48,7 +48,6 @@ PROCEDURE InitValuesMSIR (t: T);
 (* Value.LangInitMSIR for every value of t
    (locals' allocas and language-defined values, nested procedure bodies),
    then Value.UserInitMSIR. *)
-PROCEDURE Exit       (t: T);
 
 TYPE ValueVisitor = PROCEDURE (v: Value.T);
 

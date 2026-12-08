@@ -55,7 +55,6 @@ PROCEDURE EmitExitMSIR ();
 PROCEDURE EmitReturnMSIR (v: MSIR.Value);
 (* RETURN, with v the result (NIL for none): to an enclosing TRY EXCEPT
    ELSE's ELSE code, which drops v, or out of the procedure. *)
-PROCEDURE EmitScopeTable (doEmit : BOOLEAN := FALSE): INTEGER;
 PROCEDURE Reset ();
 
 END Marker.
