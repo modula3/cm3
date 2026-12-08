@@ -704,14 +704,19 @@ PROCEDURE ModuleAddTypeLink  (m: Module;  tl: TypeLink);
 PROCEDURE ModuleTypeLinkCount(m: Module): INTEGER;
 PROCEDURE ModuleTypeLink     (m: Module;  i: INTEGER): TypeLink;
 
-(* REVEAL records — analog of RT0.Revelation / CG full_rev array.
-   Each entry records (lhs_id = opaque UID, rhs_id = revealed UID) so that
-   RTLinker.NoteFullRevelation can map opaque TypeLinks to revealed TypeCells. *)
+(* REVEAL records — analog of RT0.Revelation, the module's full_rev and
+   partial_rev arrays.  Each entry records (lhs_id = opaque UID, rhs_id =
+   revealed UID).  A full revelation (T = U) lets
+   RTLinker.NoteFullRevelation map opaque TypeLinks to revealed TypeCells;
+   a partial one (T <: U) is checked at startup by
+   RTLinker.VerifyModuleTypes.  Each kind is in the order the front end
+   adds it. *)
 TYPE Revelation <: REFANY;
 
-PROCEDURE NewRevelation (lhsUID, rhsUID: INTEGER): Revelation;
+PROCEDURE NewRevelation (lhsUID, rhsUID: INTEGER;  partial := FALSE): Revelation;
 PROCEDURE RevelationLhsUID (r: Revelation): INTEGER;
 PROCEDURE RevelationRhsUID (r: Revelation): INTEGER;
+PROCEDURE RevelationIsPartial (r: Revelation): BOOLEAN;
 
 PROCEDURE ModuleAddRevelation  (m: Module;  r: Revelation);
 PROCEDURE ModuleRevelationCount(m: Module): INTEGER;

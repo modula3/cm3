@@ -1913,11 +1913,11 @@ PROCEDURE TypeLinkValueForObject(t: Type.T): MSIR.Value =
     RETURN MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), addr);
   END TypeLinkValueForObject;
 
-PROCEDURE AddRevelation (lhsUID, rhsUID: INTEGER) =
+PROCEDURE AddRevelation (lhsUID, rhsUID: INTEGER;  partial := FALSE) =
   VAR m := MSIREmit.CurrentModule();
   BEGIN
     IF m = NIL THEN RETURN END;
-    MSIR.ModuleAddRevelation(m, MSIR.NewRevelation(lhsUID, rhsUID));
+    MSIR.ModuleAddRevelation(m, MSIR.NewRevelation(lhsUID, rhsUID, partial));
   END AddRevelation;
 
 PROCEDURE HookProc (h: RunTyme.Hook): MSIR.Proc =

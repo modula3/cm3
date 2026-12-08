@@ -1,0 +1,5 @@
+interface ("Op")
+implementation ("Op")
+interface ("OpPart")
+implementation ("Main")
+include ("../../Test.common")

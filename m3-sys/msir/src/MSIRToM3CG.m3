@@ -859,7 +859,7 @@ VAR
   typecases: RefSeq.T;  (* TypecaseItem *)
   backing: RefSeq.T;    (* Backing: large globals' separate storage *)
   procInfoOff, gcMapOff, fileOff: INTEGER;
-  firstTC, lastTL, fullRevOff: INTEGER;
+  firstTC, lastTL, fullRevOff, partRevOff: INTEGER;
 
 PROCEDURE Alloc (s: Seg;  size, align: INTEGER;  it: Item): INTEGER =
   BEGIN
@@ -894,7 +894,7 @@ TYPE
   MethodsItem = Item OBJECT d: MSIR.TypeDesc OVERRIDES emit := EmitMethods END;
   TypeLinkItem = Item OBJECT tl: MSIR.TypeLink;  prev := -1
                  OVERRIDES emit := EmitTypeLink END;
-  RevItem = Item OBJECT OVERRIDES emit := EmitRevs END;
+  RevItem = Item OBJECT partial: BOOLEAN OVERRIDES emit := EmitRevs END;
   ExcItem = Item OBJECT d: MSIR.ExcDesc;  name := -1
             OVERRIDES emit := EmitExc END;
   TextMethodsItem = Item OBJECT OVERRIDES emit := EmitTextMethods END;
@@ -1016,11 +1016,8 @@ PROCEDURE Setup (m: MSIR.Module) =
       END;
     END;
 
-    fullRevOff := -1;
-    IF MSIR.ModuleRevelationCount (m) > 0 THEN
-      fullRevOff := Alloc (dseg, (MSIR.ModuleRevelationCount (m) + 1)
-                                   * B (M3RT.RV_SIZE), ptr, NEW (RevItem));
-    END;
+    fullRevOff := AllocRevs (m, partial := FALSE);
+    partRevOff := AllocRevs (m, partial := TRUE);
 
     FOR i := 0 TO MSIR.ModuleExcDescCount (m) - 1 DO
       VAR d := MSIR.ModuleExcDesc (m, i);  it := NEW (ExcItem, d := d);
@@ -1288,6 +1285,7 @@ PROCEDURE EmitModuleInfo (it: ModuleInfoItem) =
     InitPtr (it.off + B (M3RT.MI_type_cells), dseg, firstTC);
     InitPtr (it.off + B (M3RT.MI_type_cell_ptrs), dseg, lastTL);
     InitPtr (it.off + B (M3RT.MI_full_rev), dseg, fullRevOff);
+    InitPtr (it.off + B (M3RT.MI_part_rev), dseg, partRevOff);
     InitPtr (it.off + B (M3RT.MI_proc_info), cseg, procInfoOff);
     InitPtr (it.off + B (M3RT.MI_var_map), cseg, gcMapOff);
     InitPtr (it.off + B (M3RT.MI_gc_map), cseg, gcMapOff);
@@ -1560,15 +1558,32 @@ PROCEDURE EmitTypeLink (it: TypeLinkItem) =
     InitInt (it.off + Target.Address.bytes, MSIR.TypeLinkUID (it.tl), Int);
   END EmitTypeLink;
 
+(* The module's full_rev or partial_rev array, terminated by a zero entry;
+   -1 if it has none of that kind. *)
+PROCEDURE AllocRevs (m: MSIR.Module;  partial: BOOLEAN): INTEGER =
+  VAR n := 0;
+  BEGIN
+    FOR i := 0 TO MSIR.ModuleRevelationCount (m) - 1 DO
+      IF MSIR.RevelationIsPartial (MSIR.ModuleRevelation (m, i)) = partial THEN
+        INC (n);
+      END;
+    END;
+    IF n = 0 THEN RETURN -1 END;
+    RETURN Alloc (dseg, (n + 1) * B (M3RT.RV_SIZE), Target.Address.bytes,
+                  NEW (RevItem, partial := partial));
+  END AllocRevs;
+
 PROCEDURE EmitRevs (it: RevItem) =
   VAR off := it.off;
   BEGIN
     FOR i := 0 TO MSIR.ModuleRevelationCount (mod) - 1 DO
       VAR r := MSIR.ModuleRevelation (mod, i);
       BEGIN
-        InitInt (off + B (M3RT.RV_lhs_id), MSIR.RevelationLhsUID (r), Int);
-        InitInt (off + B (M3RT.RV_rhs_id), MSIR.RevelationRhsUID (r), Int);
-        INC (off, B (M3RT.RV_SIZE));
+        IF MSIR.RevelationIsPartial (r) = it.partial THEN
+          InitInt (off + B (M3RT.RV_lhs_id), MSIR.RevelationLhsUID (r), Int);
+          InitInt (off + B (M3RT.RV_rhs_id), MSIR.RevelationRhsUID (r), Int);
+          INC (off, B (M3RT.RV_SIZE));
+        END;
       END;
     END;
   END EmitRevs;

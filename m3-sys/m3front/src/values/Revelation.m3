@@ -622,8 +622,9 @@ PROCEDURE GenList (s: Set;  cnt: INTEGER;  eq: BOOLEAN): INTEGER =
       CG.Init_intt (offs + M3RT.RV_lhs_id, Target.Integer.size, array[i].lhs_id, TRUE);
       CG.Init_intt (offs + M3RT.RV_rhs_id, Target.Integer.size, array[i].rhs_id, TRUE);
       INC (offs, M3RT.RV_SIZE);
-      IF MSIREmit.IsEnabled() AND eq THEN
-        MSIRBuilder.AddRevelation(array[i].lhs_id, array[i].rhs_id);
+      IF MSIREmit.IsEnabled() THEN
+        MSIRBuilder.AddRevelation(array[i].lhs_id, array[i].rhs_id,
+                                  partial := NOT eq);
       END;
     END;
 

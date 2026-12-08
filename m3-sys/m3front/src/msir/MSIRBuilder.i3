@@ -312,9 +312,10 @@ PROCEDURE TypeLinkValueForRef      (t: Type.T): MSIR.Value;
 PROCEDURE TypeLinkValueForRefArray (t: Type.T): MSIR.Value;
 PROCEDURE TypeLinkValueForObject   (t: Type.T): MSIR.Value;
 
-(* Record a REVEAL entry (lhs=opaque UID, rhs=revealed UID) for this module.
-   Called from Revelation.GenList so MSIRToLLVM can emit the full_rev array. *)
-PROCEDURE AddRevelation (lhsUID, rhsUID: INTEGER);
+(* Record a REVEAL entry (lhs=opaque UID, rhs=revealed UID) for this module,
+   a full one (T = U) or a partial one (T <: U).  Called from
+   Revelation.GenList, for the module's full_rev and partial_rev arrays. *)
+PROCEDURE AddRevelation (lhsUID, rhsUID: INTEGER;  partial := FALSE);
 
 (*----------------------------------------------- Bitfield read/write helpers *)
 

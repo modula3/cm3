@@ -1722,11 +1722,18 @@ PROCEDURE ModuleTypeLink(m: Module; i: INTEGER): TypeLink =
 REVEAL Revelation = BRANDED "MSIR.Revelation" REF RECORD
   lhsUID: INTEGER;
   rhsUID: INTEGER;
+  partial: BOOLEAN;
 END;
 
-PROCEDURE NewRevelation(lhsUID, rhsUID: INTEGER): Revelation =
+PROCEDURE NewRevelation(lhsUID, rhsUID: INTEGER;  partial := FALSE): Revelation =
   VAR r := NEW(Revelation);
-  BEGIN r.lhsUID := lhsUID; r.rhsUID := rhsUID; RETURN r END NewRevelation;
+  BEGIN
+    r.lhsUID := lhsUID;  r.rhsUID := rhsUID;  r.partial := partial;
+    RETURN r;
+  END NewRevelation;
+
+PROCEDURE RevelationIsPartial(r: Revelation): BOOLEAN =
+  BEGIN RETURN r.partial END RevelationIsPartial;
 
 PROCEDURE RevelationLhsUID(r: Revelation): INTEGER =
   BEGIN RETURN r.lhsUID END RevelationLhsUID;

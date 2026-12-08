@@ -1085,6 +1085,7 @@ readonly proc r_test (group, uid, comment) is
   run_test ("_rtests", group, uid, comment, "run", cm3opts, runopts, "probeForTargetSpecificFiles")
 end
 
+r_test ("r0", "r011", "a partial revelation contradicted by the full one is reported at startup")
 r_test ("r0", "r010", "NIL dereference past the first page is checked explicitly")
 r_test ("r0", "r009", "sub-byte field assigned a value outside its range")
 r_test ("r0", "r008", "INC past the upper bound of a subrange variable")
