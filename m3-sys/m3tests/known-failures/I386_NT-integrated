@@ -5,3 +5,4 @@
 # and gcc backends use SSE2 on I386 (#1537) and pass them.
 p172 p185
 p411  # records to and from C by value (EXTERNAL): this backend still passes them by address (#1539)
+p418  # the Atomic interfaces: m3core builds them only for the C back end (#39)
