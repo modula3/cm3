@@ -78,14 +78,4 @@ PROCEDURE TotalDepth (t: Type.T): INTEGER;
 (* Total number of dimensions of t, open + fixed.
    Works on a fixed or open array. *)
 
-PROCEDURE GenIndex (t: Type.T);
-(* Given "ADR(a)" and "index" on the stack, generate code to replace them
-   by "ADR(a[index])" on the stack.  Beginning and ending "addresses" are
-   CG 'ValRec's and may include a 'bits' expression. Generates no bounds
-   checks. *)
-(* Works for an open array too, but uses elt_pack of the first nonopen element
-   type, so, for an open array of depth > 1, 'index' must have been already
-   multiplied by the product of element counts of inner open dimensions. *)
-(* PRE: t is Checked. *)
-
 END ArrayType.

@@ -197,10 +197,6 @@ PROCEDURE Declare_global (n: Name;  s: Size;  a: Alignment;  t: Type;
                           m3t: TypeUID;  exported, init: BOOLEAN): Var;
 (* declares a global variable. *)
 
-PROCEDURE Declare_constant (n: Name;  s: Size;  a: Alignment;  t: Type;
-                            m3t: TypeUID;  exported, init: BOOLEAN): Var;
-(* declares a read-only global variable *)
- 
 PROCEDURE Declare_local (n: Name;  s: Size;  a: Alignment;  t: Type;
                          m3t: TypeUID;  in_memory, up_level: BOOLEAN;
                          f: Frequency): Var;
@@ -255,9 +251,6 @@ PROCEDURE Free (v: Val);
          things.  But both are referred-to in many places as temporaries,
          temps, tmps, etc.  'Free' frees a CG.Val.  It claims to also free
          CG.Vars that the Val points to, but this is disabled. *)
-
-PROCEDURE Store_temp (v: Val);
-(* v := s0;  pop  -- v must have been created by "Pop_temp" *)
 
 PROCEDURE ForceStacked (s: Size := 0); 
 (* force s0 to be materialized on the M3CG stack.  If s0 is an L-value,
@@ -365,25 +358,15 @@ PROCEDURE End_procedure (p: Proc);
 (* marks the end of the code for procedure 'p'.  Sets "current procedure"
    to NIL. *)
 
-PROCEDURE IsInsideProc () : BOOLEAN;
-
 PROCEDURE Begin_block ();
 PROCEDURE End_block ();
 (* marks the beginning and ending of nested anonymous blocks *)
-
-PROCEDURE Note_procedure_origin (p: Proc);
-(* note that nested procedure 'p's body occured at the current location
-   in the source.  In particular, nested in whatever procedures,
-   anonymous blocks, or exception scopes surround this point. *)
 
 (*------------------------------------------------------------ statements ---*)
 
 PROCEDURE Set_label (l: Label;  barrier: BOOLEAN := FALSE);
 (* define 'l' to be at the current pc, if 'barrier', 'l' bounds an exception
    scope and no code is allowed to migrate past it. *)
-
-PROCEDURE Jump (l: Label);
-(* GOTO l *)
 
 PROCEDURE If_true  (l: Label;  f: Frequency);
 (* tmp := s0.I32; pop; IF (tmp # 0) GOTO l *)
@@ -393,10 +376,6 @@ PROCEDURE If_false (l: Label;  f: Frequency);
 
 PROCEDURE If_compare (t: ZType;  op: Cmp;  l: Label;  f: Frequency);
 (*== compare(t, op); if_true(l) *)
-
-PROCEDURE If_then (t: ZType;  op: Cmp;  true, false: Label;  f: Frequency);
-(*== IF (true # No_Label) THEN  compare(t, op); if_true(true)
-                          ELSE  compare(t, op); if_false(false)*)
 
 PROCEDURE Case_jump (READONLY labels: ARRAY OF Label);
 (* tmp := s0.I32; pop; GOTO labels[tmp]  (NOTE: no range checking on s0.I32) *)
@@ -475,17 +454,10 @@ PROCEDURE Store (v: Var;  o: Offset;  s: Size;  a: Alignment(*of Var*);  t: Type
 PROCEDURE Store_indirect (t: Type;  o: Offset;  s: Size);
 (* Mem [s1.A + o : s] := s0.t ; pop (2) *)
 
-PROCEDURE Store_int (t: IType;  v: Var;  o: Offset := 0);
-(* == Store (v, o, t.size, t.align, t) *)
-
-PROCEDURE Store_addr (v: Var;  o: Offset := 0);
-(* == Store (v, o, Target.Address.size, Target.Address.align, Type.Addr) *)
-
 (*-------------------------------------------------------------- literals ---*)
 
 PROCEDURE Load_nil     ();                         (*push ; s0.A := NIL*)
 PROCEDURE Load_byte_address (x: INTEGER);          (*push ; s0.A := x bytes *)
-PROCEDURE Load_intt    (i: INTEGER);               (*push;  s0.I := i *)
 PROCEDURE Load_integer (t: IType; READONLY i: Target.Int); (*push ; s0.t := i *)
 PROCEDURE Load_float   (READONLY f: Target.Float); (*push ; s0.t := f *)
 
@@ -520,9 +492,6 @@ PROCEDURE Mod       (t: IType;  a, b: Sign); (* s1.t := s1.t MOD s0.t;pop*)
    must synthesize them from union, difference, eq, etc.  *)
 
 PROCEDURE Set_union          (s: Size);  (* s2.B := s1.B + s0.B ; pop(3) *)
-PROCEDURE Set_difference     (s: Size);  (* s2.B := s1.B - s0.B ; pop(3) *)
-PROCEDURE Set_intersection   (s: Size);  (* s2.B := s1.B * s0.B ; pop(3) *)
-PROCEDURE Set_sym_difference (s: Size);  (* s2.B := s1.B / s0.B ; pop(3) *)
 PROCEDURE Set_member         (s: Size);  (* s1.I32 := (s0.I IN s1.B); pop *)
 PROCEDURE Set_compare        (s: Size;  op: Cmp);  (* s1.I := (s1.B op s0.B); pop *)
 PROCEDURE Set_singleton      (s: Size); (* IF s <= target word,
@@ -604,15 +573,6 @@ PROCEDURE Abort (code: RuntimeError);
 PROCEDURE Check_nil (code: RuntimeError);
 (* IF (s0.A = NIL) THEN abort(code) *)
 
-PROCEDURE Check_lo (t: IType;  READONLY i: Target.Int;  code: RuntimeError);
-(* IF (s0.I < i) THEN abort(code) *)
-
-PROCEDURE Check_hi (t: IType;  READONLY i: Target.Int;  code: RuntimeError);
-(* IF (i < s0.I) THEN abort(code) *)
-
-PROCEDURE Check_range (t: IType; READONLY a, b: Target.Int; code: RuntimeError);
-(* IF (s0.I < a) OR (b < s0.I) THEN abort(code) *)
-
 PROCEDURE Check_index (code: RuntimeError);
 (* IF NOT (0 <= s1.I < s0.I) THEN abort(code) END; pop *)
 
@@ -692,17 +652,6 @@ PROCEDURE Call_direct (p: Proc;  t: Type);
 PROCEDURE Start_call_indirect (t: Type;  cc: CallingConvention);
 (* begin an indirect procedure call that will return a value of type 't'. *)
 
-PROCEDURE Gen_Call_indirect (t: Type;  cc: CallingConvention);
-(* call the procedure whose address is in s0.A and pop s0.  The
-   procedure returns a value of type t.   Note: may also generate
-   NIL checking code.  *)
-
-PROCEDURE Start_try ();
-(* Start a try block. *)
-
-PROCEDURE End_try ();
-(* End a try block. *)
-
 PROCEDURE Invoke_direct (p: Proc;  t: Type; handler : Label);
 (* call the procedure 'p' from within a TRY block. If the outcome is
    an exception resume execution at 'handler' which will be a 
@@ -731,18 +680,7 @@ PROCEDURE Pop_static_link ();
 
 (*------------------------------------------- procedure and closure types ---*)
 
-PROCEDURE ProcAlign ( ): Alignment;
-(* Alignment of procedures, for the target. *) 
-
-PROCEDURE Load_procedure (p: Proc);
-(* push; s0.A := ADDR (p's body) *)
-
-PROCEDURE Load_static_link (p: Proc);
-(* push; s0.A := (static link need to call p, NIL for top-level procs) *)
-
 (*------------------------------------------------ builtin type operations --*)
-
-PROCEDURE Ref_to_info (offset, size: INTEGER);
 
 (*------------------------------------------------------------ open arrays --*)
 
@@ -750,22 +688,12 @@ PROCEDURE Open_elt_ptr (a: Alignment);
 (* == Load_indirect (Type.Addr, M3RT.OA_elt_ptr, Target.Address.align,
                         Target.Address.size);  Boost_addr_alignment (a) *)
 
-PROCEDURE Open_size (n: INTEGER);
-(* == Load_indirect (Type.Int, M3RT.OA_sizes + n * Target.Integer.pack,
-                        Target.Integer.align, Target.Integer.size) *)
-
 (*------------------------------------------- procedure and closure types ---*)
 
 PROCEDURE If_closure (proc: Val;  true, false: Label;  freq: Frequency);
 (* x := (proc # NIL) AND ORD ((proc)^.CL_marker = CL_marker_value);
    IF (x) GOTO true ELSE goto FALSE;
  Note: either true or false must be No_label *)
-
-PROCEDURE Closure_proc ();
-(* s0.A := (s0.A)^.CL_proc *)
-
-PROCEDURE Closure_frame ();
-(* s0.A := (s0.A)^.CL_frame *)
 
 (*----------------------------------------------------------------- misc. ---*)
 
@@ -783,7 +711,6 @@ PROCEDURE Store_ordered (t: MType;  order: MemoryOrder);
 PROCEDURE Load_ordered (t: MType;  order: MemoryOrder);
 PROCEDURE Exchange (t: MType;  order: MemoryOrder); (* s2.A must be forced *)
 PROCEDURE Compare_exchange (t: MType;  success, failure: MemoryOrder);
-PROCEDURE Fence (order: MemoryOrder);
 PROCEDURE Fetch_and_op (op: AtomicOp;  t: MType;  order: MemoryOrder);
 
 END CG.

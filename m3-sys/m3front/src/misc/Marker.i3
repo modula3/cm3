@@ -62,13 +62,6 @@ PROCEDURE EmitExceptionTest (signature: Type.T;  need_value: BOOLEAN): CG.Val;
 PROCEDURE NextHandler (VAR(*OUT*) handler: CG.Label;
                        VAR(*OUT*) handler_body: CG.Label;
                        VAR(*OUT*) info: CG.Var): BOOLEAN;
-PROCEDURE PopFrame (frame: CG.Var);
-(* generate code to link and unlink 'frame' from the global
-   stack of exception frames *)
-
-PROCEDURE SetLock (acquire: BOOLEAN;  var: CG.Var;  offset: INTEGER);
-(* generate the call to acquire or release a mutex *)
-
 PROCEDURE Reset ();
 
 END Marker.

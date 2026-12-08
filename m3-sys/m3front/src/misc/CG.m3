@@ -238,11 +238,6 @@ PROCEDURE End_unit () =
     cg.end_unit ();
   END End_unit;
 
-PROCEDURE IsInsideProc () : BOOLEAN =
-  BEGIN
-    RETURN ProcStackRoot # NIL
-  END IsInsideProc;
-
 PROCEDURE Import_unit (n: Name) =
   BEGIN
     IF ModuleWork () THEN cg.import_unit (n) END;
@@ -514,13 +509,6 @@ PROCEDURE Declare_global (n: Name;  s: Size;  a: Alignment;  t: Type;
                               t, m3t, exported, init);
   END Declare_global;
 
-PROCEDURE Declare_constant (n: Name;  s: Size;  a: Alignment;  t: Type;
-                            m3t: TypeUID;  exported, init: BOOLEAN): Var =
-  BEGIN
-    RETURN cg.declare_constant (n, ToVarSize (s, a), ByteAlign (a),
-                                t, m3t, exported, init);
-  END Declare_constant;
-
 PROCEDURE Declare_local (n: Name;  s: Size;  a: Alignment;  t: Type;
                          m3t: TypeUID;  in_memory, up_level: BOOLEAN;
                          f: Frequency): Var =
@@ -736,12 +724,6 @@ PROCEDURE Push (v: Val) =
     END;
     INC (tos);
   END Push;
-
-PROCEDURE Store_temp (v: Val) =
-  BEGIN
-    <*ASSERT v.kind = VKind.Direct  AND  v.offset = 0 *>
-    Store (v.base, 0, TargetMap.CG_Size[v.type], TargetMap.CG_Align[v.type], v.type);
-  END Store_temp;
 
 PROCEDURE Free (v: Val) =
   VAR x := busy_values;  last_x: Val := NIL;
@@ -1495,22 +1477,12 @@ PROCEDURE End_block () =
     cg.end_block ();
   END End_block;
 
-PROCEDURE Note_procedure_origin (p: Proc) =
-  BEGIN
-    cg.note_procedure_origin (p);
-  END Note_procedure_origin;
-
 (*------------------------------------------------------------ statements ---*)
 
 PROCEDURE Set_label (l: Label;  barrier: BOOLEAN := FALSE) =
   BEGIN
     cg.set_label (l, barrier);
   END Set_label;
-
-PROCEDURE Jump (l: Label) =
-  BEGIN
-    cg.jump (l);
-  END Jump;
 
 PROCEDURE If_true (l: Label;  f: Frequency) =
   BEGIN
@@ -1531,18 +1503,6 @@ PROCEDURE If_compare (t: ZType;  op: Cmp;  l: Label;  f: Frequency) =
     END;
     cg.if_compare (t, op, l, f);
   END If_compare;
-
-PROCEDURE If_then (t: ZType;  op: Cmp;  true, false: Label;  f: Frequency) =
-  BEGIN
-    IF ForceStacked2 ("If_compare", commute := TRUE) THEN
-      op := M3CG.SwappedCompare [op];
-    END;
-    IF (true = No_label) THEN
-      op := M3CG.NotCompare [op];
-      true := false;
-    END;
-    cg.if_compare (t, op, true, f);
-  END If_then;
 
 PROCEDURE Case_jump (READONLY labels: ARRAY OF Label) =
   BEGIN
@@ -2024,16 +1984,6 @@ PROCEDURE Store
     END;
     SPop (1, "Store");
   END Store;
-
-PROCEDURE Store_int (t: IType;  v: Var;  o: Offset := 0) =
-  BEGIN
-    Store (v, o, TargetMap.CG_Size[t], TargetMap.CG_Align[t], t);
-  END Store_int;
-
-PROCEDURE Store_addr (v: Var;  o: Offset := 0) =
-  BEGIN
-    Store (v, o, Target.Address.size, Target.Address.align, Type.Addr);
-  END Store_addr;
 
 PROCEDURE ForceAddr2SAP (addedOffset: Offset) =
   (* Force s0.A to have kind IN {Stacked, Absolute, Pointer}, while
@@ -2660,16 +2610,6 @@ PROCEDURE Load_byte_address (intVal: INTEGER) =
     END;
   END Load_byte_address;
 
-PROCEDURE Load_intt (i: INTEGER) =
-  VAR val: Target.Int;  b := TInt.FromInt (i, val);
-  BEGIN
-    IF NOT b
-      OR TInt.LT (val, Target.Integer.min)
-      OR TInt.LT (Target.Integer.max, val)
-    THEN ErrI (i, "integer not representable") END;
-    Load_integer (Target.Integer.cg_type, val);
-  END Load_intt;
-
 PROCEDURE Load_integer (t: IType;  READONLY tintVal: Target.Int) =
   BEGIN
     SPush (t);
@@ -2813,43 +2753,6 @@ PROCEDURE Set_union (s: Size) =
       SPop (3, "Set_union");
     END;
   END Set_union;
-
-PROCEDURE Set_difference (s: Size) =
-  BEGIN
-    EVAL Force_pair (commute := FALSE);
-    IF (s <= Target.Integer.size) THEN
-      cg.not (Target.Integer.cg_type);
-      cg.and (Target.Integer.cg_type);
-      SPop (1, "Set_diff");
-    ELSE
-      cg.set_difference (AsBytes (s));
-      SPop (3, "Set_diff");
-    END;
-  END Set_difference;
-
-PROCEDURE Set_intersection (s: Size) =
-  BEGIN
-    EVAL Force_pair (commute := TRUE);
-    IF (s <= Target.Integer.size) THEN
-      cg.and (Target.Integer.cg_type);
-      SPop (1, "Set_inter");
-    ELSE
-      cg.set_intersection (AsBytes (s));
-      SPop (3, "Set_inter");
-    END;
-  END Set_intersection;
-
-PROCEDURE Set_sym_difference (s: Size) =
-  BEGIN
-    EVAL Force_pair (commute := TRUE);
-    IF (s <= Target.Integer.size) THEN
-      cg.xor (Target.Integer.cg_type);
-      SPop (1, "Set_symd");
-    ELSE
-      cg.set_sym_difference (AsBytes (s));
-      SPop (3, "Set_symd");
-    END;
-  END Set_sym_difference;
 
 PROCEDURE Set_member (s: Size) =
   BEGIN
@@ -3405,28 +3308,6 @@ PROCEDURE Check_nil (code: RuntimeError) =
     cg.check_nil (code);
   END Check_nil;
 
-PROCEDURE Check_lo (t: IType;  READONLY i: Target.Int;  code: RuntimeError) =
-  BEGIN
-    EVAL RunTyme.LookUpProc (RunTyme.Hook.Abort);
-    ForceStacked ();
-    cg.check_lo (t, i, code);
-  END Check_lo;
-
-PROCEDURE Check_hi (t: IType;  READONLY i: Target.Int;  code: RuntimeError) =
-  BEGIN
-    EVAL RunTyme.LookUpProc (RunTyme.Hook.Abort);
-    ForceStacked ();
-    cg.check_hi (t, i, code);
-  END Check_hi;
-
-PROCEDURE Check_range (t: IType;  READONLY a, b: Target.Int;
-                       code: RuntimeError) =
-  BEGIN
-    EVAL RunTyme.LookUpProc (RunTyme.Hook.Abort);
-    ForceStacked ();
-    cg.check_range (t, a, b, code);
-  END Check_range;
-
 PROCEDURE Check_index (code: RuntimeError) =
   BEGIN
     EVAL RunTyme.LookUpProc (RunTyme.Hook.Abort);
@@ -3700,26 +3581,6 @@ PROCEDURE Start_call_indirect (t: Type;  cc: CallingConvention) =
     cg.start_call_indirect (t, cc);
   END Start_call_indirect;
 
-PROCEDURE Gen_Call_indirect (t: Type;  cc: CallingConvention) =
-  BEGIN
-    IF Host.doProcChk THEN Check_nil (RuntimeError.BadMemoryReference); END;
-    ForceStacked ();
-    cg.call_indirect (t, cc);
-    SPop (1, "Call_indirect");
-    SEmpty ("Call_indirect");
-    PushResult (t);
-  END Gen_Call_indirect;
-
-PROCEDURE Start_try () =
-  BEGIN
-    cg.start_try ();
-  END Start_try;
-
-PROCEDURE End_try () =
-  BEGIN
-    cg.end_try ();
-  END End_try;
-
 PROCEDURE Invoke_direct (p: Proc;  t: Type; handler : Label) =
   VAR next := Next_label ();
   BEGIN
@@ -3778,53 +3639,7 @@ PROCEDURE Pop_static_link () =
 
 (*------------------------------------------- procedure and closure types ---*)
 
-PROCEDURE ProcAlign ( ): Alignment =
-  BEGIN
-    IF Target.Aligned_procedures THEN RETURN Target.Integer.align;
-    ELSE RETURN Target.Byte;
-    END; 
-  END ProcAlign; 
-
-PROCEDURE Load_procedure (p: Proc) =
-  BEGIN
-    cg.load_procedure (p);
-    SPush (Type.Addr, ProcAlign());
-    
-  END Load_procedure;
-
-PROCEDURE Load_static_link (p: Proc) =
-  BEGIN
-    cg.load_static_link (p);
-    SPush (Type.Addr, Target.Address.align);
-  END Load_static_link;
-
 (*------------------------------------------------ builtin type operations --*)
-
-PROCEDURE Ref_to_object_hdr () =
-  BEGIN
-    Boost_addr_alignment (Target.Address.align);
-    Load_indirect
-      (Target.Integer.cg_type, -Target.Address.pack, Target.Address.size,
-       Target.Address.align);
-  END Ref_to_object_hdr;
-
-PROCEDURE Hdr_to_info (offset, size: INTEGER) =
-  VAR base: INTEGER;
-  BEGIN
-    ForceStacked ();
-    IF TRUE (* endian neutrality Target.endian = Target.Endian.Little *)
-      THEN base := offset;
-      ELSE base := Target.Integer.size - offset - size;
-    END;
-    cg.extract_mn (Target.Integer.cg_type, FALSE, base, size);
-    (* REVIEW: No updates to CG stack, whose properties have changed? *) 
-  END Hdr_to_info;
-
-PROCEDURE Ref_to_info (offset, size: INTEGER) =
-  BEGIN
-    Ref_to_object_hdr ();
-    Hdr_to_info (offset, size);
-  END Ref_to_info;
 
 (*------------------------------------------------------------ open arrays --*)
 
@@ -3841,13 +3656,6 @@ PROCEDURE Open_elt_ptr (a: Alignment) =
       x.addr_align := a;
     END;
   END Open_elt_ptr;
-
-PROCEDURE Open_size (n: INTEGER) =
-  BEGIN
-    Boost_addr_alignment (Target.Address.align);
-    Load_indirect (Target.Integer.cg_type,
-                   M3RT.OA_sizes + n * Target.Integer.pack, Target.Integer.size);
-  END Open_size;
 
 (*------------------------------------------- procedure and closure types ---*)
 
@@ -3881,19 +3689,6 @@ PROCEDURE If_closure (proc: Val;  true, false: Label;  freq: Frequency) =
     Set_label (skip);
     SPop (2, "If_closure");
   END If_closure;
-
-PROCEDURE Closure_proc () =
-  BEGIN
-    Boost_addr_alignment (Target.Address.align);
-    Load_indirect (Type.Addr, M3RT.CL_proc, Target.Address.size, ProcAlign ());
-  END Closure_proc;
-
-PROCEDURE Closure_frame () =
-  BEGIN
-    Boost_addr_alignment (Target.Address.align);
-    Load_indirect
-      (Type.Addr, M3RT.CL_frame, Target.Address.size, Target.Address.align);
-  END Closure_frame;
 
 (*----------------------------------------------------------------- misc. ---*)
 
@@ -3943,11 +3738,6 @@ PROCEDURE Compare_exchange (t: MType;  success, failure: MemoryOrder) =
     SPop (3, "Compare_exchange");
     SPush (Type.Int32);
   END Compare_exchange;
-
-PROCEDURE Fence (order: MemoryOrder) =
-  BEGIN
-    cg.fence (order);
-  END Fence;
 
 PROCEDURE Fetch_and_op (op: AtomicOp;  t: MType;  order: MemoryOrder) =
   BEGIN

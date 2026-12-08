@@ -10,7 +10,7 @@
 MODULE Marker;
 
 IMPORT CG, Error, Type, Variable, ProcType, ESet;
-IMPORT M3RT, Target, Module, RunTyme, Procedure;
+IMPORT M3RT, Target, Module;
 IMPORT MSIR, MSIRBuilder;
 
 TYPE
@@ -162,40 +162,6 @@ PROCEDURE InvokeSeen () : BOOLEAN =
   BEGIN
     RETURN stack[tos - 1].invokeSeen;
   END InvokeSeen;
-
-(*--------------------------------------------- explicit frame operations ---*)
-
-PROCEDURE PopFrame (frame: CG.Var) =
-  VAR pop: Procedure.T;
-  BEGIN
-    pop := RunTyme.LookUpProc (RunTyme.Hook.PopEFrame);
-    Procedure.StartCall (pop);
-    CG.Load_addr (frame, M3RT.EF_next, Target.Address.align);
-    CG.Pop_param (CG.Type.Addr);
-    Procedure.EmitCall (pop);
-  END PopFrame;
-
-PROCEDURE SetLock (acquire: BOOLEAN;  var: CG.Var;  offset: INTEGER) =
-  VAR method_offset: INTEGER;
-  BEGIN
-    IF acquire
-      THEN method_offset := M3RT.MUTEX_acquire;
-      ELSE method_offset := M3RT.MUTEX_release;
-    END;
-
-    CG.Start_call_indirect (CG.Type.Void, Target.DefaultCall);
-
-    CG.Load_addr (var, offset, Target.Address.align); (* mutex object *)
-    CG.Pop_param (CG.Type.Addr);
-
-    CG.Load_addr (var, offset, Target.Address.align); (* mutex object *)
-    CG.Load_indirect (CG.Type.Addr, 0, Target.Address.size);  (* method list *)
-    CG.Boost_addr_alignment (Target.Address.align);
-    CG.Load_indirect (CG.Type.Addr, method_offset, Target.Address.size); (* proc *)
-    CG.Boost_addr_alignment (Target.Address.align);
-
-    CG.Gen_Call_indirect (CG.Type.Void, Target.DefaultCall);    
-  END SetLock;
 
 (*------------------------------------------------------ misc. predicates ---*)
 
