@@ -61,8 +61,7 @@ install_cm3() {
 # cm3, then copy every emitted LLVM IR file to OUTDIR/<package>/.
 # MSIRObj writes its textual LLVM IR as <unit>.mb / <unit>.ib and deletes
 # it after llc unless -keep is given.  tcp is included because p204
-# imports it, and m3core's ABI link guard (RTAbiCG.c) refuses to link a
-# C-backend object against an MSIR-built runtime.
+# imports it.
 build_through_msir() {
   local out=$1 p
   rm -rf "$out"; mkdir -p "$out"

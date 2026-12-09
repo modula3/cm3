@@ -6003,11 +6003,13 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
 
     (* MSIR ABI link guard.  In a real MSIRObj object build (forRuntime), every
        object carries an undefined reference to the versioned marker
-       `m3_abi_msir_v1`, which an MSIRObj-built m3core defines exactly once (see
-       runtime/common/RTAbiMSIR.c).  Linking an MSIR object against a runtime
-       built with a different backend/ABI then fails at link time (undefined
-       symbol) rather than silently corrupting calls; a future incompatible ABI
-       change bumps the version so old objects fail against a newer runtime.
+       `m3_abi_msir_v2`, which every m3core defines exactly once (see
+       runtime/common/RTAbiMSIR.c), and which M3C's objects reference too:
+       the two back ends share the convention (MSIR.ParamMode Result and
+       Copied).  An object of an older convention (v1 had first-class
+       aggregate results) then fails at link time (undefined symbol) rather
+       than silently corrupting calls; a future incompatible change bumps
+       the version again.
        Gated on forRuntime so parallel @M3m3front-msir .ll emission (whose real
        object is the C backend's, and whose smoke test links a C-built runtime)
        is unaffected.  The reference is a private constant holding the marker's
@@ -6015,9 +6017,9 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
     IF forRuntime THEN
       VAR refName := "_m3_abi_ref." & MSIR.ModuleInfoName(m);
       BEGIN
-        Wr.PutText(wr, "@m3_abi_msir_v1 = external global i8\n");
+        Wr.PutText(wr, "@m3_abi_msir_v2 = external global i8\n");
         Wr.PutText(wr, "@" & refName
-                       & " = private constant ptr @m3_abi_msir_v1\n");
+                       & " = private constant ptr @m3_abi_msir_v2\n");
         Wr.PutText(wr, "@llvm.used = appending global [1 x ptr] [ptr @"
                        & refName & "], section \"llvm.metadata\"\n\n");
       END;

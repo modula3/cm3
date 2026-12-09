@@ -3378,28 +3378,28 @@ BEGIN
     ELSE
       print(self,"typedef double EXTENDED;\n");
     END;
-    (* MSIR ABI link guard (CG side).  On targets where the MSIR backend can
-       coexist with this C backend (the ex_stack targets), every C-backend
-       object references the versioned marker `m3_abi_cg_v1`, which a C-mode
-       m3core defines (runtime/common/RTAbiCG.c).  A CG object then cannot link
-       against an MSIR-built runtime (undefined symbol), the mirror of the MSIR
-       side's `m3_abi_msir_v1` (see MSIRToLLVM.Module / RTAbiMSIR.c).  Scoped to
-       ex_stack builds, the only ones MSIR supports, so other platforms are
-       untouched. *)
+    (* MSIR ABI link guard.  Every MSIR-route object references the
+       versioned marker of the calling convention MSIR fixes (a large result
+       through a hidden pointer first, a large VALUE formal by address and
+       copied by the callee), `m3_abi_msir_v2`, which every m3core defines
+       (runtime/common/RTAbiMSIR.c).  This C is one such object; MSIRToLLVM's
+       are the others, so the two link together, and an object of an older
+       convention does not link against this runtime.  Scoped to ex_stack
+       builds, as MSIRToLLVM is. *)
     IF Target.Has_stack_walker THEN
       (* MSVC has no __attribute__((used)); /include forces the linker to
          resolve the symbol, which is the same guard.  x86 C names carry a
          leading underscore. *)
-      print(self, "extern char m3_abi_cg_v1;\n" &
+      print(self, "extern char m3_abi_msir_v2;\n" &
                   "#if defined(_MSC_VER)\n" &
                   "#if defined(_M_IX86)\n" &
-                  "#pragma comment(linker, \"/include:_m3_abi_cg_v1\")\n" &
+                  "#pragma comment(linker, \"/include:_m3_abi_msir_v2\")\n" &
                   "#else\n" &
-                  "#pragma comment(linker, \"/include:m3_abi_cg_v1\")\n" &
+                  "#pragma comment(linker, \"/include:m3_abi_msir_v2\")\n" &
                   "#endif\n" &
                   "#else\n" &
-                  "static char * const _m3_abi_cg_ref " &
-                  "__attribute__((used)) = &m3_abi_cg_v1;\n" &
+                  "static char * const _m3_abi_msir_ref " &
+                  "__attribute__((used)) = &m3_abi_msir_v2;\n" &
                   "#endif\n");
     END;
 END Prefix_Print;

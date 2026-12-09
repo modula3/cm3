@@ -8,7 +8,7 @@
    Module runs both passes itself; they are idempotent.
 
    What it emits, in order: the header (triple and data layout from the
-   module, O19); the ABI guard m3_abi_msir_v1 (forRuntime only); the C++ EH
+   module, O19); the ABI guard m3_abi_msir_v2 (forRuntime only); the C++ EH
    typeinfo for _M3Exc; the barrier declares; globals; extern declares; one
    define per proc, each with the __gxx_personality_v0 personality; TEXT
    literals; constant arrays; RT0 typecells and link procedures; type
