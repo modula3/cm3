@@ -122,8 +122,8 @@ TYPE
   END;
 
 CONST
-  IntfExtensions = ARRAY OF TEXT { ".ic", ".is", ".io", "_i.o" }; (* derived from .i3 *)
-  ImplExtensions = ARRAY OF TEXT { ".mc", ".ms", ".mo", "_m.o" }; (* derived from .m3 *)
+  IntfExtensions = ARRAY OF TEXT { ".ic", ".is", ".io", "_i.o", ".i3.obj", ".i3.o", ".i3.s", "_i.s" }; (* derived from .i3 *)
+  ImplExtensions = ARRAY OF TEXT { ".mc", ".ms", ".mo", "_m.o", ".m3.obj", ".m3.o", ".m3.s", "_m.s" }; (* derived from .m3 *)
   CExtensions    = ARRAY OF TEXT { ".s", ".o", ".obj" };          (* derived from .c, .cpp *)
   SExtensions    = ARRAY OF TEXT { ".o", ".obj" };                (* derived from .s *)
   NoExtension    = ARRAY OF TEXT { "" };

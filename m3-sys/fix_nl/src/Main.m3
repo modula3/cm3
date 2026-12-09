@@ -9,7 +9,7 @@ IMPORT Stdio, Text, Thread, Wr;
 CONST
   KnownSourceSuffixes = ARRAY OF TEXT {
     ".i3", ".m3", ".ig", ".mg", "m3makefile", "m3overrides", "COPYRIGHT",
-    ".c", ".h", ".bat", ".html", ".htm", ".el", ".s", ".asm", ".txt",
+    ".c", ".cpp", ".h", ".bat", ".html", ".htm", ".el", ".s", ".asm", ".txt",
     ".tmpl", "README", ".mx", ".m3x", ".M3WEB", ".M3EXPORTS", ".M3SHIP",
     ".tex", ".lsl", ".lm3"
   };

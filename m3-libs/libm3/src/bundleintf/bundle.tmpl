@@ -9,8 +9,12 @@
 
 RESOURCES = {} % list of resources to bundle
 
-readonly rsrc_extensions = [ ".i3", ".ic", ".is", ".io", "_i.o",
-                             ".m3", ".mc", ".ms", ".mo", "_m.o" ]
+readonly rsrc_extensions = [ ".i3", ".ic", ".is", ".io", "_i.o", "_i.s",
+                             ".m3", ".mc", ".ms", ".mo", "_m.o", "_m.s",
+                             ".m3.c",   ".i3.c",
+                             ".m3.cpp", ".i3.cpp",
+                             ".m3.o",   ".i3.o",
+                             ".m3.obj", ".i3.obj" ]
 
 if defined("M3BUNDLE")
   _M3BUNDLE = M3BUNDLE
