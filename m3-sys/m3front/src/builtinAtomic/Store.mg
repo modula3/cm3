@@ -22,10 +22,8 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
         Error.Msg ("Order.Acquire not allowed on Store");
       | ORD(CG.MemoryOrder.AcquireRelease) =>
         Error.Msg ("Order.AcquireRelease not allowed on Store");
-      | ORD(CG.MemoryOrder.Relaxed) =>
-        (* ok *)
       ELSE
-        Error.Warn (0, "Store currently only supports Order.Relaxed");
+        (* ok *)
       END;
     ELSE
       Error.Msg ("order must be an enumeration constant");

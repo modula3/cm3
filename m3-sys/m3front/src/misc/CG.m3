@@ -1588,9 +1588,10 @@ PROCEDURE Load
           END;
           INC (tos);
         END;
-      ELSIF base_align MOD Target.Byte = 0 THEN
-        Load_addr_of (v, o, base_align); 
-        LoadIndirectStraddling (t, o, s);
+      ELSIF base_align MOD Target.Byte = 0
+            AND StraddlingBytes (o, s) > 0 THEN
+        Load_addr_of (v, o, base_align);
+        LoadIndirectStraddling (t, s, addr_align);
 (* IMPROVEME: A (direct) LoadStraddling could generate better code. *) 
       ELSE
         Err ("unaligned word-straddling load, type="& Target.TypeNames[t]
@@ -1644,50 +1645,6 @@ PROCEDURE SimpleLoad
       INC (tos);
     END;
   END SimpleLoad;
-
-PROCEDURE LoadIndirectStraddling (t: Type; o: Offset; s: Size) =
-(* s0.t := Mem [s0.A + o : s] *)
-(* PRE: (s0.A + o) is a byte multiple.
-   PRE: s <= Target.Word.size.
-   i.e., the field starts on a byte boundary but may end within a byte
-   and may straddle one word boundary. *)
-(* The field's bytes are loaded one at a time and put together (LoadBytes),
-   and the field is taken from them by its type's sign.
-
-   This used to find the word the field starts in, and at run time whether
-   it runs on into the next, loading one aligned word or two.  That needs
-   tests and labels, which are not allowed while an operand of an enclosing
-   expression is on the stack: wa + wk, both loaded this way, was an
-   "M3CG_Check ERROR, non-empty stack".  And it left the field
-   zero-extended whatever t: BITS 16 FOR [-100 .. 100] holding -3 was
-   65533.  (Its big-endian half was commented out.) *)
-  VAR st := StackType [t];
-  VAR n  := (s + Target.Byte - 1) DIV Target.Byte;
-  VAR byteAddr: Var;
-  BEGIN
-    cg.comment ("LoadIndirectStraddling:");
-                                           (* CG stack   ; M3CG stack *)
-                                           (* Ba.A       ; (Ba.A) *)
-    (* Save the byte address, with offset added, in temp byteAddr. *)
-    ForceStacked ();                       (* Ba.A       ; Ba.A *)
-    IF o # 0 THEN
-      cg.add_offset (AsBytes(o))           (* Ba+o.A     ; Ba+o.A *)
-    END;
-    byteAddr := Declare_addr_temp (in_memory := FALSE);
-    cg.store (byteAddr, 0, Type.Addr, Type.Addr);
-                                           (* Ba+o.A     ; *)
-    SPop (1, "LoadIndirectStraddling");    (*            ; *)
-
-    LoadBytes (byteAddr, n, st);           (*            ; bytes.st *)
-    IF s < TargetMap.CG_Size [st] THEN
-      IF Target.endian = Target.Endian.Little
-        THEN cg.extract_mn (st, Target.SignedType [t], 0, s);
-        ELSE cg.extract_mn (st, Target.SignedType [t], n * Target.Byte - s, s);
-      END;
-    END;                                   (*            ; f.st *)
-    SPush (t);                             (* f.t        ; f.st *)
-    Free_temp (byteAddr);
-  END LoadIndirectStraddling; 
 
 PROCEDURE Load_addr_of (v: Var;  o: Offset; addr_align: Alignment) =
 (* push ; s0.A := ADR(v) + o *)
@@ -1881,8 +1838,8 @@ x10 := stack[SCheck(1,"Load_indirect-x10")];
             Free_temp (oddRTBits);
             IF save_bits_is_temp THEN Free_temp (save_bits) END; 
           END;
-        ELSIF x.addr_align MOD Target.Byte = 0 THEN
-          LoadIndirectStraddling (t, addedOffset, s); 
+        ELSIF x.bits = NIL AND StraddlingBytes (x.offset, s) > 0 THEN
+          LoadIndirectStraddling (t, s, addr_align);
         ELSE 
           Err ("unaligned word-straddling load_indirect, type="& Target.TypeNames[t]
               & "  s/a=" & Fmt.Int (s) & "/" & Fmt.Int (x.addr_align));
@@ -1981,10 +1938,12 @@ PROCEDURE Store
           END;
           cg.store (v, AsBytes (o - t_align), StackType[t], best_type);
         END;
-      ELSIF base_align MOD Target.Byte = 0 THEN
+      ELSIF base_align MOD Target.Byte = 0
+            AND StraddlingBytes (o, s) > 0 THEN
         Load_addr_of (v, o, base_align);
         Swap ();
-        StoreIndirectStraddling (t, o, s);
+        StoreIndirectStraddling (t, s);
+        SPop (1, "Store, straddling");  (* the address; below, the value *)
       ELSE
         Err ("unaligned word-straddling store, type="& Target.TypeNames[t]
               & "  size/offset/align=" & Fmt.Int (s) & "/" & Fmt.Int (o) & "/" & Fmt.Int(base_align));
@@ -2236,9 +2195,8 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
             Free_temp (oddRTBits);
             IF save_bits_is_temp THEN Free_temp (save_bits) END;
           END;
-        ELSIF x.addr_align MOD Target.Byte = 0 THEN
-          StoreIndirectStraddling (t, addedOffset, s);
-          RETURN; (* ^This pops the operands. *)
+        ELSIF x.bits = NIL AND StraddlingBytes (x.offset, s) > 0 THEN
+          StoreIndirectStraddling (t, s);
         ELSE
           Err ("unaligned word-straddling store_indirect, type="& Target.TypeNames[t]
               & "  s/a=" & Fmt.Int (s) & "/" & Fmt.Int (x.addr_align));
@@ -2354,8 +2312,8 @@ PROCEDURE LoadIndirectBytes (t: Type;  s: Size;  n: INTEGER;
 PROCEDURE StoreIndirectBytes (t: Type;  s: Size;  n: INTEGER) =
 (* Mem [s1.A + s1.bits : s] := s0.t, through the n bytes of s1's array.
    Leaves both operands on the CG stack, for the caller to pop. *)
-  VAR st := StackType[t];  bits, addr, word: Var;  bits_is_temp: BOOLEAN;
-      rel, shift: INTEGER;
+  VAR st := StackType[t];  bits, addr: Var;  bits_is_temp: BOOLEAN;
+      rel: INTEGER;
   BEGIN
     Swap (); (* Address on top. *)
     WITH x = stack [SCheck (1, "StoreIndirectBytes")] DO
@@ -2367,6 +2325,16 @@ PROCEDURE StoreIndirectBytes (t: Type;  s: Size;  n: INTEGER) =
     cg.swap (st, st);                        (* container, value *)
     LoadBitPos (bits, rel, n, s);
     cg.insert_n (st, s);                     (* new container *)
+    StoreBytes (addr, n, st);
+    Free_temp (addr);
+    IF bits_is_temp THEN Free_temp (bits) END;
+  END StoreIndirectBytes;
+
+PROCEDURE StoreBytes (addr: Var;  n: INTEGER;  st: Type) =
+(* Pop an st value and store it, in target byte order, as the n bytes at
+   addr, each on its own. *)
+  VAR word: Var;  shift: INTEGER;
+  BEGIN
     word := Declare_temp (Target.Word.size, Target.Word.align, st,
                           in_memory := FALSE);
     cg.store (word, 0, st, st);
@@ -2384,9 +2352,110 @@ PROCEDURE StoreIndirectBytes (t: Type;  s: Size;  n: INTEGER) =
       cg.store_indirect (j, st, Type.Word8);
     END;
     Free_temp (word);
+  END StoreBytes;
+
+(* A field at a constant bit offset that no aligned container of the
+   base's alignment holds, because it may cross a word or the base is not
+   known to be aligned enough, is loaded and stored by its bytes, like the
+   elements above: the bytes from the one holding its first bit to the one
+   holding its last.  Its offset need not be a whole number of bytes (an
+   element of BITS 10 FOR ... at bit 10, or a CHAR in an array at bit 4 of a
+   record), and its bytes are as many as a word holds.
+
+   This used to find the word the field starts in, and at run time whether
+   it runs on into the next, loading one aligned word or two.  That needs
+   tests and labels, which are not allowed while an operand of an enclosing
+   expression is on the stack: wa + wk, both loaded this way, was an
+   "M3CG_Check ERROR, non-empty stack".  It left a load zero-extended
+   whatever its type: BITS 16 FOR [-100 .. 100] holding -3 was 65533.  It
+   had no big-endian store, it took a field that did not start on a byte as
+   an internal error, and it added the field's offset to an address that
+   already held it. *)
+
+PROCEDURE StraddlingBytes (o: Offset;  s: Size): INTEGER =
+(* The number of bytes that hold s bits at bit offset o from a byte, if a
+   word can hold them; else 0. *)
+  VAR n := (o MOD Target.Byte + s + Target.Byte - 1) DIV Target.Byte;
+  BEGIN
+    IF n * Target.Byte > Target.Word.size THEN RETURN 0 END;
+    RETURN n;
+  END StraddlingBytes;
+
+PROCEDURE StaticBytesAddrToTemp (VAR x: ValRec;  VAR rel: INTEGER): Var =
+(* x, on top of the stack, is an address with no run-time bits.  Leave in a
+   new temp the address of the byte that holds the bit at x's constant
+   offset, and set rel to that bit's offset in the byte.  x stays on the CG
+   stack, but no longer on the M3CG stack. *)
+  VAR addr: Var;
+  BEGIN
+    <* ASSERT x.bits = NIL *>
+    rel := x.offset MOD Target.Byte;
+    DEC (x.offset, rel);
+    (* What x points to may have been described as aligned to the field,
+       less than a byte; the byte it now points to is aligned to a byte at
+       least.  (Else ForceStacked would load x's bytes into a temp, by
+       Force_byte_align, and the field would be stored there.) *)
+    IF x.base_value_align MOD Target.Byte # 0 THEN
+      x.base_value_align := Target.Byte;
+    END;
+    IF x.addr_align MOD Target.Byte # 0 THEN
+      x.addr_align := Target.Byte;
+    END;
+    ForceStacked ();
+    addr := Declare_addr_temp (in_memory := FALSE);
+    cg.store (addr, 0, Type.Addr, Type.Addr);
+    RETURN addr;
+  END StaticBytesAddrToTemp;
+
+PROCEDURE StraddlePos (rel, n: INTEGER;  s: Size): INTEGER =
+(* The bit position, in an n-byte container, of s bits at bit rel of its
+   first byte. *)
+  BEGIN
+    IF Target.endian = Target.Endian.Little
+      THEN RETURN rel;
+      ELSE RETURN n * Target.Byte - rel - s;
+    END;
+  END StraddlePos;
+
+PROCEDURE LoadIndirectStraddling (t: Type;  s: Size;  addr_align: Alignment) =
+(* s0.t := Mem [s0.A : s], through its bytes.
+   PRE: s0 has no run-time bits and StraddlingBytes (s0.offset, s) > 0. *)
+  VAR st := StackType[t];  addr: Var;  rel, n: INTEGER;
+  BEGIN
+    WITH x = stack [SCheck (1, "LoadIndirectStraddling")] DO
+      cg.comment ("LoadIndirectStraddling:");
+      n := StraddlingBytes (x.offset, s);
+      <* ASSERT n > 0 *>
+      addr := StaticBytesAddrToTemp (x, rel);
+      LoadBytes (addr, n, st);
+      IF s < TargetMap.CG_Size [st] THEN
+        cg.extract_mn (st, Target.SignedType[t], StraddlePos (rel, n, s), s);
+      END;
+      FinishLoadIndirect (x, t, addr_align);
+      Free_temp (addr);
+    END;
+  END LoadIndirectStraddling;
+
+PROCEDURE StoreIndirectStraddling (t: Type;  s: Size) =
+(* Mem [s1.A : s] := s0.t, through its bytes.  Leaves both operands on the
+   CG stack, for the caller to pop.
+   PRE: s1 has no run-time bits and StraddlingBytes (s1.offset, s) > 0. *)
+  VAR st := StackType[t];  addr: Var;  rel, n: INTEGER;
+  BEGIN
+    Swap (); (* Address on top. *)
+    WITH x = stack [SCheck (1, "StoreIndirectStraddling")] DO
+      cg.comment ("StoreIndirectStraddling:");
+      n := StraddlingBytes (x.offset, s);
+      <* ASSERT n > 0 *>
+      addr := StaticBytesAddrToTemp (x, rel);
+    END;
+    (* M3CG stack: value. *)
+    LoadBytes (addr, n, st);                 (* value, container *)
+    cg.swap (st, st);                        (* container, value *)
+    cg.insert_mn (st, StraddlePos (rel, n, s), s);
+    StoreBytes (addr, n, st);
     Free_temp (addr);
-    IF bits_is_temp THEN Free_temp (bits) END;
-  END StoreIndirectBytes;
+  END StoreIndirectStraddling;
 
 PROCEDURE IndirectStoreSimple (READONLY x: ValRec; t: ZType; u:MType)=
 (* PRE: x.kind IN {Stacked, Absolute, Pointer}. *)
@@ -2402,208 +2471,6 @@ PROCEDURE IndirectStoreSimple (READONLY x: ValRec; t: ZType; u:MType)=
       cg.store_indirect (AsBytes (x.offset), t, u);
     END;
   END IndirectStoreSimple;
-
-PROCEDURE StoreIndirectStraddling
-  (<*UNUSED*> t: Type; o: Offset; s: Size; PleaseZextField:= TRUE) =
-(* Mem [s1.A + o : s] := s0.t ; pop (2) *)
-(* PRE: (s0.A + o) is a byte multiple.
-   PRE: s <= Target.Word.size.
-   i.e., the memory field starts on a byte boundary but may end on
-   any bit and may straddle one word boundary. *)
-  VAR field, byteAddr, word0Addr, bitOffset, word1Mask: Var; 
-  VAR fieldMask: TInt.Int;
-  VAR byteOffsetMask, wordAddrMask: INTEGER; 
-  VAR altLab := Next_label ();
-  BEGIN
-     IF Target.Word.size = Target.Word32.size THEN
-       byteOffsetMask := 2_11;
-     ELSIF Target.Word.size = Target.Word64.size THEN
-        byteOffsetMask := 2_111;
-     END;
-     wordAddrMask := Word.Not (byteOffsetMask);
-
-     cg.comment ("StoreIndirectStraddling:"); 
-    (* This uses a mix of cg.* calls, which manipulate only the M3CG
-       stack; SPush and SPop, which manipulate only the CG stack, and
-       CG calls, which manipulate them both, keeping them consistent.
-       This can get very confusing.  The comments show the contents of
-       both stacks, CG first.  Items on the M3CG stack in parentheses
-       are conditionally there, and can be put there unconditionally
-       by a call on Force, when at the TOS. *) 
-    (* On CG stack: word-to-store, AKA ws, and starting byte address, AKA Ba. *)
-    (* Initially:                             CG stack   ; M3CG stack *)
-    (*                                        --------     ---------- *) 
-                                           (* ws.I Ba.A  ; (ws.I) (Ba.A) *)
-    ForceStacked ();                       (* ws.I Ba.A  ; ws.I (Ba.A) *)
-    cg.loophole (Target.Integer.cg_type, Target.Word.cg_type);
-                                           (* ws.W Ba.A  ; ws.W (Ba.A) *)
-
-    (* If requested, mask out garbage bits to the field's left, AKA f.
-       This is a static mask. *) 
-    field := cg.declare_temp
-               (Target.Word.bytes,
-                TargetMap.CG_Align_bytes [Target.Word.cg_type],
-                Target.Word.cg_type,
-                in_memory := FALSE);
-    TWord.nBitsOnRight (s, (*OUT*) fieldMask);
-    IF PleaseZextField THEN 
-      cg.load_integer (Target.Word.cg_type, fieldMask);
-                                           (* ws.W Ba.A  ; mask.W f.W (Ba.A) *)
-      cg.and (Target.Word.cg_type);        (* ws.W Ba.A  ; f.W (Ba.A) *)
-    END; 
-    cg.store (field, 0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (* ws.W Ba.A  ; (Ba) *)
-    SPop (1, "");                          (* Ba.A       ; (Ba) *)
-
-    (* Save the byte address, with offset added, in temp byteAddr, AKA Bao. *) 
-    ForceStacked ();                       (* Ba.A       ; Ba.A *)
-    IF o # 0 THEN
-      cg.add_offset (AsBytes(o))           (* Ba+o.A     ; Ba+o.A *)
-    END; 
-    byteAddr := cg.declare_temp
-               (Target.Address.bytes,
-                TargetMap.CG_Align_bytes [Type.Addr],
-                Type.Addr,
-                in_memory := FALSE); 
-    cg.store (byteAddr, 0, Type.Addr, Type.Addr);
-                                           (* Ba+o.A     ; *)
-    SPop (1, "");                          (*            ; *) 
-
-    IF Target.endian = Target.Endian.Little THEN
-      (* Compute and save address of full memory word zero in temp word0Addr,
-         AKA w0a. *)
-      word0Addr := cg.declare_temp
-                    (Target.Address.bytes,
-                     TargetMap.CG_Align_bytes [Type.Addr],
-                     Type.Addr,
-                     in_memory := FALSE);
-      cg.load (byteAddr, 0, Type.Addr, Type.Addr);
-                                           (*            ; Ba+o.A *)
-      cg.loophole (Type.Addr, Target.Word.cg_type);
-                                           (*            ; Ba+o.W *) 
-      cg_load_word (wordAddrMask); (*AKA wam*)
-                                           (*            ; wam.W Ba+o.W *)
-      cg.and (Target.Word.cg_type);        (*            ; w0a.W *)
-      cg.loophole (Target.Word.cg_type, Type.Addr);
-                                           (*            ; w0a.A *) 
-      cg.store (word0Addr, 0, Type.Addr, Type.Addr);
-                                           (*            ; *)
-
-      (* Compute and save bit offset within word zero in temp bitOffset,
-         AKA bo. Byte offset is AKA Bo. *) 
-      bitOffset := cg.declare_temp
-                     (Target.Word.bytes,
-                      TargetMap.CG_Align_bytes [Target.Word.cg_type],
-                      Target.Word.cg_type,
-                      in_memory := FALSE);
-      cg.load (byteAddr, 0, Type.Addr, Type.Addr);
-                                           (*            ; Ba+o.A *)
-      cg.loophole (Type.Addr, Target.Word.cg_type);
-                                           (*            ; Ba+o.W *) 
-      cg_load_word (byteOffsetMask);       (*            ; Bom.W Ba+o.W *)
-      cg.and (Target.Word.cg_type);        (*            ; Bo.W *)
-      cg_load_word (Log2OfByte);           (*            ; shiftct.W, Bo.W *)
-      cg.shift_left (Target.Word.cg_type); (*            ; bo.W *)
-      cg.store (bitOffset, 0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; *)
-
-      (* Load word zero and mask out the to-be-stored-into bits, AKA w0m. *)
-      cg.load (word0Addr, 0, Type.Addr, Type.Addr);
-                                           (*            ; w0a.A *)
-      (* ^Keep this underneath, for future re-store of word-zero. *) 
-      cg.load (word0Addr, 0, Type.Addr, Type.Addr);
-                                           (*            ; w0a.A w0a.A *)
-      cg.load_indirect (0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; w0.W w0a.A *) 
-      cg.load_integer (Target.Word.cg_type, fieldMask);
-                                           (*            ; fm.W w0.W w0a.A *)
-      cg.load (bitOffset, 0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; bo.W fm.W w0.W w0a.A *)
-      cg.shift_left (Target.Word.cg_type); (*            ; fms.W w0.W w0a.A *)
-      cg.not (Target.Word.cg_type);        (*            ; fmsNeg.W w0.W w0a.A *)
-      cg.and (Target.Word.cg_type);        (*            ; w0m.W w0a.A *)
-
-      (* Combine components of updated word zero and re-store. *)
-      cg.load (field, 0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; f.W w0m.W w0a.A *)
-      cg.load (bitOffset, 0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; bo.W f.W w0m.W w0a.A *)
-      cg.shift_left (Target.Word.cg_type); (*            ; fs.W w0m.W w0a.A *)
-      cg.or (Target.Word.cg_type);         (*            ; w0Final.W w0a.A*)
-      cg.store_indirect (0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; *)
-
-      (* See if we are done, after storing into only word0 *)
-      cg.load (bitOffset, 0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; bo.W *) 
-      cg_load_word (s);                    (*            ; s.W bo.W *)
-      cg.add (Target.Word.cg_type);        (*            ; s+bo.W *)
-      cg_load_word (Target.Word.size);     (*            ; sw.W s+bo.W *)
-      cg.if_compare (Target.Word.cg_type, Cmp.LE, altLab, Maybe); 
-                                           (*            ; *)
-
-    (* Take care of contribution to word one. *)
-      cg.load (word0Addr, 0, Type.Addr, Type.Addr);
-                                           (*            ; w0a.A *)
-      (* ^Keep this underneath, for future re-store of word-one. *) 
-
-      (* Rotate original field to right-justify its contribution to word one. *)
-      cg.load (field, 0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; f.W w0a.W *) 
-      cg.load (bitOffset, 0, Target.Word.cg_type, Target.Integer.cg_type);
-      (* ^!!! cm3cg will crash on rotate_left or rotate_right, if the loaded
-              type is not Integer. *)  
-                                           (*            ; bo.W f.W w0a.A *) 
-      cg.rotate_left (Target.Word.cg_type);(*            ; fr.W w0a.A *) 
-
-      (* Compute a mask for the word-one contribution, AKA w1m. *)
-      word1Mask := cg.declare_temp
-                     (Target.Word.bytes,
-                      TargetMap.CG_Align_bytes [Target.Word.cg_type],
-                      Target.Word.cg_type,
-                      in_memory := FALSE);
-      cg.load_integer (Target.Word.cg_type, TInt.MOne);
-                                           (*            ; -1.W fr.W w0a.A *)
-      cg_load_word(2*Target.Word.size - s);(*            ; 2wms.W -1.W fr.W w0a.A *)
-      cg.load (bitOffset, 0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; bo.W 2wms.W -1.W fr.W w0a.A *)
-      cg.subtract (Target.Integer.cg_type);(*            ; shiftct.W -1.W fr.W w0a.A *)
-      cg.shift_right (Target.Word.cg_type);(*            ; w1m.W fr.W w0a.A *)
-      cg.store (word1Mask, 0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; fr.W w0a.A *)
-
-      (* Mask out garbage bits of word-one contribution of rotated field. *) 
-      cg.load (word1Mask, 0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; w1m.W fr.W w0a.A *)
-      cg.and (Target.Word.cg_type);        (*            ; w1c.W w0a.A *)
-
-      (* Bit-flip word-one mask. *) 
-      cg.load (word1Mask, 0, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; w1m.W w1c.W w0a.A *)
-      cg.not (Target.Word.cg_type);        (*            ; w1mNeg.W w1c.W w0a.A *)
-
-
-      (* Mask out to-be-stored-into bits of word one. *) 
-      cg.load (word0Addr, 0, Type.Addr, Type.Addr);
-                                           (*            ; w0a.A w1mNeg.W w1c.W w0a.A *)
-      cg.load_indirect
-        (Target.Word.bytes, Target.Word.cg_type, Target.Word.cg_type);
-                                           (*            ; w1.W w1mNeg.W w1c.W w0a.A *)
-      cg.and (Target.Word.cg_type);        (*            ; w1m.W w1c.W w0a.A *)
-
-      (* Combine components of updated word one and re-store. *)
-      cg.or (Target.Word.cg_type);         (*            ; w1Final.W w0a.A *)
-      cg.loophole (Target.Word.cg_type, Target.Integer.cg_type); 
-      cg.store_indirect
-        (Target.Word.bytes, Target.Integer.cg_type, Target.Integer.cg_type);
-                                           (*            ; *)
-      (* Merge the word-zero-only path here. *) 
-      cg.set_label (altLab);       
-    ELSE (* Big endian target. *)
-      Err ( "Big endian StoreIndirectStraddling not implemented." ) 
-    END (* Endianness. *) 
-
-  END StoreIndirectStraddling; 
 
 (*-------------------------------------------------------------- literals ---*)
 

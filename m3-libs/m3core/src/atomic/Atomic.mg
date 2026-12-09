@@ -13,10 +13,8 @@ PROCEDURE Store (VAR var: T; val: Rep.T; order: Order) =
   BEGIN
     CASE order OF <*NOWARN*>
     | Order.Relaxed    => Impl.Store (var, val, Order.Relaxed);
-(*
     | Order.Release    => Impl.Store (var, val, Order.Release);
     | Order.Sequential => Impl.Store (var, val, Order.Sequential);
-*)
     END;
   END Store;
 
@@ -24,10 +22,8 @@ PROCEDURE Load (READONLY var: T; order: Order): Rep.T =
   BEGIN
     CASE order OF <*NOWARN*>
     | Order.Relaxed    => RETURN Impl.Load (var, Order.Relaxed);
-(*
     | Order.Acquire    => RETURN Impl.Load (var, Order.Acquire);
     | Order.Sequential => RETURN Impl.Load (var, Order.Sequential);
-*)
     END;
   END Load;
 

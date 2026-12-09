@@ -1,0 +1,3 @@
+The Atomic interfaces of m3core: every operation on every instance,
+with each memory order it allows, and counters that several threads
+update at once.
