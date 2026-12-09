@@ -13,7 +13,7 @@ IMPORT LLGen; (* Could be a dummy.  See the m3makefile. *)
 IMPORT M3CG, Msg, Utils, NTObjFile, M3x86, M3ObjFile;
 IMPORT M3CG_BinWr, M3CG_Ops, M3CG_Tee, M3CG_Wr, M3CG_DoNothing, M3ID;
 IMPORT MSIR, MSIREmit, MSIRToM3CG, RTParams, Stdio, FileWr, OSError;
-IMPORT Target; 
+IMPORT Target, Host; 
 
 VAR
   obj_file : M3ObjFile.T := NIL;
@@ -170,6 +170,13 @@ PROCEDURE obj_or (m: MSIR.Module): TEXT =
     RETURN MSIR.ModuleName (m);
   END obj_or;
 
+(* The front end's -load_map (the default) and -No_load_map, as the CG
+   walk printed the load map. *)
+PROCEDURE LoadMap (): BOOLEAN =
+  BEGIN
+    RETURN Host.verbose OR Host.load_map;
+  END LoadMap;
+
 (* EXPORTED: *)
 PROCEDURE Close (<*UNUSED*> cg: M3CG.T;  ok := TRUE) =
   VAR m: MSIR.Module;  why: Wr.T := NIL;
@@ -192,10 +199,10 @@ PROCEDURE Close (<*UNUSED*> cg: M3CG.T;  ok := TRUE) =
       IF text_wr # NIL THEN
         (* The text first, by a lowering of its own: it is complete even
            if the backend then fails, and needs no tee's label map. *)
-        MSIRToM3CG.Lower (m, M3CG_Wr.New (text_wr));
+        MSIRToM3CG.Lower (m, M3CG_Wr.New (text_wr), LoadMap ());
         TRY Wr.Flush (text_wr) EXCEPT Wr.Failure, Thread.Alerted => END;
       END;
-      MSIRToM3CG.Lower (m, msir_c);
+      MSIRToM3CG.Lower (m, msir_c, LoadMap ());
       msir_on := FALSE;
       msir_c := NIL;
       IF why # NIL AND why # Stdio.stderr THEN

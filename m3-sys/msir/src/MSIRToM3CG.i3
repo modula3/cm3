@@ -48,7 +48,9 @@ IMPORT MSIR, M3CG, Wr;
 PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN;
 
 (* Emit the whole unit m into cg, from begin_unit to end_unit.
-   Requires Lowerable(m). *)
-PROCEDURE Lower (m: MSIR.Module;  cg: M3CG.T);
+   Requires Lowerable(m).  If loadMap, a comment just before end_unit gives
+   the unit's load map: where its data and constant segments put each
+   thing, as Lower lays them out. *)
+PROCEDURE Lower (m: MSIR.Module;  cg: M3CG.T;  loadMap := FALSE);
 
 END MSIRToM3CG.

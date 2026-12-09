@@ -25,7 +25,7 @@ VAR (* misc. options *)
   emitBuiltins  : BOOLEAN := FALSE; (* don't compile, emit the builtins *)
   init_floats   : BOOLEAN := FALSE; (* initialize all floats to zero *)
   vs_debug      : BOOLEAN := FALSE; (* print version stamp debugging *)
-  load_map      : BOOLEAN := TRUE;  (* unused: there is no load map *)
+  load_map      : BOOLEAN := TRUE;  (* print unit's load map as a comment *)
   stack_walker  : BOOLEAN := TRUE;  (* use the Target specified stack walker *)
 
   nested_calls : BOOLEAN := FALSE;

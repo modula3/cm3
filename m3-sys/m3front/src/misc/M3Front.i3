@@ -57,8 +57,8 @@ END M3Front.
      -vsdebug       generate a trace of the fingerprint computations
      -builtins      "compile" and emit the builtin symbols
      -times         print the elapsed time profile
-     -load_map      accepted and ignored (there is no load map)
-     -No_load_map   accepted and ignored
+     -load_map      generate the load map comment in the output
+     -No_load_map   don't generate the load map comment in the output
      -IncGC         generate software read barrier for incremental GC
      -GenGC         generate software write barrier for generational GC
      -widechar16    WIDECHAR has 16-bit range
