@@ -719,7 +719,6 @@ typedef struct {
 #define Usocket__socklen_t                     Usocket__socklen_t                     /* inhibit m3c type */
 typedef       M3SockAddrUnionAll*              Usocket__struct_sockaddr_in_star;
 typedef const M3SockAddrUnionAll*              Usocket__const_struct_sockaddr_in_star;
-typedef m3_socklen_t                           Usocket__socklen_t;
 typedef m3_socklen_t*                          Usocket__socklen_t_star;
 
 int __cdecl Usocket__listen(int s, int backlog);
@@ -1063,8 +1062,12 @@ Process__RegisterExitor(void (__cdecl*)(void));
 // unknown endian and wordsize; use uname
 #error untested __linux target
 #define GET_PC(context) ((context)->uc_mcontext.sc_pc)
+#elif defined(__s390x__)
+#define M3_HOST_S390X_LINUX 1
+#define M3_HOST "S390X_LINUX"
+#define GET_PC(context) ((context)->uc_mcontext.psw.addr)
 #elif defined(__s390__)
-// unknown wordsize; use uname
+// 31-bit s390: not supported
 #error untested __linux target
 #define GET_PC(context) ((context)->uc_mcontext.sregs.regs.psw.addr
 #elif defined(__riscv) || defined(__riscv64)

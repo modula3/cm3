@@ -1,0 +1,12 @@
+readonly TARGET = "S390X_LINUX" % code generation target
+readonly GNU_PLATFORM = "s390x-linux" % "cpu-os" string for GNU
+
+% IBM Z, 64-bit big-endian.  C backend with setjmp exceptions (ex_frame);
+% EXTENDED is 64-bit (double) for now, as on Darwin and Windows.
+SYSTEM_CC = "gcc -m64 -fPIC" % C compiler
+SYSTEM_CXXC = "g++ -m64 -fPIC" % C++ compiler
+
+readonly SYSTEM_ASM = "as" % Assembler
+
+include("S390X.common")
+include("Linux.common")

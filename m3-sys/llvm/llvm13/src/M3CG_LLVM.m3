@@ -3347,18 +3347,16 @@ PROCEDURE ConvertFloat(t : RType; f : Target.Float) : LLVM.ValueRef =
   BEGIN
     realTy := LLvmType(t);
     IF t = Type.Reel OR t = Type.LReel THEN
-      result := LLVM.LLVMConstReal(realTy,FLOAT(f.fraction,LONGREAL));
+      result := LLVM.LLVMConstReal(realTy,TFloat.ToLongreal(f));
     ELSE (*Type.XReel*)
       IF Target.Extended.size = 64 THEN
         (* extended is same as longreal *)
-        result := LLVM.LLVMConstReal(realTy,FLOAT(f.fraction,LONGREAL));
+        result := LLVM.LLVMConstReal(realTy,TFloat.ToLongreal(f));
       ELSE
         (* extended is 128 bits *)
-        (* fixme - not in debuginfo *)
-        (*
-        result := LLVM.LLVMConstQuad(globContext,ADR(f.fraction));
-        *)
-        result := LLVM.LLVMConstReal(realTy,FLOAT(f.fraction,LONGREAL));
+        (* fixme - not in debuginfo, and rounded to LONGREAL: the
+           bindings' Quad is not what LLVMConstQuad takes *)
+        result := LLVM.LLVMConstReal(realTy,TFloat.ToLongreal(f));
       END;
     END;
     RETURN result;

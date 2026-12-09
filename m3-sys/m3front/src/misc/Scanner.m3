@@ -692,7 +692,7 @@ PROCEDURE ScanChar (wide: BOOLEAN) =
         GetCh ();  
         val := GetHexChar (bytes:=Bytes[wide]);
       ELSIF (OctalDigits[ch]) THEN  val := GetOctalChar (wide);
-      ELSIF wide AND ch = 'U' 
+      ELSIF wide AND ((ch = 'U') OR (ch = 'u'))
       THEN 
         GetCh ();  
         val := GetHexChar (bytes:=3); 
@@ -811,7 +811,7 @@ PROCEDURE ScanWideText () =
         ELSIF (ch = 'x')
            OR (ch = 'X') THEN GetCh ();  Stuff (GetHexChar (bytes:=2));
         ELSIF (OctalDigits[ch]) THEN Stuff (GetOctalChar (wide := TRUE));
-        ELSIF ch = 'U' 
+        ELSIF (ch = 'U') OR (ch = 'u')
         THEN GetCh ();  Stuff (GetHexChar (bytes:=3)); 
         ELSE  Error.Msg ("unknown escape sequence in wide text literal");
         END;

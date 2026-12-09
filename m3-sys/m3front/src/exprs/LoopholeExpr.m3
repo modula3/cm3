@@ -35,7 +35,7 @@ TYPE
         tmp_cnt : INTEGER;
       OVERRIDES
         typeOf       := ExprRep.NoType;
-        repTypeOf    := ExprRep.NoType;
+        repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := NeedsAddress;
         prep         := Prep;
@@ -67,7 +67,6 @@ PROCEDURE New (a: Expr.T;  t: Type.T): Expr.T =
     p.expr      := a;
     p.tipe      := t;
     p.type      := t;
-    p.repType   := Type.StripPacked(t);
     p.tmp       := NIL;
     p.tmp_cnt   := 0;
     RETURN p;
@@ -545,6 +544,35 @@ PROCEDURE Bounder (p: P;  VAR min, max: Target.Int) =
     IF TInt.LT (min, min1) THEN min := min1 END;
     IF TInt.LT (max1, max) THEN max := max1 END;
   END Bounder;
+
+(* EXPORTED: *)
+PROCEDURE RepType (a: Expr.T;  t: Type.T): Type.T =
+  VAR u, s: Type.T;  u_info, s_info: Type.Info;
+  BEGIN
+    TYPECASE a OF
+    | NULL =>
+    | P(p) => a := p.expr;
+    ELSE
+    END;
+    s := Type.StripPacked (t);
+    (* Until a is checked whether it is a designator is not known; the
+       LOOPHOLE's check computes its representation again. *)
+    IF a # NIL AND a.checked AND Expr.IsDesignator (a) THEN
+      u := Expr.RepTypeOf (a);
+      IF u # NIL THEN
+        EVAL Type.CheckInfo (u, u_info);
+        EVAL Type.CheckInfo (s, s_info);
+        IF u_info.size < s_info.size THEN RETURN t END;
+      END;
+    END;
+    RETURN s;
+  END RepType;
+
+(* Dynamically dispatched-to: *)
+PROCEDURE RepTypeOf (p: P): Type.T =
+  BEGIN
+    RETURN RepType (p.expr, p.tipe);
+  END RepTypeOf;
 
 (* Dynamically dispatched-to: *)
 PROCEDURE IsDesignator (p: P;  <*UNUSED*> lhs: BOOLEAN): BOOLEAN =

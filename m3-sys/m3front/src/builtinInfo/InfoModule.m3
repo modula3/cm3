@@ -15,7 +15,7 @@ CONST
   Endian_names = Target.EndianNames; 
 
 PROCEDURE Initialize () =
-  VAR zz: Scope.T;  
+  VAR zz: Scope.T;  vv: Value.T;
       os_type, endian (* , platform_type *) : Type.T;
       enum: Value.T;  
       nm: TEXT;
@@ -27,6 +27,7 @@ PROCEDURE Initialize () =
         as the actual Compiler.i3 file, otherwise the version
         stamps will be messed up! *)
 
+    vv := Module.BeginDefn (M);
     zz := Scope.Push (Module.ExportScope (M));
 
     os_type := EnumType.Build (OS_names);
@@ -66,6 +67,7 @@ PROCEDURE Initialize () =
     InfoThisException.Initialize ();
 
     Scope.Pop (zz);
+    Module.EndDefn (M, vv);
   END Initialize;
 
 PROCEDURE Reset () =

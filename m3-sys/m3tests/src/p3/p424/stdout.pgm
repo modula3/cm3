@@ -1,0 +1,30 @@
+FINALLY RETURN:
+  finally
+  returned
+FINALLY RETURN 42:
+  finally
+  returned 42
+FINALLY RETURN inside LOCK:
+  finally
+  returned
+the LOCK was released
+FINALLY EXIT:
+  finally
+  after the LOOP
+  returned
+FINALLY RAISE F, listed:
+  finally
+  F caught
+FINALLY RAISE F, listed, or RETURN:
+  finally
+  F caught
+FINALLY RAISE G, not listed:
+  finally
+  An exception was blocked by a RAISES clause.
+RuntimeError.E handler inside:
+  An exception was blocked by a RAISES clause.
+RuntimeError.E handler inside, nested:
+  finally
+  An exception was blocked by a RAISES clause.
+E caught
+done

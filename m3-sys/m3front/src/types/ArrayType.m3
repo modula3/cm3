@@ -284,9 +284,9 @@ PROCEDURE GenIndex (t: Type.T) =
          OR p # NIL (* fixed array*) AND p.total_size <= p.alignment THEN
         IF p # NIL AND NOT IsPowerOf2 (elt_pack) THEN
           (* Its elements may cross a byte: tell CG the array's size. *)
-          CG.Index_bits (span := p.total_size);
+          CG.Index_bits (span := p.total_size, gran := elt_pack);
         ELSE
-          CG.Index_bits ();
+          CG.Index_bits (gran := elt_pack);
         END;
       ELSE
         bit_index := CG.Pop ();

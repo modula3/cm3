@@ -2487,6 +2487,7 @@ TYPE Proc_t = M3CG.Proc OBJECT
     current_block: Block_t := NIL;
     needs_return := FALSE; (* Is this a non-void function without a return yet? *)
     has_try := FALSE; (* ex_stack: contains try/landing_pad, so declares _m3_caught *)
+    calls_setjmp := FALSE; (* ex_frame: calls setjmp, so its automatics are volatile *)
 
     METHODS
         Locals_Size(): INTEGER := Proc_Locals_Size;
@@ -4794,6 +4795,11 @@ CONST Ops = ARRAY OF Op{
         Op.copy,
         Op.copy_n,
         Op.fence,
+        Op.store_ordered,
+        Op.load_ordered,
+        Op.exchange,
+        Op.compare_exchange,
+        Op.fetch_and_op,
         Op.zero,
         Op.check_range,
         Op.xor,
@@ -4887,7 +4893,7 @@ END HelperFunctions;
 TYPE HelperFunctions_t = M3CG_DoNothing.T OBJECT
     self: T := NIL;
     data: RECORD
-        pos, floor, ceil, fence,
+        pos, floor, ceil, atomics,
         set_le, set_lt, extract := FALSE;
         cvt_int := ARRAY ConvertOp OF BOOLEAN{FALSE, ..};
         shift, rotate, rotate_left, rotate_right, div, mod, min, max, abs,
@@ -4916,6 +4922,11 @@ OVERRIDES
     insert_mn := HelperFunctions_insert_mn;
     pop := HelperFunctions_pop;
     fence := HelperFunctions_fence;
+    store_ordered := HelperFunctions_store_ordered;
+    load_ordered := HelperFunctions_load_ordered;
+    exchange := HelperFunctions_exchange;
+    compare_exchange := HelperFunctions_compare_exchange;
+    fetch_and_op := HelperFunctions_fetch_and_op;
 END;
 
 PROCEDURE HelperFunctions_Init(self: HelperFunctions_t; outer: T): HelperFunctions_t =
@@ -5213,23 +5224,168 @@ BEGIN
     HelperFunctions_helper_with_type(self, "pop", type, self.data.pop, text);
 END HelperFunctions_pop;
 
-PROCEDURE HelperFunctions_fence(self: HelperFunctions_t; <*UNUSED*>order: MemoryOrder) =
+PROCEDURE HelperFunctions_atomics(self: HelperFunctions_t) =
+(* The C for the atomic operations: GCC and clang have the __atomic builtins,
+   which take a memory order; for MSVC, the _Interlocked intrinsics, which are
+   full barriers on x86 and x64 and come in _nf, _acq and _rel forms on ARM64.
+   No windows.h.  Printed once, for the first atomic operation in the unit. *)
 CONST text = ARRAY OF TEXT{
-"#ifndef m3_fence",
-"#ifdef _MSC_VER",
-"long __cdecl _InterlockedExchange(volatile long*, long);",
-"#pragma instrinsic(_InterlockedExchange)",
-"static volatile long m3_fence_var;",
-"#define m3_fence() _InterlockedExchange(&m3_fence_var, 0)",
+"/* Atomics: m3_atomic_OP(N, T, ...) operates on the N-byte integer type T,",
+"   with memory order m3_relaxed .. m3_seq_cst. */",
+"#ifndef m3_atomic_load",
+"#if defined(_MSC_VER) && !defined(__clang__)",
+"/* MSVC: the _Interlocked intrinsics.  On x86 and x64 every locked instruction",
+"   is a full barrier, so they ignore the order.  On ARM64 the order picks the",
+"   _nf (relaxed), _acq, _rel or full-barrier form, loads use ldar and stores",
+"   stlr.  A compare-exchange takes the stronger of its two orders. */",
+"#include <intrin.h>",
+"#define m3_relaxed 0",
+"#define m3_acquire 2",
+"#define m3_release 3",
+"#define m3_acq_rel 4",
+"#define m3_seq_cst 5",
+"typedef char m3_msvc_t1;",
+"typedef short m3_msvc_t2;",
+"typedef long m3_msvc_t4;",
+"typedef __int64 m3_msvc_t8;",
+"#if defined(_M_ARM64) && !defined(_M_ARM64EC)",
+"#define M3_MSVC_ARM64 1",
+"#endif",
+"/* A full fence, as winnt.h's MemoryBarrier, without windows.h. */",
+"#if defined(M3_MSVC_ARM64)",
+"#define m3_msvc_fence() __dmb(_ARM64_BARRIER_ISH)",
+"#elif defined(_M_X64) && !defined(_M_ARM64EC)",
+"#define m3_msvc_fence() __faststorefence()",
 "#else",
-"#define m3_fence m3_fence",
-"static void __stdcall m3_fence(void){}", (* not yet implemented *)
+"static __forceinline void m3_msvc_fence(void) { long b = 0; _InterlockedOr(&b, 0); }",
+"#endif",
+"#ifdef M3_MSVC_ARM64",
+"#define M3_MSVC_ORD(o, lhs, f, args) switch (o) { case m3_relaxed: lhs f##_nf args; break; case m3_acquire: lhs f##_acq args; break; case m3_release: lhs f##_rel args; break; default: lhs f args; break; }",
+"#else",
+"#define M3_MSVC_ORD(o, lhs, f, args) (void)(o); lhs f args;",
+"#endif",
+"#define M3_MSVC_CASORD(s, f) ((f) == m3_seq_cst ? m3_seq_cst : (s) == m3_release && (f) == m3_acquire ? m3_acq_rel : (s) == m3_relaxed && (f) == m3_acquire ? m3_acquire : (s))",
+"#define M3_MSVC_RMW(N, name, intrin) static __forceinline m3_msvc_t##N m3_msvc_##name##N(volatile void* p, m3_msvc_t##N v, int o) { m3_msvc_t##N r; M3_MSVC_ORD(o, r =, intrin, ((volatile m3_msvc_t##N*)p, v)) return r; }",
+"#define M3_MSVC_CAS(N, intrin) static __forceinline int m3_msvc_cas##N(volatile void* p, void* e, m3_msvc_t##N d, int o) { m3_msvc_t##N x = *(m3_msvc_t##N*)e, r; M3_MSVC_ORD(o, r =, intrin, ((volatile m3_msvc_t##N*)p, d, x)) if (r == x) return 1; *(m3_msvc_t##N*)e = r; return 0; }",
+"#ifdef M3_MSVC_ARM64",
+"#define M3_MSVC_LOAD(N, B) static __forceinline m3_msvc_t##N m3_msvc_load##N(volatile void* p, int o) { if (o == m3_relaxed) return (m3_msvc_t##N)__iso_volatile_load##B((const volatile __int##B*)p); return (m3_msvc_t##N)__load_acquire##B((const volatile unsigned __int##B*)p); }",
+"#define M3_MSVC_STORE(N, B) static __forceinline void m3_msvc_store##N(volatile void* p, m3_msvc_t##N v, int o) { if (o == m3_relaxed) __iso_volatile_store##B((volatile __int##B*)p, (__int##B)v); else __stlr##B((volatile unsigned __int##B*)p, (unsigned __int##B)v); }",
+"M3_MSVC_STORE(1, 8)",
+"M3_MSVC_STORE(2, 16)",
+"M3_MSVC_STORE(4, 32)",
+"M3_MSVC_STORE(8, 64)",
+"#else",
+"#define M3_MSVC_LOAD(N, B) static __forceinline m3_msvc_t##N m3_msvc_load##N(volatile void* p, int o) { m3_msvc_t##N v = *(volatile m3_msvc_t##N*)p; (void)o; m3_msvc_fence(); return v; }",
+"#endif",
+"M3_MSVC_RMW(1, xchg, _InterlockedExchange8)",
+"M3_MSVC_RMW(2, xchg, _InterlockedExchange16)",
+"M3_MSVC_RMW(4, xchg, _InterlockedExchange)",
+"M3_MSVC_RMW(1, add, _InterlockedExchangeAdd8)",
+"M3_MSVC_RMW(2, add, _InterlockedExchangeAdd16)",
+"M3_MSVC_RMW(4, add, _InterlockedExchangeAdd)",
+"M3_MSVC_RMW(1, or, _InterlockedOr8)",
+"M3_MSVC_RMW(2, or, _InterlockedOr16)",
+"M3_MSVC_RMW(4, or, _InterlockedOr)",
+"M3_MSVC_RMW(1, and, _InterlockedAnd8)",
+"M3_MSVC_RMW(2, and, _InterlockedAnd16)",
+"M3_MSVC_RMW(4, and, _InterlockedAnd)",
+"M3_MSVC_RMW(1, xor, _InterlockedXor8)",
+"M3_MSVC_RMW(2, xor, _InterlockedXor16)",
+"M3_MSVC_RMW(4, xor, _InterlockedXor)",
+"M3_MSVC_CAS(1, _InterlockedCompareExchange8)",
+"M3_MSVC_CAS(2, _InterlockedCompareExchange16)",
+"M3_MSVC_CAS(4, _InterlockedCompareExchange)",
+"M3_MSVC_CAS(8, _InterlockedCompareExchange64)",
+"M3_MSVC_LOAD(1, 8)",
+"M3_MSVC_LOAD(2, 16)",
+"M3_MSVC_LOAD(4, 32)",
+"#ifdef _M_IX86",
+"/* 32-bit x86 has only an 8-byte compare-exchange; the read-modify-writes loop",
+"   on it.  An aligned 8-byte load is atomic (SSE2), and unlike the",
+"   compare-exchange it does not write, so it works on read-only memory. */",
+"#define M3_MSVC_RMW8(name, expr) static m3_msvc_t8 m3_msvc_##name##8(volatile void* p, m3_msvc_t8 v, int o) { m3_msvc_t8 o8 = *(volatile m3_msvc_t8*)p, x; (void)o; for (;;) { x = _InterlockedCompareExchange64((volatile m3_msvc_t8*)p, (expr), o8); if (x == o8) return o8; o8 = x; } }",
+"M3_MSVC_RMW8(xchg, v)",
+"M3_MSVC_RMW8(add, o8 + v)",
+"M3_MSVC_RMW8(or, o8 | v)",
+"M3_MSVC_RMW8(and, o8 & v)",
+"M3_MSVC_RMW8(xor, o8 ^ v)",
+"static __forceinline m3_msvc_t8 m3_msvc_load8(volatile void* p, int o) { m3_msvc_t8 v; (void)o; _ReadWriteBarrier(); _mm_storel_epi64((__m128i*)&v, _mm_loadl_epi64((const __m128i*)(const void*)p)); m3_msvc_fence(); return v; }",
+"#else",
+"M3_MSVC_RMW(8, xchg, _InterlockedExchange64)",
+"M3_MSVC_RMW(8, add, _InterlockedExchangeAdd64)",
+"M3_MSVC_RMW(8, or, _InterlockedOr64)",
+"M3_MSVC_RMW(8, and, _InterlockedAnd64)",
+"M3_MSVC_RMW(8, xor, _InterlockedXor64)",
+"M3_MSVC_LOAD(8, 64)",
+"#endif",
+"#define m3_atomic_load(N, T, p, o) ((T)m3_msvc_load##N((p), (o)))",
+"#ifdef M3_MSVC_ARM64",
+"#define m3_atomic_store(N, T, p, v, o) m3_msvc_store##N((p), (m3_msvc_t##N)(T)(v), (o))",
+"#else",
+"#define m3_atomic_store(N, T, p, v, o) ((void)m3_msvc_xchg##N((p), (m3_msvc_t##N)(T)(v), (o)))",
+"#endif",
+"#define m3_atomic_exchange(N, T, p, v, o) ((T)m3_msvc_xchg##N((p), (m3_msvc_t##N)(T)(v), (o)))",
+"#define m3_atomic_compare_exchange(N, T, p, e, d, s, f) m3_msvc_cas##N((p), (e), (m3_msvc_t##N)(T)(d), M3_MSVC_CASORD((s), (f)))",
+"#define m3_atomic_fetch_add(N, T, p, v, o) ((T)m3_msvc_add##N((p), (m3_msvc_t##N)(T)(v), (o)))",
+"#define m3_atomic_fetch_sub(N, T, p, v, o) ((T)m3_msvc_add##N((p), (m3_msvc_t##N)(T)(0 - (T)(v)), (o)))",
+"#define m3_atomic_fetch_or(N, T, p, v, o) ((T)m3_msvc_or##N((p), (m3_msvc_t##N)(T)(v), (o)))",
+"#define m3_atomic_fetch_and(N, T, p, v, o) ((T)m3_msvc_and##N((p), (m3_msvc_t##N)(T)(v), (o)))",
+"#define m3_atomic_fetch_xor(N, T, p, v, o) ((T)m3_msvc_xor##N((p), (m3_msvc_t##N)(T)(v), (o)))",
+"#define m3_fence(o) m3_msvc_fence()",
+"#else",
+"#define m3_relaxed __ATOMIC_RELAXED",
+"#define m3_release __ATOMIC_RELEASE",
+"#define m3_acquire __ATOMIC_ACQUIRE",
+"#define m3_acq_rel __ATOMIC_ACQ_REL",
+"#define m3_seq_cst __ATOMIC_SEQ_CST",
+"#define m3_atomic_load(N, T, p, o) __atomic_load_n((volatile T*)(p), (o))",
+"#define m3_atomic_store(N, T, p, v, o) __atomic_store_n((volatile T*)(p), (T)(v), (o))",
+"#define m3_atomic_exchange(N, T, p, v, o) __atomic_exchange_n((volatile T*)(p), (T)(v), (o))",
+"#define m3_atomic_compare_exchange(N, T, p, e, d, s, f) __atomic_compare_exchange_n((volatile T*)(p), (T*)(e), (T)(d), 0, (s), (f))",
+"#define m3_atomic_fetch_add(N, T, p, v, o) __atomic_fetch_add((volatile T*)(p), (T)(v), (o))",
+"#define m3_atomic_fetch_sub(N, T, p, v, o) __atomic_fetch_sub((volatile T*)(p), (T)(v), (o))",
+"#define m3_atomic_fetch_or(N, T, p, v, o) __atomic_fetch_or((volatile T*)(p), (T)(v), (o))",
+"#define m3_atomic_fetch_and(N, T, p, v, o) __atomic_fetch_and((volatile T*)(p), (T)(v), (o))",
+"#define m3_atomic_fetch_xor(N, T, p, v, o) __atomic_fetch_xor((volatile T*)(p), (T)(v), (o))",
+"#define m3_fence(o) __atomic_thread_fence(o)",
 "#endif",
 "#endif"
 };
 BEGIN
-    HelperFunctions_helper_with_boolean_and_array(self, self.data.fence, text);
+    HelperFunctions_helper_with_boolean_and_array(self, self.data.atomics, text);
+END HelperFunctions_atomics;
+
+PROCEDURE HelperFunctions_fence(self: HelperFunctions_t; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    HelperFunctions_atomics(self);
 END HelperFunctions_fence;
+
+PROCEDURE HelperFunctions_store_ordered(self: HelperFunctions_t; <*UNUSED*>ztype: ZType; <*UNUSED*>mtype: MType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    HelperFunctions_atomics(self);
+END HelperFunctions_store_ordered;
+
+PROCEDURE HelperFunctions_load_ordered(self: HelperFunctions_t; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    HelperFunctions_atomics(self);
+END HelperFunctions_load_ordered;
+
+PROCEDURE HelperFunctions_exchange(self: HelperFunctions_t; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    HelperFunctions_atomics(self);
+END HelperFunctions_exchange;
+
+PROCEDURE HelperFunctions_compare_exchange(self: HelperFunctions_t; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType; <*UNUSED*>result_type: IType;
+                                           <*UNUSED*>success, failure: MemoryOrder) =
+BEGIN
+    HelperFunctions_atomics(self);
+END HelperFunctions_compare_exchange;
+
+PROCEDURE HelperFunctions_fetch_and_op(self: HelperFunctions_t; <*UNUSED*>atomic_op: AtomicOp; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType;
+                                       <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    HelperFunctions_atomics(self);
+END HelperFunctions_fetch_and_op;
 
 TYPE Locals_t = M3CG_DoNothing.T OBJECT
     self: T := NIL;
@@ -5246,12 +5402,20 @@ OVERRIDES
     pop_static_link := Locals_pop_static_link;  (* pop_static_link is needed because it calls declare_temp *)
     start_try := Locals_start_try;      (* to declare _m3_caught *)
     landing_pad := Locals_landing_pad;  (* to declare _m3_caught *)
+    call_direct := Locals_call_direct;  (* to find the procedures that call setjmp *)
 
     check_lo := AllocateTemps_check_lo;
     check_hi := AllocateTemps_check_hi;
     check_index := AllocateTemps_check_index;
     check_range := AllocateTemps_check_range;
     check_nil := AllocateTemps_check_nil;
+
+    (* An atomic operation that produces a value is a statement, done where
+       it occurs; its value goes into a temp. *)
+    load_ordered := AllocateTemps_load_ordered;
+    exchange := AllocateTemps_exchange;
+    compare_exchange := AllocateTemps_compare_exchange;
+    fetch_and_op := AllocateTemps_fetch_and_op;
 END;
 
 PROCEDURE Locals_declare_param(
@@ -5345,6 +5509,28 @@ BEGIN
     x.comment("AllocateTemps_check_index");
     AllocateTemps_common(self, type);
 END AllocateTemps_check_index;
+
+PROCEDURE AllocateTemps_load_ordered(self: AllocateTemps_t; <*UNUSED*>mtype: MType; ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    AllocateTemps_common(self, ztype);
+END AllocateTemps_load_ordered;
+
+PROCEDURE AllocateTemps_exchange(self: AllocateTemps_t; <*UNUSED*>mtype: MType; ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    AllocateTemps_common(self, ztype);
+END AllocateTemps_exchange;
+
+PROCEDURE AllocateTemps_compare_exchange(self: AllocateTemps_t; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType; result_type: IType;
+                                         <*UNUSED*>success, failure: MemoryOrder) =
+BEGIN
+    AllocateTemps_common(self, result_type);
+END AllocateTemps_compare_exchange;
+
+PROCEDURE AllocateTemps_fetch_and_op(self: AllocateTemps_t; <*UNUSED*>atomic_op: AtomicOp; <*UNUSED*>mtype: MType; ztype: ZType;
+                                     <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    AllocateTemps_common(self, ztype);
+END AllocateTemps_fetch_and_op;
 
 TYPE Imports_t = M3CG_DoNothing.T OBJECT
     self: T;
@@ -5602,9 +5788,30 @@ BEGIN
     RETURN "";
 END Var_Align;
 
+PROCEDURE Var_Volatile(var: Var_t): TEXT =
+(* "volatile " for an automatic object (local, temporary, parameter or
+   up-level frame field) of a procedure that calls setjmp, as ex_frame's
+   TRY does; else "".  C11 7.13.2.1: after longjmp, such an object that is
+   not volatile and was changed after the setjmp is indeterminate, and at
+   -O2 an EXCEPT handler can read a stale value (#1638).  The declarations
+   put it after the type, to qualify the object itself (a pointer, not
+   what it points to); load and store also access it as volatile, because
+   gcc does not keep a store through a non-volatile lvalue.  A parameter
+   is not declared volatile (C++20 deprecates it: -Wvolatile, which
+   MinGW's g++ reports): the body uses a volatile local copy of it under
+   its name (Param_Shadowed).  An access
+   through the variable's address (load_address, then load_indirect or
+   store_indirect) is not volatile: the address is an ADDRESS. *)
+BEGIN
+    IF var.proc # NIL AND var.proc.calls_setjmp AND NOT var.global THEN
+        RETURN "volatile ";
+    END;
+    RETURN "";
+END Var_Volatile;
+
 PROCEDURE Var_Declare(var: Var_t): TEXT =
 BEGIN
-    RETURN ARRAY BOOLEAN OF TEXT{"", "static "}[var.global AND NOT var.exported] & Var_Align(var) & var.Type() & " " & var.Name();
+    RETURN ARRAY BOOLEAN OF TEXT{"", "static "}[var.global AND NOT var.exported] & Var_Align(var) & var.Type() & " " & Var_Volatile(var) & var.Name();
 END Var_Declare;
 
 PROCEDURE Var_InFrameDeclare(var: Var_t): TEXT =
@@ -5614,9 +5821,9 @@ BEGIN
     <* ASSERT NOT (var.global OR var.exported) *> (* only locals/params for now *)
     IF PassStructsByValue AND var.cgtype = CGType.Struct AND var.up_level THEN
         struct := "*";
-        RETURN var.InFrameType() & struct & var.InFrameName();
+        RETURN var.InFrameType() & struct & Var_Volatile(var) & var.InFrameName();
     END;
-    RETURN Var_Align(var) & var.InFrameType() & struct & var.InFrameName();
+    RETURN Var_Align(var) & var.InFrameType() & struct & Var_Volatile(var) & var.InFrameName();
 END Var_InFrameDeclare;
 
 PROCEDURE Param_Type(var: Var_t): TEXT =
@@ -5639,9 +5846,21 @@ VAR struct := "";
 BEGIN
     IF var.cgtype = CGType.Struct AND NOT PassStructsByValue AND NOT ExternalByValue (var) THEN
         struct := "_param_struct_pointer_";
+    ELSIF Param_Shadowed(var) THEN
+        struct := "_param_volatile_";
     END;
     RETURN struct & NameT(var.name);
 END Param_Name;
+
+PROCEDURE Param_Shadowed(var: Var_t): BOOLEAN =
+(* Is the parameter, in a procedure that calls setjmp, copied on entry into
+   a volatile local of its name, which the body uses (Var_Volatile)?  Not if
+   it is up-level (its frame field is volatile) or a record passed by pointer
+   (its local copy is). *)
+BEGIN
+    RETURN Text.Length(Var_Volatile(var)) > 0 AND NOT var.up_level
+           AND NOT (var.cgtype = CGType.Struct AND NOT PassStructsByValue AND NOT ExternalByValue (var));
+END Param_Shadowed;
 
 PROCEDURE Param_Declare(var: Var_t): TEXT =
 VAR struct := " ";
@@ -6550,6 +6769,13 @@ BEGIN
     locals.self.current_proc.has_try := TRUE;
 END Locals_landing_pad;
 
+PROCEDURE Locals_call_direct (locals: Locals_t; p: M3CG.Proc; <*UNUSED*>t: Type) =
+BEGIN
+    IF NARROW(p, Proc_t).is_setjmp AND locals.self.current_proc # NIL THEN
+        locals.self.current_proc.calls_setjmp := TRUE;
+    END;
+END Locals_call_direct;
+
 PROCEDURE Locals_end_procedure (locals: Locals_t; p: M3CG.Proc) =
 VAR self := locals.self;
 BEGIN
@@ -6641,13 +6867,25 @@ BEGIN
         print(self, "void* _m3_caught=0;\n");
     END;
 
+    (* ex_frame: the volatile local copies of parameters (Param_Shadowed),
+       before any setjmp *)
+
+    FOR i := FIRST(params^) TO LAST(params^) DO
+        WITH param = params[i] DO
+            IF param.used AND Param_Shadowed(param) THEN
+                print(self, Var_Type(param) & " " & Var_Volatile(param) & Var_Name(param) & ";\n");
+                print(self, VolatileTarget(param, Var_Name(param)) & "=" & Param_Name(param) & ";\n");
+            END;
+        END;
+    END;
+
     (* declare and zero non-uplevel struct param values (uplevels are in the frame struct) *)
 
     IF NOT PassStructsByValue THEN
         FOR i := FIRST(params^) TO LAST(params^) DO
             WITH param = params[i] DO
                 IF (NOT param.up_level) AND (param.cgtype = CGType.Struct) AND param.used THEN
-                    print(self, Var_Type(param) & " " & Var_Name(param) & ";\n");
+                    print(self, Var_Type(param) & " " & Var_Volatile(param) & Var_Name(param) & ";\n");
                 END;
             END;
         END;
@@ -6673,7 +6911,7 @@ BEGIN
                             struct := "*";
                         END;
                     END;
-                    print(self, frame_name & "." & Var_Name(param) & "=" & struct & Param_Name(param) & ";\n");
+                    print(self, VolatileTarget(param, frame_name & "." & Var_Name(param)) & "=" & struct & Param_Name(param) & ";\n");
                 END;
             END;
         END;
@@ -6687,7 +6925,7 @@ BEGIN
     FOR i := FIRST(params^) TO LAST(params^) DO
         WITH param = params[i] DO
             IF (NOT PassStructsByValue) AND (NOT param.up_level) AND param.cgtype = CGType.Struct AND param.used THEN
-                print(self, Var_Name(param) & "=*" & Param_Name(param) & ";\n");
+                print(self, VolatileTarget(param, Var_Name(param)) & "=*" & Param_Name(param) & ";\n");
             END;
         END;
     END;
@@ -6697,6 +6935,18 @@ BEGIN
      *)
     proc.needs_return := (proc.return_type # CGType.Void);
 END begin_procedure;
+
+PROCEDURE VolatileTarget(param: Var_t; lhs: TEXT): TEXT =
+(* The left side that copies a parameter into its local or frame slot, before
+   any setjmp.  A volatile record cannot be the target of C++'s implicit
+   copy assignment, so the copy goes through a non-volatile lvalue; the later
+   accesses, after the setjmp, are volatile (load, store). *)
+BEGIN
+    IF param.cgtype = CGType.Struct AND Text.Length(Var_Volatile(param)) > 0 THEN
+        RETURN "(*(" & Var_Type(param) & "*)&" & lhs & ")";
+    END;
+    RETURN lhs;
+END VolatileTarget;
 
 PROCEDURE end_procedure(self: T; p: M3CG.Proc) =
 VAR proc := NARROW(p, Proc_t);
@@ -6989,7 +7239,7 @@ BEGIN
             (* parenthesised: a caller may cast the sum, and a cast binds tighter than + *)
         expr := paren(NEW(Expr_t, right := expr, left := IntToExpr(self, offset), c_binop_text := "+"));
         END;
-        expr := cast(expr, type := CGType.Addr, type_text := cgtypeToText[in_mtype] & "*");
+        expr := cast(expr, type := CGType.Addr, type_text := Var_Volatile(var) & cgtypeToText[in_mtype] & "*");
         expr := Deref(expr);
     END;
     IF in_mtype # out_ztype THEN
@@ -6998,10 +7248,10 @@ BEGIN
     push(self, out_ztype, expr);
 END load;
 
-PROCEDURE store_helper(self: T; in: TEXT; in_ztype: ZType; out_address: TEXT; out_offset: INTEGER; out_mtype: MType) =
+PROCEDURE store_helper(self: T; in: TEXT; in_ztype: ZType; out_address: TEXT; out_offset: INTEGER; out_mtype: MType; volatile := "") =
 BEGIN
     <* ASSERT CG_Bytes[in_ztype] >= CG_Bytes[out_mtype] *>
-    print(self, "(*(" & cgtypeToText[out_mtype] & "*)" & address_plus_offset(out_address, out_offset).CText() & ")=(" & cgtypeToText[in_ztype] & ")(" & in & ");\n");
+    print(self, "(*(" & volatile & cgtypeToText[out_mtype] & "*)" & address_plus_offset(out_address, out_offset).CText() & ")=(" & cgtypeToText[in_ztype] & ")(" & in & ");\n");
 END store_helper;
 
 PROCEDURE store(self: T; v: M3CG.Var; offset: ByteOffset; ztype: ZType; mtype: MType) =
@@ -7018,7 +7268,8 @@ BEGIN
       self.comment("store");
     END;
     pop(self);
-    store_helper(self, s0.CText(), ztype, "&" & follow_static_link(self.current_proc, var) & NameT(var.name), offset, mtype);
+    store_helper(self, s0.CText(), ztype, "&" & follow_static_link(self.current_proc, var) & NameT(var.name), offset, mtype,
+                 Var_Volatile(var));
 END store;
 
 PROCEDURE load_address(self: T; v: M3CG.Var; offset: ByteOffset) =
@@ -7033,8 +7284,13 @@ BEGIN
         self.comment("load_address");
     END;
     expr := AddressOf(Variable(self, var));
-    IF offset # 0 THEN
+    IF offset # 0 OR Text.Length(Var_Volatile(var)) > 0 THEN
+        (* also for a volatile variable: its address is a volatile pointer,
+           which C++ does not convert implicitly to the ADDRESS (or void* )
+           that takes it *)
         expr := cast(expr, type := CGType.Addr);
+    END;
+    IF offset # 0 THEN
         (* parenthesised: a caller may cast the sum, and a cast binds tighter than + *)
         expr := paren(NEW(Expr_t, right := expr, left := IntToExpr(self, offset), c_binop_text := "+"));
     END;
@@ -8621,92 +8877,132 @@ END comment;
 
 (*--------------------------------------------------------------- atomics ---*)
 
-PROCEDURE store_ordered(self: T; ztype: ZType; mtype: MType; <*UNUSED*>order: MemoryOrder) =
+(* Each operation is a call of an m3_atomic_* macro (see HelperFunctions_atomics)
+   on the integer type of the memory's size: an address is operated on as a
+   word.  An operation that produces a value is a statement, so that it is done
+   where it occurs, exactly once; its value goes into the temp the Locals pass
+   allocated for it. *)
+
+CONST OrderText = ARRAY MemoryOrder OF TEXT {
+    "m3_relaxed", "m3_release", "m3_acquire", "m3_acq_rel", "m3_seq_cst" };
+
+CONST AtomicOpName = ARRAY AtomicOp OF TEXT { "add", "sub", "or", "and", "xor" };
+
+PROCEDURE AtomicSizeAndType(mtype: MType): TEXT =
+(* "N, T": the byte size of the memory and the C integer type of that size *)
+VAR type := mtype;
+BEGIN
+    IF type = CGType.Addr THEN
+        type := Target.Word.cg_type;
+    END;
+    RETURN IntToDec(CG_Bytes[type]) & "," & cgtypeToText[type];
+END AtomicSizeAndType;
+
+PROCEDURE AtomicResult(self: T; type: CGType; call: TEXT) =
+(* temp := call; push temp *)
+VAR t := self.temp_vars[self.op_index];
+BEGIN
+    push(self, type, CTextToExpr(call));
+    self.store(t, 0, type, type);
+    self.load(t, 0, type, type);
+END AtomicResult;
+
+PROCEDURE store_ordered(self: T; ztype: ZType; mtype: MType; order: MemoryOrder) =
 (* Mem [s1.A].mtype := s0.ztype;
    pop (2) *)
-VAR s0 := get(self, 0);
+VAR s0 := cast(get(self, 0), ztype);
     s1 := get(self, 1);
 BEGIN
     IF debug THEN
-      self.comment("store_ordered => store_helper");
+      self.comment("store_ordered");
     END;
-    store_helper(self, s0.CText(), ztype, s1.CText(), 0, mtype);
+    <* ASSERT CG_Bytes[ztype] >= CG_Bytes[mtype] *>
+    pop(self, 2);
+    print(self, "m3_atomic_store(" & AtomicSizeAndType(mtype) & "," & s1.CText()
+                & "," & s0.CText() & "," & OrderText[order] & ");\n");
 END store_ordered;
 
-PROCEDURE load_ordered(self: T; mtype: MType; ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+PROCEDURE load_ordered(self: T; mtype: MType; ztype: ZType; order: MemoryOrder) =
 (* s0.ztype := Mem [s0.A].mtype  *)
+VAR s0 := get(self, 0);
 BEGIN
     IF debug THEN
       self.comment("load_ordered");
     END;
-    load_indirect(self, 0, mtype, ztype);
+    <* ASSERT CG_Bytes[ztype] >= CG_Bytes[mtype] *>
+    pop(self);
+    AtomicResult(self, ztype, "m3_atomic_load(" & AtomicSizeAndType(mtype) & ","
+                              & s0.CText() & "," & OrderText[order] & ")");
 END load_ordered;
 
-<*NOWARN*>PROCEDURE exchange(self: T; mtype: MType; ztype: ZType; <*UNUSED*>order: MemoryOrder) =
-(* tmp := Mem [s1.A + offset].mtype;
-   Mem [s1.A + offset].mtype := s0.ztype;
+PROCEDURE exchange(self: T; mtype: MType; ztype: ZType; order: MemoryOrder) =
+(* tmp := Mem [s1.A].mtype;
+   Mem [s1.A].mtype := s0.ztype;
    s0.ztype := tmp;
    pop *)
+VAR s0 := cast(get(self, 0), ztype);
+    s1 := get(self, 1);
 BEGIN
     IF debug THEN
       self.comment("exchange");
     END;
+    <* ASSERT CG_Bytes[ztype] >= CG_Bytes[mtype] *>
+    pop(self, 2);
+    AtomicResult(self, ztype, "m3_atomic_exchange(" & AtomicSizeAndType(mtype) & ","
+                              & s1.CText() & "," & s0.CText() & "," & OrderText[order] & ")");
 END exchange;
 
-<*NOWARN*>PROCEDURE compare_exchange(self: T; mtype: MType; ztype: ZType; result_type: IType;
-                           <*UNUSED*>success, failure: MemoryOrder) =
-(* original := Mem[s2.A].mtype;
-   spurious_failure := whatever;
-   IF original = Mem[s1.A].mtype AND NOT spurious_failure THEN
-     Mem [s2.A].mtype := s0.ztype;
-     s2.result_type := 1;
-   ELSE
-     Mem [s2.A].mtype := original; x86 really does rewrite the original value, atomically
-     s2.result_type := 0;
+PROCEDURE compare_exchange(self: T; mtype: MType; ztype: ZType; result_type: IType;
+                           success, failure: MemoryOrder) =
+(* s2 is the address of the variable, s1 the address of the expected value,
+   s0 the desired value:
+   tmp := Mem[s2.A].mtype;
+   IF tmp = Mem[s1.A].mtype
+   THEN Mem[s2.A].mtype := s0.ztype; s2.result_type := 1;
+   ELSE Mem[s1.A].mtype := tmp;      s2.result_type := 0;
    END;
-   pop(2);
-   This is permitted to fail spuriously.
-   That is, even if Mem[s2.a] = Mem[s1.a], we might
-     still go down the then branch.
-*)
+   pop(2) *)
+VAR s0 := cast(get(self, 0), ztype);
+    s1 := get(self, 1);
+    s2 := get(self, 2);
 BEGIN
     IF debug THEN
       self.comment("compare_exchange");
     END;
+    <* ASSERT CG_Bytes[ztype] >= CG_Bytes[mtype] *>
+    pop(self, 3);
+    AtomicResult(self, result_type, "m3_atomic_compare_exchange(" & AtomicSizeAndType(mtype) & ","
+                                    & s2.CText() & "," & s1.CText() & "," & s0.CText() & ","
+                                    & OrderText[success] & "," & OrderText[failure] & ")");
 END compare_exchange;
 
-PROCEDURE fence(self: T; <*UNUSED*>order: MemoryOrder) =
-(*
- * x86: Exchanging any memory with any register is a serializing instruction.
- *)
+PROCEDURE fence(self: T; order: MemoryOrder) =
 BEGIN
     IF debug THEN
       self.comment("fence");
     END;
     <* ASSERT self.in_proc *>
     <* ASSERT self.current_proc # NIL *>
-    print(self, "m3_fence();\n");
+    print(self, "m3_fence(" & OrderText[order] & ");\n");
 END fence;
 
-<*NOWARN*>CONST AtomicOpName = ARRAY AtomicOp OF TEXT { "add", "sub", "or", "and", "xor" };
-
-<*NOWARN*>PROCEDURE fetch_and_op(self: T; atomic_op: AtomicOp; mtype: MType; ztype: ZType;
-                       <*UNUSED*>order: MemoryOrder) =
-(* original := Mem [s1.A].mtype;
-   Mem [s1.A].mtype := original op s0.ztype;
-   s1.ztype := original;
-   pop
-
-=> store the new value, return the old value
-
-Generally we use interlocked compare exchange loop.
-Some operations can be done better though.
-*)
+PROCEDURE fetch_and_op(self: T; atomic_op: AtomicOp; mtype: MType; ztype: ZType;
+                       order: MemoryOrder) =
+(* tmp := Mem [s1.A].mtype;
+   Mem [s1.A].mtype := tmp op s0.ztype;
+   s1.ztype := tmp;
+   pop *)
+VAR s0 := cast(get(self, 0), ztype);
+    s1 := get(self, 1);
 BEGIN
     IF debug THEN
       self.comment("fetch_and_op");
     END;
     <* ASSERT CG_Bytes[ztype] >= CG_Bytes[mtype] *>
+    pop(self, 2);
+    AtomicResult(self, ztype, "m3_atomic_fetch_" & AtomicOpName[atomic_op] & "("
+                              & AtomicSizeAndType(mtype) & "," & s1.CText() & ","
+                              & s0.CText() & "," & OrderText[order] & ")");
 END fetch_and_op;
 
 BEGIN

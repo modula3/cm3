@@ -1,0 +1,5 @@
+INTERFACE X;
+
+TYPE T <: ROOT;
+
+END X.

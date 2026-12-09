@@ -63,6 +63,8 @@ TYPE
                                  that starts at constant bit offset
                                  bits_base; set by Index_bits. *)
     bits_base : INTEGER;
+    bits_gran : INTEGER;      (* when bits # NIL, a number the run-time bits
+                                 are always a multiple of; set by Index_bits. *)
     next      : Val;          (* link for lists *)
     int       : Target.Int;   (* literal integer value *)
     float     : Target.Float; (* literal floating point value *)
@@ -1735,6 +1737,10 @@ x3 := stack[SCheck(1,"Load_indirect-x3")];
         (* A packed element at a run-time offset that may cross a byte. *)
         LoadIndirectBytes (t, s, SpanBytes (x, t), addr_align);
 
+      ELSIF IsWordType (t) AND x.bits # NIL AND s <= DynBits ()
+            AND BitsMayCross (x, s) THEN
+        LoadIndirectDyn (t, s, addr_align);
+
       ELSIF (t = Target.Word.cg_type) OR (t = Target.Integer.cg_type)
             OR (t = Target.Long.cg_type) OR (t = Target.Longint.cg_type)
       THEN
@@ -1804,6 +1810,7 @@ x7 := stack[SCheck(1,"Load_indirect-x7")];
               Err ("unaligned fetch type in Load_indirect."); 
             END;
 
+            FoldOddBits (x, oddStaticBitCt);
             oddRTBits := ReduceBits (fetch_align); 
 
             (* hide the runtime bit offset value. *)
@@ -1811,7 +1818,6 @@ x7 := stack[SCheck(1,"Load_indirect-x7")];
             save_bits_is_temp := x.bits_is_temp;  x.bits_is_temp := FALSE;
 
             (* generate the aligned load *)
-            DEC (x.offset, oddStaticBitCt);
 x8 := stack[SCheck(1,"Load_indirect-x8")];
             LoadIndirectSimple (x, fetch_type, addr_align);
 x9 := stack[SCheck(1,"Load_indirect-x9")];
@@ -1840,6 +1846,8 @@ x10 := stack[SCheck(1,"Load_indirect-x10")];
           END;
         ELSIF x.bits = NIL AND StraddlingBytes (x.offset, s) > 0 THEN
           LoadIndirectStraddling (t, s, addr_align);
+        ELSIF x.bits # NIL AND s <= DynBits () THEN
+          LoadIndirectDyn (t, s, addr_align);
         ELSE 
           Err ("unaligned word-straddling load_indirect, type="& Target.TypeNames[t]
               & "  s/a=" & Fmt.Int (s) & "/" & Fmt.Int (x.addr_align));
@@ -1856,6 +1864,32 @@ x10 := stack[SCheck(1,"Load_indirect-x10")];
       END;
     END (*WITH*);
   END Load_indirect;
+
+PROCEDURE FoldOddBits (VAR x: ValRec;  VAR odd: INTEGER) =
+(* x has run-time bits, and odd is its static offset modulo the container
+   it is to be loaded from or stored into.  Move odd from the static offset
+   to the run-time bits, so that ReduceBits adds to the address only whole
+   containers, and the bit position it leaves is that of the value in its
+   container.  (The odd bits were added to that position after it, which
+   could take it past the container: a field at bit 4 of the elements of
+   BITS 4 FOR [0 .. 15] at bits 4, 8, ...  And ReduceBits took all of the
+   static offset into the address, and failed where it was not whole
+   bytes.) *)
+  VAR nb: Var;
+  BEGIN
+    IF odd = 0 THEN RETURN END;
+    nb := Declare_temp (Target.Integer.size, Target.Integer.align,
+                        Target.Integer.cg_type, in_memory := FALSE);
+    cg.load (x.bits, 0, Target.Integer.cg_type, Target.Integer.cg_type);
+    cg_load_intt (odd);
+    cg.add (Target.Integer.cg_type);
+    cg.store (nb, 0, Target.Integer.cg_type, Target.Integer.cg_type);
+    IF x.bits_is_temp THEN Free_temp (x.bits) END;
+    x.bits := nb;
+    x.bits_is_temp := TRUE;
+    DEC (x.offset, odd);
+    odd := 0;
+  END FoldOddBits;
 
 PROCEDURE FinishLoadIndirect
   (VAR x: ValRec; t: Type; addr_align: Alignment) =
@@ -2058,6 +2092,10 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
         (* A packed element at a run-time offset that may cross a byte. *)
         StoreIndirectBytes (t, s, SpanBytes (x, t));
 
+      ELSIF IsWordType (t) AND x.bits # NIL AND s <= DynBits ()
+            AND BitsMayCross (x, s) THEN
+        StoreIndirectDyn (t, s);
+
       ELSIF (t = Target.Word.cg_type) OR (t = Target.Integer.cg_type)
         OR  (t = Target.Long.cg_type) OR (t = Target.Longint.cg_type) THEN
         fetch_type := MayFindIntType (t, s, x.offset, x.base_value_align);
@@ -2143,6 +2181,7 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
               Err ("unaligned fetch type in Store_indirect");
             END;
 
+            FoldOddBits (x, oddStaticBitCt);  (* as in Load_indirect *)
             Swap (); (* Address on top *) 
             oddRTBits := ReduceBits (fetch_align); 
             Swap (); (* Value back on top. *) 
@@ -2152,7 +2191,6 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
             save_bits_is_temp := x.bits_is_temp; x.bits_is_temp:= FALSE;
 
             (* generate the aligned load *)
-            DEC (x.offset, oddStaticBitCt);
             Swap (); (* Address on top *) 
             tmp := Pop ();
             Push (tmp);
@@ -2197,6 +2235,8 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
           END;
         ELSIF x.bits = NIL AND StraddlingBytes (x.offset, s) > 0 THEN
           StoreIndirectStraddling (t, s);
+        ELSIF x.bits # NIL AND s <= DynBits () THEN
+          StoreIndirectDyn (t, s);
         ELSE
           Err ("unaligned word-straddling store_indirect, type="& Target.TypeNames[t]
               & "  s/a=" & Fmt.Int (s) & "/" & Fmt.Int (x.addr_align));
@@ -2456,6 +2496,208 @@ PROCEDURE StoreIndirectStraddling (t: Type;  s: Size) =
     StoreBytes (addr, n, st);
     Free_temp (addr);
   END StoreIndirectStraddling;
+
+(* A value at a run-time bit position that no container is known to hold
+   (a piece of a packed array or record of more than a word, or a whole one
+   of less, at a run-time subscript) is loaded and stored, like the fields
+   above, by the bytes it lies in, and only those: the address of the byte
+   holding its first bit, and that bit's position in it, are computed at
+   run time, and so is the index of the byte holding its last bit, to which
+   the bytes past it are clamped.  It may be at most a word less seven
+   bits, for its bytes to fit in a word wherever it starts. *)
+
+CONST MaxDynBits = 57;  (* Target.Word.size - Target.Byte + 1, at most *)
+
+PROCEDURE IsWordType (t: Type): BOOLEAN =
+  BEGIN
+    RETURN (t = Target.Word.cg_type) OR (t = Target.Integer.cg_type)
+        OR (t = Target.Long.cg_type) OR (t = Target.Longint.cg_type);
+  END IsWordType;
+
+PROCEDURE BitsMayCross (READONLY x: ValRec;  s: Size): BOOLEAN =
+(* Whether s bits at x, which has run-time bits, may cross a boundary of the
+   containers the run-time bits are reduced to (Load_indirect), which are
+   powers of two of at least a byte, counted from x's base.  They may not
+   if the run-time bits are a multiple of a power of two that the s bits,
+   at x's static offset, lie within: the elements of a packed array of
+   BITS 4 FOR [0 .. 15] that starts on a byte, say, but not those of one
+   that starts at bit 2, nor anything at the bits of a WITH alias, which
+   may be any number. *)
+  VAR g := x.bits_gran;
+  BEGIN
+    IF g <= 0 OR Word.And (g, g - 1) # 0 THEN g := 1 END;
+    g := MIN (g, Target.Byte);
+    RETURN (x.offset MOD g) + s > g;
+  END BitsMayCross;
+
+PROCEDURE DynBits (): INTEGER =
+(* The most bits a value at a run-time bit position may have. *)
+  BEGIN
+    RETURN MIN (MaxDynBits, Target.Word.size - Target.Byte + 1);
+  END DynBits;
+
+PROCEDURE DynBytesAddrToTemps (VAR x: ValRec;  VAR addr, rel: Var) =
+(* x, on top of the stack, is an address with run-time bits.  Leave in new
+   temps the address of the byte that holds the bit x addresses, and that
+   bit's position in the byte.  x stays on the CG stack, but no longer on
+   the M3CG stack. *)
+  VAR bits := x.bits;  bits_is_temp := x.bits_is_temp;  so: INTEGER;
+  BEGIN
+    x.bits := NIL;  x.bits_is_temp := FALSE;
+    so := x.offset MOD Target.Byte;
+    DEC (x.offset, so);
+    IF x.base_value_align MOD Target.Byte # 0 THEN
+      x.base_value_align := Target.Byte;
+    END;
+    IF x.addr_align MOD Target.Byte # 0 THEN
+      x.addr_align := Target.Byte;
+    END;
+    ForceStacked ();                           (* a *)
+    rel := Declare_temp (Target.Integer.size, Target.Integer.align,
+                         Target.Integer.cg_type, in_memory := FALSE);
+    cg.load (bits, 0, Target.Integer.cg_type, Target.Integer.cg_type);
+    IF so # 0 THEN
+      cg_load_intt (so);
+      cg.add (Target.Integer.cg_type);
+    END;
+    cg.store (rel, 0, Target.Integer.cg_type, Target.Integer.cg_type);
+    cg.load (rel, 0, Target.Word.cg_type, Target.Word.cg_type);
+    cg_load_intt (Log2OfByte);
+    cg.shift_right (Target.Word.cg_type);
+    cg.index_address (Target.Word.cg_type, 1);  (* a + bit DIV Byte *)
+    addr := Declare_addr_temp (in_memory := FALSE);
+    cg.store (addr, 0, Type.Addr, Type.Addr);
+    cg.load (rel, 0, Target.Integer.cg_type, Target.Integer.cg_type);
+    cg_load_intt (Target.Byte - 1);
+    cg.and (Target.Integer.cg_type);
+    cg.store (rel, 0, Target.Integer.cg_type, Target.Integer.cg_type);
+    IF bits_is_temp THEN Free_temp (bits) END;
+  END DynBytesAddrToTemps;
+
+PROCEDURE DynByteAddr (addr, rel: Var;  j: INTEGER;  s: Size) =
+(* Push the address of byte j of the s bits at bit rel of the byte at addr,
+   clamped to the byte that holds their last bit. *)
+  BEGIN
+    cg.load (addr, 0, Type.Addr, Type.Addr);
+    IF j > (s - 1) DIV Target.Byte THEN
+      (* Whether this byte holds any of them depends on rel. *)
+      cg.load (rel, 0, Target.Integer.cg_type, Target.Integer.cg_type);
+      cg_load_intt (s - 1);
+      cg.add (Target.Integer.cg_type);
+      cg_load_intt (Log2OfByte);
+      cg.shift_right (Target.Integer.cg_type);
+      cg_load_intt (j);
+      cg.min (Target.Integer.cg_type);
+      cg.index_address (Target.Integer.cg_type, 1);
+    ELSIF j # 0 THEN
+      cg.add_offset (j);
+    END;
+  END DynByteAddr;
+
+PROCEDURE DynBytes (s: Size): INTEGER =
+(* The most bytes s bits at a run-time bit position can lie in. *)
+  BEGIN
+    RETURN (Target.Byte - 1 + s + Target.Byte - 1) DIV Target.Byte;
+  END DynBytes;
+
+PROCEDURE LoadDynBytes (addr, rel: Var;  s: Size;  st: Type) =
+(* Push, as one st value, the bytes the s bits at bit rel of the byte at
+   addr lie in, in target byte order; the bytes past them, if any, are
+   copies of the last. *)
+  VAR n := DynBytes (s);  shift: INTEGER;
+  BEGIN
+    FOR j := 0 TO n - 1 DO
+      DynByteAddr (addr, rel, j, s);
+      cg.load_indirect (0, Type.Word8, st);
+      IF Target.endian = Target.Endian.Little
+        THEN shift := j * Target.Byte;
+        ELSE shift := (n - 1 - j) * Target.Byte;
+      END;
+      IF shift # 0 THEN
+        cg_load_intt (shift);
+        cg.shift_left (st);
+      END;
+      IF j > 0 THEN cg.or (st) END;
+    END;
+  END LoadDynBytes;
+
+PROCEDURE StoreDynBytes (addr, rel: Var;  s: Size;  st: Type) =
+(* Pop an st value, loaded by LoadDynBytes and changed only in the s bits,
+   and store it back.  The last byte goes first, so that where it is a copy
+   clamped onto the one before, that one is stored after it. *)
+  VAR n := DynBytes (s);  word: Var;  shift: INTEGER;
+  BEGIN
+    word := Declare_temp (Target.Word.size, Target.Word.align, st,
+                          in_memory := FALSE);
+    cg.store (word, 0, st, st);
+    FOR j := n - 1 TO 0 BY -1 DO
+      DynByteAddr (addr, rel, j, s);
+      cg.load (word, 0, st, st);
+      IF Target.endian = Target.Endian.Little
+        THEN shift := j * Target.Byte;
+        ELSE shift := (n - 1 - j) * Target.Byte;
+      END;
+      IF shift # 0 THEN
+        cg_load_intt (shift);
+        cg.shift_right (st);
+      END;
+      cg.store_indirect (0, st, Type.Word8);
+    END;
+    Free_temp (word);
+  END StoreDynBytes;
+
+PROCEDURE LoadDynPos (rel: Var;  s: Size) =
+(* Push the position, in the container LoadDynBytes loads, of the s bits at
+   bit rel of its first byte. *)
+  BEGIN
+    IF Target.endian = Target.Endian.Little THEN
+      cg.load (rel, 0, Target.Integer.cg_type, Target.Integer.cg_type);
+    ELSE
+      cg_load_intt (DynBytes (s) * Target.Byte - s);
+      cg.load (rel, 0, Target.Integer.cg_type, Target.Integer.cg_type);
+      cg.subtract (Target.Integer.cg_type);
+    END;
+  END LoadDynPos;
+
+PROCEDURE LoadIndirectDyn (t: Type;  s: Size;  addr_align: Alignment) =
+(* s0.t := Mem [s0.A + s0.bits : s], through the bytes it lies in.
+   PRE: s0 has run-time bits and s <= DynBits (). *)
+  VAR st := StackType[t];  addr, rel: Var;
+  BEGIN
+    <* ASSERT s <= DynBits () *>
+    WITH x = stack [SCheck (1, "LoadIndirectDyn")] DO
+      cg.comment ("LoadIndirectDyn:");
+      DynBytesAddrToTemps (x, addr, rel);
+      LoadDynBytes (addr, rel, s, st);
+      LoadDynPos (rel, s);
+      cg.extract_n (st, Target.SignedType[t], s);
+      FinishLoadIndirect (x, t, addr_align);
+      Free_temp (addr);
+      Free_temp (rel);
+    END;
+  END LoadIndirectDyn;
+
+PROCEDURE StoreIndirectDyn (t: Type;  s: Size) =
+(* Mem [s1.A + s1.bits : s] := s0.t, through the bytes it lies in.  Leaves
+   both operands on the CG stack, for the caller to pop.
+   PRE: s1 has run-time bits and s <= DynBits (). *)
+  VAR st := StackType[t];  addr, rel: Var;
+  BEGIN
+    <* ASSERT s <= DynBits () *>
+    Swap (); (* Address on top. *)
+    WITH x = stack [SCheck (1, "StoreIndirectDyn")] DO
+      cg.comment ("StoreIndirectDyn:");
+      DynBytesAddrToTemps (x, addr, rel);
+    END;
+    (* M3CG stack: value. *)
+    LoadDynBytes (addr, rel, s, st);         (* value, container *)
+    cg.swap (st, st);                        (* container, value *)
+    LoadDynPos (rel, s);
+    cg.insert_n (st, s);                     (* new container *)
+    StoreDynBytes (addr, rel, s, st);
+    Free_temp (addr);
+    Free_temp (rel);
+  END StoreIndirectDyn;
 
 PROCEDURE IndirectStoreSimple (READONLY x: ValRec; t: ZType; u:MType)=
 (* PRE: x.kind IN {Stacked, Absolute, Pointer}. *)
@@ -3187,16 +3429,20 @@ PROCEDURE Copy (s: Size;  overlap: BOOLEAN) =
     lhs_align := stack_addr_align (2); 
     a := MIN (stack_addr_align(2), stack_addr_align(1));
     (* ^We can count on both lhs and rhs addresses being 'a'-aligned. *) 
-    IF lhs_align MOD Target.Byte # 0
+    IF stack [SCheck (1, "Copy")].bits # NIL
+       OR stack [SCheck (2, "Copy")].bits # NIL THEN
+      (* At a bit position known only at run time. *)
+      CopyBits (s);
+    ELSIF lhs_align MOD Target.Byte # 0
        OR rhs_align MOD Target.Byte # 0
        OR s MOD Target.Byte # 0 THEN (* Must do the copy by fetch and store. *)
-      cg.comment ("Copy, non-byte aligned or sized, via load/store:"); 
       IF s > Target.Integer.size THEN
-        ErrI (s, "CM3 restriction: non-byte-aligned or non-byte-multiple-sized "
-                 & "copy must fit in a word.");
-      END; 
-      Load_indirect (Target.Word.cg_type, 0, s, rhs_align); 
-      Store_indirect (Target.Word.cg_type, 0, s); 
+        CopyBits (s);
+      ELSE
+        cg.comment ("Copy, non-byte aligned or sized, via load/store:"); 
+        Load_indirect (Target.Word.cg_type, 0, s, rhs_align); 
+        Store_indirect (Target.Word.cg_type, 0, s); 
+      END;
     ELSE (* memory-to-memory copy, byte or larger natural units. *) 
       t := AlignedType (s, GCD (lhs_align, rhs_align));
       z := TargetMap.CG_Size [t];
@@ -3206,6 +3452,58 @@ PROCEDURE Copy (s: Size;  overlap: BOOLEAN) =
       SPop (2, "Copy");
     END; 
   END Copy;
+
+PROCEDURE CopyBits (s: Size) =
+(* Mem[s1.A:s] := Mem[s0.A:s]; pop(2), where either may be at a bit
+   position known only at run time, or the copy be wider than a word.  It
+   is done in pieces small enough to be loaded and stored at any bit
+   position (LoadIndirectDyn), first to last, which is right for whole
+   values, that are the same or apart. *)
+  VAR rhs, lhs: Val;  off := 0;  n: INTEGER;
+      piece := DynBits () - DynBits () MOD Target.Byte;
+  BEGIN
+    cg.comment ("CopyBits:");
+    rhs := Pop ();
+    lhs := Pop ();
+    WHILE off < s DO
+      n := MIN (s - off, piece);
+      Push (lhs);
+      Add_offset (off);
+      Push (rhs);
+      Add_offset (off);
+      LoadIndirectPiece (n);
+      StoreIndirectPiece (n);
+      INC (off, n);
+    END;
+    Free (lhs);
+    Free (rhs);
+  END CopyBits;
+
+PROCEDURE LoadIndirectPiece (s: Size) =
+(* s0.W := Mem [s0.A : s], s <= DynBits (), at any bit position. *)
+  VAR t := Target.Word.cg_type;
+  BEGIN
+    WITH x = stack [SCheck (1, "LoadIndirectPiece")] DO
+      IF x.bits # NIL THEN
+        LoadIndirectDyn (t, s, Target.Byte);
+      ELSE
+        Load_indirect (t, 0, s);
+      END;
+    END;
+  END LoadIndirectPiece;
+
+PROCEDURE StoreIndirectPiece (s: Size) =
+(* Mem [s1.A : s] := s0.W, s <= DynBits (), at any bit position; pop (2). *)
+  VAR t := Target.Word.cg_type;
+  BEGIN
+    IF stack [SCheck (2, "StoreIndirectPiece")].bits # NIL THEN
+      ForceStacked ();  (* the value *)
+      StoreIndirectDyn (t, s);
+      SPop (2, "StoreIndirectPiece");
+    ELSE
+      Store_indirect (t, 0, s);
+    END;
+  END StoreIndirectPiece;
 
 PROCEDURE Zero (s: Size) =
 (* Mem[s0.A:s] := 0; pop(1) *)
@@ -3292,7 +3590,9 @@ PROCEDURE Check_byte_aligned () =
       IF x.type # Type.Addr THEN
         Err ("Check_byte_aligned called for non-address.");
       END;
-      IF (x.addr_align MOD Target.Byte) # 0 THEN
+      IF (x.addr_align MOD Target.Byte) # 0 AND (x.bits = NIL) THEN
+        (* With variable bits (Index_bits), addr_align is theirs, and
+           they are what is checked below. *)
         Err ("unaligned addr_align in Check_byte_aligned.");
       ELSIF (x.offset MOD Target.Byte) # 0 THEN
         Err ("address's offset is not byte aligned");
@@ -3407,7 +3707,7 @@ PROCEDURE Index_bytes (size: INTEGER) =
 (* s1.A := s1.A + s0.I * size ; pop -- size must be a multiple of
    Target.Byte. *)
   VAR old_align, addr_align: Alignment;
-  VAR index: Val; 
+  VAR index: Val;  rel: INTEGER;
   BEGIN
     <* ASSERT size MOD Target.Byte = 0 *>
     IF size = 0 THEN
@@ -3446,13 +3746,17 @@ PROCEDURE Index_bytes (size: INTEGER) =
       | VKind.Absolute =>
         index := Pop ();
         <* ASSERT index.offset = 0 AND index.bits = NIL *>
-        cg.load_address (addr.base, AsBytes (addr.offset));
+        (* The array may start within a byte (an array of CHAR at bit 4 of a
+           packed record): index from the byte it starts in, and keep its
+           bit offset in that byte. *)
+        rel := addr.offset MOD Target.Byte;
+        cg.load_address (addr.base, AsBytes (addr.offset - rel));
         cg.load (index.base, 0, Target.Integer.cg_type, Target.Integer.cg_type);
         cg.index_address (Target.Integer.cg_type, AsBytes (size));
         EnsureTempBase (Type.Addr, addr); 
         cg.store (addr.base, 0, Type.Addr, Type.Addr);
         addr.kind := VKind.Indirect;
-        addr.offset := 0;
+        addr.offset := rel;
         (* Leave bits unchanged. *) 
 
       | VKind.Indirect =>
@@ -3472,7 +3776,8 @@ PROCEDURE Index_bytes (size: INTEGER) =
     END;
   END Index_bytes;
 
-PROCEDURE Index_bits (bits_addr_align: Alignment := 1;  span: INTEGER := 0) =
+PROCEDURE Index_bits (bits_addr_align: Alignment := 1;  span: INTEGER := 0;
+                      gran: INTEGER := 1) =
 (* s1.A := s1.A + s0.I ; pop -- note that s0.I must be less than
   or equal to the alignment of s1.A, otherwise bad code will be generated. *)
 (* TODO: Remove this restriction by moving code from ArrayType.GenIndex in here,
@@ -3499,6 +3804,9 @@ PROCEDURE Index_bits (bits_addr_align: Alignment := 1;  span: INTEGER := 0) =
       IF x.bits = NIL THEN
         x.bits_span := span;
         x.bits_base := x.offset;
+        x.bits_gran := MAX (gran, 1);
+      ELSE
+        x.bits_gran := GCD (x.bits_gran, MAX (gran, 1));
       END;
       x.bits := index.base;
       x.bits_is_temp := TRUE;
@@ -3670,6 +3978,11 @@ PROCEDURE Ref_to_info (offset, size: INTEGER) =
 
 PROCEDURE Open_elt_ptr (a: Alignment) =
   BEGIN
+    (* A dope holds the address of a byte, even for elements under a byte
+       (SUBARRAY (a, 4, 4) of an ARRAY OF BITS 4 FOR ...); with less, the
+       pointer was taken not to be byte-aligned, and Force_byte_align
+       warned and copied it. *)
+    a := MAX (a, Target.Byte);
     Boost_addr_alignment (Target.Address.align);
     Load_indirect
       (Type.Addr, M3RT.OA_elt_ptr, Target.Address.size, a);

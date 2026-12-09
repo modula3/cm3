@@ -52,14 +52,26 @@ PROCEDURE ReportUnhandled (act: ADDRESS) =
   (* Called from the std::terminate handler in RTExStackImpl.h.  Record the
      failing exception as un_except/un_arg, as DefaultBackstop does, and
      report it through Crash without re-raising: a throw from inside
-     terminate would recurse. *)
+     terminate would recurse.  If the exception is one DefaultBackstop
+     already made (RuntimeError.E for an exception a RAISES clause blocked,
+     RTHooks.CheckRaises), report the exception it replaced, as
+     DefaultBackstop's own first two cases do. *)
   VAR
     a := LOOPHOLE (act, UNTRACED REF RT0.RaiseActivation)^;
     err := RuntimeError.Self ();
+    arg := LOOPHOLE (a.arg, INTEGER);
   BEGIN
-    a.un_except := a.exception;
-    a.un_arg    := a.arg;
-    Crash (a, raises := FALSE, rte := err);
+    IF (a.exception = err) AND (a.un_except # NIL)
+       AND (arg = ORD (RTE.BlockedException)) THEN
+      Crash (a, raises := TRUE, rte := err);
+    ELSIF (a.exception = err) AND (a.un_except # NIL)
+       AND (arg = ORD (RTE.UnhandledException)) THEN
+      Crash (a, raises := FALSE, rte := err);
+    ELSE
+      a.un_except := a.exception;
+      a.un_arg    := a.arg;
+      Crash (a, raises := FALSE, rte := err);
+    END;
   END ReportUnhandled;
 
 PROCEDURE Crash (VAR a: RT0.RaiseActivation;  raises: BOOLEAN;  rte: ADDRESS) =

@@ -7,7 +7,7 @@ GENERIC MODULE Module (Rep,
                        LT, LE, GT, GE, And, Or, Xor, Not,
                        Shift, Rotate, Extract, Insert);
 
-IMPORT Scope, Tipe, Module, Int, IntegerExpr, Constant, Target, TInt,
+IMPORT Scope, Tipe, Module, Int, IntegerExpr, Constant, Target, TInt, Value,
        NamedType, Type, TWord;
 FROM Rep IMPORT T;
 FROM TargetMap IMPORT Word_types;
@@ -27,7 +27,7 @@ PROCEDURE SetRep (): INTEGER =
   END SetRep;
 
 PROCEDURE Initialize (name: TEXT) =
-  VAR zz: Scope.T;  size: Target.Int;  b: BOOLEAN;  rep := SetRep ();
+  VAR zz: Scope.T;  vv: Value.T;  size: Target.Int;  b: BOOLEAN;  rep := SetRep ();
   BEGIN
     b := TInt.FromInt (Word_types[rep].size, size);  <*ASSERT b*>
     M := Module.NewDefn (name, TRUE, NIL);
@@ -36,6 +36,7 @@ PROCEDURE Initialize (name: TEXT) =
         as the actual GenWord.ig file, otherwise the version
         stamps will be messed up! *)
 
+    vv := Module.BeginDefn (M);
     zz := Scope.Push (Module.ExportScope (M));
     Tipe.Define ("T", NamedType.New (T), FALSE);
     EVAL Constant.Declare ("Size", IntegerExpr.New (Int.T, size), FALSE);
@@ -57,6 +58,7 @@ PROCEDURE Initialize (name: TEXT) =
     Extract.Initialize (rep, name);
     Insert.Initialize (rep, name);
     Scope.Pop (zz);
+    Module.EndDefn (M, vv);
   END Initialize;
 
 BEGIN

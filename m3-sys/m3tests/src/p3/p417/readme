@@ -1,0 +1,4 @@
+Floating-point constants are folded in the target's format, whatever the
+host's EXTENDED (#1617): each folded constant equals the same value
+computed at run time, for REAL, LONGREAL and EXTENDED, binary128's extremes
+included.

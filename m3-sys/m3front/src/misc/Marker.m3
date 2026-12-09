@@ -142,9 +142,13 @@ PROCEDURE PushExit (l_stop: CG.Label) =
     END;
   END PushExit;
 
-PROCEDURE PushRaises (l_start, l_stop: CG.Label;  ex: ESet.T;  info: CG.Var) =
+PROCEDURE PushRaises (l_start, l_stop: CG.Label;  ex: ESet.T;  info: CG.Var;
+                      l_stopBody: CG.Label := CG.No_label) =
   BEGIN
     Push (Kind.zRAISES, l_start, l_stop, info, ex);
+    WITH z = stack[tos - 1] DO
+      z.stopBody := l_stopBody
+    END;
   END PushRaises;
 
 PROCEDURE PushProcedure (t: Type.T; v: Variable.T; cc: CG.CallingConvention) =
@@ -804,7 +808,9 @@ PROCEDURE NextHandler (VAR(*OUT*) handler: CG.Label;
         | Kind.zLOCK        => (* ignore *)
         | Kind.zEXIT        => (* ignore *)
         | Kind.zTRY         => EXIT;
-        | Kind.zRAISES      => (* ignore *)
+        | Kind.zRAISES      =>
+            (* a checked RAISES clause catches everything, to check it *)
+            IF z.stopBody # CG.No_label THEN EXIT END;
         | Kind.zPROC        => RETURN FALSE;  (* didn't find any handlers *)
         END;
       END;

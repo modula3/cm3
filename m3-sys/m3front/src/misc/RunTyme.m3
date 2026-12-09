@@ -16,7 +16,7 @@ CONST
 CONST
   HookNames = ARRAY Hook OF TEXT {
     "CheckIsType", "ScanTypecase",
-    "Raise",  "ResumeRaise",  "PushEFrame", "PopEFrame",
+    "Raise",  "ResumeRaise",  "CheckRaises", "PushEFrame", "PopEFrame",
     "Concat", "MultiCat",
     "AllocateTracedObj", "AllocateTracedRef", "AllocateOpenArray",
     "AllocateUntracedObj", "AllocateUntracedRef", "AllocateUntracedOpenArray",

@@ -56,8 +56,10 @@ REVEAL
           count  : INTEGER    := 0;
           idents : List       := NIL;
           hash   : HashTable  := NIL;
+          order  : REF ARRAY OF List := NIL;
           seq    : PersistentRevelationSeq.T := NIL;
-          (* The visible revelations are in the union of idents and hash
+          (* The visible revelations are in the union of idents and hash;
+           * order holds hash's, in declaration order, for the iterator.
            * seq is a temporary, placed here to reduce heap allocations.
            *)
         END;
@@ -67,9 +69,8 @@ TYPE
     cur       : List;
     set       : Set;
     next_list : List;
-    next_node : Node;
-    next_hash : INTEGER;
-    max_hash  : INTEGER;
+    next_ord  : INTEGER;
+    max_ord   : INTEGER;
   END;
 
 VAR top := NewSet (NIL);
@@ -193,6 +194,10 @@ PROCEDURE TypeCheck (s: Set) =
         IF (n # NIL) THEN keys[n_keys] := n;  INC (n_keys) END;
       END;
     END;
+
+    (* the iterator's order: declaration order, not hash-bucket order *)
+    s.order := NEW (REF ARRAY OF List, n_bound);
+    FOR i := 0 TO n_bound-1 DO s.order[i] := bound[n_bound-1-i] END;
 
     (* type check the lhs and rhs *)
     FOR i := n_bound-1 TO 0 BY -1 DO DoCheck0 (bound[i].ident) END;
@@ -618,15 +623,21 @@ PROCEDURE DeclareRevelation (t: T;  exported: BOOLEAN;
     END;
   END DeclareRevelation;
 
+(* The iterator visits the unchecked revelations (idents), then the checked
+   ones in declaration order (order).  Not in hash-bucket order: the hash
+   key, OpaqueType.UID, is an M3ID number, which depends on how many
+   identifiers were interned before it (imports, the units compiled earlier
+   in the same run, the compiler's own build), so bucket order made the
+   order in which a unit declares its revelations, and hence its generated
+   code, depend on them. *)
 PROCEDURE InitIterator (s: Set;  VAR i: Iterator) =
   BEGIN
     i.cur       := NIL;
     i.set       := s;
     i.next_list := s.idents;
-    i.next_node := NIL;
-    i.next_hash := 0;
-    i.max_hash  := 0;
-    IF (s.hash # NIL) THEN i.max_hash := NUMBER (s.hash^); END;
+    i.next_ord  := 0;
+    i.max_ord   := 0;
+    IF (s.order # NIL) THEN i.max_ord := NUMBER (s.order^); END;
   END InitIterator;
 
 PROCEDURE Iterate (VAR i: Iterator): BOOLEAN =
@@ -636,16 +647,11 @@ PROCEDURE Iterate (VAR i: Iterator): BOOLEAN =
       i.next_list := i.next_list.next;
       RETURN TRUE;
     END;
-    IF (i.next_node # NIL) THEN
-      i.next_list := i.next_node.contents;
-      i.next_node := i.next_node.next;
-      RETURN Iterate (i);
+    IF (i.next_ord < i.max_ord) THEN
+      i.cur := i.set.order[i.next_ord];
+      INC (i.next_ord);
+      RETURN TRUE;
     END;
-    WHILE (i.next_hash < i.max_hash) AND (i.next_node = NIL) DO
-      i.next_node := i.set.hash[i.next_hash];
-      INC (i.next_hash);
-    END;
-    IF (i.next_node # NIL) THEN RETURN Iterate (i); END;
     i.cur := NIL;
     RETURN FALSE;
   END Iterate;

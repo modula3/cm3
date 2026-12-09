@@ -1,0 +1,2 @@
+The U of a Unicode escape is case-insensitive: \u and \U give the same
+character in wide character and wide text literals.

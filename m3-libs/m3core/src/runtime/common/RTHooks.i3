@@ -44,6 +44,16 @@ PROCEDURE Raise (ex     : ADDRESS; (*RT0.ExceptionPtr*)
 PROCEDURE ResumeRaise (a: ADDRESS (*VAR RT0.RaiseActivation*)) RAISES ANY;
 (* called by the compiler to resume the raising of 'a.exception(a.arg)'. *)
 
+PROCEDURE CheckRaises (a: ADDRESS (*VAR RT0.RaiseActivation*);
+                       raises: ADDRESS (*NIL or zero-terminated list of
+                                         exception UIDs*)) RAISES ANY;
+(* called by the compiler, under a stack walker, when the exception 'a' is
+   leaving a procedure whose RAISES clause it must check: 'raises' is the
+   clause, NIL for RAISES {}.  If the clause lists the exception, or it is
+   <*IMPLICIT*>, return, and the compiler then resumes raising it
+   (ResumeRaise); otherwise invoke the backstop, as the frame-based runtime
+   does for a RAISES frame. *)
+
 PROCEDURE PushEFrame (frame: ADDRESS);
 (* called by the compiler to push an exception frame. *)
 
