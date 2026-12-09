@@ -1,0 +1,13 @@
+constant start 0 1234
+constant start 2 3456
+variable start 3456
+variable start and length 567
+of an open array 3456
+of a subarray 567
+bits, constant 49
+bits, variable 249
+assigned 56780000
+assigned, variable 56783400
+by VAR 123f5678
+an odd start: not at a byte
+bits from 12: not at a byte

@@ -317,7 +317,9 @@ PROCEDURE GenInit (p: P;  zeroed: BOOLEAN) =
     (* map ARRAY[cnt] *)
     CG.Push (array);
     CG.Push (cnt);
-    CG.Index_bytes (p.NonopenEltPack);
+    (* by bits when the elements are not whole bytes (NEW (REF ARRAY OF
+       BITS 4 FOR [1..10], n)), as a subscript does *)
+    ArrayType.GenIndex (p);
     Type.InitValue (elt, zeroed);
 
     (* cnt := cnt + 1 *)

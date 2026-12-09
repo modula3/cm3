@@ -1,0 +1,6 @@
+"../Main.m3", line 21: CM3 restriction: SUBARRAY of elements that are not byte-aligned must start at a whole byte (2.2.5).
+"../Main.m3", line 22: CM3 restriction: SUBARRAY of elements that are not byte-aligned must start at a whole byte (2.2.5).
+"../Main.m3", line 23: CM3 restriction: SUBARRAY of elements that are not byte-aligned must start at a whole byte (2.2.5).
+"../Main.m3", line 24: CM3 restriction: SUBARRAY of elements that are not byte-aligned must start at a whole byte (2.2.5).
+4 errors encountered
+Fatal Error: package build failed

@@ -51,7 +51,16 @@ include_dir ("weakref")
 include_dir ("word")
 include_dir ("types")
 include_dir ("swap")
-% include_dir ("atomic")  DISABLE UNTIL I CHECK IN THE COMPILER FRONT-END FIXES -- Tony
+% The Atomic interfaces need a back end that implements the atomic
+% operations: so far, the C back end of a compiler that defines CM3_ATOMICS.
+% An older compiler, such as a release's bootstrap, builds m3core without
+% them, and the upgrade's second pass adds them.  The gcc back end's cm3cg
+% crashes on them, and the integrated and llvm back ends are untested (#39).
+if defined ("CM3_ATOMICS") and defined ("M3_BACKEND_MODE")
+  if equal (M3_BACKEND_MODE, "C")
+    include_dir ("atomic")
+  end
+end
 
 % m3_option ("-times")
 
