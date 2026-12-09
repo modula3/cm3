@@ -24,7 +24,7 @@ PROCEDURE RepTypeOf (ce: CallExpr.T): Type.T =
   VAR t: Type.T := Int.T;
   BEGIN
     IF TypeExpr.Split (ce.args[1], t) THEN (*ok*) END;
-    RETURN Type.StripPacked (t);
+    RETURN LoopholeExpr.RepType (ce.args[0], t);
   END RepTypeOf;
 
 PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
@@ -38,6 +38,7 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     IF Module.IsSafe () THEN Error.Msg ("LOOPHOLE: unsafe operation") END;
     Expr.TypeCheck (ce.args[0], cs);
     ce.type := t;
+    ce.repType := LoopholeExpr.RepType (ce.args[0], t);
   END Check;
 
 PROCEDURE NeedsAddress (ce: CallExpr.T) =
