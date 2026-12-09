@@ -15,6 +15,7 @@ MODULE MSIRToLLVM;
 IMPORT RTParams;
 IMPORT MSIR, Wr, Fmt, Thread, Text, RefSeq, TextWr, Word;
 IMPORT Target, TFloat, TInt, TWord, M3RT, Process, MSIREH, MSIRRuntime, MSIRPrinter;
+IMPORT MSIRCAbi;
 <*FATAL Thread.Alerted, Wr.Failure*>
 
 (* RT0.RefHeaderBits bit-field offsets come from M3RT (D24). *)
@@ -137,6 +138,8 @@ TYPE
 
 VAR
   auxN:          INTEGER     := 0;
+  cSigs:         REF ARRAY OF CSig := NIL;  (* CSigOf's, per module *)
+  cSigN:         INTEGER     := 0;
   tcN:           INTEGER     := 0;   (* module-level counter for TYPECASE tables *)
   caseN:           INTEGER     := 0;   (* module-level counter for CASE instructions *)
   curEmitModule: MSIR.Module := NIL;
@@ -1634,7 +1637,12 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
 
     | MSIR.Op.Call =>
         VAR callee := MSIR.InsnCallee(i);
+            sig    := CSigOf(callee);
         BEGIN
+          IF sig # NIL THEN
+            EmitCCall(wr, i, res, callee, sig, NIL, NIL, locIdx);
+            RETURN;
+          END;
           Wr.PutText(wr, "  ");
           IF res # NIL THEN Wr.PutText(wr, MSIR.ValueName(res) & " = ") END;
           Wr.PutText(wr, "call ");
@@ -1657,7 +1665,12 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           callee  := MSIR.InsnCallee(i);
           normalB := MSIR.InsnBrTarget(i, 0);
           unwindB := MSIR.InsnBrTarget(i, 1);
+          sig     := CSigOf(callee);
         BEGIN
+          IF sig # NIL THEN
+            EmitCCall(wr, i, res, callee, sig, normalB, unwindB, locIdx);
+            RETURN;
+          END;
           Wr.PutText(wr, "  ");
           IF res # NIL THEN Wr.PutText(wr, MSIR.ValueName(res) & " = ") END;
           Wr.PutText(wr, "invoke ");
@@ -2374,6 +2387,340 @@ PROCEDURE CalleeMode(callee: MSIR.Proc;  k: INTEGER): MSIR.ParamMode =
     IF k < MSIR.ProcParamCount(callee) THEN RETURN MSIR.ProcParamMode(callee, k) END;
     RETURN MSIR.ParamMode.ByValue;
   END CalleeMode;
+
+(*------------------------------------- EXTERNAL procedures: C's convention *)
+
+(* A C function (MSIR.ProcIsExternal) takes and returns records by value
+   as the target's C ABI says, which MSIRCAbi classifies: in registers as
+   integer and floating-point pieces, on the stack (byval), or through a
+   pointer to a copy (sret for a result).  Arrays and sets, which C does
+   not pass by value, m3front makes Copied and Result (#1655).  Its
+   declaration states that signature.  At a call, each such argument is
+   stored to a buffer in the caller's frame and passed from it as the
+   classification says, and such a result is read back through one; the
+   buffers are allocas in the entry block (EmitCAbiBuffers).  A call
+   through a procedure value uses the Modula-3 convention (G7). *)
+
+TYPE CSig = REF RECORD
+  proc   : MSIR.Proc;
+  any    : BOOLEAN;                        (* any large value *)
+  large  : REF ARRAY OF BOOLEAN;           (* parameter i is large *)
+  pinfo  : REF ARRAY OF MSIRCAbi.Info;
+  rLarge : BOOLEAN;
+  rinfo  : MSIRCAbi.Info;
+END;
+
+(* p's classification if p is a C function with a large value in its
+   signature; NIL otherwise.  Stops the compilation, naming p, if the
+   target's convention cannot place one. *)
+PROCEDURE CSigOf(p: MSIR.Proc): CSig =
+  VAR n: INTEGER;  sig: CSig;  err: TEXT;  types: REF ARRAY OF MSIR.T;
+      rt: MSIR.T;
+  BEGIN
+    IF p = NIL OR NOT MSIR.ProcIsExternal(p) THEN RETURN NIL END;
+    FOR k := 0 TO cSigN - 1 DO
+      IF cSigs[k].proc = p THEN
+        IF cSigs[k].any THEN RETURN cSigs[k] ELSE RETURN NIL END;
+      END;
+    END;
+    n := MSIR.ProcParamCount(p);
+    rt := MSIR.ProcResultType(p);
+    sig := NEW(CSig, proc := p, any := FALSE,
+               large := NEW(REF ARRAY OF BOOLEAN, n),
+               pinfo := NEW(REF ARRAY OF MSIRCAbi.Info, n));
+    types := NEW(REF ARRAY OF MSIR.T, n);
+    FOR i := 0 TO n - 1 DO
+      types[i] := MSIR.ValueType(MSIR.ProcParam(p, i));
+      sig.large[i] := MSIR.ProcParamMode(p, i) = MSIR.ParamMode.ByValue
+                        AND MSIR.IsLarge(types[i]);
+      sig.any := sig.any OR sig.large[i];
+    END;
+    sig.rLarge := MSIR.IsLarge(rt);
+    sig.any := sig.any OR sig.rLarge;
+    IF sig.any THEN
+      err := MSIRCAbi.Classify(MSIRCAbi.ForTarget(), types^, rt,
+                               sig.pinfo^, sig.rinfo);
+      IF err # NIL THEN
+        Process.Crash("MSIRToLLVM: " & MSIR.ModuleName(curEmitModule)
+                        & ": EXTERNAL procedure " & MSIR.ProcName(p)
+                        & ": a record by value: " & err);
+      END;
+    END;
+    IF cSigs = NIL THEN
+      cSigs := NEW(REF ARRAY OF CSig, 16);
+    ELSIF cSigN >= NUMBER(cSigs^) THEN
+      VAR bigger := NEW(REF ARRAY OF CSig, 2 * NUMBER(cSigs^));
+      BEGIN
+        SUBARRAY(bigger^, 0, cSigN) := SUBARRAY(cSigs^, 0, cSigN);
+        cSigs := bigger;
+      END;
+    END;
+    cSigs[cSigN] := sig;  INC(cSigN);
+    IF sig.any THEN RETURN sig ELSE RETURN NIL END;
+  END CSigOf;
+
+PROCEDURE TypeText(t: MSIR.T): TEXT =
+  VAR tw := TextWr.New();
+  BEGIN
+    LLType(tw, t);
+    RETURN TextWr.ToText(tw);
+  END TypeText;
+
+PROCEDURE TypedValText(v: MSIR.Value): TEXT =
+  VAR tw := TextWr.New();
+  BEGIN
+    LLTypedVal(tw, v);
+    RETURN TextWr.ToText(tw);
+  END TypedValText;
+
+PROCEDURE PartText(READONLY pt: MSIRCAbi.Part): TEXT =
+  BEGIN
+    CASE pt.kind OF
+    | MSIRCAbi.PartKind.Int   => RETURN "i" & Fmt.Int(8 * pt.bytes);
+    | MSIRCAbi.PartKind.F32   => RETURN "float";
+    | MSIRCAbi.PartKind.F64   => RETURN "double";
+    | MSIRCAbi.PartKind.F32x2 => RETURN "<2 x float>";
+    END;
+  END PartText;
+
+(* The one LLVM type of a Direct value's parts: an array of them if they
+   are homogeneous, the pair if two (a result), else the part. *)
+PROCEDURE PartsText(READONLY info: MSIRCAbi.Info): TEXT =
+  BEGIN
+    IF info.homogeneous THEN
+      RETURN "[" & Fmt.Int(info.nParts) & " x " & PartText(info.parts[0]) & "]";
+    ELSIF info.nParts = 1 THEN
+      RETURN PartText(info.parts[0]);
+    ELSE
+      <* ASSERT info.nParts = 2 *>
+      RETURN "{ " & PartText(info.parts[0]) & ", "
+                  & PartText(info.parts[1]) & " }";
+    END;
+  END PartsText;
+
+(* C's alignment of a value of type t, as a byval or sret pointer states
+   it: x86-64 passes a byval aggregate at eight bytes at least. *)
+PROCEDURE CAlignText(t: MSIR.T;  byval: BOOLEAN): TEXT =
+  VAR a := MSIRCAbi.Align(t);
+  BEGIN
+    IF byval THEN a := MAX(a, 8) END;
+    RETURN " align " & Fmt.Int(a);
+  END CAlignText;
+
+PROCEDURE CResultText(sig: CSig): TEXT =
+  BEGIN
+    IF NOT sig.rLarge THEN RETURN TypeText(MSIR.ProcResultType(sig.proc)) END;
+    IF sig.rinfo.how = MSIRCAbi.How.Indirect THEN RETURN "void" END;
+    RETURN PartsText(sig.rinfo);
+  END CResultText;
+
+(* A C function's declaration with its classified signature. *)
+PROCEDURE EmitCDeclare(wr: Wr.T;  p: MSIR.Proc;  sig: CSig) =
+  VAR first := TRUE;  t: MSIR.T;
+  PROCEDURE Sep() =
+    BEGIN
+      IF NOT first THEN Wr.PutText(wr, ", ") END;
+      first := FALSE;
+    END Sep;
+  BEGIN
+    Wr.PutText(wr, "declare " & CResultText(sig) & " @" & LLSymbol(p) & "(");
+    IF sig.rLarge AND sig.rinfo.how = MSIRCAbi.How.Indirect THEN
+      t := MSIR.ProcResultType(p);
+      Sep();
+      Wr.PutText(wr, "ptr sret(" & TypeText(t) & ")" & CAlignText(t, FALSE));
+    END;
+    FOR i := 0 TO MSIR.ProcParamCount(p) - 1 DO
+      t := MSIR.ValueType(MSIR.ProcParam(p, i));
+      IF NOT sig.large[i] THEN
+        Sep();  LLType(wr, t);
+      ELSE
+        WITH info = sig.pinfo[i] DO
+          CASE info.how OF
+          | MSIRCAbi.How.Direct =>
+              IF info.homogeneous THEN
+                Sep();  Wr.PutText(wr, PartsText(info));
+              ELSE
+                FOR j := 0 TO info.nParts - 1 DO
+                  Sep();  Wr.PutText(wr, PartText(info.parts[j]));
+                END;
+              END;
+          | MSIRCAbi.How.ByVal =>
+              Sep();
+              Wr.PutText(wr, "ptr byval(" & TypeText(t) & ")" & CAlignText(t, TRUE));
+          | MSIRCAbi.How.Indirect =>
+              Sep();  Wr.PutText(wr, "ptr");
+          END;
+        END;
+      END;
+    END;
+    Wr.PutText(wr, ")\n");
+  END EmitCDeclare;
+
+(* The calls of C functions with large values in p, numbered in the order
+   EmitCAbiBuffers meets them; call n's buffers are %__cabi.<n>.<k> for
+   argument k and %__cabi.<n>.r for the result. *)
+VAR
+  cCalls : REF ARRAY OF MSIR.Insn := NIL;
+  cCallN : INTEGER := 0;
+
+PROCEDURE CCallIndex(i: MSIR.Insn): INTEGER =
+  BEGIN
+    FOR n := 0 TO cCallN - 1 DO
+      IF cCalls[n] = i THEN RETURN n END;
+    END;
+    <* ASSERT FALSE *>
+  END CCallIndex;
+
+PROCEDURE BufBytes(t: MSIR.T;  READONLY info: MSIRCAbi.Info): INTEGER =
+  BEGIN
+    RETURN MAX(MAX(MSIRCAbi.Size(t), info.extent), 1);
+  END BufBytes;
+
+(* At the head of p's entry block: the buffers of its calls of C functions
+   with large values. *)
+PROCEDURE EmitCAbiBuffers(wr: Wr.T;  p: MSIR.Proc) =
+  VAR b: MSIR.Block;  i: MSIR.Insn;  sig: CSig;  pre: TEXT;
+  BEGIN
+    cCallN := 0;
+    FOR bi := 0 TO MSIR.ProcBlockCount(p) - 1 DO
+      b := MSIR.ProcBlock(p, bi);
+      FOR j := 0 TO MSIR.BlockInsnCount(b) - 1 DO
+        i := MSIR.BlockInsn(b, j);
+        IF MSIR.InsnOp(i) = MSIR.Op.Call OR MSIR.InsnOp(i) = MSIR.Op.Invoke THEN
+          sig := CSigOf(MSIR.InsnCallee(i));
+          IF sig # NIL THEN
+            IF cCalls = NIL THEN
+              cCalls := NEW(REF ARRAY OF MSIR.Insn, 16);
+            ELSIF cCallN >= NUMBER(cCalls^) THEN
+              VAR bigger := NEW(REF ARRAY OF MSIR.Insn, 2 * NUMBER(cCalls^));
+              BEGIN
+                SUBARRAY(bigger^, 0, cCallN) := SUBARRAY(cCalls^, 0, cCallN);
+                cCalls := bigger;
+              END;
+            END;
+            cCalls[cCallN] := i;
+            pre := "  %__cabi." & Fmt.Int(cCallN) & ".";
+            FOR k := 0 TO LAST(sig.large^) DO
+              IF sig.large[k] THEN
+                Wr.PutText(wr, pre & Fmt.Int(k) & " = alloca ["
+                  & Fmt.Int(BufBytes(MSIR.ValueType(MSIR.ProcParam(sig.proc, k)),
+                                     sig.pinfo[k]))
+                  & " x i8], align 16\n");
+              END;
+            END;
+            IF sig.rLarge THEN
+              Wr.PutText(wr, pre & "r = alloca ["
+                & Fmt.Int(BufBytes(MSIR.ProcResultType(sig.proc), sig.rinfo))
+                & " x i8], align 16\n");
+            END;
+            INC(cCallN);
+          END;
+        END;
+      END;
+    END;
+  END EmitCAbiBuffers;
+
+(* A call (invoke if normalB # NIL) of the C function callee, with sig. *)
+PROCEDURE EmitCCall(wr: Wr.T;  i: MSIR.Insn;  res: MSIR.Value;
+                    callee: MSIR.Proc;  sig: CSig;
+                    normalB, unwindB: MSIR.Block;  locIdx: INTEGER) =
+  VAR
+    n     := CCallIndex(i);
+    pre   := "%__cabi." & Fmt.Int(n) & ".";
+    rbuf  := pre & "r";
+    rt    := MSIR.ProcResultType(callee);
+    args  := "";
+    v     : MSIR.Value;
+    t     : MSIR.T;
+    buf, nm, addr, rv: TEXT;
+    post  := sig.rLarge;
+    dbg   := "";
+  PROCEDURE Arg(a: TEXT) =
+    BEGIN
+      IF NOT Text.Empty(args) THEN args := args & ", " END;
+      args := args & a;
+    END Arg;
+  BEGIN
+    IF locIdx >= 0 THEN dbg := ", !dbg !" & Fmt.Int(locIdx) END;
+    IF sig.rLarge AND sig.rinfo.how = MSIRCAbi.How.Indirect THEN
+      Arg("ptr sret(" & TypeText(rt) & ")" & CAlignText(rt, FALSE) & " " & rbuf);
+    END;
+    FOR k := 0 TO MSIR.InsnOperandCount(i) - 1 DO
+      v := MSIR.InsnOperand(i, k);
+      IF k > LAST(sig.large^) OR NOT sig.large[k] THEN
+        Arg(TypedValText(v));
+      ELSE
+        t := MSIR.ValueType(MSIR.ProcParam(callee, k));
+        buf := pre & Fmt.Int(k);
+        Wr.PutText(wr, "  store " & TypedValText(v) & ", ptr " & buf & "\n");
+        WITH info = sig.pinfo[k] DO
+          CASE info.how OF
+          | MSIRCAbi.How.Direct =>
+              IF info.homogeneous THEN
+                nm := "%__cabiv." & Fmt.Int(n) & "." & Fmt.Int(k);
+                Wr.PutText(wr, "  " & nm & " = load " & PartsText(info)
+                                 & ", ptr " & buf & "\n");
+                Arg(PartsText(info) & " " & nm);
+              ELSE
+                FOR j := 0 TO info.nParts - 1 DO
+                  nm := "%__cabiv." & Fmt.Int(n) & "." & Fmt.Int(k)
+                          & "." & Fmt.Int(j);
+                  addr := buf;
+                  IF info.parts[j].offset > 0 THEN
+                    addr := "%__cabia." & Fmt.Int(n) & "." & Fmt.Int(k)
+                              & "." & Fmt.Int(j);
+                    Wr.PutText(wr, "  " & addr & " = getelementptr i8, ptr "
+                      & buf & ", i64 " & Fmt.Int(info.parts[j].offset) & "\n");
+                  END;
+                  Wr.PutText(wr, "  " & nm & " = load " & PartText(info.parts[j])
+                                   & ", ptr " & addr & "\n");
+                  Arg(PartText(info.parts[j]) & " " & nm);
+                END;
+              END;
+          | MSIRCAbi.How.ByVal =>
+              Arg("ptr byval(" & TypeText(t) & ")" & CAlignText(t, TRUE) & " " & buf);
+          | MSIRCAbi.How.Indirect =>
+              Arg("ptr " & buf);
+          END;
+        END;
+      END;
+    END;
+
+    Wr.PutText(wr, "  ");
+    rv := NIL;
+    IF NOT sig.rLarge THEN
+      IF res # NIL THEN Wr.PutText(wr, MSIR.ValueName(res) & " = ") END;
+    ELSIF sig.rinfo.how # MSIRCAbi.How.Indirect THEN
+      rv := "%__cabir." & Fmt.Int(n);
+      Wr.PutText(wr, rv & " = ");
+    END;
+    IF normalB = NIL THEN Wr.PutText(wr, "call ") ELSE Wr.PutText(wr, "invoke ") END;
+    Wr.PutText(wr, CResultText(sig) & " @" & LLSymbol(callee) & "(" & args & ")");
+    IF normalB = NIL THEN
+      Wr.PutText(wr, dbg & "\n");
+    ELSE
+      Wr.PutText(wr, "\n          to label %");
+      IF post
+        THEN Wr.PutText(wr, "__cabi.cont." & Fmt.Int(n));
+        ELSE Wr.PutText(wr, MSIR.BlockLabel(normalB));
+      END;
+      Wr.PutText(wr, " unwind label %" & MSIR.BlockLabel(unwindB) & dbg & "\n");
+      IF post THEN Wr.PutText(wr, "__cabi.cont." & Fmt.Int(n) & ":\n") END;
+    END;
+    IF post THEN
+      IF rv # NIL THEN
+        Wr.PutText(wr, "  store " & CResultText(sig) & " " & rv & ", ptr "
+                         & rbuf & "\n");
+      END;
+      IF res # NIL THEN
+        Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = load " & TypeText(rt)
+                         & ", ptr " & rbuf & "\n");
+      END;
+      IF normalB # NIL THEN
+        Wr.PutText(wr, "  br label %" & MSIR.BlockLabel(normalB) & "\n");
+      END;
+    END;
+  END EmitCCall;
 
 (*------------------------------------------------------- debug info *)
 
@@ -3908,6 +4255,10 @@ PROCEDURE EmitProc(wr: Wr.T;  p: MSIR.Proc) =
 
     IF nb = 0 THEN
       (* External declaration — no body *)
+      VAR sig := CSigOf(p);
+      BEGIN
+        IF sig # NIL THEN EmitCDeclare(wr, p, sig);  RETURN END;
+      END;
       Wr.PutText(wr, "declare ");
       LLType(wr, rtype);
       Wr.PutText(wr, " @");
@@ -3949,6 +4300,7 @@ PROCEDURE EmitProc(wr: Wr.T;  p: MSIR.Proc) =
         n0 := MSIR.BlockInsnCount(b0);
     BEGIN
       Wr.PutText(wr, MSIR.BlockLabel(b0) & ":\n");
+      EmitCAbiBuffers(wr, p);
       (* Emit @llvm.dbg.declare for open-array param formals (ptr-typed params,
          no alloca — declare points directly at the param value). *)
       IF dbgEnabled THEN
@@ -4046,7 +4398,9 @@ PROCEDURE EmitGlobal(wr: Wr.T;  g: MSIR.Global;  m: MSIR.Module) =
 
 PROCEDURE EmitDeclare(wr: Wr.T;  p: MSIR.Proc) =
   VAR rtype := MSIR.ProcResultType(p);
+      sig   := CSigOf(p);
   BEGIN
+    IF sig # NIL THEN EmitCDeclare(wr, p, sig);  RETURN END;
     Wr.PutText(wr, "declare ");
     LLType(wr, rtype);
     Wr.PutText(wr, " @");
@@ -5629,6 +5983,7 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
     MSIRRuntime.Expand (m);
     MSIREH.LowerModule (m);
     curEmitModule := m;
+    cSigN         := 0;
     auxN          := 0;
     tcN           := 0;
     caseN           := 0;

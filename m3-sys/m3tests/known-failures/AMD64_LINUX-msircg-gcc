@@ -2,3 +2,4 @@
 # failures.  p313 and p331, failures of the CG walk through m3cc
 # (AMD64_LINUX-gcc), pass this way (magpie, 2026-11-30, at B72).
 p411  # records to and from C by value (EXTERNAL): this backend still passes them by address (#1539), as through the CG walk
+p426  # more records to and from C by value (EXTERNAL), as p411

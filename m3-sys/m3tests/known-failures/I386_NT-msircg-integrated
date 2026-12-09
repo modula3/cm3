@@ -9,3 +9,4 @@
 # and gcc backends use SSE2 on I386 (#1537) and pass them.
 p172 p185
 p411  # records to and from C by value (EXTERNAL): this backend still passes them by address (#1539), as through the CG walk
+p426  # more records to and from C by value (EXTERNAL), as p411
