@@ -767,6 +767,32 @@ PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
     RETURN slot;
   END StructRoArgMSIR;
 
+(* A large VALUE formal's actual, by address: as a READONLY formal's,
+   which is the actual's own address when that is the formal's value (its
+   type, unpacked), else a copy's.  An open actual of elements under a byte
+   for a fixed formal whose rows are padded (#1522) is repacked to a
+   temporary. *)
+PROCEDURE LargeValueArgMSIR (form: T;  READONLY formInfo: Info;
+                             formT: MSIR.T;  actual: Expr.T): MSIR.Value =
+  VAR v, slot: MSIR.Value;
+  BEGIN
+    IF MSIR.Kind (formT) = MSIR.TypeKind.FixedArray
+       AND OpenArrayType.Is (Type.Base (Expr.TypeOf (actual)))
+       AND ArrayType.LayoutsDiffer (formInfo.type, Expr.TypeOf (actual)) THEN
+      v := Expr.CompileMSIR (actual);
+      IF v = NIL THEN RETURN NIL END;
+      v := AssignStmt.FixedArrayValueMSIR (formInfo.type, actual, v);
+      IF v = NIL THEN RETURN NIL END;
+      slot := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", MSIR.ValueType (v));
+      MSIR.BuildStore (MSIRBuilder.CurrentBlock (), v, slot);
+      RETURN slot;
+    END;
+    CASE form.kind OF
+    | Type.Class.Record, Type.Class.Array => RETURN StructRoArgMSIR (form, actual);
+    ELSE (* a set wider than a word *)       RETURN ReadonlyArgAddrMSIR (form, actual);
+    END;
+  END LargeValueArgMSIR;
+
 PROCEDURE EmitArgMSIR (formalValue: Value.T;  actual: Expr.T;
                        proc: Expr.T := NIL): MSIR.Value =
   VAR v := ArgValueMSIR (formalValue, actual, proc);
@@ -834,6 +860,21 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
           RETURN ReadonlyArgAddrMSIR (form, actual);
       ELSE
         RETURN ReadonlyArgAddrMSIR (form, actual);
+      END;
+    END;
+    (* A large VALUE formal of a Modula-3 procedure is passed by address
+       and copied by the callee (MSIR.ParamMode.Copied), as CG passes it:
+       the actual's own address, or a temporary's.  A C function takes it
+       by value, below. *)
+    IF form.mode = Mode.mVALUE
+       AND NOT (proc # NIL AND IsExternalProcedure (proc)) THEN
+      VAR formInfo: Info;  formT: MSIR.T;
+      BEGIN
+        Split (form, formInfo);
+        formT := MSIRType.TranslateVar (formInfo.type);
+        IF formT # NIL AND MSIR.IsLarge (formT) THEN
+          RETURN LargeValueArgMSIR (form, formInfo, formT, actual);
+        END;
       END;
     END;
     (* VALUE formal: compile the actual and coerce.  Special case: an open-array

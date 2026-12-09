@@ -87,9 +87,9 @@ PROCEDURE CompileMSIR (p: P) =
          - NIL constant → any non-void result type (e.g. RETURN NIL from ADDRESS proc)
          - gc_ref X → gc_ref void when the proc result is REFANY / gc_ref void
            (REF T <: REFANY is valid M3 but MSIR types are not structurally equal)
-         Results (large or small) are returned by value, so the proc's own LLVM
-         result type is the coercion target. *)
-      VAR resultT := MSIR.ProcResultType (MSIRBuilder.CurrentProc ());
+         The source's result type is the target, also for a large result,
+         which EmitRet stores through the hidden Result parameter. *)
+      VAR resultT := MSIRBuilder.ResultType ();
       BEGIN
         IF resultT # NIL AND MSIR.Kind (resultT) # MSIR.TypeKind.Void AND
            NOT MSIR.Equal (MSIR.ValueType (v), resultT) THEN
@@ -168,8 +168,7 @@ PROCEDURE CompileMSIR (p: P) =
       END;
     END;
     (* Inside EH scopes the RETURN is ret_through_envelope, which runs any
-       FINALLY code it leaves (D26); an enclosing EXCEPT ELSE catches it.
-       Results (large or small) are returned by value. *)
+       FINALLY code it leaves (D26); an enclosing EXCEPT ELSE catches it. *)
     Marker.EmitReturnMSIR (v);
   END CompileMSIR;
 

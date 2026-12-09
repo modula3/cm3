@@ -173,8 +173,14 @@ PROCEDURE EmitGoto(target: MSIR.Block;
 
 (* Return v (NIL for none) from the current procedure: ret, or
    ret_through_envelope inside EH scopes.  Marker.EmitReturnMSIR decides
-   where a RETURN goes. *)
+   where a RETURN goes.  A large result is stored through the hidden
+   Result parameter, and the procedure returns void. *)
 PROCEDURE EmitRet(v: MSIR.Value);
+
+(* The current procedure's result type as the source has it (Void for a
+   proper procedure): for a large result, the type its hidden Result
+   parameter points to, not the void the procedure returns. *)
+PROCEDURE ResultType(): MSIR.T;
 
 (*-------------------------------------------------------------- Proc registry *)
 
@@ -203,16 +209,33 @@ PROCEDURE ProcMapHasBody(v: Value.T): BOOLEAN;
 (*------------------------------------------------------ Exception handling *)
 
 (* Emit a call in the current block.  Calls inside EH scopes stay plain
-   calls; EH lowering (MSIREH) decides which unwind (D26). *)
+   calls; EH lowering (MSIREH) decides which unwind (D26).
+
+   The call emitters make MSIR's convention for large values
+   (MSIR.ParamMode): args are the explicit arguments, an aggregate value
+   among them is passed by the address of a fresh temporary (an address
+   is passed as it is), and a large result goes to a fresh temporary of
+   its own, passed first, from which the call's value is loaded.  A C
+   function's arguments and result are passed as they are. *)
 PROCEDURE EmitCall(name: TEXT;  callee: MSIR.Proc;
                    READONLY args: ARRAY OF MSIR.Value): MSIR.Value;
 
 (* Like EmitCall but dispatches through a runtime function-pointer value.
-   fn is the ptr-typed callee value; rtype is the return type (NIL for void).
+   fn is the ptr-typed callee value; rtype is the source's result type
+   (NIL for void).  modes, if not NIL, are the arguments' (ArgModes).
    Always a call; inside a TRY the EH lowering makes it an invoke. *)
 PROCEDURE EmitCallIndirect(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
                             READONLY args: ARRAY OF MSIR.Value;
-                            cc := MSIR.CallingConvention.M3): MSIR.Value;
+                            cc := MSIR.CallingConvention.M3;
+                            modes: REF ARRAY OF MSIR.ParamMode := NIL): MSIR.Value;
+
+(* The modes of n arguments for the formals list formals (ProcType.Formals),
+   as a definition's parameters have them: ByValue past its end. *)
+PROCEDURE ArgModes(formals: Value.T;  n: INTEGER): REF ARRAY OF MSIR.ParamMode;
+
+(* If v is the value of a call with a large result, the address of the
+   temporary that holds it; else NIL. *)
+PROCEDURE CallResultAddr(v: MSIR.Value): MSIR.Value;
 
 
 (* For <*ASSERT expr*> with a message: when faultCond is TRUE, calls
@@ -235,8 +258,7 @@ PROCEDURE CurrentModuleInfoRef(): MSIR.Value;
 (* Like EmitCall but prepends the capture arguments for a lambda-lifted nested
    proc.  caps is the callee's capture list (Procedure.Captures).  For each
    capture, passes LookupVarAddr(cap.var) from the current (outer) proc's
-   varMap.  Results (large or small) are returned by value — no hidden result
-   pointer. *)
+   varMap.  A large result as EmitCall's. *)
 PROCEDURE EmitNestedCall(name: TEXT;  callee: MSIR.Proc;
                          caps: REF ARRAY OF CaptureAnalysis.Capture;
                          READONLY args: ARRAY OF MSIR.Value): MSIR.Value;
@@ -250,10 +272,12 @@ PROCEDURE EmitNestedCall(name: TEXT;  callee: MSIR.Proc;
 PROCEDURE EmitMethodCall(name: TEXT;  obj: MSIR.Value;  midx: INTEGER;
                           rtype: MSIR.T;
                           READONLY args: ARRAY OF MSIR.Value;
-                          selector: TEXT := NIL;  uid := 0): MSIR.Value;
-(* rtype is the (by-value) return type; the result — large or small — is
-   returned by value.  The lookup is a `method` op (D36) naming selector,
-   with uid the GlobalUID of obj's static type. *)
+                          selector: TEXT := NIL;  uid := 0;
+                          modes: REF ARRAY OF MSIR.ParamMode := NIL): MSIR.Value;
+(* rtype is the source's result type; a large one as EmitCall's, passed
+   before obj.  modes, if not NIL, are args' (ArgModes).  The lookup is a
+   `method` op (D36) naming selector, with uid the GlobalUID of obj's
+   static type. *)
 
 PROCEDURE ProcIdentity(v: MSIR.Value;  VAR code, frame: MSIR.Value);
 (* What a procedure value is compared by.  For a closure, code is the
@@ -264,13 +288,15 @@ PROCEDURE ProcIdentity(v: MSIR.Value;  VAR code, frame: MSIR.Value);
 
 PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
                            READONLY args: ARRAY OF MSIR.Value;
-                           cc := MSIR.CallingConvention.M3): MSIR.Value;
+                           cc := MSIR.CallingConvention.M3;
+                           modes: REF ARRAY OF MSIR.ParamMode := NIL): MSIR.Value;
 (* Like EmitCallIndirect but emits a runtime CL_marker check so the call
    works whether fn is a plain function pointer or a fat-pointer closure.
    If the first word of fn equals M3RT.CL_marker_value (-1), the closure
-   path loads CL_frame (env) and CL_proc (shim) and calls shim(env, args…).
-   Otherwise calls fn(args…) directly.  The result comes back by value.
-   Used for calls through a procedure-typed variable or expression. *)
+   path loads CL_frame (env) and CL_proc (shim) and calls
+   shim([result,] env, args…).  Otherwise calls fn([result,] args…)
+   directly.  Used for calls through a procedure-typed variable or
+   expression. *)
 
 (* Construct a stack-allocated fat-pointer closure for a nested procedure
    value.  v is the nested Procedure.T; procType is its M3 PROCEDURE type.

@@ -75,7 +75,9 @@ TYPE
 
 PROCEDURE NewMethodArgs (procType: Type.T;  args: Expr.List): MethodArgs =
   BEGIN
-    RETURN NEW (MethodArgs, formals := ProcType.Formals (procType), args := args);
+    RETURN NEW (MethodArgs, formals := ProcType.Formals (procType), args := args,
+                modes := MSIRBuilder.ArgModes (ProcType.Formals (procType),
+                                               NUMBER (args^)));
   END NewMethodArgs;
 
 PROCEDURE CompileMethodArgs (self: MethodArgs): REF ARRAY OF MSIR.Value =
@@ -122,9 +124,8 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
           RETURN MSIRBuilder.WidenCallResult (res, ProcType.Result (procType));
         END;
       END;
-      (* Indirect call through a procedure-typed variable or expression.  The
-         result comes back by value (native large-result ABI); EmitClosureCall
-         handles the closure-vs-plain-pointer dispatch. *)
+      (* Indirect call through a procedure-typed variable or expression.
+         EmitClosureCall handles the closure-vs-plain-pointer dispatch. *)
       VAR
         fnVal   : MSIR.Value;
         rtype   : MSIR.T;
@@ -147,7 +148,8 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
         rtype := MSIRType.TranslateResult(procResult);
         RETURN MSIRBuilder.WidenCallResult(
           MSIRBuilder.EmitClosureCall("", fnVal, rtype, iArgVals^,
-                                        MSIRBuilder.CallConvOf(procType)),
+                                        MSIRBuilder.CallConvOf(procType),
+                                        MSIRBuilder.ArgModes(ProcType.Formals(procType), n)),
           procResult);
       END;
     END;
@@ -167,7 +169,6 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
         argVals[i] := argVal;
       END;
     END;
-    (* Result returned by value (native large-result ABI). *)
     VAR callResult : MSIR.Value;
     BEGIN
       IF isNested THEN
@@ -209,6 +210,9 @@ PROCEDURE LValueMSIR (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSI
         END;
         callVal := CompileMSIR (p);
         IF callVal = NIL THEN RETURN NIL END;
+        (* a large result is already in a temporary of the call's own *)
+        slot := MSIRBuilder.CallResultAddr (callVal);
+        IF slot # NIL THEN RETURN slot END;
         slot := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", resultMsirT);
         MSIR.BuildStore (MSIRBuilder.CurrentBlock (), callVal, slot);
         RETURN slot;
@@ -229,36 +233,23 @@ PROCEDURE LValueMSIR (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSI
         argVals[i] := argVal;
       END;
     END;
-    VAR procResult    := ProcType.Result(procType);
-        isLargeResult := FALSE (* native by-value large results — see MSIRBuilder.BeginProc *);
-        resultMsirT   : MSIR.T;
+    VAR resultMsirT := MSIRType.Translate(ProcType.Result(procType));
+        callResult  : MSIR.Value;
+        tmpSlot     : MSIR.Value;
     BEGIN
-      resultMsirT := MSIRType.Translate(procResult);
       IF resultMsirT = NIL THEN
         MSIRBuilder.Abandon("proc lvalue: result type not translatable");
         RETURN NIL;
       END;
-      IF isLargeResult THEN
-        (* Hidden-ptr convention: alloca slot, prepend as arg, call, return slot. *)
-        VAR actualArgs := NEW(REF ARRAY OF MSIR.Value, 1 + n);
-            resultSlot := MSIR.BuildAlloca(MSIRBuilder.CurrentBlock(), "", resultMsirT);
-        BEGIN
-          actualArgs[0] := resultSlot;
-          FOR i := 0 TO n - 1 DO actualArgs[1 + i] := argVals[i] END;
-          EVAL MSIRBuilder.EmitCall("", msirCallee, actualArgs^);
-          RETURN resultSlot;
-        END;
-      ELSE
-        (* Small result: call, alloca temp, store, return temp address. *)
-        VAR callResult := MSIRBuilder.EmitCall("", msirCallee, argVals^);
-            tmpSlot    : MSIR.Value;
-        BEGIN
-          IF callResult = NIL THEN RETURN NIL END;
-          tmpSlot := MSIR.BuildAlloca(MSIRBuilder.CurrentBlock(), "", resultMsirT);
-          MSIR.BuildStore(MSIRBuilder.CurrentBlock(), callResult, tmpSlot);
-          RETURN tmpSlot;
-        END;
-      END;
+      (* Call, then the address of the result: a large one is already in a
+         temporary of the call's own; any other is stored to one. *)
+      callResult := MSIRBuilder.EmitCall("", msirCallee, argVals^);
+      IF callResult = NIL THEN RETURN NIL END;
+      tmpSlot := MSIRBuilder.CallResultAddr(callResult);
+      IF tmpSlot # NIL THEN RETURN tmpSlot END;
+      tmpSlot := MSIR.BuildAlloca(MSIRBuilder.CurrentBlock(), "", resultMsirT);
+      MSIR.BuildStore(MSIRBuilder.CurrentBlock(), callResult, tmpSlot);
+      RETURN tmpSlot;
     END;
   END LValueMSIR;
 

@@ -666,7 +666,27 @@ PROCEDURE BindFormalMSIR (t: T;  p: MSIR.Proc;  b: MSIR.Block) =
       IF Text.Equal (MSIR.ProcParamName (p, i), "a." & fName) THEN
         paramVal := MSIR.ProcParam (p, i);
         mt       := MSIR.ValueType (paramVal);
-        IF t.indirect AND MSIR.Kind(mt) = MSIR.TypeKind.Ptr
+        IF MSIR.ProcParamMode (p, i) = MSIR.ParamMode.Copied THEN
+          (* A large VALUE formal: the actual's address.  The callee's copy
+             is the formal's own variable, as for any VALUE formal; the
+             copy may read references from the heap, so it takes the
+             block read barrier, as LoadBlock's copies do. *)
+          VAR allocType := MSIR.EltType (mt);
+              slot := MSIR.BuildAlloca (b,
+                        Value.GlobalName(t, dots:=FALSE, with_module:=FALSE) & ".slot",
+                        allocType);
+              info: Type.Info;
+          BEGIN
+            EVAL Type.CheckInfo (t.type, info);
+            MSIR.SetAllocaDbg (slot, MSIRType.DbgType (t.type), i + 1, DeclLine (t));
+            IF info.size > 0 THEN
+              MSIRBuilder.EmitMemcpy (slot, paramVal,
+                (info.size + Target.Byte - 1) DIV Target.Byte);
+              MSIRBuilder.EmitLoadBlock (slot, t.type);
+            END;
+            MSIRBuilder.VarMapAdd (t, slot, allocType);
+          END;
+        ELSIF t.indirect AND MSIR.Kind(mt) = MSIR.TypeKind.Ptr
               AND MSIR.Kind(MSIR.EltType(mt)) # MSIR.TypeKind.Void THEN
           (* VAR or READONLY aggregate: passed as pointer, load through it.
              t.indirect guards VALUE formals of pointer type (e.g. p: IntPtr) from

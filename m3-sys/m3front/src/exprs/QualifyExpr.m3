@@ -754,7 +754,8 @@ PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
       IF fn = NIL THEN RETURN TRUE END;
       explicit := args.compile ();
       IF explicit = NIL THEN RETURN TRUE END;
-      result := MSIRBuilder.EmitClosureCall ("", fn, rtype, explicit^);
+      result := MSIRBuilder.EmitClosureCall ("", fn, rtype, explicit^,
+                                             modes := args.modes);
       RETURN TRUE;
     END;
 
@@ -767,7 +768,7 @@ PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
     IF base >= 0 THEN
       result := MSIRBuilder.EmitMethodCall ("", obj,
                   (base + m.offset) DIV Target.Address.size, rtype, explicit^,
-                  M3ID.ToText (m.name), Type.GlobalUID (p.objType));
+                  M3ID.ToText (m.name), Type.GlobalUID (p.objType), args.modes);
       RETURN TRUE;
     END;
 
@@ -781,13 +782,20 @@ PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
     END;
     b  := MSIRBuilder.CurrentBlock ();
     VAR all := NEW (REF ARRAY OF MSIR.Value, 1 + NUMBER (explicit^));
+        modes: REF ARRAY OF MSIR.ParamMode := NIL;
     BEGIN
       fn := MSIR.BuildMethod (b, "", obj, tc, m.offset DIV Target.Char.size,
                               M3ID.ToText (m.name), Type.GlobalUID (p.objType));
       all[0] := obj;
       SUBARRAY (all^, 1, NUMBER (explicit^)) := explicit^;
+      IF args.modes # NIL THEN
+        modes := NEW (REF ARRAY OF MSIR.ParamMode, NUMBER (all^));
+        modes[0] := MSIR.ParamMode.ByValue;
+        SUBARRAY (modes^, 1, NUMBER (explicit^)) := args.modes^;
+      END;
       (* The suite holds plain procedure pointers: no closure check. *)
-      result := MSIRBuilder.EmitCallIndirect ("", fn, rtype, all^);
+      result := MSIRBuilder.EmitCallIndirect ("", fn, rtype, all^,
+                                              modes := modes);
     END;
     RETURN TRUE;
   END CompileMethodCallMSIR;

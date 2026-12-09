@@ -18,9 +18,14 @@ PROCEDURE SplitQID (e: Expr.T; VAR module, item: M3ID.T): BOOLEAN;
 
 PROCEDURE MethodType (e: Expr.T): Type.T;
 
-TYPE ArgsMSIR = OBJECT METHODS compile (): REF ARRAY OF MSIR.Value END;
+TYPE ArgsMSIR = OBJECT
+    modes: REF ARRAY OF MSIR.ParamMode := NIL;
+  METHODS
+    compile (): REF ARRAY OF MSIR.Value;
+  END;
 (* The caller's explicit actuals for CompileMethodCallMSIR; compile returns
-   NIL after an Abandon. *)
+   NIL after an Abandon.  modes are their modes (MSIRBuilder.ArgModes), or
+   NIL if unknown. *)
 
 PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
                                  resultType: Type.T;
