@@ -42,7 +42,7 @@ TYPE
   NameMap  = REF ARRAY OF Mx.Name;
 
 TYPE
-  CmdProc = PROCEDURE (VAR s: State): BOOLEAN RAISES {OSError.E};
+  CmdProc = PROCEDURE (VAR s: State): BOOLEAN RAISES {OSError.E, SyntaxError};
 
 EXCEPTION
   SyntaxError;
@@ -373,6 +373,37 @@ PROCEDURE ReadWidecharSize (VAR s: State): BOOLEAN
 (* For now, silently ignore this information. *)  
     RETURN FALSE;
   END ReadWidecharSize;
+
+PROCEDURE ReadEHModel (VAR s: State): BOOLEAN
+  RAISES {OSError.E, SyntaxError} =
+  (* H m  --- the units were compiled for exception-handling model 'm'. *)
+  VAR model: TEXT;
+  BEGIN
+    IF s.buf [s.buf_ptr] = ' ' THEN INC (s.buf_ptr) END;
+    model := M3ID.ToText (GetID (s, '\n'));
+    s.cur_file.eh_model := model;
+    IF (Mx.EHModel = NIL) OR Text.Equal (model, Mx.EHModel) THEN
+      RETURN FALSE;
+    END;
+    IF s.cur_file.name = NIL THEN
+      (* This is the link file of the package we are compiling, built with
+         the other model.  Recompiling every unit handles that. *)
+      Wr.PutText (Stdio.stderr, "Recompiling for " & Mx.EHModel
+                                  & ", previously " & model & ".");
+      Wr.PutText (Stdio.stderr, Wr.EOL);
+      Wr.Flush (Stdio.stderr);
+    ELSE
+      (* A package we are linking to was built with the other model.  Its
+         units cannot be linked with these; it has to be rebuilt. *)
+      Wr.PutText (Stdio.stderr, "Compiling for " & Mx.EHModel
+                                  & ", but linking to " & model & ": "
+                                  & s.cur_file.name
+                                  & " (rebuild it with this configuration)");
+      Wr.PutText (Stdio.stderr, Wr.EOL);
+      Wr.Flush (Stdio.stderr);
+    END;
+    RAISE SyntaxError;
+  END ReadEHModel;
 
 PROCEDURE ReadPort (VAR s: State): BOOLEAN
   RAISES {OSError.E} =
@@ -872,6 +903,7 @@ PROCEDURE Init () =
     CmdMap ['n'] := ReadTypeId;
     CmdMap ['Z'] := ReadWidecharSize;
     CmdMap ['z'] := ReadWidecharSize;
+    CmdMap ['H'] := ReadEHModel;
     CmdMap ['/'] := SkipComment;
     CmdMap [' '] := SkipBlank;
     CmdMap ['\r'] := SkipBlank;

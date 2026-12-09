@@ -25,6 +25,10 @@ PROCEDURE EmitPkgImports (READONLY units: M3Unit.Set);
 
 PROCEDURE SetupNamingConventions (mach : QMachine.T);
 
+PROCEDURE SetupEHModel (mach : QMachine.T);
+(* Decide the exception-handling model from the configuration, reject a
+   stack walker without the C back end, and define M3_EH_MODEL. *)
+
 TYPE State <: REFANY;
 
 PROCEDURE GetConfigItem (s: State;  symbol: TEXT; default: TEXT := NIL): TEXT;
