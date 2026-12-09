@@ -656,6 +656,7 @@ p_test ("p3", "p401", "the fingerprint of a type with a floating-point default i
 p_test ("p3", "p389", "locals of records the C back end must declare at their full size")
 p_test ("p3", "p390", "an ordinal packed into more bits than it needs, outside a record")
 p_test ("p3", "p399", "a field's default value is part of its record or object type")
+p_test ("p3", "p424", "a RAISES clause is checked where the exception leaves the procedure: FINALLY RETURN, EXIT or RAISE replaces it")
 p_test ("p3", "p396", "locals, value formals, WITH aliases of values and exception arguments of a packed scalar type")
 p_test ("p3", "p382", "stores into an array held at a bit offset in a record")
 p_test ("p3", "p415", "a variable read by its own initializer sees its default value")
@@ -1084,6 +1085,7 @@ end
 
 r_test ("r0", "r012", "an exception blocked by a RAISES clause is reported as such")
 r_test ("r0", "r010", "NIL dereference past the first page is checked explicitly")
+r_test ("r0", "r013", "an exception blocked by a RAISES clause is reported after the procedure's FINALLY clauses run")
 r_test ("r0", "r009", "sub-byte field assigned a value outside its range")
 r_test ("r0", "r008", "INC past the upper bound of a subrange variable")
 r_test ("r0", "r007", "VALUE argument outside its formal's subrange")

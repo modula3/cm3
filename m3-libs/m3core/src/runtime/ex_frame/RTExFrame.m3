@@ -101,20 +101,16 @@ PROCEDURE Raise (VAR act: RT0.RaiseActivation) RAISES ANY =
         ORD (ScopeKind.FinallyProc),
         ORD (ScopeKind.Lock) =>
           (* ignore for this pass *)
-      | ORD (ScopeKind.Raises) =>
-          IF (act.exception.implicit = 0) THEN
-            (* check that this procedure does indeed raise 'en' *)
-            ex := LOOPHOLE (f, PF3).raises;
-            IF ex = NIL THEN InvokeBackstop (act, raises := TRUE); END;
-            LOOP
-              IF (ex^ = 0) THEN  InvokeBackstop (act, raises := TRUE) END;
-              IF (ex^ = act.exception.uid)  THEN  (* ok, it passes *) EXIT  END;
-              INC (ex, ADRSIZE (ex^));
-            END;
-          END;
-      | ORD (ScopeKind.RaisesNone) =>
-          IF (act.exception.implicit = 0) THEN
-            InvokeBackstop (act, raises := TRUE);
+      | ORD (ScopeKind.Raises),
+        ORD (ScopeKind.RaisesNone) =>
+          IF Blocks (f, act) THEN
+            (* The exception may not leave this procedure.  It is an error
+               only if it does: unwind to the procedure's boundary, running
+               its FINALLY clauses and releasing its locks, and ResumeRaise
+               reports the error there.  A FINALLY clause that returns,
+               exits or raises another exception replaces this one, and
+               then there is no error. *)
+            ResumeRaise (act);
           END;
       ELSE
         BadStack ();
@@ -153,7 +149,13 @@ PROCEDURE ResumeRaise (VAR a: RT0.RaiseActivation) RAISES ANY =
       | ORD (ScopeKind.Lock) =>
           ReleaseLock (f);
       | ORD (ScopeKind.Raises), ORD (ScopeKind.RaisesNone) =>
-          (* already checked during the first pass *)
+          IF Blocks (f, a) THEN
+            (* The exception is leaving a procedure whose RAISES clause
+               doesn't allow it.  Cut to the procedure's caller, so that no
+               handler in the procedure sees the error, and report it. *)
+            RTThread.SetCurrentHandlers (f.next);
+            InvokeBackstop (a, raises := TRUE);
+          END;
       ELSE
           BadStack ();
       END;
@@ -162,6 +164,23 @@ PROCEDURE ResumeRaise (VAR a: RT0.RaiseActivation) RAISES ANY =
       f := f.next;                         (* try the previous frame *)
     END;
   END ResumeRaise;
+
+PROCEDURE Blocks (f: Frame;  READONLY a: RT0.RaiseActivation): BOOLEAN =
+  (* 'f' is a Raises or RaisesNone frame.  Return TRUE if its procedure's
+     RAISES clause doesn't let 'a.exception' out: the clause doesn't list
+     it, and it isn't <*IMPLICIT*>. *)
+  VAR ex: ExceptionList;
+  BEGIN
+    IF (a.exception.implicit # 0) THEN RETURN FALSE END;
+    IF (f.class = ORD (ScopeKind.RaisesNone)) THEN RETURN TRUE END;
+    ex := LOOPHOLE (f, PF3).raises;
+    IF (ex = NIL) THEN RETURN TRUE END;
+    WHILE (ex^ # 0) DO
+      IF (ex^ = a.exception.uid) THEN (* ok, it passes *) RETURN FALSE END;
+      INC (ex, ADRSIZE (ex^));
+    END;
+    RETURN TRUE;
+  END Blocks;
 
 PROCEDURE InvokeHandler (f: Frame;  READONLY a: RT0.RaiseActivation) RAISES ANY =
   VAR p := LOOPHOLE (f, PF1);
