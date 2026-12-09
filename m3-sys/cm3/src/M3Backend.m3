@@ -52,6 +52,11 @@ PROCEDURE TeeBinWr (cg: M3CG_Ops.Public; f_ir_name: TEXT): M3CG_Ops.Public =
     RETURN result;
   END TeeBinWr;
 
+PROCEDURE BackEndError (msg: TEXT) =
+  BEGIN
+    Msg.Error (NIL, "code generator: ", msg);
+  END BackEndError;
+
 (* EXPORTED: *)
 PROCEDURE Open (library (* or program *): TEXT;
                 source_base_name (* lacks .m3 or .i3 *): M3ID.T;
@@ -114,6 +119,11 @@ PROCEDURE Open (library (* or program *): TEXT;
       cg := M3CG_BinWr.New (target_wr);
       tee := FALSE;
     END;
+
+    (* The back end's own errors (M3x86's Err, for one) are reported, as
+       they were when the front end's CG.Init gave the back end it drove
+       Error.Msg; the back end that MSIRToM3CG drives had no handler. *)
+    cg.set_error_handler (BackEndError);
 
     IF RTParams.IsPresent ("m3cgtext") AND tee THEN
       (* the M3CG text beside the target, for any back end *)
