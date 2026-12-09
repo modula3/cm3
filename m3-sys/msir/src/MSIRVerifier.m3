@@ -214,6 +214,77 @@ PROCEDURE CheckCall(c: Ctx;  i: MSIR.Insn) =
   END CheckCall;
 
 
+(* A procedure value is called with the Modula-3 convention for large
+   values (MSIR.ParamMode): no aggregate argument or result, and a Result
+   pointer only first, when the call returns void. *)
+PROCEDURE CheckCallIndirect(c: Ctx;  i: MSIR.Insn) =
+  VAR rt := MSIR.InsnTargetType(i);  a: MSIR.Value;
+  BEGIN
+    IF MSIR.IsLarge(rt) THEN
+      Err(c, "call.indirect returns a large value, not through a result pointer");
+    END;
+    FOR k := 1 TO MSIR.InsnOperandCount(i) - 1 DO
+      a := MSIR.InsnOperand(i, k);
+      IF a # NIL AND MSIR.IsLarge(MSIR.ValueType(a)) THEN
+        Err(c, "call.indirect: argument " & Fmt.Int(k - 1)
+               & " is a large value, not Copied by address");
+      END;
+      IF MSIR.InsnArgMode(i, k - 1) = MSIR.ParamMode.Result
+         AND (k # 1 OR (rt # NIL AND MSIR.Kind(rt) # MSIR.TypeKind.Void)) THEN
+        Err(c, "call.indirect: a result pointer that is not the first "
+               & "argument of a void call");
+      END;
+    END;
+  END CheckCallIndirect;
+
+(* p's signature follows the convention for large values
+   (MSIR.ParamMode), or, for a C function, passes records by value: C has
+   no array or set values, so it takes and returns those by address too
+   (#1655). *)
+PROCEDURE CheckSignature(c: Ctx;  p: MSIR.Proc) =
+  VAR ext := MSIR.ProcIsExternal(p);  t: MSIR.T;  where: TEXT;
+
+  PROCEDURE ByValue(t: MSIR.T): BOOLEAN =
+    (* t, large, goes by value *)
+    BEGIN
+      RETURN ext AND MSIR.Kind(t) = MSIR.TypeKind.Struct;
+    END ByValue;
+
+  BEGIN
+    IF MSIR.IsLarge(MSIR.ProcResultType(p))
+       AND NOT ByValue(MSIR.ProcResultType(p)) THEN
+      ErrAt(c, "signature", "returns a large value, not through a result pointer");
+    END;
+    FOR k := 0 TO MSIR.ProcParamCount(p) - 1 DO
+      t := MSIR.ValueType(MSIR.ProcParam(p, k));
+      where := "parameter " & Fmt.Int(k);
+      CASE MSIR.ProcParamMode(p, k) OF
+      | MSIR.ParamMode.Result =>
+          IF MSIR.Kind(t) = MSIR.TypeKind.Ptr AND ByValue(MSIR.EltType(t)) THEN
+            ErrAt(c, where, "a C function returns a record itself, not through a result pointer");
+          ELSIF k # 0 THEN
+            ErrAt(c, where, "the result pointer is not the first parameter");
+          ELSIF MSIR.Kind(MSIR.ProcResultType(p)) # MSIR.TypeKind.Void THEN
+            ErrAt(c, where, "a procedure with a result pointer returns a value");
+          END;
+          IF MSIR.Kind(t) # MSIR.TypeKind.Ptr OR NOT MSIR.IsLarge(MSIR.EltType(t)) THEN
+            ErrAt(c, where, "the result pointer does not point to a large type");
+          END;
+      | MSIR.ParamMode.Copied =>
+          IF MSIR.Kind(t) = MSIR.TypeKind.Ptr AND ByValue(MSIR.EltType(t)) THEN
+            ErrAt(c, where, "a C function takes a record itself, not Copied");
+          END;
+          IF MSIR.Kind(t) # MSIR.TypeKind.Ptr OR NOT MSIR.IsLarge(MSIR.EltType(t)) THEN
+            ErrAt(c, where, "a Copied parameter does not point to a large type");
+          END;
+      ELSE
+        IF MSIR.IsLarge(t) AND NOT ByValue(t) THEN
+          ErrAt(c, where, "a large value, not Copied by address");
+        END;
+      END;
+    END;
+  END CheckSignature;
+
 PROCEDURE CheckTypecase(c: Ctx;  i: MSIR.Insn) =
   VAR
     nClauses := MSIR.InsnTypecaseClauseCount(i);
@@ -553,6 +624,8 @@ PROCEDURE CheckInsn(c: Ctx;  i: MSIR.Insn;  resultT: MSIR.T) =
         CheckGcStore(c, i);
     | MSIR.Op.Call, MSIR.Op.Invoke =>
         CheckCall(c, i);
+    | MSIR.Op.CallIndirect, MSIR.Op.InvokeIndirect =>
+        CheckCallIndirect(c, i);
     | MSIR.Op.Method =>
         (* D36: the object, and the holder's typecell if opaque *)
         IF MSIR.InsnOperandCount(i) < 1 OR MSIR.InsnOperandCount(i) > 2 THEN
@@ -854,6 +927,7 @@ PROCEDURE VerifyProc(p: MSIR.Proc;  lowered := FALSE): REF ARRAY OF TEXT =
     resultT := MSIR.ProcResultType(p);
     c.errors := NEW(RefSeq.T).init();
     c.procName := MSIR.ProcName(p);
+    CheckSignature(c, p);
     IF MSIR.ProcBlockCount(p) = 0 THEN
       (* zero-block procedure = forward declaration; nothing to verify *)
     ELSE

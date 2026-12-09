@@ -3,7 +3,9 @@
 
    Local checks: operand counts and types, branch-target arity, one
    terminator per block, TYPECASE exhaustiveness, EH scope shape (D26),
-   return types, and the forms of the runtime ops (D32-D36).  Not checked:
+   return types, the forms of the runtime ops (D32-D36), and the calling
+   convention for large values (MSIR.ParamMode) in signatures and indirect
+   calls.  Not checked:
    SSA dominance and the GC contract beyond barrier operand forms. *)
 
 INTERFACE MSIRVerifier;
