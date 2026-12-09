@@ -5739,10 +5739,67 @@ Nothing is deleted yet; this is for approval.
       units lowered, none falling back) and plain.  Through gcc: 565, 1
       failing (the known failure), both ways.
     - The audit scoreboard: 273 probes, 273 SAME.
-  - *Still open before 6b.3 ends:* decision 3's comparison, which asks
-    what the integrated x86 and gcc back ends use of the declarations
-    MSIRToM3CG never emits (`declare_exception`, `declare_method`,
-    begin/end block, ...).
+- *Decision 3's comparison (2026-12-09; read-only, for review).*  The
+  question: what do the integrated x86 back end (`m3back/src/M3x86.m3`)
+  and the gcc back end (`m3cc/gcc/gcc/m3cg/parse.c`, which reads the
+  `.mc` file `M3CG_BinWr` writes) do with the M3CG operations
+  MSIRToM3CG never emits?  Both back ends run through MSIRToM3CG today.
+  msir CI's "AMD64_LINUX gcc" and "I386_NT integrated" jobs use them,
+  and after D25 so will master's I386_LINUX gcc and I386_NT integrated
+  jobs (`i386_linux.yml`, `i386_nt.yml`).  I386_NT's config defaults to
+  the integrated back end (`NT.common`, `M3_BACKEND_MODE = "0"`).
+  The operations are the M3CG_Ops methods that MSIRToM3CG.m3 never calls,
+  less the instructions it lowers some other way.  Class (a) means
+  ignored or a no-op; (b) means used for debug information only; (c)
+  means needed for correctness.
+
+  | Operation | Master's front end | x86 | gcc | Class |
+  |---|---|---|---|---|
+  | `import_unit` | `External.GenLinkInfo` | the `-v` log only (M3x86.m3:369) | ignored (parse.c:3773) | (a) |
+  | `export_unit` | `Module.m3`:960 | the log only (M3x86.m3:379) | kept, and written by `end_unit` as the unit's `i` stabs record, the interfaces it exports (parse.c:3778, 3765-3767) | gcc (b) |
+  | `begin_block`, `end_block` | `Scope.m3`:242, 276 | `end_block` frees the block's locals' slots for reuse (M3x86.m3:1510-1543) | a `BIND_EXPR`; a local declared inside attaches to the block (parse.c:4813-4837, 4410) | x86: frame size only; gcc (b): the lexical scopes of locals |
+  | `declare_exception` | `Exceptionz.m3`:362 | the log only (M3x86.m3:649) | "nothing yet" (parse.c:4296) | (a) |
+  | `declare_method` | `ObjectType.m3`:569 | the log only (M3x86.m3:619) | a method entry in the object's stabs record (parse.c:4245) | gcc (b) |
+  | `note_procedure_origin` | only with `-no-inline_nested_procs` (`Procedure.LangInit`, `TryFinStmt`; the default is TRUE, `Host.m3`:28) | the log only (M3x86.m3:1545) | `fatal_error` (parse.c:4839) | (a); must not be emitted |
+  | `comment` | 14 sites | to the log (M3x86.m3:4489) | no-op (parse.c:6144) | (a) |
+  | `init_label` | `Marker.m3`:705, the `try_scopes` table | a label's address in data (M3x86.m3:1144) | the same (parse.c:4588) | (a) once `try_scopes` is gone (decision 5); nothing reads it |
+  | `declare_constant` | no caller | | | (a) |
+  | `set_error_handler` | `CG.Init` (`CG.m3`:185) | its errors' reporter, for M3x86, Codex86 and Stackx86 (M3x86.m3:306); NIL if never set (M3x86.m3:52) | does not apply (a separate process) | (c), for diagnostics only |
+
+  Findings:
+  - *Correctness: nothing.*  MSIRToM3CG's objects declare
+    `n_methods` = 0 (`EmitObject`), so gcc's object record is complete
+    without `declare_method` (it counts methods down,
+    parse.c:4222-4255).  M3C ignores all of these (`M3C.m3`:6752-6773,
+    4185, 4226; `init_label` asserts FALSE, 6212).
+  - *`set_error_handler` (diagnostics).*  Since the driver began
+    lowering MSIR, the front end has passed `Error.Msg` to the
+    `M3CG_DoNothing` that `M3Backend.Open` returns (M3Backend.m3:121-128),
+    not to the back end that MSIRToM3CG drives.  Step 2 removed even
+    that call.  So when the x86 back end hits an internal error (`Err`,
+    M3x86.m3:4849, e.g. "Illegal size in copy"), it calls a NIL
+    procedure instead of printing the message.  The build fails either
+    way, but without the message.  This predates 6b.3.  Proposed fix:
+    `M3Backend.Open` gives the back end it creates a handler (the
+    driver's `Msg.Error` or the like).  One line, before 6b.3 ends.
+  - *Debug information, gcc only.*  Three things are missing from the
+    stabs that m3gdb reads:
+    - method names in object records (`declare_method`);
+    - the list of interfaces a module exports (`export_unit`, the `i`
+      record);
+    - the lexical block scopes of locals (`begin_block`/`end_block`):
+      every local is in the procedure's outermost block.
+
+    The x86 back end writes no debug information from any of them.
+    Per decision 3, MSIRToM3CG should emit what gcc uses:
+    - `export_unit`, from the module's export list;
+    - `declare_method`, from the object's methods (`MSIR.DbgObject`,
+      the vtable's method names), with `n_methods` to match.
+
+    Block scopes need lexical scopes in MSIR's debug information, which
+    it does not record (its scopes are EH scopes).  That belongs with
+    the DWARF work (O23), not 6b.3.  Before emitting, check with m3gdb
+    what each adds, as the debugging audit did.
 
 ### Known Limitations
 
