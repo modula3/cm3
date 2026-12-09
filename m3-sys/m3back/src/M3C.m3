@@ -2487,6 +2487,7 @@ TYPE Proc_t = M3CG.Proc OBJECT
     current_block: Block_t := NIL;
     needs_return := FALSE; (* Is this a non-void function without a return yet? *)
     has_try := FALSE; (* ex_stack: contains try/landing_pad, so declares _m3_caught *)
+    calls_setjmp := FALSE; (* ex_frame: calls setjmp, so its automatics are volatile *)
 
     METHODS
         Locals_Size(): INTEGER := Proc_Locals_Size;
@@ -5401,6 +5402,7 @@ OVERRIDES
     pop_static_link := Locals_pop_static_link;  (* pop_static_link is needed because it calls declare_temp *)
     start_try := Locals_start_try;      (* to declare _m3_caught *)
     landing_pad := Locals_landing_pad;  (* to declare _m3_caught *)
+    call_direct := Locals_call_direct;  (* to find the procedures that call setjmp *)
 
     check_lo := AllocateTemps_check_lo;
     check_hi := AllocateTemps_check_hi;
@@ -5786,9 +5788,30 @@ BEGIN
     RETURN "";
 END Var_Align;
 
+PROCEDURE Var_Volatile(var: Var_t): TEXT =
+(* "volatile " for an automatic object (local, temporary, parameter or
+   up-level frame field) of a procedure that calls setjmp, as ex_frame's
+   TRY does; else "".  C11 7.13.2.1: after longjmp, such an object that is
+   not volatile and was changed after the setjmp is indeterminate, and at
+   -O2 an EXCEPT handler can read a stale value (#1638).  The declarations
+   put it after the type, to qualify the object itself (a pointer, not
+   what it points to); load and store also access it as volatile, because
+   gcc does not keep a store through a non-volatile lvalue.  A parameter
+   is not declared volatile (C++20 deprecates it: -Wvolatile, which
+   MinGW's g++ reports): the body uses a volatile local copy of it under
+   its name (Param_Shadowed).  An access
+   through the variable's address (load_address, then load_indirect or
+   store_indirect) is not volatile: the address is an ADDRESS. *)
+BEGIN
+    IF var.proc # NIL AND var.proc.calls_setjmp AND NOT var.global THEN
+        RETURN "volatile ";
+    END;
+    RETURN "";
+END Var_Volatile;
+
 PROCEDURE Var_Declare(var: Var_t): TEXT =
 BEGIN
-    RETURN ARRAY BOOLEAN OF TEXT{"", "static "}[var.global AND NOT var.exported] & Var_Align(var) & var.Type() & " " & var.Name();
+    RETURN ARRAY BOOLEAN OF TEXT{"", "static "}[var.global AND NOT var.exported] & Var_Align(var) & var.Type() & " " & Var_Volatile(var) & var.Name();
 END Var_Declare;
 
 PROCEDURE Var_InFrameDeclare(var: Var_t): TEXT =
@@ -5798,9 +5821,9 @@ BEGIN
     <* ASSERT NOT (var.global OR var.exported) *> (* only locals/params for now *)
     IF PassStructsByValue AND var.cgtype = CGType.Struct AND var.up_level THEN
         struct := "*";
-        RETURN var.InFrameType() & struct & var.InFrameName();
+        RETURN var.InFrameType() & struct & Var_Volatile(var) & var.InFrameName();
     END;
-    RETURN Var_Align(var) & var.InFrameType() & struct & var.InFrameName();
+    RETURN Var_Align(var) & var.InFrameType() & struct & Var_Volatile(var) & var.InFrameName();
 END Var_InFrameDeclare;
 
 PROCEDURE Param_Type(var: Var_t): TEXT =
@@ -5823,9 +5846,21 @@ VAR struct := "";
 BEGIN
     IF var.cgtype = CGType.Struct AND NOT PassStructsByValue AND NOT ExternalByValue (var) THEN
         struct := "_param_struct_pointer_";
+    ELSIF Param_Shadowed(var) THEN
+        struct := "_param_volatile_";
     END;
     RETURN struct & NameT(var.name);
 END Param_Name;
+
+PROCEDURE Param_Shadowed(var: Var_t): BOOLEAN =
+(* Is the parameter, in a procedure that calls setjmp, copied on entry into
+   a volatile local of its name, which the body uses (Var_Volatile)?  Not if
+   it is up-level (its frame field is volatile) or a record passed by pointer
+   (its local copy is). *)
+BEGIN
+    RETURN Text.Length(Var_Volatile(var)) > 0 AND NOT var.up_level
+           AND NOT (var.cgtype = CGType.Struct AND NOT PassStructsByValue AND NOT ExternalByValue (var));
+END Param_Shadowed;
 
 PROCEDURE Param_Declare(var: Var_t): TEXT =
 VAR struct := " ";
@@ -6734,6 +6769,13 @@ BEGIN
     locals.self.current_proc.has_try := TRUE;
 END Locals_landing_pad;
 
+PROCEDURE Locals_call_direct (locals: Locals_t; p: M3CG.Proc; <*UNUSED*>t: Type) =
+BEGIN
+    IF NARROW(p, Proc_t).is_setjmp AND locals.self.current_proc # NIL THEN
+        locals.self.current_proc.calls_setjmp := TRUE;
+    END;
+END Locals_call_direct;
+
 PROCEDURE Locals_end_procedure (locals: Locals_t; p: M3CG.Proc) =
 VAR self := locals.self;
 BEGIN
@@ -6825,13 +6867,25 @@ BEGIN
         print(self, "void* _m3_caught=0;\n");
     END;
 
+    (* ex_frame: the volatile local copies of parameters (Param_Shadowed),
+       before any setjmp *)
+
+    FOR i := FIRST(params^) TO LAST(params^) DO
+        WITH param = params[i] DO
+            IF param.used AND Param_Shadowed(param) THEN
+                print(self, Var_Type(param) & " " & Var_Volatile(param) & Var_Name(param) & ";\n");
+                print(self, VolatileTarget(param, Var_Name(param)) & "=" & Param_Name(param) & ";\n");
+            END;
+        END;
+    END;
+
     (* declare and zero non-uplevel struct param values (uplevels are in the frame struct) *)
 
     IF NOT PassStructsByValue THEN
         FOR i := FIRST(params^) TO LAST(params^) DO
             WITH param = params[i] DO
                 IF (NOT param.up_level) AND (param.cgtype = CGType.Struct) AND param.used THEN
-                    print(self, Var_Type(param) & " " & Var_Name(param) & ";\n");
+                    print(self, Var_Type(param) & " " & Var_Volatile(param) & Var_Name(param) & ";\n");
                 END;
             END;
         END;
@@ -6857,7 +6911,7 @@ BEGIN
                             struct := "*";
                         END;
                     END;
-                    print(self, frame_name & "." & Var_Name(param) & "=" & struct & Param_Name(param) & ";\n");
+                    print(self, VolatileTarget(param, frame_name & "." & Var_Name(param)) & "=" & struct & Param_Name(param) & ";\n");
                 END;
             END;
         END;
@@ -6871,7 +6925,7 @@ BEGIN
     FOR i := FIRST(params^) TO LAST(params^) DO
         WITH param = params[i] DO
             IF (NOT PassStructsByValue) AND (NOT param.up_level) AND param.cgtype = CGType.Struct AND param.used THEN
-                print(self, Var_Name(param) & "=*" & Param_Name(param) & ";\n");
+                print(self, VolatileTarget(param, Var_Name(param)) & "=*" & Param_Name(param) & ";\n");
             END;
         END;
     END;
@@ -6881,6 +6935,18 @@ BEGIN
      *)
     proc.needs_return := (proc.return_type # CGType.Void);
 END begin_procedure;
+
+PROCEDURE VolatileTarget(param: Var_t; lhs: TEXT): TEXT =
+(* The left side that copies a parameter into its local or frame slot, before
+   any setjmp.  A volatile record cannot be the target of C++'s implicit
+   copy assignment, so the copy goes through a non-volatile lvalue; the later
+   accesses, after the setjmp, are volatile (load, store). *)
+BEGIN
+    IF param.cgtype = CGType.Struct AND Text.Length(Var_Volatile(param)) > 0 THEN
+        RETURN "(*(" & Var_Type(param) & "*)&" & lhs & ")";
+    END;
+    RETURN lhs;
+END VolatileTarget;
 
 PROCEDURE end_procedure(self: T; p: M3CG.Proc) =
 VAR proc := NARROW(p, Proc_t);
@@ -7173,7 +7239,7 @@ BEGIN
             (* parenthesised: a caller may cast the sum, and a cast binds tighter than + *)
         expr := paren(NEW(Expr_t, right := expr, left := IntToExpr(self, offset), c_binop_text := "+"));
         END;
-        expr := cast(expr, type := CGType.Addr, type_text := cgtypeToText[in_mtype] & "*");
+        expr := cast(expr, type := CGType.Addr, type_text := Var_Volatile(var) & cgtypeToText[in_mtype] & "*");
         expr := Deref(expr);
     END;
     IF in_mtype # out_ztype THEN
@@ -7182,10 +7248,10 @@ BEGIN
     push(self, out_ztype, expr);
 END load;
 
-PROCEDURE store_helper(self: T; in: TEXT; in_ztype: ZType; out_address: TEXT; out_offset: INTEGER; out_mtype: MType) =
+PROCEDURE store_helper(self: T; in: TEXT; in_ztype: ZType; out_address: TEXT; out_offset: INTEGER; out_mtype: MType; volatile := "") =
 BEGIN
     <* ASSERT CG_Bytes[in_ztype] >= CG_Bytes[out_mtype] *>
-    print(self, "(*(" & cgtypeToText[out_mtype] & "*)" & address_plus_offset(out_address, out_offset).CText() & ")=(" & cgtypeToText[in_ztype] & ")(" & in & ");\n");
+    print(self, "(*(" & volatile & cgtypeToText[out_mtype] & "*)" & address_plus_offset(out_address, out_offset).CText() & ")=(" & cgtypeToText[in_ztype] & ")(" & in & ");\n");
 END store_helper;
 
 PROCEDURE store(self: T; v: M3CG.Var; offset: ByteOffset; ztype: ZType; mtype: MType) =
@@ -7202,7 +7268,8 @@ BEGIN
       self.comment("store");
     END;
     pop(self);
-    store_helper(self, s0.CText(), ztype, "&" & follow_static_link(self.current_proc, var) & NameT(var.name), offset, mtype);
+    store_helper(self, s0.CText(), ztype, "&" & follow_static_link(self.current_proc, var) & NameT(var.name), offset, mtype,
+                 Var_Volatile(var));
 END store;
 
 PROCEDURE load_address(self: T; v: M3CG.Var; offset: ByteOffset) =
@@ -7217,8 +7284,13 @@ BEGIN
         self.comment("load_address");
     END;
     expr := AddressOf(Variable(self, var));
-    IF offset # 0 THEN
+    IF offset # 0 OR Text.Length(Var_Volatile(var)) > 0 THEN
+        (* also for a volatile variable: its address is a volatile pointer,
+           which C++ does not convert implicitly to the ADDRESS (or void* )
+           that takes it *)
         expr := cast(expr, type := CGType.Addr);
+    END;
+    IF offset # 0 THEN
         (* parenthesised: a caller may cast the sum, and a cast binds tighter than + *)
         expr := paren(NEW(Expr_t, right := expr, left := IntToExpr(self, offset), c_binop_text := "+"));
     END;

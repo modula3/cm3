@@ -1,0 +1,4 @@
+% Optimized: the bug shows only when the C compiler optimizes (#1638).
+m3_optimize (TRUE)
+implementation ("Main")
+include ("../../Test.common")

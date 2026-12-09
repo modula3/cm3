@@ -4,3 +4,4 @@ p411  # records to and from C by value (EXTERNAL): this backend still passes the
 p418  # the Atomic interfaces: m3core builds them only for the C back end (#39)
 p377  # ADDRESS arithmetic that wraps: this backend takes hi + 32 < hi to be FALSE, as gcc does a C pointer sum
 p387  # a closure of N built two levels below N's parent is not equal to N built in the parent ("deep N")
+p425  # a VALUE parameter changed in a TRY is stale in the handler at -O2 (ex_frame; #1638): only exception-barrier blocks' loads and stores are volatile
