@@ -241,47 +241,218 @@ Every back end on a target meets these six items.
         msir → master merge.  Implementation starts only once 6b.3 is
         pushed and landed.
    - **The step: one calling convention for large values.**
-     - *Work, in order:*
-       1. MSIRBuilder: the hidden result parameter in `BeginProc`, the
-          procedure stubs (`LookupOrCreateProc`) and the closure shims
-          (`GetOrCreateClosureShim`), and VALUE aggregates passed by
-          address with the copy in the callee's prologue.
-       2. Calls: `EmitCall`, `EmitCallIndirect`, `EmitClosureCall` (the
-          shim arm inserts `env` after the result) and `EmitMethodCall`
-          pass a fresh temporary first.  RETURN, and the FINALLY return
-          paths in MSIREH, store through the pointer and `ret void`.
-       3. The verifier: an aggregate result or a ByValue aggregate
-          parameter on a non-EXTERNAL procedure is an error.
-       4. MSIRToM3CG drops its own hidden-parameter logic for Modula-3
-          procedures (`HasAggResult`, `ResultParam`, `RetType`,
-          `PassResult`, `ResultFirst`).  It keeps the EXTERNAL `_return`
-          and `pop_struct` paths and the `args_left_to_right` stream
-          order.
-       5. MSIRToLLVM: the five attributes on the hidden pointer.  The C
-          aggregate ABI for EXTERNAL procedures (classification and
-          coercion, `byval`/indirect, `sret`) on the three targets, and
-          the compile-time error elsewhere.  `m3_abi_msir_v2` in
-          MSIRToLLVM and `RTAbiMSIR.c`.
+     - *Which values are large.*  The MSIR kinds MSIRToM3CG already
+       passes by address: `Struct`, `FixedArray`, and `IWide` (a set wider
+       than a word).  That is CG's `Type.IsStructured` for a result or a
+       VALUE formal.  A VALUE open array keeps its dope pointer, as today.
+       One predicate, `MSIR.IsLarge`, says it for every user.
+     - *What MSIR says* (`MSIR.i3`, `MSIR.m3`, `MSIRPrinter`).
+       - Two parameter modes are added: `Result`, the hidden result
+         pointer, and `Copied`, a VALUE aggregate passed by address that
+         the callee copies.  A `Copied` parameter is not the same as a
+         `ByValue` parameter of pointer type, which is a VALUE formal of
+         type ADDRESS or REF.  The back ends key on these modes: the
+         attributes, the `_result` name, the debug information.
+       - A procedure with a `Result` parameter has it at index 0 and
+         returns `void`.  The pointer's element type is the source result
+         type, so nothing else records it.
+       - Grey area G1 below: modes versus other encodings.
+     - *Work, in order (one commit each; the tree builds and m3tests pass
+       after each):*
+       1. *MSIR*: the two modes, `IsLarge`, the printer (`result`,
+          `copied`), the accessors.  Nothing uses them yet.
+       2. *Front end: the convention*, in MSIRBuilder, node-agnostic.  It
+          decides from MSIR types and modes only:
+          - `BeginProc`, `LookupOrCreateProc` (stubs), and
+            `GetOrCreateClosureShim` build the signature through one
+            helper.  A large result gives `Result` first, before the
+            captures (lifted) or `env` (shim).  A large VALUE formal gives
+            `Copied`.  `FormalParam` and the stub reuse in `BeginProc`
+            (`ProcSetParams`) keep the result first.  EXTERNAL
+            procedures keep today's by-value form (item 6).
+          - The callee copy: `Variable.BindFormalMSIR` allocates the
+            formal's slot as it does now and copies into it from the
+            `Copied` pointer (`EmitLoadBlock`/memcpy) instead of storing a
+            value.  So the slot is still the formal's own variable for
+            the debugger.
+          - Calls: `EmitCall`, `EmitNestedCall`, `EmitCallIndirect`,
+            `EmitClosureCall` and `EmitMethodCall` go through one helper.
+            For a large result it allocates a fresh temporary, passes it
+            first (before `self`, `env` or the captures), and returns the
+            temporary loaded.  So every consumer of a call's value is
+            unchanged.  `UserProc.LValueMSIR` takes the temporary itself
+            (a new out-parameter), and its dead `isLargeResult` arm goes.
+            For a `Copied` parameter, an address argument is passed as
+            is; an aggregate value is spilled to a fresh temporary.
+          - Actuals: `Formal.ArgValueMSIR` passes a large VALUE actual by
+            the path READONLY aggregates already take (`StructRoArgMSIR`:
+            the designator's address, or a temporary for any other
+            expression), with the range and shape checks it makes today.
+            So there is no copy in the caller, as on CG.
+          - RETURN: `EmitRet` stores through parameter 0 and returns
+            `void`, or `ret_through_envelope` with no value inside a
+            FINALLY.  `ReturnStmt.CompileMSIR` coerces against the source
+            result type (`MSIRBuilder.ResultType`), not
+            `ProcResultType`.  MSIREH needs no change: a FINALLY's
+            `retSlot` is only for scalar results now, and the store into
+            the caller's fresh temporary before the FINALLY runs is
+            discarded if the FINALLY raises.
+          - The stale "native large-result ABI" comments go (`BeginProc`,
+            `LookupOrCreateProc`, `UserProc`, `ReturnStmt`,
+            `GetOrCreateClosureShim`, `EmitClosureCall`,
+            `EmitMethodCall`).
+       3. *The verifier* (`MSIRVerifier`): on a procedure that is not
+          EXTERNAL, a large result type or a large `ByValue` parameter is
+          an error.  `Result` must be parameter 0 of a `void` procedure
+          and point to a large type.  `Copied` must point to a large type.
+          The same rules hold for the signature a direct call is checked
+          against.
+       4. *MSIRToM3CG*: the Modula-3 arms of `HasAggResult`,
+          `ResultParam`, `RetType`, `PassResult`, `ResultFirst`,
+          `resultVar` and the prologue's aggregate copy go.  The
+          parameter of mode `Result` is declared `_result` and the
+          `Copied` one `_param_struct_pointer_<name>`, so M3C's C keeps
+          its names.  The EXTERNAL `_return`/`pop_struct` paths and the
+          `args_left_to_right` stream order stay.
+       5. *MSIRToLLVM, Modula-3 procedures*:
+          - On `Result`, at the definition and at each call (direct and
+            indirect): `noalias captures(none) writable
+            dereferenceable(N) align(A)`.
+          - On `Copied`: `readonly captures(none) dereferenceable(N)
+            align(A)`, but not `noalias`: the callee may write the
+            actual through a VAR alias after its copy (G4).
+          - Debug information: `void`, with `_result` an artificial
+            parameter.
+          - The dead first-class-aggregate return paths for Modula-3
+            procedures go.
+       6. *MSIRToLLVM, EXTERNAL procedures*:
+          - Records by value follow the C ABI: classification and
+            coercion, `byval` or an indirect pointer, and `sret`, for
+            SysV x86-64, AAPCS64 and Apple arm64 (its variadic and
+            HFA rules).
+          - Any other target, or a record the classifier cannot place,
+            is a compile-time error naming the procedure.
+          - Where the classifier lives is G5.
+          - The p411 known-failures notes are corrected.
+       7. *The guard*: `m3_abi_msir_v1` becomes `m3_abi_msir_v2` in
+          MSIRToLLVM and `RTAbiMSIR.c`.  Which objects reference it, and
+          what becomes of `m3_abi_cg_v1`, is G6.
+       8. *Tests*: the mixed-back-end link test and the guard test
+          (below), then this section's status.
      - *Verification:*
-       - m3tests on every MSIR back end: MSIRToM3CG → M3C (ARM64_DARWIN,
-         AMD64_DARWIN, AMD64_LINUX, I386_LINUX, the Windows targets),
-         → gcc (AMD64_LINUX), → integrated (I386_NT), and MSIRToLLVM
-         (MSIRObj on the three `ex_stack` targets);
-       - the scoreboard;
-       - M3C's output unchanged: byte-identical generated C across the
-         tree, since M3C's `_result` is already first and its VALUE
-         aggregates already go by address;
-       - p411 passing through MSIRToLLVM and M3C, with its known-failures
-         entries removed or corrected;
-       - the mixed-link test this unblocks (see *Follow-ups* below):
-         m3core through MSIRToM3CG with an application through
-         MSIRToLLVM on one `ex_stack` target.  It exercises records
-         returned and passed by value across units and through closures
-         and methods, exceptions, and EXTENDED.  It needs the
-         `m3_abi_msir` guard to accept a C-built m3core once the
-         conventions agree.
-       - the `.ll` attribute check above, repeated on the real output:
-         the temporary for `r := F (x)` into a local is gone at `-O2`.
+       - m3tests through MSIRToM3CG → M3C, ci-m3cg and plain
+         (AMD64_LINUX on magpie, ARM64_DARWIN here), and → gcc
+         (AMD64_LINUX, ex_frame); MSIRToLLVM: `run-llvm-link-test.sh`
+         and MSIRObj m3tests where they run.  The integrated back end
+         and the Windows targets through the msir CI (and the Windows VM
+         if CI cannot show it).
+       - The scoreboard, against the 894597ccdc snapshots.
+       - M3C's output: every difference across the tree is classified,
+         as for 6b.3.  Expected: the copy of a large VALUE formal (one
+         local instead of a parameter value and its slot) and gcc's
+         order.  It is no longer claimed to be byte-identical.
+       - p411 through MSIRToLLVM (AMD64_LINUX and ARM64_DARWIN) and
+         through M3C; still a known failure through gcc and integrated.
+       - *The mixed-back-end link test* (new, `m3-sys/msir/test/mixed/`).
+         - It has library units, each built by one back end, and a main
+           program.  They call each other with:
+           - records and arrays as results and as VALUE arguments;
+           - wide sets;
+           - nested procedures passed as closures;
+           - methods, including overrides defined in another unit;
+           - exceptions raised through the calls;
+           - EXTENDED.
+         - The units must share an EH model, so there are two groups:
+           - `ex_stack` (AMD64_LINUX and ARM64_DARWIN): MSIRToM3CG→M3C
+             and MSIRToLLVM.
+           - `ex_frame` (AMD64_LINUX): MSIRToM3CG→M3C with the stack
+             walker off, and MSIRToM3CG→gcc (cm3cg is `ex_frame` only).
+             The integrated back end with M3C on I386_NT where the
+             Windows VM allows.
+         - Each unit's back end is chosen by a config of its own, the
+           same compiler throughout.
+       - *The guard test*: an object referencing `m3_abi_msir_v1`
+         (compiled before this step) fails to link against the new
+         m3core with an undefined `m3_abi_msir_v1`, and the same object
+         rebuilt links.
+       - The attribute check above on the real `.ll`: at `-O2`,
+         `r := F (x)` into a local has no temporary and no memcpy.
+       - The C sources of m3core and libm3 that call Modula-3
+         procedures are checked for large results or VALUE records.  They
+         already follow M3C's convention, which this step makes every
+         back end's.
+     - *Rulings (Tony, 2026-12-09).*  G1-G7 below are approved as
+       proposed.
+       - G3 conforms to the definition: "the order of evaluation of P
+         and its actual arguments is undefined", and the formals are
+         bound after the actuals are evaluated.
+       - G7 adds a follow-up, a ninth commit after the eight (or a step
+         of its own if it grows).  The front end warns when an EXTERNAL
+         procedure is used as a procedure value: assigned, passed or
+         compared.  This applies when its signature has a VALUE formal
+         or a result that is a record, an array or a wide set, since a
+         call through the value uses the Modula-3 convention.  A test
+         comes with it.
+       - The follow-up warns rather than errs.  Such a value is legal
+         Modula-3, and it is often correct: handed back to C (a callback
+         registered with a C library), it is called with C's convention.
+         Only a call from Modula-3 through the value is wrong, and the
+         front end cannot see where the value goes.
+     - *Grey areas for Tony* (against the abstraction discipline;
+       decided as proposed, see the rulings above):
+       - *G1. How MSIR marks the hidden result and the copied formal.*
+         Proposed: two `ParamMode`s, as above.  The alternatives are:
+         - a per-procedure flag ("parameter 0 is the result"), plus a
+           per-parameter one for the copy;
+         - plain `Ptr` parameters recognised by name (`_result`), which
+           puts meaning in names.
+       - *G2. Where the convention is made.*  Proposed: in MSIRBuilder,
+         at signature, call and RETURN, deciding from MSIR types only, as
+         D15's lambda-lifting does.  The alternative is an MSIR → MSIR
+         pass in the msir package, run before verification.
+         - It would keep the front end unchanged, but it must rewrite
+           calls and their uses.
+         - It cannot tell a designator from a value, so it would copy
+           every VALUE actual twice.
+       - *G3. A large VALUE actual: address or copy.*  Proposed: the
+         actual's own address, which the callee copies at entry, as CG
+         does.
+         - A later argument's side effect on that actual (`F (r, G ())`
+           where G assigns `r`) is then seen by the callee, as on master.
+         - A copy in the caller would snapshot the actual at its turn in
+           left-to-right order, at the cost of a second copy.
+       - *G4. Attributes beyond decision 1.*  `readonly captures(none)
+         dereferenceable align` on `Copied`, without `noalias` (see work
+         item 5).  Decision 1 named attributes only for the result.
+       - *G5. Where the C aggregate classifier lives.*  Proposed: a
+         module of its own in msir (`MSIRCAbi`), keyed by the target.
+         - MSIRToLLVM uses it now.
+         - MSIRToM3CG could use it later, for p411 through gcc and the
+           integrated back end.
+         - The alternative is code inside MSIRToLLVM.
+       - *G6. The guard once the conventions agree.*  Proposed: every
+         MSIR-route object references `m3_abi_msir_v2`, and every msir
+         m3core defines it, whatever its back end.
+         - M3C prints the reference where it prints `m3_abi_cg_v1` now
+           (`Has_stack_walker`).
+         - `RTAbiCG.c` and `m3_abi_cg_v1` retire on msir.
+         - gcc and integrated objects carry no guard, as now.
+
+         Without this, the mixed `ex_stack` test cannot link: an MSIRObj
+         m3core does not define `m3_abi_cg_v1`, which M3C objects
+         reference, and a C m3core does not define `m3_abi_msir_v*`.
+         This touches m3back and m3core's build.
+       - *G7. Procedure values of EXTERNAL procedures, and `<*WINAPI*>`
+         procedures.*  A call through a procedure value uses the
+         Modula-3 convention, since a procedure type does not say
+         EXTERNAL.  So an EXTERNAL procedure with records by value,
+         called through a variable, or a Modula-3 procedure with records
+         by value called from C, mismatches.
+         - That is so on master as well.  Proposed: record it as a
+           limitation and do not change it in this step.
+         - Proposed: `<*WINAPI*>` procedures written in Modula-3 keep
+           the Modula-3 convention, as msir has them today
+           (MSIRToM3CG ignores `standard_structs`).
    - *The proposal as assessed* (adopted as decision 1 above).  MSIR fixes the convention once,
      in MSIRBuilder, before any lowering:
      - a large result is an explicit hidden pointer parameter at a fixed
@@ -311,7 +482,9 @@ Every back end on a target meets these six items.
        aggregates is the larger part, 250-400 lines for the three
        targets.
      - `m3_abi_msir_v1` becomes v2.
-     - M3C's output does not change when the position is first.
+     - M3C's `_result` does not move when the position is first; its
+       output changes in the callee's copy of a VALUE aggregate (see
+       *Verification*).
    - *First or last.*
      - *First keeps M3C and the integrated back end unchanged*, since
        their `_result` is already leftmost; only gcc changes.
