@@ -5157,6 +5157,31 @@ PROCEDURE EmitTypeCells(wr: Wr.T;  m: MSIR.Module;  externs: RefSeq.T) =
    MI_type_cell_ptrs points to TypeLink[n-1] (head).
    MSIR_InitTypeLinks is a harness helper: for each TypeLink that has a matching
    TypeDesc (same uid and kind prefix), stores the TypeCell address into defn. *)
+(* The name of the TypeCell in m that type link tl names, or NIL: a
+   TypeLink prefix matches a TypeDesc kind prefix (tl_ref_ -> tc_ref_,
+   tl_arr_ -> tc_arr_, tl_obj_ -> tc_obj_). *)
+PROCEDURE LinkCell(m: MSIR.Module;  tl: MSIR.TypeLink): TEXT =
+  VAR nm := MSIR.TypeLinkName(tl);  uid := MSIR.TypeLinkUID(tl);
+  BEGIN
+    FOR j := 0 TO MSIR.ModuleTypeDescCount(m) - 1 DO
+      VAR d := MSIR.ModuleTypeDesc(m, j);  dn := MSIR.TypeDescName(d);
+      BEGIN
+        IF MSIR.TypeDescUID(d) = uid
+           AND Text.Length(nm) >= 6 AND Text.Length(dn) >= 6 THEN
+          VAR prefix := Text.Sub(nm, 0, 6);  dnpfx := Text.Sub(dn, 0, 6);
+          BEGIN
+            IF (Text.Equal(prefix, "tl_ref") AND Text.Equal(dnpfx, "tc_ref"))
+            OR (Text.Equal(prefix, "tl_arr") AND Text.Equal(dnpfx, "tc_arr"))
+            OR (Text.Equal(prefix, "tl_obj") AND Text.Equal(dnpfx, "tc_obj")) THEN
+              RETURN dn;
+            END;
+          END;
+        END;
+      END;
+    END;
+    RETURN NIL;
+  END LinkCell;
+
 PROCEDURE EmitTypeLinks(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN) =
   (* Interface units do not emit MSIR_InitTypeLinks — the implementation unit
      owns the TypeDesc registration for shared types.  Each implementation unit
@@ -5249,6 +5274,21 @@ PROCEDURE EmitTypeLinks(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN) =
       END;
     END;
 
+    (* A link to a type whose TypeCell is another unit's (REF INTEGER's is
+       RTHooks') has no cell here, and no runtime to find it: give it a
+       zeroed stand-in cell with a typecode of its own, so that NEW, TYPECODE
+       and the inline ISTYPE and NARROW checks agree (a harness allocator
+       treats a data size of 0 as a word). *)
+    FOR k := 0 TO nLinks - 1 DO
+      VAR tl := MSIR.ModuleTypeLink(m, k);
+      BEGIN
+        IF LinkCell(m, tl) = NIL THEN
+          Wr.PutText(wr, "@" & MSIR.TypeLinkName(tl)
+                         & ".cell = internal global [32 x i64] zeroinitializer\n");
+        END;
+      END;
+    END;
+
     (* Emit per-module init: assign typecodes + store TypeCell addresses into defn.
        Each module emits a uniquely named function registered via @llvm.global_ctors. *)
     Wr.PutText(wr, "\ndefine void @" & initName & "() {\n");
@@ -5263,36 +5303,17 @@ PROCEDURE EmitTypeLinks(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN) =
                          & ", ptr @" & MSIR.TypeDescName(d) & "\n");
         END;
       END;
-    END;
-    FOR k := 0 TO nLinks - 1 DO
-      VAR
-        tl   := MSIR.ModuleTypeLink(m, k);
-        nm   := MSIR.TypeLinkName(tl);
-        uid  := MSIR.TypeLinkUID(tl);
-        tcNm : TEXT := NIL;
-      BEGIN
-        FOR j := 0 TO nDescs - 1 DO
-          VAR d := MSIR.ModuleTypeDesc(m, j);
-          BEGIN
-            IF MSIR.TypeDescUID(d) = uid THEN
-              (* Match TypeLink prefix to TypeDesc kind prefix:
-                 tl_ref_ -> tc_ref_, tl_arr_ -> tc_arr_, tl_obj_ -> tc_obj_ *)
-              IF Text.Length(nm) >= 6 AND Text.Length(MSIR.TypeDescName(d)) >= 6 THEN
-                VAR prefix := Text.Sub(nm, 0, 6);
-                    dn     := MSIR.TypeDescName(d);
-                    dnpfx  := Text.Sub(dn, 0, 6);
-                BEGIN
-                  IF (Text.Equal(prefix, "tl_ref") AND Text.Equal(dnpfx, "tc_ref"))
-                  OR (Text.Equal(prefix, "tl_arr") AND Text.Equal(dnpfx, "tc_arr"))
-                  OR (Text.Equal(prefix, "tl_obj") AND Text.Equal(dnpfx, "tc_obj")) THEN
-                    tcNm := dn;
-                  END;
-                END;
-              END;
-            END;
+      FOR k := 0 TO nLinks - 1 DO
+        VAR
+          tl   := MSIR.ModuleTypeLink(m, k);
+          nm   := MSIR.TypeLinkName(tl);
+          tcNm := LinkCell(m, tl);
+        BEGIN
+          IF tcNm = NIL THEN
+            tcNm := nm & ".cell";
+            Wr.PutText(wr, "  store " & ip & " " & Fmt.Int(nDescs + k + 1)
+                           & ", ptr @" & tcNm & "\n");
           END;
-        END;
-        IF tcNm # NIL THEN
           Wr.PutText(wr, "  store ptr @" & tcNm & ", ptr @" & nm & "\n");
         END;
       END;

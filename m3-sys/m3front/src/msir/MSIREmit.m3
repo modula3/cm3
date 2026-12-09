@@ -229,9 +229,13 @@ PROCEDURE EndUnit() =
          MSIR_InitTypeLinks ctor to populate TypeCells).  '@M3m3front-msir-forruntime'
          forces it TRUE so a parallel-mode .ll can be linked against the REAL
          runtime (the conformance harness) without the harness ctor clobbering
-         the defn next-pointers the runtime walks. *)
+         the defn next-pointers the runtime walks.  Since the C backend
+         lowers MSIR to M3CG (D25) it writes no .ll, so the standalone .ll
+         now comes from MSIRObj with '@M3m3front-msir-standalone'
+         (run-llvm-link-test.sh). *)
       MSIRToLLVM.Module(wr, curModule,
-        forRuntime := (Target.BackendMode IN Target.BackendMSIRSet)
+        forRuntime := ((Target.BackendMode IN Target.BackendMSIRSet)
+                       AND NOT RTParams.IsPresent("m3front-msir-standalone"))
                    OR RTParams.IsPresent("m3front-msir-forruntime"));
       Wr.Close(wr);
       (* Record a successfully-written MODULE so a later same-named interface

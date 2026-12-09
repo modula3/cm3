@@ -30,9 +30,10 @@ extern float  Main__AbsReal(float x);
 extern double Main__AbsLongReal(double x);
 
 extern void   Main__MakePoint(Point *result, M3Int x, M3Int y);
-extern M3Int  Main__PointSum(Point p);
-extern M3Bool Main__PointEq(Point a, Point b);
-extern M3Bool Main__PointNe(Point a, Point b);
+/* VALUE records are passed by address; the callee copies them */
+extern M3Int  Main__PointSum(const Point *p);
+extern M3Bool Main__PointEq(const Point *a, const Point *b);
+extern M3Bool Main__PointNe(const Point *a, const Point *b);
 extern M3Int  Main__ColorToInt(M3Byte c);
 
 extern void   Main__Swap(M3Int *a, M3Int *b);
@@ -222,6 +223,7 @@ static void check_double(const char *name, double got, double expected) {
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);   /* the output so far, if a test crashes */
     /* TypeLink defn pointers are now resolved via @llvm.global_ctors before
        main() — MSIR_InitTypeLinks_Main_M3 runs automatically at startup. */
 
@@ -247,15 +249,15 @@ int main(void) {
     Point p; Main__MakePoint(&p, 3, 4);
     check_int("MakePoint(3,4).x", p.x,                     3);
     check_int("MakePoint(3,4).y", p.y,                     4);
-    check_int("PointSum({3,4})",  Main__PointSum(p),        7);
+    check_int("PointSum({3,4})",  Main__PointSum(&p),        7);
 
     /* record equality — byte-comparison loop */
     Point p2; Main__MakePoint(&p2, 3, 4);
     Point p3; Main__MakePoint(&p3, 3, 5);
-    check_bool("PointEq(same)",   Main__PointEq(p, p2),    1);
-    check_bool("PointEq(diff)",   Main__PointEq(p, p3),    0);
-    check_bool("PointNe(same)",   Main__PointNe(p, p2),    0);
-    check_bool("PointNe(diff)",   Main__PointNe(p, p3),    1);
+    check_bool("PointEq(same)",   Main__PointEq(&p, &p2),    1);
+    check_bool("PointEq(diff)",   Main__PointEq(&p, &p3),    0);
+    check_bool("PointNe(same)",   Main__PointNe(&p, &p2),    0);
+    check_bool("PointNe(diff)",   Main__PointNe(&p, &p3),    1);
 
     /* enum */
     check_int("ColorToInt(2)",    Main__ColorToInt(2),      2);
@@ -526,26 +528,27 @@ int main(void) {
       M3WideSet wlo   = ((M3WideSet)1 << 0)  | ((M3WideSet)1 << 63);
       M3WideSet whi   = ((M3WideSet)1 << 64) | ((M3WideSet)1 << 127);
       M3WideSet wboth = wlo | whi;
-      extern void Main__WideSetUnion (M3WideSet *r, M3WideSet a, M3WideSet b);
-      extern void Main__WideSetInter (M3WideSet *r, M3WideSet a, M3WideSet b);
-      extern void Main__WideSetDiff  (M3WideSet *r, M3WideSet a, M3WideSet b);
-      extern M3Bool Main__WideSetEqual (M3WideSet a, M3WideSet b);
-      extern M3Bool Main__WideSetSubset(M3WideSet a, M3WideSet b);
-      extern M3Bool Main__WideSetMember(M3Int n, M3WideSet s);
+      /* VALUE sets wider than a word are passed by address, as records */
+      extern void Main__WideSetUnion (M3WideSet *r, const M3WideSet *a, const M3WideSet *b);
+      extern void Main__WideSetInter (M3WideSet *r, const M3WideSet *a, const M3WideSet *b);
+      extern void Main__WideSetDiff  (M3WideSet *r, const M3WideSet *a, const M3WideSet *b);
+      extern M3Bool Main__WideSetEqual (const M3WideSet *a, const M3WideSet *b);
+      extern M3Bool Main__WideSetSubset(const M3WideSet *a, const M3WideSet *b);
+      extern M3Bool Main__WideSetMember(M3Int n, const M3WideSet *s);
       M3WideSet res;
-      Main__WideSetUnion(&res, wlo, whi);
+      Main__WideSetUnion(&res, &wlo, &whi);
       check_int("WideSetUnion(lo,hi)=both", res == wboth,                 1);
-      Main__WideSetInter(&res, wlo, wboth);
+      Main__WideSetInter(&res, &wlo, &wboth);
       check_int("WideSetInter(lo,wboth)=lo",res == wlo,                   1);
-      Main__WideSetDiff(&res, wboth, whi);
+      Main__WideSetDiff(&res, &wboth, &whi);
       check_int("WideSetDiff(wboth,whi)=lo", res == wlo,                  1);
-      check_int("WideSetEqual(lo,lo)",       Main__WideSetEqual(wlo,wlo),  1);
-      check_int("WideSetEqual(lo,hi)",       Main__WideSetEqual(wlo,whi),  0);
-      check_int("WideSetSubset(lo,wboth)",   Main__WideSetSubset(wlo,wboth),1);
-      check_int("WideSetSubset(wboth,lo)",   Main__WideSetSubset(wboth,wlo),0);
-      check_int("WideSetMember(63,wboth)",   Main__WideSetMember(63,wboth), 1);
-      check_int("WideSetMember(64,wboth)",   Main__WideSetMember(64,wboth), 1);
-      check_int("WideSetMember(63,whi)",     Main__WideSetMember(63,whi),   0);
+      check_int("WideSetEqual(lo,lo)",       Main__WideSetEqual(&wlo,&wlo),  1);
+      check_int("WideSetEqual(lo,hi)",       Main__WideSetEqual(&wlo,&whi),  0);
+      check_int("WideSetSubset(lo,wboth)",   Main__WideSetSubset(&wlo,&wboth),1);
+      check_int("WideSetSubset(wboth,lo)",   Main__WideSetSubset(&wboth,&wlo),0);
+      check_int("WideSetMember(63,wboth)",   Main__WideSetMember(63,&wboth), 1);
+      check_int("WideSetMember(64,wboth)",   Main__WideSetMember(64,&wboth), 1);
+      check_int("WideSetMember(63,whi)",     Main__WideSetMember(63,&whi),   0);
     }
 
     /* Records with compact fields — filled via VAR pointer to avoid struct-return

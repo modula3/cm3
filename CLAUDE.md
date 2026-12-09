@@ -238,8 +238,10 @@ such as glibc's `backtrace()` to m3core or the LLVM path.  MSIR emission is only
 cm3 '@M3m3front-msir' -build
 ```
 
-Writes `<Module>.msir` and `<Module>.ll` to the build directory for every
-module compiled in that invocation.
+Writes `<Module>.msir` to the build directory for every module compiled in
+that invocation.  In C mode the driver lowers MSIR to M3CG (MSIRToM3CG), so
+no `.ll` is written; MSIRObj mode (`M3_BACKEND_MODE = "MSIRObj"`) writes the
+module's LLVM IR as `<Module>.mb`, kept with `-keep`.
 
 ### Build Order After Editing MSIR or m3front
 
@@ -263,14 +265,10 @@ binaries with SIGKILL (exit 137) in restricted shell environments.
 bash m3-sys/msir/test/run-llvm-link-test.sh
 ```
 
-Builds `Main.m3` with `@M3m3front-msir`, lowers to LLVM, and runs 181 checks.
-Current result: **181/181 pass**.
-
-To run against the real runtime:
-```sh
-clang _m3main.cpp Main-llvm.o libm3core.a libm3.a -lc++ -o smoke-realrt
-./smoke-realrt   # exits 0
-```
+Builds `Main.m3` through MSIRObj (a config chosen with `M3CONFIG`) with
+`@M3m3front-msir-standalone`, so that the LLVM IR carries its own type-link
+constructor instead of relying on the runtime, then links it with a C harness
+and runs 181 checks.  Needs `llc` too.  Current result: **181/181 pass**.
 
 ---
 
