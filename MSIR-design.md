@@ -427,6 +427,11 @@ Every back end on a target meets these six items.
            v2 and not one referencing v1 or `m3_abi_cg_v1`.
          - On ARM64_DARWIN, c-c, c-llvm, llvm-c, llvm-llvm and the guard
            test pass.
+       - The G7 follow-up: `Procedure.CheckValueUse` warns (level 2) where
+         an EXTERNAL procedure is used as a procedure value: assigned,
+         passed or compared.  This applies when its signature has a VALUE
+         formal or result that is a record, an array or a set wider than a
+         word (not an open array).  m3test p427 checks it.
      - *Grey areas for Tony* (against the abstraction discipline;
        decided as proposed, see the rulings above):
        - *G1. How MSIR marks the hidden result and the copied formal.*

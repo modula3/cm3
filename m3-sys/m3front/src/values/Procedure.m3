@@ -13,7 +13,7 @@ IMPORT M3, M3ID, M3CG, Value, ValueRep, Type, Scope, Error, Host;
 IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage;
 IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal;
-IMPORT Module, Int;
+IMPORT Module, Int, RecordType;
 IMPORT MSIRBuilder, CaptureAnalysis, IntRefTbl;
 IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
@@ -440,8 +440,43 @@ PROCEDURE CheckValueUse (v: Value.T): BOOLEAN =
       Error.ID (t.name, "this predefined procedure cannot be passed or assigned");
       ok := FALSE;
     END;
+    IF ok AND Value.IsExternal (v) AND PassesLargeByValue (t.signature) THEN
+      (* A procedure type does not say EXTERNAL, so a call through the
+         value uses the Modula-3 convention for these, not C's (MSIR-design,
+         contract item 4, G7).  Only a warning: the value is legal, and
+         handed back to C (a callback) it is called with C's convention. *)
+      Error.WarnID (2, t.name, "EXTERNAL procedure with a record by value"
+        & " used as a procedure value: a call through it from Modula-3 does"
+        & " not use C's convention");
+    END;
     RETURN ok;
   END CheckValueUse;
+
+(* A VALUE formal or the result of signature is a record, an array or a
+   set wider than a word: a value MSIR passes by address (MSIR.IsLarge)
+   and C by value. *)
+PROCEDURE PassesLargeByValue (signature: Type.T): BOOLEAN =
+  VAR f := ProcType.Formals (signature);  info: Formal.Info;
+  BEGIN
+    IF Large (ProcType.Result (signature)) THEN RETURN TRUE END;
+    WHILE f # NIL DO
+      Formal.Split (f, info);
+      IF info.mode = Formal.Mode.mVALUE AND Large (info.type) THEN
+        RETURN TRUE;
+      END;
+      f := f.next;
+    END;
+    RETURN FALSE;
+  END PassesLargeByValue;
+
+(* Whether a C function takes or returns t as C does, by value: a record.
+   Arrays and sets go by address, to C functions as to Modula-3 ones
+   (#1655). *)
+PROCEDURE Large (t: Type.T): BOOLEAN =
+  VAR fields: Value.T;
+  BEGIN
+    RETURN t # NIL AND RecordType.Split (Type.Base (t), fields);
+  END Large;
 
 PROCEDURE ImportProc (p: T;  name: TEXT;  cc: M3CG.CallingConvention) =
   (* the formals' types, for their link notes and WebInfo, the first time

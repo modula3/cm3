@@ -716,6 +716,7 @@ p_test ("p3", "p415", "a variable read by its own initializer sees its default v
 p_test ("p3", "p416", "NEW of an open array of sub-byte elements gives each its default")
 p_test ("p3", "p420", "an <*IMPLICIT*> exception, and RuntimeError.E, pass a RAISES clause that does not list them")
 p_test ("p3", "p426", "records of the shapes the C conventions place differently, to and from C by value through EXTERNAL procedures")
+p_test ("p3", "p427", "a warning where an EXTERNAL procedure with a record by value is used as a procedure value")
 p_test ("p2", "p299", "Initial values of packed fields, arrays and object fields")
 p_test ("p2", "p295", "Integrated backend crash in typecase")
 p_test ("p2", "p293", "Mutex unlocked in event of exception within LOCK")
