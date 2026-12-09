@@ -71,7 +71,7 @@ Version__Created(void)
     versionCreated2[++i] = '0' + (j % 10);
     versionCreated2[++i] = '-';
     j = 3;
-    versionCreated2[++i] = versionCreated1[++j];
+    versionCreated2[++i] = '0' | versionCreated1[++j]; // zero-pad day-of-month
     versionCreated2[++i] = versionCreated1[++j];
     versionCreated2[++i] = ' ';
     return versionCreated2;
