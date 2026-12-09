@@ -1,0 +1,13 @@
+listed: E caught
+RAISES {}: An exception was blocked by a RAISES clause.
+RAISES {F}: An exception was blocked by a RAISES clause.
+through an inner TRY-EXCEPT: An exception was blocked by a RAISES clause.
+  finally
+through TRY-FINALLY: An exception was blocked by a RAISES clause.
+through LOCK: An exception was blocked by a RAISES clause.
+the LOCK was released
+from a nested procedure: An exception was blocked by a RAISES clause.
+implicit: caught
+subscript fault: An array subscript was out of range.
+no exception: 6
+done

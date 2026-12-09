@@ -84,6 +84,22 @@ PROCEDURE ResumeRaise (info: ADDRESS) RAISES ANY =
     RTException.ResumeRaise (LOOPHOLE (info, UNTRACED REF RT0.RaiseActivation)^);
   END ResumeRaise;
 
+PROCEDURE CheckRaises (info: ADDRESS;  raises: ADDRESS) RAISES ANY =
+  TYPE ExceptionList = UNTRACED REF (*ARRAY OF*) RT0.ExceptionUID;
+  VAR
+    a  := LOOPHOLE (info, UNTRACED REF RT0.RaiseActivation);
+    ex := LOOPHOLE (raises, ExceptionList);
+  BEGIN
+    IF (a.exception.implicit = 0) THEN
+      IF (ex = NIL) THEN RTException.InvokeBackstop (a^, raises := TRUE) END;
+      LOOP
+        IF (ex^ = 0) THEN RTException.InvokeBackstop (a^, raises := TRUE) END;
+        IF (ex^ = a.exception.uid) THEN (* ok, it passes *) EXIT END;
+        INC (ex, ADRSIZE (ex^));
+      END;
+    END;
+  END CheckRaises;
+
 (*-------------------------------------------------------- runtime errors ---*)
 
 CONST

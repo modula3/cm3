@@ -668,6 +668,7 @@ p_test ("p3", "p425", "ex_frame: a variable changed in a TRY keeps its new value
 p_test ("p3", "p418", "the Atomic interfaces: every operation, order and instance, and threads counting at once")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
+p_test ("p3", "p423", "RAISES clauses are checked at run time on every target")
 p_test ("p3", "p320", "Results of nested procedures passed to READONLY formals")
 p_test ("p3", "p319", "Constant arrays of multi-word sets, read by subscript")
 p_test ("p3", "p327", "FOR variables passed by reference; enumeration actuals to READONLY formals")
@@ -1079,6 +1080,7 @@ readonly proc r_test (group, uid, comment) is
   run_test ("_rtests", group, uid, comment, "run", cm3opts, runopts, "probeForTargetSpecificFiles")
 end
 
+r_test ("r0", "r012", "an exception blocked by a RAISES clause is reported as such")
 r_test ("r0", "r010", "NIL dereference past the first page is checked explicitly")
 r_test ("r0", "r009", "sub-byte field assigned a value outside its range")
 r_test ("r0", "r008", "INC past the upper bound of a subrange variable")
