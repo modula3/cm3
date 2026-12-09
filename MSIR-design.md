@@ -398,6 +398,35 @@ Every back end on a target meets these six items.
          registered with a C library), it is called with C's convention.
          Only a call from Modula-3 through the value is wrong, and the
          front end cannot see where the value goes.
+     - *Status (2026-12-09, branch msir-cc).*  Work items 1-8 are in, one
+       commit each.  Verification is in progress (below, as it completes).
+       - Item 6 is `MSIRCAbi` (msir).  It classifies a C function's large
+         values for SysV x86-64 and AAPCS64/Apple arm64 from the MSIR
+         types, as clang does; elsewhere it stops the compilation naming
+         the procedure.  At a call, MSIRToLLVM stores each such argument to
+         a buffer in the entry block and passes it from there.  A coerced
+         result is read back through such a buffer as well, after an invoke
+         in a block of its own.
+       - New m3test p426: the shapes the conventions place differently.
+         Those are `<2 x float>`, a float before padding, `{long,
+         double}`, three bytes, HFAs, registers running out, and 24-byte
+         records.  p411 and p426 pass through M3C and MSIRToLLVM on
+         ARM64_DARWIN.  p411 is off the `-msir` known failures, and both
+         are known failures through gcc and integrated.
+       - Item 7: `m3_abi_msir_v2` is referenced by MSIRToLLVM's objects
+         and by M3C's on the `ex_stack` targets, and defined by every
+         m3core (`RTAbiMSIR.c`).  `RTAbiCG.c` is gone.  Upgrading an
+         install built from msir before this step takes two steps: rebuild
+         m3back and cm3 first, then everything from m3core.  A release
+         bootstrap upgrades as usual.
+       - Item 8: `m3-sys/msir/test/mixed/`.
+         - `run-mixed.sh LIB PROG` builds the library unit with one back
+           end (`c`, `llvm`, `c-frame`, `gcc`) and the program with
+           another, each through a config of its own (`M3CONFIG`).
+         - `run-guard.sh` checks that m3core links an object referencing
+           v2 and not one referencing v1 or `m3_abi_cg_v1`.
+         - On ARM64_DARWIN, c-c, c-llvm, llvm-c, llvm-llvm and the guard
+           test pass.
      - *Grey areas for Tony* (against the abstraction discipline;
        decided as proposed, see the rulings above):
        - *G1. How MSIR marks the hidden result and the copied formal.*
