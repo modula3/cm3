@@ -8,9 +8,9 @@
 
 MODULE Exceptionz;
 
-IMPORT M3, M3ID, M3FP, Value, ValueRep, Type, Scope, M3RT;
-IMPORT Error, Token, Decl, Text, Scanner;
-IMPORT Target, RefType, Module, M3Buf;
+IMPORT M3, M3ID, M3FP, Value, ValueRep, Type, Scope;
+IMPORT Error, Token, Decl, Scanner;
+IMPORT Target, RefType, M3Buf;
 IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
@@ -18,8 +18,6 @@ TYPE
   T = Value.T BRANDED "Exceptionz.T" OBJECT
         tipe    : Type.T;
         refTipe : Type.T;
-        offset  : INTEGER;
-        coffset : INTEGER;
         uid     : INTEGER;
         implicit: BOOLEAN;
         next    : T;
@@ -53,8 +51,6 @@ PROCEDURE ParseDecl (READONLY att: Decl.Attributes) =
       t.obsolete := att.isObsolete;
       t.tipe     := NIL;
       t.refTipe  := NIL;
-      t.offset   := 0;
-      t.coffset  := 0;
       t.uid      := 0;
       t.implicit := att.isImplicit;
       IF (cur.token = TK.tLPAREN) THEN
@@ -124,24 +120,18 @@ PROCEDURE IsImplicit (v: Value.T): BOOLEAN =
 
 (* Externally dispatched-to: *)
 PROCEDURE SetGlobals (t: T) =
-  VAR name: TEXT;  size: INTEGER;
+  (* The exception's descriptor is MSIRBuilder.ExcDescValue's, laid out by
+     MSIRToM3CG or MSIRToLLVM, so it has no slot in the module's global
+     data; only its uid is set here. *)
   BEGIN
     (* Type.SetGlobals (t.tipe); *)
     (* Type.SetGlobals (t.refTipe); *)
-    IF (t.offset # 0) OR (t.external) THEN RETURN END;
-
-    name := Value.GlobalName (t);
-    size := M3RT.ED_SIZE;
-    IF (t.refTipe # NIL) THEN INC (size, Target.Address.size) END;
-    INC (size, (Text.Length (name) + 1) * Target.Char.size);
-    t.offset := Module.Allocate (Target.Address.size, Target.Address.align,
-                                 FALSE);
-    t.coffset := Module.Allocate (size, Target.Address.align, TRUE);
-    t.uid := M3FP.ToInt (M3FP.FromText (name));
+    IF (t.uid # 0) OR (t.external) THEN RETURN END;
+    t.uid := M3FP.ToInt (M3FP.FromText (Value.GlobalName (t)));
   END SetGlobals;
 
 (* Externally dispatched-to: what declaring t records -- its types' link
-   notes and, for a local exception, its storage and its argument's
+   notes and, for a local exception, its uid and its argument's
    indirect type for WebInfo; TRUE: its uses need a version stamp *)
 PROCEDURE Declarer (t: T): BOOLEAN =
   BEGIN
@@ -158,7 +148,7 @@ PROCEDURE Declarer (t: T): BOOLEAN =
 
 (* EXPORTED: *)
 PROCEDURE AddFPSetTag (tt: Value.T;  VAR x: M3.FPInfo): CARDINAL =
-  (* called for RAISES sets, doesn't include the interface record offset *)
+  (* called for RAISES sets *)
   VAR t: T := Value.Base (tt);
   BEGIN
     M3Buf.PutChar (x.buf, '<');
@@ -169,9 +159,9 @@ PROCEDURE AddFPSetTag (tt: Value.T;  VAR x: M3.FPInfo): CARDINAL =
 
 (* Externally dispatched-to: *)
 PROCEDURE AddFPTag (t: T;  VAR x: M3.FPInfo): CARDINAL =
-  VAR offset := t.offset DIV Target.Address.align;
   BEGIN
-    ValueRep.FPStart (t, x, "EXCEPT ", offset, global := TRUE);
+    (* no offset: the exception has no slot in the module's global data *)
+    ValueRep.FPStart (t, x, "EXCEPT ", 0, global := TRUE);
     RETURN ORD (t.tipe # NIL);
   END AddFPTag;
 

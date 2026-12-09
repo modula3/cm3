@@ -191,9 +191,8 @@ PROCEDURE LinkName (t: T;  tag: TEXT): TEXT;
 
 (*** phase 5 ***)
 
-PROCEDURE GenCells (): INTEGER;
-(* generate the current module's linked list of typecells
-   and return its offset in the module global data. *)
+PROCEDURE GenCells ();
+(* generate the MSIR of the current module's typecells *)
 
 PROCEDURE GenCellsMSIR ();
 (* MSIR-only: register MSIR TypeDescs for all OBJECT/REF types declared

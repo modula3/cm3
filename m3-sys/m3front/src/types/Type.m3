@@ -14,7 +14,7 @@ IMPORT ProcType, UserProc, RecordType, SetType, SubrangeType, OpaqueType;
 IMPORT Value, Module, Host, TypeFP, TypeTbl, WCharr, Brand;
 IMPORT Addr, Bool, Charr, Card, EReel, Int, LInt, LReel, Mutex, Null;
 IMPORT ObjectRef, ObjectAdr, Reel, Reff, Textt, Target, TInt;
-IMPORT Text, M3RT, TipeMap, TipeDesc, ErrType, OpenArrayType, M3ID;
+IMPORT Text, TipeMap, TipeDesc, ErrType, M3ID;
 IMPORT RTIO, RTParams, MSIREmit;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 FROM M3 IMPORT QID;
@@ -47,7 +47,6 @@ TYPE
     next     : CellInfo  := NIL;
     type     : T         := NIL;
     unit     : Module.T  := NIL;
-    offset   : INTEGER   := 0;
   END;
 
 VAR compile_started : BOOLEAN    := FALSE;
@@ -424,18 +423,14 @@ PROCEDURE IsForeignCell (t: T): BOOLEAN =
 
 (*EXPORTED*)
 PROCEDURE AddCell (t: T) =
-  VAR c := NEW (CellInfo);  size := M3RT.TC_SIZE;  u: T;
+  (* The typecell itself is MSIRToM3CG's or MSIRToLLVM's to lay out, so it
+     has no slot in the module's global data. *)
+  VAR c := NEW (CellInfo);
   BEGIN
     t := Strip (t);
-    IF (t.info.class = Class.Object) THEN
-      size := M3RT.OTC_SIZE;
-    ELSIF RefType.Split (t, u) AND OpenArrayType.Is (u) THEN
-      size := M3RT.ATC_SIZE;
-    END;
     c.next   := cur.full_cells;  cur.full_cells := c;
     c.type   := t;
     c.unit   := cur.module;
-    c.offset := Module.Allocate (size, Target.Address.align, FALSE);
     EVAL TypeTbl.Put (visible_cells, t, c);
   END AddCell;
 
@@ -820,10 +815,9 @@ PROCEDURE GenCellsMSIR () =
     END;
   END GenCellsMSIR;
 
-PROCEDURE GenCells (): INTEGER =
-  VAR cell := cur.full_cells;  prev := 0;
+PROCEDURE GenCells () =
+  VAR cell := cur.full_cells;
   BEGIN
-    IF (cell = NIL) THEN RETURN -1; END;
     WHILE (cell # NIL) DO
       IF (cell.type.info.class = Class.Ref) THEN
         RefType.InitTypecellMSIR (cell.type);
@@ -833,10 +827,8 @@ PROCEDURE GenCells (): INTEGER =
         ObjectType.NoteOffsets      (cell.type, cell.type);
         ObjectType.InitTypecellMSIR (cell.type);
       END;
-      prev := cell.offset;
       cell := cell.next;
     END;
-    RETURN prev;
   END GenCells;
 
 (*EXPORTED*)

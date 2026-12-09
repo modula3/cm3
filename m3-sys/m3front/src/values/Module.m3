@@ -1075,7 +1075,7 @@ PROCEDURE GenLinkerInfo () =
   (* MSIRToM3CG and MSIRToLLVM build the module's linker information *)
   BEGIN
     (* the typecells' MSIR halves and link notes *)
-    EVAL Type.GenCells ();
+    Type.GenCells ();
   END GenLinkerInfo;
 
 PROCEDURE AddFPTag (t: T;  VAR x: M3.FPInfo): CARDINAL =
