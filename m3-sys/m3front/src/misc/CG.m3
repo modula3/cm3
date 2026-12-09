@@ -3409,7 +3409,7 @@ PROCEDURE Index_bytes (size: INTEGER) =
 (* s1.A := s1.A + s0.I * size ; pop -- size must be a multiple of
    Target.Byte. *)
   VAR old_align, addr_align: Alignment;
-  VAR index: Val; 
+  VAR index: Val;  rel: INTEGER;
   BEGIN
     <* ASSERT size MOD Target.Byte = 0 *>
     IF size = 0 THEN
@@ -3448,13 +3448,17 @@ PROCEDURE Index_bytes (size: INTEGER) =
       | VKind.Absolute =>
         index := Pop ();
         <* ASSERT index.offset = 0 AND index.bits = NIL *>
-        cg.load_address (addr.base, AsBytes (addr.offset));
+        (* The array may start within a byte (an array of CHAR at bit 4 of a
+           packed record): index from the byte it starts in, and keep its
+           bit offset in that byte. *)
+        rel := addr.offset MOD Target.Byte;
+        cg.load_address (addr.base, AsBytes (addr.offset - rel));
         cg.load (index.base, 0, Target.Integer.cg_type, Target.Integer.cg_type);
         cg.index_address (Target.Integer.cg_type, AsBytes (size));
         EnsureTempBase (Type.Addr, addr); 
         cg.store (addr.base, 0, Type.Addr, Type.Addr);
         addr.kind := VKind.Indirect;
-        addr.offset := 0;
+        addr.offset := rel;
         (* Leave bits unchanged. *) 
 
       | VKind.Indirect =>
