@@ -398,8 +398,35 @@ Every back end on a target meets these six items.
          registered with a C library), it is called with C's convention.
          Only a call from Modula-3 through the value is wrong, and the
          front end cannot see where the value goes.
-     - *Status (2026-12-09, branch msir-cc).*  Work items 1-8 are in, one
-       commit each.  Verification is in progress (below, as it completes).
+     - *Rulings (Tony, 2026-12-10).*
+       - Upgrading: no transition support (option 1).  An install built
+         from msir before this step upgrades in two steps (item 7 below);
+         a release bootstrap upgrades as usual.
+       - G7's follow-up is a level-2 warning, as written.
+       - p426 fails through M3C on AMD64 (SysV): M3C writes a record's
+         tail padding as an explicit field, so `{LONGREAL; REAL}` is a
+         different C struct and goes in an integer register, not an SSE
+         one.  The bug is master's too.  It is fixed on master, in a
+         branch of its own: M3C no longer emits the padding fields the C
+         compiler inserts anyway at natural alignment, with a master test
+         of that shape against real C.  Until that fix merges into msir,
+         p426 is a known failure in `AMD64_LINUX-c`, `AMD64_LINUX-msircg`
+         and `AMD64_DARWIN-c`.
+       - MSIRToM3CG folds an aggregate Load whose only use is a Store in
+         the same block, with only pure instructions between, into one
+         copy (a tenth commit).  `s := F (x)` went from one copy (the CG
+         walk) to two with the hidden result; the fold makes it one again.
+       - `run-llvm-link-test.sh` is fixed in a commit of its own.
+       - Only records go to C by value (#1655, as master's M3C after
+         #1551's regression).  C has no array or set values: an array
+         formal is a pointer.  So a C function takes and returns
+         fixed arrays and wide sets as a Modula-3 procedure does, Copied
+         and through a Result pointer; MSIRCAbi, MSIRToLLVM's C calls
+         and MSIRToM3CG's `ExternalStruct` see records only.  G7's warning
+         is for records only, which master's agrees with (a level-2
+         warning there too).
+     - *Status (2026-12-10, branch msir-cc).*  Work items 1-8 are in, one
+       commit each, then the G7 follow-up, the fold and the link test.
        - Item 6 is `MSIRCAbi` (msir).  It classifies a C function's large
          values for SysV x86-64 and AAPCS64/Apple arm64 from the MSIR
          types, as clang does; elsewhere it stops the compilation naming
@@ -430,8 +457,17 @@ Every back end on a target meets these six items.
        - The G7 follow-up: `Procedure.CheckValueUse` warns (level 2) where
          an EXTERNAL procedure is used as a procedure value: assigned,
          passed or compared.  This applies when its signature has a VALUE
-         formal or result that is a record, an array or a set wider than a
-         word (not an open array).  m3test p427 checks it.
+         formal or result that is a record (#1655: arrays and sets go to C
+         by address).  m3test p427 checks it, and that an EXTERNAL
+         procedure with an array by value, used as a value, draws no
+         warning and is called correctly.
+       - The fold: `ChooseDeferred` defers such a load to its Store
+         (B59's mechanism), which copies from the source.  On
+         ARM64_DARWIN M3C's output for `s := F (x)`, `a := b` and a
+         RETURN of a local record each lose a copy and a local.
+       - The link test builds through MSIRObj with
+         `@M3m3front-msir-standalone` (the type-link constructor a
+         runtime-less harness needs), and passes 181/181 on ARM64_DARWIN.
      - *Grey areas for Tony* (against the abstraction discipline;
        decided as proposed, see the rulings above):
        - *G1. How MSIR marks the hidden result and the copied formal.*
