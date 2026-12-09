@@ -637,6 +637,7 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
         Wr.PutText(wr, "(");
         FOR k := 1 TO nOps - 1 DO
           IF k > 1 THEN Wr.PutText(wr, ", ") END;
+          Wr.PutText(wr, ParamModeText(MSIR.InsnArgMode(i, k - 1)));
           NameRef(wr, MSIR.InsnOperand(i, k));
         END;
         Wr.PutText(wr, ")");
@@ -723,6 +724,8 @@ PROCEDURE ParamModeText(m: MSIR.ParamMode): TEXT =
     | MSIR.ParamMode.ByValue   => RETURN "";
     | MSIR.ParamMode.Var       => RETURN "var ";
     | MSIR.ParamMode.Readonly  => RETURN "readonly ";
+    | MSIR.ParamMode.Result    => RETURN "result ";
+    | MSIR.ParamMode.Copied    => RETURN "copied ";
     END;
   END ParamModeText;
 
@@ -838,9 +841,9 @@ PROCEDURE Proc(wr: Wr.T;  p: MSIR.Proc) =
         Wr.PutText(wr, ParamModeText(mode));
         Wr.PutText(wr, MSIR.ValueName(v));
         Wr.PutText(wr, ": ");
-        (* For VAR/READONLY, the param is ptr T internally;
-           print the element type T since mode already implies indirection. *)
-        IF (mode = MSIR.ParamMode.Var OR mode = MSIR.ParamMode.Readonly)
+        (* For any mode but VALUE the param is ptr T internally; print
+           the element type T, since the mode implies the indirection. *)
+        IF mode # MSIR.ParamMode.ByValue
            AND MSIR.Kind(vt) = MSIR.TypeKind.Ptr THEN
           Type(wr, MSIR.EltType(vt));
         ELSE

@@ -214,8 +214,27 @@ PROCEDURE IntValFits(v: Value): BOOLEAN;           (* fits a host INTEGER *)
 
 (*------------------------------------------------------- Parameters / modes *)
 
-TYPE ParamMode = {ByValue, Var, Readonly};
+(* How a parameter is passed.  ByValue, Var and Readonly are the source
+   modes.  The other two are the calling convention for large values,
+   which MSIR fixes before any lowering, so every back end on a target
+   passes them alike:
+   - Result: the hidden result pointer of a procedure whose result IsLarge.
+     It is parameter 0, before captures, a closure's environment and a
+     method's self; its type is ptr R for the result type R; the
+     procedure returns void.  The caller passes a fresh temporary and the
+     callee stores the result through it.
+   - Copied: a VALUE formal whose type IsLarge, passed by the address of
+     the actual; its type is ptr T, and the callee copies T on entry.
+   An <*EXTERNAL*> procedure (a C function) uses neither: its large
+   formals are ByValue and its result is R, which a back end passes as
+   the target's C ABI does. *)
+TYPE ParamMode = {ByValue, Var, Readonly, Result, Copied};
 TYPE Param      = RECORD name: TEXT;  type: T;  mode: ParamMode  END;
+
+(* Whether a value of type t is large: a record, a fixed array, or a set
+   wider than a word.  Passed as a Copied parameter and returned through a
+   Result one. *)
+PROCEDURE IsLarge(t: T): BOOLEAN;
 
 (*------------------------------------------------------------ Debug types *)
 
@@ -1353,7 +1372,15 @@ PROCEDURE BuildPtrAddDyn(b: Block;  name: TEXT;  base, offset: Value): Value;
    callee is a runtime value rather than a statically known Proc. *)
 PROCEDURE BuildCallIndirect(b: Block;  name: TEXT;  fn: Value;  rtype: T;
                              READONLY args: ARRAY OF Value;
-                             cc := CallingConvention.M3): Value;
+                             cc := CallingConvention.M3;
+                             modes: REF ARRAY OF ParamMode := NIL): Value;
+(* modes, if given, is the mode of each of args, as a direct call has its
+   callee's parameters' (ByValue if NIL): it says which argument is a
+   Result pointer and which are Copied. *)
+
+(* The mode of argument k (0 = the first after the function pointer) of
+   an indirect call; ByValue if its builder gave none. *)
+PROCEDURE InsnArgMode(i: Insn;  k: INTEGER): ParamMode;
 
 (* The calling convention of an indirect call's callee (B58): a procedure
    variable of a <*WINAPI*> type is called __stdcall on 32-bit Windows. *)

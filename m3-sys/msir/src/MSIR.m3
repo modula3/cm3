@@ -166,6 +166,13 @@ PROCEDURE TLandingPad(): T =
 
 PROCEDURE Kind(t: T): TypeKind = BEGIN RETURN t.kind END Kind;
 
+PROCEDURE IsLarge(t: T): BOOLEAN =
+  BEGIN
+    RETURN t # NIL
+       AND (t.kind IN SET OF TypeKind {TypeKind.Struct, TypeKind.FixedArray}
+            OR (t.kind = TypeKind.IWide AND t.bits > Target.Word.size));
+  END IsLarge;
+
 PROCEDURE Equal(a, b: T): BOOLEAN =
   BEGIN
     IF a = b THEN RETURN TRUE END;
@@ -539,6 +546,7 @@ REVEAL Insn = BRANDED "MSIR.Insn" REF RECORD
   dbgIndirect := FALSE;           (* Alloca: holds the variable's address *)
   srcLine:   INTEGER     := 0;                 (* source line when emitted; 0 = unknown *)
   callConv:  CallingConvention := CallingConvention.M3;  (* CallIndirect: the callee's *)
+  argModes:  REF ARRAY OF ParamMode := NIL;  (* CallIndirect: its args' *)
   unbarriered: BOOLEAN := FALSE;  (* Load: see BuildUnbarrieredLoad *)
   checkCode:   INTEGER := 0;      (* check ops: M3CG.RuntimeError code *)
   checkUnsigned: BOOLEAN := FALSE; (* range_check: unsigned compare *)
@@ -2605,7 +2613,8 @@ PROCEDURE BuildPtrAddDyn(b: Block;  name: TEXT;  base, offset: Value): Value =
 
 PROCEDURE BuildCallIndirect(b: Block;  name: TEXT;  fn: Value;  rtype: T;
                              READONLY args: ARRAY OF Value;
-                             cc := CallingConvention.M3): Value =
+                             cc := CallingConvention.M3;
+                             modes: REF ARRAY OF ParamMode := NIL): Value =
   VAR
     i    := NEW(Insn);
     nOps := 1 + NUMBER(args);
@@ -2613,6 +2622,8 @@ PROCEDURE BuildCallIndirect(b: Block;  name: TEXT;  fn: Value;  rtype: T;
   BEGIN
     i.op       := Op.CallIndirect;
     i.callConv := cc;
+    <* ASSERT modes = NIL OR NUMBER(modes^) = NUMBER(args) *>
+    i.argModes := modes;
     ops[0]     := fn;    (* ops[0] = function pointer *)
     FOR k := 0 TO NUMBER(args) - 1 DO ops[1 + k] := args[k] END;
     i.operands  := ops;
@@ -2818,6 +2829,12 @@ PROCEDURE BuildFault(b: Block;  code, line: INTEGER) =
 
 PROCEDURE InsnCallConv(i: Insn): CallingConvention =
   BEGIN RETURN i.callConv END InsnCallConv;
+
+PROCEDURE InsnArgMode(i: Insn;  k: INTEGER): ParamMode =
+  BEGIN
+    IF i.argModes = NIL THEN RETURN ParamMode.ByValue END;
+    RETURN i.argModes[k];
+  END InsnArgMode;
 
 PROCEDURE BuildCovCount(b: Block;  table: Value;  off: INTEGER) =
   VAR i := NEW(Insn);  ops := NEW(REF ARRAY OF Value, 1);
