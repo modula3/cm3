@@ -1,0 +1,11 @@
+MODULE A;
+
+IMPORT Word;
+
+PROCEDURE Go (x: INTEGER): INTEGER =
+  BEGIN
+    RETURN Word.And (x, 3);
+  END Go;
+
+BEGIN
+END A.
