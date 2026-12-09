@@ -24,6 +24,7 @@ PROCEDURE TypeOf (ce: CallExpr.T): Type.T =
 PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
   VAR t, u, v, index, elt: Type.T;
   VAR IsOK := TRUE;
+  VAR startC: INTEGER;  startT: Target.Int;
   BEGIN
     t := Type.Base (Expr.TypeOf (ce.args[0]));
     u := Expr.TypeOf (ce.args[1]);
@@ -45,6 +46,17 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
       Error.Msg ("CM3 restriction: SUBARRAY elements must be byte-aligned (2.2.5).");
       IsOK := FALSE;
     END; 
+    IF IsOK AND OpenArrayType.OpenDepth (t) <= 1
+       AND ArrayType.EltPack (t) MOD Target.Byte # 0
+       AND GetCard (ce.args[1], startC, startT)
+       AND (startC * ArrayType.EltPack (t)) MOD Target.Byte # 0 THEN
+      (* Elements that are not whole bytes (BITS 4 FOR [0 .. 15]): the
+         subarray is addressed by a byte, so it has to start at one.  A
+         start that is not a constant is checked when the program runs. *)
+      Error.Msg ("CM3 restriction: SUBARRAY of elements that are not "
+                 & "byte-aligned must start at a whole byte (2.2.5).");
+      IsOK := FALSE;
+    END;
     IF IsOK THEN
       ce.args[1] := RTCheckNonNeg (ce.args[1], cs);
       ce.args[2] := RTCheckNonNeg (ce.args[2], cs);
@@ -171,7 +183,7 @@ PROCEDURE PrepLV (ce: CallExpr.T; traced: BOOLEAN) =
           END;
 
           (* initialize the new data pointer *)
-          CG.Index_bytes (elt_pack);
+          IndexElts (elt_pack);
           CG.Store_addr (t_result, M3RT.OA_elt_ptr);
 
     | 2_001 =>  (* fixed array, var start, const len ----------------------------*)
@@ -209,7 +221,7 @@ PROCEDURE PrepLV (ce: CallExpr.T; traced: BOOLEAN) =
           END;
 
           (* initialize the new data pointer *)
-          CG.Index_bytes (elt_pack);
+          IndexElts (elt_pack);
           CG.Store_addr (t_result, M3RT.OA_elt_ptr);
 
     | 2_010 =>  (* fixed array, const start, var len ----------------------------*)
@@ -456,9 +468,28 @@ PROCEDURE ComputeOffset (array: CG.Var;  depth, elt_pack: INTEGER) =
                    array, M3RT.OA_sizes + i * Target.Integer.pack);
       CG.Multiply (Target.Integer.cg_type);
     END;
-    CG.Index_bytes (elt_pack);
+    IndexElts (elt_pack);
     CG.Store_addr (array, M3RT.OA_elt_ptr);
   END ComputeOffset;
+
+PROCEDURE IndexElts (elt_pack: INTEGER) =
+(* s1.A := s1.A + s0.I elements of elt_pack bits; pop.  Elements that are
+   not whole bytes (BITS 4 FOR [0 .. 15]) are indexed by bits, and the
+   subarray's dope holds the address of a byte, so its first element has
+   to be at one: a fault when the program runs if not, as ADR of such an
+   element is.  Check has refused a constant start that is not. *)
+  BEGIN
+    IF elt_pack MOD Target.Byte = 0 THEN
+      CG.Index_bytes (elt_pack);
+    ELSE
+      IF elt_pack # 1 THEN
+        CG.Load_intt (elt_pack);
+        CG.Multiply (Target.Integer.cg_type);
+      END;
+      CG.Index_bits ();
+      CG.Check_byte_aligned ();
+    END;
+  END IndexElts;
 
 (* Called indirectly through MethodList. *)
 PROCEDURE Compile (ce: CallExpr.T) =

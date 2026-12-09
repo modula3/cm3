@@ -3292,7 +3292,9 @@ PROCEDURE Check_byte_aligned () =
       IF x.type # Type.Addr THEN
         Err ("Check_byte_aligned called for non-address.");
       END;
-      IF (x.addr_align MOD Target.Byte) # 0 THEN
+      IF (x.addr_align MOD Target.Byte) # 0 AND (x.bits = NIL) THEN
+        (* With variable bits (Index_bits), addr_align is theirs, and
+           they are what is checked below. *)
         Err ("unaligned addr_align in Check_byte_aligned.");
       ELSIF (x.offset MOD Target.Byte) # 0 THEN
         Err ("address's offset is not byte aligned");
@@ -3670,6 +3672,11 @@ PROCEDURE Ref_to_info (offset, size: INTEGER) =
 
 PROCEDURE Open_elt_ptr (a: Alignment) =
   BEGIN
+    (* A dope holds the address of a byte, even for elements under a byte
+       (SUBARRAY (a, 4, 4) of an ARRAY OF BITS 4 FOR ...); with less, the
+       pointer was taken not to be byte-aligned, and Force_byte_align
+       warned and copied it. *)
+    a := MAX (a, Target.Byte);
     Boost_addr_alignment (Target.Address.align);
     Load_indirect
       (Type.Addr, M3RT.OA_elt_ptr, Target.Address.size, a);
