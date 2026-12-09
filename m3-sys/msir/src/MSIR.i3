@@ -308,8 +308,13 @@ TYPE DbgObj = REF RECORD
   fieldOffset := -1;
   methodOffset := -1;
   fields      : REF ARRAY OF DbgField := NIL;
+  methods     : REF ARRAY OF DbgMethod := NIL;  (* its own new methods, not overrides *)
   name        : TEXT := NIL;     (* its qualified name, Module.T; NIL if none *)
 END;
+(* A method an object type declares: its name and the type of its signature
+   (a procedure type).  Debug information only: the gcc back end names an
+   object's methods in its stabs (declare_method). *)
+TYPE DbgMethod = RECORD name: TEXT;  sig: DbgT END;
 PROCEDURE DbgSetObject (d: DbgT;  o: DbgObj);
 PROCEDURE DbgObject (d: DbgT): DbgObj;    (* NIL: not an object type *)
 
@@ -742,6 +747,15 @@ PROCEDURE ModuleTextLitCnt  (m: Module;  uid: INTEGER): INTEGER;
 PROCEDURE ModuleAddImportBinder  (m: Module;  binder: TEXT);
 PROCEDURE ModuleImportBinderCount(m: Module): INTEGER;
 PROCEDURE ModuleImportBinder     (m: Module;  i: INTEGER): TEXT;
+
+(*------------------------------------------------- exported interfaces *)
+
+(* The interfaces the unit exports, by name, in the order the front end
+   notes them, each once; an interface exports itself.  Debug information
+   only: the gcc back end lists them in the unit's stabs (export_unit). *)
+PROCEDURE ModuleAddExport  (m: Module;  name: TEXT);
+PROCEDURE ModuleExportCount(m: Module): INTEGER;
+PROCEDURE ModuleExport     (m: Module;  i: INTEGER): TEXT;
 
 (*-------------------------------------------------------- module globals *)
 

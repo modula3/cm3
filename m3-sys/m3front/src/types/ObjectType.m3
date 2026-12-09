@@ -1361,6 +1361,14 @@ PROCEDURE FieldList (t: Type.T): Value.T =
   END FieldList;
 
 (*EXPORTED*)
+PROCEDURE MethodList (t: Type.T): Value.T =
+  VAR p := Confirm(t);
+  BEGIN
+    IF p = NIL THEN RETURN NIL END;
+    RETURN Scope.ToList(p.methods);
+  END MethodList;
+
+(*EXPORTED*)
 PROCEDURE Detail (t: Type.T;  VAR super: Type.T;  VAR brand: TEXT;
                   VAR traced: BOOLEAN;
                   VAR fieldSize, fieldOffset, methodOffset: INTEGER): BOOLEAN =

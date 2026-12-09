@@ -44,6 +44,11 @@ PROCEDURE FieldList (t: Type.T): Value.T;
 (* Returns the list of field Values defined directly in t (not inherited).
    Iterate with v.next; call Field.Split(v, info) for each entry. *)
 
+PROCEDURE MethodList (t: Type.T): Value.T;
+(* Returns the list of method Values defined directly in t, its new methods
+   and its overrides.  Iterate with v.next; call Method.SplitX(v, info) for
+   each entry. *)
+
 PROCEDURE FieldAlignment (t: Type.T): INTEGER;
 (* Return the alignment of 't's fields. *)
 

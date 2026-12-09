@@ -1165,6 +1165,7 @@ REVEAL Module = BRANDED "MSIR.Module" REF RECORD
      are used before any module body runs. *)
   excDescs:      RefSeq.T;                         (* elements: ExcDesc *)
   importBinders: RefSeq.T;                         (* elements: TEXT binder names *)
+  exports: RefSeq.T;                               (* elements: TEXT interface names *)
   typeDescs:     RefSeq.T;                         (* elements: TypeDesc *)
   retainedDbg:   RefSeq.T;                         (* elements: DbgT *)
   typeRels:      RefSeq.T;                         (* elements: TypeRel *)
@@ -1776,6 +1777,18 @@ PROCEDURE ModuleImportBinderCount(m: Module): INTEGER =
 PROCEDURE ModuleImportBinder(m: Module;  i: INTEGER): TEXT =
   BEGIN RETURN m.importBinders.get(i) END ModuleImportBinder;
 
+PROCEDURE ModuleAddExport(m: Module;  name: TEXT) =
+  BEGIN
+    FOR i := 0 TO m.exports.size() - 1 DO
+      IF Text.Equal(m.exports.get(i), name) THEN RETURN END;
+    END;
+    m.exports.addhi(name);
+  END ModuleAddExport;
+PROCEDURE ModuleExportCount(m: Module): INTEGER =
+  BEGIN RETURN m.exports.size() END ModuleExportCount;
+PROCEDURE ModuleExport(m: Module;  i: INTEGER): TEXT =
+  BEGIN RETURN m.exports.get(i) END ModuleExport;
+
 PROCEDURE NewModule(name: TEXT): Module =
   VAR m := NEW(Module);
   BEGIN
@@ -1785,6 +1798,7 @@ PROCEDURE NewModule(name: TEXT): Module =
     m.globalInits   := NEW(RefSeq.T).init();
     m.excDescs      := NEW(RefSeq.T).init();
     m.importBinders := NEW(RefSeq.T).init();
+    m.exports       := NEW(RefSeq.T).init();
     m.typeDescs      := NEW(RefSeq.T).init();
     m.retainedDbg    := NEW(RefSeq.T).init();
     m.typeRels       := NEW(RefSeq.T).init();

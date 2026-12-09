@@ -808,6 +808,7 @@ PROCEDURE CompileInterface (t: T) =
     (* declare the modules that I import & export *)
     (** EVAL GlobalData (t); **)
     WebInfo.Export_unit (t.name);
+    MSIREmit.RegisterExport (M3ID.ToText (t.name));
     Host.env.note_interface_use (t.name, imported := FALSE);
 
     IF (t.genericBase # M3ID.NoID) THEN

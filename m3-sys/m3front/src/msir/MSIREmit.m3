@@ -106,6 +106,12 @@ PROCEDURE RegisterImport(binder: TEXT) =
     MSIR.ModuleAddImportBinder(curModule, binder);
   END RegisterImport;
 
+PROCEDURE RegisterExport(intf: TEXT) =
+  BEGIN
+    IF curModule = NIL THEN RETURN END;
+    MSIR.ModuleAddExport(curModule, intf);
+  END RegisterExport;
+
 PROCEDURE AddProc(p: MSIR.Proc) =
   BEGIN
     IF curModule = NIL THEN RETURN END;

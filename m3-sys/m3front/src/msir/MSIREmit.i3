@@ -50,6 +50,10 @@ PROCEDURE AddProc(p: MSIR.Proc);
    mangled binder name, e.g. "Fmt_M3" or "IO_M3". *)
 PROCEDURE RegisterImport(binder: TEXT);
 
+(* Note that the unit exports the interface named intf (an interface
+   exports itself); see MSIR.ModuleAddExport. *)
+PROCEDURE RegisterExport(intf: TEXT);
+
 
 (* Override the output path for the .ll file.  Used by the MSIRObj/MSIRAsm
    backend modes in Builder.m3 to redirect LLVM IR output to the path that

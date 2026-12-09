@@ -8,7 +8,7 @@
 MODULE External;
 
 IMPORT M3ID, Value, ValueRep, Token, Scope, Module, Error;
-IMPORT Type, Expr, Ident, Scanner, RunTyme, Host, WebInfo;
+IMPORT Type, Expr, Ident, Scanner, RunTyme, Host, WebInfo, MSIREmit;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 FROM M3 IMPORT QID;
 
@@ -326,9 +326,15 @@ PROCEDURE Redirect (intf, impl: Value.T) =
 
 PROCEDURE GenLinkInfo (s: Set) =
   BEGIN
-    GenInitLinks (s.exports, FALSE, WebInfo.Export_unit);
+    GenInitLinks (s.exports, FALSE, ExportUnit);
     GenInitLinks (s.imports, TRUE,  WebInfo.Import_unit);
   END GenLinkInfo;
+
+PROCEDURE ExportUnit (n: M3ID.T) =
+  BEGIN
+    WebInfo.Export_unit (n);
+    MSIREmit.RegisterExport (M3ID.ToText (n));
+  END ExportUnit;
 
 PROCEDURE GenInitLinks (p: Port;  imported: BOOLEAN;
                         note: PROCEDURE (n: M3ID.T)) =

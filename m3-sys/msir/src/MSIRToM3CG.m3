@@ -100,6 +100,10 @@ VAR
                               (* [block][insn]: temporaries to free after the
                                  instruction is generated, per procedure *)
   noTypes  := FALSE;        (* @M3nomsirtypes: no type declarations (B52) *)
+  debugDecls := FALSE;      (* the back end reads the declarations that are
+                               debug information only (export_unit, an
+                               object's methods): not M3C, which has no use for
+                               them (decision 3, 6b.3) *)
   noChecks  := FALSE;        (* @M3nomsirchecks: expand every check (B57) *)
   trace     := FALSE;        (* @M3msircgtrace: name each procedure *)
   blocks    : TextRefTbl.T;   (* block label -> LabelRef, per procedure *)
@@ -1896,6 +1900,7 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
     noCalls := RTParams.IsPresent ("nomsircalltrees");
     noFree := RTParams.IsPresent ("nomsirfreetemps");
     noTypes := RTParams.IsPresent ("nomsirtypes");
+    debugDecls := NOT (Target.BackendMode IN Target.BackendCSet);
     noChecks := RTParams.IsPresent ("nomsirchecks");
     tinfos := NIL;  refPtrs := NIL;  opaques := NIL;
     trace := RTParams.IsPresent ("msircgtrace");
@@ -1905,6 +1910,13 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T) =
     cg.begin_unit (0);
     cg.widechar_size (Target.WideCharSize ());
     cg.set_source_file (SourceFile ());
+    IF debugDecls THEN
+      (* the interfaces the unit exports: the gcc back end lists them in
+         the unit's stabs *)
+      FOR k := 0 TO MSIR.ModuleExportCount (m) - 1 DO
+        cg.export_unit (ID (MSIR.ModuleExport (m, k)));
+      END;
+    END;
     cseg.var := cg.declare_segment (M3ID.NoID, -1, TRUE);
     IF isIface
       THEN dseg.var := cg.declare_segment (ID ("I_" & modName), -1, FALSE);
@@ -3993,6 +4005,9 @@ PROCEDURE Gather (d: MSIR.DbgT) =
         IF o.fields # NIL THEN
           FOR k := 0 TO LAST (o.fields^) DO Gather (o.fields[k].type) END;
         END;
+        IF debugDecls AND o.methods # NIL THEN
+          FOR k := 0 TO LAST (o.methods^) DO Gather (o.methods[k].sig) END;
+        END;
         RETURN;
       END;
     END;
@@ -4252,14 +4267,27 @@ PROCEDURE IsIdent (t: TEXT): BOOLEAN =
   END IsIdent;
 
 (* Declare the object type ti describes, as the CG walk's
-   ObjectType.Compiler does, with no methods: M3C makes the object a pointer
-   to a struct of its own fields (B73). *)
+   ObjectType.Compiler does: M3C makes the object a pointer to a struct of
+   its own fields (B73).  Its own methods, first, as ObjectType.Compiler
+   declared them, only for a back end that reads them (debugDecls): the gcc
+   back end names them in the object's stabs. *)
 PROCEDURE EmitObject (ti: TInfo) =
   VAR o := MSIR.DbgObject (ti.d);  e: TInfo;  n := NUMBER (o.fields^);
-      ftid := NEW (REF ARRAY OF INTEGER, n);
+      ftid := NEW (REF ARRAY OF INTEGER, n);  nm := 0;
+      mtid: REF ARRAY OF INTEGER := NIL;
   BEGIN
     ti.uid := Sign32 (MSIR.DbgUID (ti.d));   (* before the fields: cycles *)
     IF NOT IsBuiltin (o.superUID) THEN EmitType (InfoOf (o.super)) END;
+    IF debugDecls AND o.methods # NIL THEN
+      nm := NUMBER (o.methods^);
+      mtid := NEW (REF ARRAY OF INTEGER, nm);
+      FOR k := 0 TO nm - 1 DO
+        e := InfoOf (o.methods[k].sig);
+        IF e # NIL THEN EmitType (e);  mtid[k] := e.uid;
+        ELSE mtid[k] := Sign32 (UID_ADDR);
+        END;
+      END;
+    END;
     FOR f := 0 TO n - 1 DO
       e := InfoOf (o.fields[f].type);
       EmitType (e);
@@ -4269,8 +4297,11 @@ PROCEDURE EmitObject (ti: TInfo) =
         cg.declare_packed (ftid[f], o.fields[f].bitSize, e.uid);
       END;
     END;
-    cg.declare_object (ti.uid, Sign32 (o.superUID), o.brand, o.traced, n, 0,
+    cg.declare_object (ti.uid, Sign32 (o.superUID), o.brand, o.traced, n, nm,
                        o.fieldSize, o.fieldOffset, o.methodOffset);
+    FOR k := 0 TO nm - 1 DO
+      cg.declare_method (ID (o.methods[k].name), mtid[k]);
+    END;
     FOR f := 0 TO n - 1 DO
       cg.declare_field (ID (o.fields[f].name), o.fields[f].bitOffset,
                         o.fields[f].bitSize, ftid[f],
