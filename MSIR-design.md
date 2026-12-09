@@ -122,6 +122,308 @@ infrastructure that follows. See D20.
 
 ---
 
+## Goal: one ABI per target
+
+**Back-end interoperability on each target.**  There is one ABI per
+target, modulo the EH model (Tony, 2026-12-09).  Units from any back end
+on a target link together: M3C through MSIRToM3CG, the gcc back end,
+MSIRToLLVM, and the integrated back end while it exists.  The one
+exception is the EH model: `ex_stack` and `ex_frame` units are
+incompatible and are never linked together.
+
+### The ABI contract
+
+Every back end on a target meets these six items.
+
+1. **Cross-unit data layout.**
+   - *What is shared.*  A unit's global data starts with its ModuleInfo
+     (the M3RT layout).  The interface's VARs follow, at the offsets the
+     front end assigns (`Variable.AllocGlobalVarSpace`).  Each VAR's offset is in
+     its fingerprint (`VAR <name>@<offset>`), so a unit built against
+     other offsets fails the version-stamp check.
+   - *How an importer reaches a VAR.*  It loads the owner's interface
+     record from its own import chain (`@<Mod>_M3_imp.k`, field
+     `II_import`) and adds the VAR's offset
+     (`MSIRBuilder.GlobalMapAddImport`, `Variable.RegisterExternMSIR`).
+   - *Everything else is private to the unit*, and its back end lays it
+     out.  The 2026-12-09 findings show how each is reached:
+     - Typecells: through each unit's own TypeLink {defn, uid}, which
+       `RTLinker.ResolveTypeLinks` resolves by uid
+       (`MSIRBuilder.TypeLinkValueForRef`).
+     - Exception descriptors: through each unit's own
+       `<Mod>__<Exc>_excptr`, matched by uid (`MSIRBuilder.ExcDescFor`).
+     - Structured constants: materialized at each use
+       (`NamedExpr.CompileMSIR`).  An array constant's uses in its own
+       unit share one image (`ArrayExpr.ConstArrayMSIR`).
+     - Global initializers and other unit-private data.
+   - *What the front end no longer reserves.*  It reserves no
+     global-data slot for typecells, exception descriptors or a
+     structured CONST's address (6b.3, 2026-12-09).  So the CONST and
+     EXCEPT fingerprints carry no offset; only VAR's keeps one.
+   - *Effect of the fingerprint change.*  It changes those units'
+     version stamps.  Units built by master's CG path reached exceptions
+     by offset, so they no longer link with these.
+   - *Both lowerings meet the contract today.*  MSIRToM3CG packs the
+     rest into the `M_`/`I_<Mod>` data and constant segments.
+     MSIRToLLVM gives `@<Mod>_M3_info` as `%RT0_ModuleInfo_t` followed by
+     the VAR bytes, and makes the rest separate internal globals
+     (`EmitModuleBinder`).
+2. **The EH model: one runtime protocol per target.**
+   - *What the protocol fixes:* the thrown object, the personality, and
+     the m3core runtime that raises and dispatches.  Every back end on
+     the target emits for that one protocol.
+   - *Today there are two `ex_stack` runtimes:*
+     - `m3core/src/runtime/ex_stack/`: C++ `throw _M3Exc{act}` and
+       `__gxx_personality_v0`, used by M3C and MSIRToLLVM;
+     - `ex_stack_llvm/`: Peter's LSDA scan of uids, with no C++ runtime.
+       It does not build (O22).
+   - *"`ex_stack` on T" must become one protocol.*  O22 chooses its end
+     state, and the change is made on all of T's back ends at once.
+   - *`ex_frame`* is the setjmp protocol of `ex_frame/`, the same for
+     every back end.
+3. **Procedure closures and the static link.**
+   - *What the contract fixes:*
+     - the representation of a procedure value: a plain code pointer,
+       or a closure `{CL_marker = -1, CL_proc, CL_frame}`;
+     - how an indirect call tells them apart (O18);
+     - how a nested procedure receives its environment.
+   - *The two routes differ* (D15, "Static links on the C path"):
+     - Master's CG route passes a static link last.
+     - The MSIR route lambda-lifts and calls `shim(env, args...)`.
+
+     They do not interoperate, so a closure made by one and called by
+     the other fails.
+   - *The target's convention.*  On msir, with D25 step 6, every unit
+     takes the MSIR route, so the MSIR convention is the target's, for
+     every back end.
+4. **Aggregate passing and return.**  Tony (2026-12-09): large
+   parameters and results follow one convention across the MSIR back
+   ends on a target.  Master compatibility is not required; only
+   MSIRToM3CG (→ M3C, gcc, integrated x86) and MSIRToLLVM must agree.
+   - *Findings (2026-12-09, read-only).*
+
+     | Question | Today |
+     | --- | --- |
+     | How MSIR represents them | Implicitly, by value.  A VALUE aggregate formal is a `ByValue` parameter of the aggregate type (`MSIRBuilder.FormalParam`); a large result is the procedure's result type, returned by `ret <agg>` (the "native large-result ABI" note in `MSIRBuilder.BeginProc`).  There is no hidden result parameter: parameters are `[captures…, formals…]`, and a closure shim is `(env, formals…)` returning the aggregate (`GetOrCreateClosureShim`).  Each lowering decides. |
+     | MSIRToM3CG | It adds CG's hidden `_result` parameter itself (`DeclareParams`, `ResultParam`, `PassResult`; `RetType` makes the procedure void) and passes VALUE aggregates by address with a callee copy (`SigType` gives `Addr`; `_param_struct_pointer_`).  The result goes first iff `Target.DefaultCall.results_on_left` (`ResultFirst`); the call order follows `args_left_to_right` (`PassArgList`, `ResultBeforeArgs`).  `standard_structs` is never read: aggregates always go by address, and `pop_struct` is used only for an EXTERNAL record (`ExternalStruct`). |
+     | M3C vs gcc on AMD64_LINUX | They disagree today, within msir.  `Target.InitCallingConventions` gives C `results_on_left = TRUE` and gcc `FALSE`, so M3C-built units take `_result` as the first parameter and gcc-built units as the last. |
+     | Integrated x86 (I386_NT) | Only the M3CG stream order differs.  `args_left_to_right = FALSE` reverses the `pop_param` order so the pushes give the cdecl stack layout; `results_on_left = TRUE` with `ResultBeforeArgs = FALSE` pushes `_result` last, so it is the leftmost machine argument, as in M3C.  `standard_structs = FALSE` has no effect, since MSIRToM3CG never calls `pop_struct` for a Modula-3 procedure.  So the machine ABI of M3 procedures should match M3C's; no mixed link has checked it. |
+     | MSIRToLLVM | No `sret` and no `byval`: it emits first-class aggregates, `define { i64, i64, i64, i64 } @Main__Mk(i64)` and `@Main__Sum({ i64, i64, i64, i64 } %a.r, i64)` (`EmitProc`, `EmitParamList`, `LLType`).  The machine ABI is whatever LLVM's codegen makes of them, which is neither C's nor M3C's (llc, 2026-12-09).  On arm64 a 4- or 5-word result comes back in x0..x4, and only a 9-word one through x8.  On x86_64 a 4-word result goes through a demoted hidden pointer in rdi.  `{ i8, i8, i8 }` comes back in al, dl, cl.  An aggregate parameter is split into one register or stack slot per field. |
+     | EXTERNAL records by value (p411) | M3C passes and returns them as C does (#1551).  MSIRToM3CG → gcc and → integrated still pass by address with a hidden result pointer (p411 is a known failure there).  MSIRToLLVM declares them as first-class aggregates (`declare { i32, i32 } @XC_mk4(i32, i32)`), which matches C only by accident (e.g. AArch64 `{ double, double }`).  `{ i16, i16 }`, `{ i32, i32 }` and 32-byte records differ from C on both targets.  So the known-failures note "MSIRToLLVM still passes them by address" is inaccurate. |
+     | Link guard | MSIRObj objects reference `m3_abi_msir_v1`, which only an MSIRObj-built m3core defines (`RTAbiMSIR.c`; `MSIRToLLVM.Module`).  That is how the divergence is fenced off today, and it rules out the mixed-link test until the conventions agree. |
+
+   - **Decisions (Tony, 2026-12-09).**
+     1. *MSIR fixes the convention before any lowering.*
+        - A large result goes through an explicit hidden pointer, always
+          first:
+          - plain `(result, formals…)`;
+          - lifted `(result, captures…, formals…)`;
+          - closure shim `(result, env, formals…)`;
+          - method `(result, self, …)`.
+        - The callee stores through the pointer and does `ret void`.
+          The caller always passes a fresh temporary.
+        - VALUE aggregates go by address, and the callee copies them.
+        - No `sret` for Modula-3 procedures.  MSIRToLLVM puts
+          `noalias captures(none) writable dereferenceable(N) align(A)`
+          on the hidden pointer, at the definition and at each call.
+        - `m3_abi_msir_v1` becomes `m3_abi_msir_v2`.
+        - Debug information keeps M3C's presentation for now: `void`
+          plus an artificial `_result` parameter.
+     2. *EXTERNAL procedures with records by value, in MSIRToLLVM.*
+        - Implement C's aggregate ABI for SysV x86-64, AAPCS64 and Apple
+          arm64: coercion, `byval` or indirect, and `sret` where C uses
+          it.
+        - On other targets, a record it cannot classify is a
+          compile-time error.
+        - Fix the inaccurate known-failures notes for p411; p411 must
+          pass through MSIRToLLVM.
+     3. *Timing.*  Its own step, after 6b.3 lands and before the
+        msir → master merge.  Implementation starts only once 6b.3 is
+        pushed and landed.
+   - **The step: one calling convention for large values.**
+     - *Work, in order:*
+       1. MSIRBuilder: the hidden result parameter in `BeginProc`, the
+          procedure stubs (`LookupOrCreateProc`) and the closure shims
+          (`GetOrCreateClosureShim`), and VALUE aggregates passed by
+          address with the copy in the callee's prologue.
+       2. Calls: `EmitCall`, `EmitCallIndirect`, `EmitClosureCall` (the
+          shim arm inserts `env` after the result) and `EmitMethodCall`
+          pass a fresh temporary first.  RETURN, and the FINALLY return
+          paths in MSIREH, store through the pointer and `ret void`.
+       3. The verifier: an aggregate result or a ByValue aggregate
+          parameter on a non-EXTERNAL procedure is an error.
+       4. MSIRToM3CG drops its own hidden-parameter logic for Modula-3
+          procedures (`HasAggResult`, `ResultParam`, `RetType`,
+          `PassResult`, `ResultFirst`).  It keeps the EXTERNAL `_return`
+          and `pop_struct` paths and the `args_left_to_right` stream
+          order.
+       5. MSIRToLLVM: the five attributes on the hidden pointer.  The C
+          aggregate ABI for EXTERNAL procedures (classification and
+          coercion, `byval`/indirect, `sret`) on the three targets, and
+          the compile-time error elsewhere.  `m3_abi_msir_v2` in
+          MSIRToLLVM and `RTAbiMSIR.c`.
+     - *Verification:*
+       - m3tests on every MSIR back end: MSIRToM3CG → M3C (ARM64_DARWIN,
+         AMD64_DARWIN, AMD64_LINUX, I386_LINUX, the Windows targets),
+         → gcc (AMD64_LINUX), → integrated (I386_NT), and MSIRToLLVM
+         (MSIRObj on the three `ex_stack` targets);
+       - the scoreboard;
+       - M3C's output unchanged: byte-identical generated C across the
+         tree, since M3C's `_result` is already first and its VALUE
+         aggregates already go by address;
+       - p411 passing through MSIRToLLVM and M3C, with its known-failures
+         entries removed or corrected;
+       - the mixed-link test this unblocks (see *Follow-ups* below):
+         m3core through MSIRToM3CG with an application through
+         MSIRToLLVM on one `ex_stack` target.  It exercises records
+         returned and passed by value across units and through closures
+         and methods, exceptions, and EXTENDED.  It needs the
+         `m3_abi_msir` guard to accept a C-built m3core once the
+         conventions agree.
+       - the `.ll` attribute check above, repeated on the real output:
+         the temporary for `r := F (x)` into a local is gone at `-O2`.
+   - *The proposal as assessed* (adopted as decision 1 above).  MSIR fixes the convention once,
+     in MSIRBuilder, before any lowering:
+     - a large result is an explicit hidden pointer parameter at a fixed
+       position, first, with no `sret` (see below);
+     - a VALUE aggregate is passed by address, and the callee copies it.
+
+     The lowerings then see only pointers, and the back ends cannot
+     diverge.  EXTERNAL procedures keep by-value aggregates in MSIR and
+     follow the target's C ABI:
+     - M3C does so already.
+     - MSIRToLLVM implements the target's aggregate rules (SysV x86-64,
+       AAPCS64 and Apple arm64 for the three `ex_stack` targets), or
+       rejects what it does not classify.
+     - The gcc and integrated back ends keep p411 as a known failure
+       until they implement it.
+   - *Size, roughly.*
+     - MSIRBuilder: `BeginProc`/`FormalParam`, the procedure stubs, the
+       closure shims, `EmitCall`/`EmitCallIndirect`/`EmitClosureCall`/
+       `EmitMethodCall`, RETURN (store through the result pointer, then
+       `ret void`), the FINALLY return paths, and the verifier: a few
+       hundred lines.
+     - MSIRToM3CG: about 80 lines go (`HasAggResult`, `ResultParam` for
+       M3 procedures, `RetType`, `PassResult`, `ResultFirst`).  It keeps
+       the EXTERNAL `_return` and `pop_struct` paths, and still reverses
+       the stream for `args_left_to_right = FALSE`.
+     - MSIRToLLVM: nothing for M3 procedures.  The C ABI for EXTERNAL
+       aggregates is the larger part, 250-400 lines for the three
+       targets.
+     - `m3_abi_msir_v1` becomes v2.
+     - M3C's output does not change when the position is first.
+   - *First or last.*
+     - *First keeps M3C and the integrated back end unchanged*, since
+       their `_result` is already leftmost; only gcc changes.
+     - *First has a fixed position whatever the arity*, so methods
+       (`result, self, …`) and procedure values need no arity to find it.
+     - *First is in C's own hidden-pointer register on x86-64* (rdi).
+       AArch64 C uses x8, so there it is an ordinary x0.  Modula-3
+       procedures do not use `sret` either way (below), so nothing
+       depends on the coincidence.
+     - *Captures and closures.*  Put the result pointer first in every
+       procedure-value form:
+       - lifted procedure: `(result, captures…, formals…)`;
+       - shim: `(result, env, formals…)`;
+       - plain procedure: `(result, formals…)`.
+
+       Then the closure arm of an indirect call only inserts `env` after
+       the result.
+     - *Last would collide with the static link.*  It is a trailing
+       hidden parameter on master's CG route, so two trailing hidden
+       parameters would need an order between them.  And last moves with
+       the arity.
+   - *Keep:* the caller always passes a fresh temporary for the result,
+     never the destination's own address.  Otherwise a FINALLY that
+     raises after the store has already changed the destination.  The
+     fresh temporary also keeps `noalias` (below) true.
+   - *Modula-3 procedures in MSIRToLLVM* (Tony, 2026-12-09).
+     - No `sret`.  The large result goes through the plain hidden
+       pointer parameter in the position MSIR fixes, so every MSIR back
+       end does the same thing.
+     - The optimizer's facts are recovered with attributes on that
+       parameter, at the definition and at each call:
+       `noalias captures(none) writable dereferenceable(<size>)
+       align(<align>)`.
+   - *Checked with LLVM 22.1.8* (`opt-22`, magpie `cm3-llvm22`,
+     2026-12-09).  All five attributes parse; `nocapture` is accepted
+     and upgraded to `captures(none)`.  The test is `r := Mk (n)` lowered
+     as a temporary, a call, then a memcpy to the destination, and
+     `-passes=memcpyopt` and `-O2` were run on it.  Call-slot
+     optimization forwards the destination into the call, dropping the
+     temporary and the memcpy, in these cases:
+
+     | Hidden parameter's attributes | Local destination | The caller's own result parameter (`RETURN Mk (n)`), call `nounwind` | The same, call may unwind |
+     | --- | --- | --- | --- |
+     | none | kept | forwarded if the caller's parameter is `noalias writable dereferenceable` | kept |
+     | `sret(%R) align 8` | kept | kept | kept |
+     | `noalias captures(none) writable dereferenceable(32) align 8` | **forwarded** | **forwarded** | kept |
+     | the same without `writable` | **forwarded** | kept (the destination must be `writable`) | kept |
+     | the same without `captures(none)` | kept | kept | kept |
+
+     - `captures(none)` is what lets a local destination be forwarded.
+     - `writable` (with `noalias` and `dereferenceable`) on the
+       procedure's own result parameter lets `RETURN F (x)` write
+       straight into the caller's temporary.
+     - When the call may unwind, LLVM never forwards a destination the
+       caller can see.  That is the fresh-temporary rule above, enforced
+       by the optimizer, so FINALLY semantics are safe.  Most Modula-3
+       calls may unwind (any call can raise `RuntimeError.E`), so the
+       local-destination case is the one that usually applies.
+     - `sret` alone enables none of these.
+   - *EXTERNAL (C-interface) procedures keep `sret`* and follow the
+     target's full C ABI:
+     - the hidden pointer is the first-argument register on x86-64 SysV
+       (rdi) and Win64 (rcx), and x8 on ARM64;
+     - on i386 the callee pops the hidden pointer (System V);
+     - records small enough to go in registers are not `sret` at all:
+       they are coerced as clang does (`i64`, `{ i64, i64 }`,
+       `{ double, double }`, an HFA on AArch64), and passed in
+       registers or by `byval`/indirect pointer per the target.
+
+     This is the 250-400 lines above, per target family.
+   - *Debug information* (assessed; decision 1 keeps M3C's `void` plus
+     artificial `_result` for now).
+     - A Modula-3 procedure could be described as returning the record,
+       with the hidden pointer an artificial parameter (`DIFlagArtificial`)
+       or left out of the DISubroutineType.  DWARF allows that.
+     - Display works: backtraces and `frame variable` show
+       `R Main.Mk (n)`.
+     - But a debugger that calls the procedure or prints the value on
+       `finish` assumes the platform C ABI for a record result.  That is
+       right on x86-64 SysV for records over 16 bytes (rdi, rax), and
+       wrong on ARM64 (x8, where we use x0) and for records in registers.
+     - Feasible for display.  Before a debugger calls such a procedure,
+       either mark the subroutine type with a non-C calling convention
+       (DISubroutineType `cc:`) and check what lldb and gdb do with it,
+       or keep `void` plus the artificial `_result` parameter as M3C
+       does.  Not required.
+5. **Target representations.**
+   - EXTENDED: `_Float128` (`fp128`) on AMD64_LINUX, `double` elsewhere.
+   - The sizes and encodings of BOOLEAN and CHAR.
+   - `Target` is the one source, read by every back end.
+6. **Symbol names.**
+   - `M_<Mod>` and `I_<Mod>` for the module and interface data;
+   - `<Mod>__<Proc>` for procedures;
+   - the module init and binder procedures;
+   - `main`.
+
+### Follow-ups
+
+- **m3linker rejects a mixed EH link.**  It records each unit's EH model
+  in its link info and refuses a link that mixes them.  A small master
+  change, after d5.12.3.
+- **A mixed-link CI test on one `ex_stack` target.**  It comes after the
+  large-value calling-convention step (contract item 4), which it
+  depends on.  m3core goes through MSIRToM3CG and an application through
+  MSIRToLLVM.  The test exercises:
+  - exceptions raised and handled across units;
+  - closures passed across units;
+  - procedures returning records;
+  - EXTENDED.
+
+---
+
 ## Axes
 
 ### A1. Type system
@@ -241,15 +543,25 @@ Commitments:
     survives per thread.  The definition (2.3.7) stays the rule.  The
     note goes in `docs/`: a short page there, or the exceptions section
     of the user guide.
-- **The back ends' EH architecture** (adopted by Tony, 2026-12-09; plan
-  only, nothing switches now).
+- **The back ends' EH architecture** (adopted by Tony, 2026-12-08;
+  amended 2026-12-09 to "one ABI per target, modulo the EH model", see
+  *Goal: one ABI per target* above; plan only, nothing switches now).
   1. *Intended architecture.*
-     - *M3C → `ex_frame`.*  Conforming (with #1635), portable C, and
-       possibly plain C again, with no C++ runtime.
-     - *LLVM via MSIR → `ex_stack`.*  Conforming once FINALLY and LOCK
-       are cleanup landing pads (#1637, above), and zero-cost.
-     - *M3C `ex_stack` is transitional.*  #1637 is its documented known
-       deviation until the target moves to LLVM.
+     - *The EH model is chosen per target, and every back end on that
+       target implements it.*  It is part of the target's ABI (contract
+       item 2): one thrown object, one personality, one m3core runtime.
+       The 2026-12-08 split, "M3C → `ex_frame`, LLVM → `ex_stack`", is
+       per target now, not per back end.
+     - *On an `ex_stack` target M3C keeps C++ EH*, the target's protocol.
+       #1637 is fixed there by the cleanup encoding (item 2 below) plus
+       a runtime check on the C path that reports an exception no
+       handler takes at the RAISE.  Or it stays M3C's documented known
+       deviation until LLVM is the default back end on that target.
+     - *LLVM via MSIR on an `ex_stack` target.*  Conforming once FINALLY
+       and LOCK are cleanup landing pads (#1637, above), and zero-cost.
+     - *Plain-C M3C, on `ex_frame`* (conforming with #1635, portable C,
+       no C++ runtime), fits targets where C is the only back end, so
+       nothing else has to share its EH model.
 
      *What else makes M3C emit C++* (a first scan of M3C's output, 2026-12-09):
      - The Builder names M3C's output `.cpp` (`Builder.m3`, `CCodeName`),
@@ -283,9 +595,11 @@ Commitments:
        only, so a TRY whose only handler is ELSE gives an empty list
        today.  Under the proposal it must pass `{0}` (catch-all).
      - *When.*  With 6b.4, when the types move to `M3CG` anyway.
-  3. *Switching a target from M3C `ex_stack` to M3C `ex_frame`.*
-     - Only once MSIR's LLVM path is the default there, or earlier if
-       the measurement below shows the cost is negligible.
+  3. *Switching a target from `ex_stack` to `ex_frame`.*  It switches
+     every back end on the target at once, since the EH model is the
+     target's (amended 2026-12-09).
+     - For a target where M3C is the only back end: once the measurement
+       below shows the cost is negligible.
      - Target by target, each with the reverse two-phase bootstrap, and
        the config, CI and known-failures updates.
   4. *Measurement* (after d5.12.3, on magpie, AMD64_LINUX, M3C).  The
@@ -1618,6 +1932,8 @@ bootstrap.
   better fit there.  O22 (a Modula-3 personality instead of C++'s) is not
   required for the switch, but it is a goal (decided 2026-12-04): it
   makes the LLVM path independent of C++ on Unix-like targets.
+- *Version:* 6.0.0 is tied to this point, with the one-ABI contract
+  complete (D25 step 9, *Version plan*; Tony, 2026-12-09).
 
 ### O24. MSIRToC instead of MSIRToM3CG and M3C.
 
@@ -2204,6 +2520,28 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
          pre-translated C then comes from the MSIR path, so that CI and
          users start from an MSIR-built compiler; and an announcement
          (m3devel and a Discussion) pointing to the CG → MSIR guide.
+       - *Version plan* (Tony, 2026-12-09):
+         - *d5.12.x:* maintenance releases on master until msir lands.
+         - *d5.13.0:* the first release with msir on master.
+           - It is link-incompatible with d5.12, so every library must be
+             rebuilt, and version stamps enforce that.  The reasons:
+             - the reserved-slot removal changes VAR stamps (6b.3);
+             - the CONST and EXCEPT fingerprints drop their offsets;
+             - the large-result convention changes on the gcc path
+               (contract item 4);
+             - the `m3_abi_msir` guard moves to v2.
+           - The release notes must say "rebuild everything; units from
+             d5.12 do not link".
+           - Upgrading is still from a bootstrap.
+         - *6.0.0:* at O23, when MSIRToLLVM is the preferred back end on
+           the main targets and the one-ABI contract (*Goal: one ABI per
+           target*) is complete.  That means the per-target EH model, the
+           m3linker EH-model check, and the mixed-link test passing.
+           - This is also when to decide whether to drop the "d" prefix.
+             If it is dropped, the tag and `CM3VERSIONNUM` become `6.0.0`
+             and `060000`.
+           - Before that, check the scripts that parse the version, and
+             Victor's variant tags.
 - Clutter (session transcripts, a test binary, editor backups) removed in
   `77a724b298`.
 
@@ -5800,6 +6138,21 @@ Nothing is deleted yet; this is for approval.
     it does not record (its scopes are EH scopes).  That belongs with
     the DWARF work (O23), not 6b.3.  Before emitting, check with m3gdb
     what each adds, as the debugging audit did.
+- *The front end's reserved slots* (Tony, 2026-12-09; option (b),
+  revised under "one ABI per target", see *Goal: one ABI per target*).
+  - *The problem.*  The new load map showed gaps in each unit's global
+    data that nothing used.  The front end reserved them at
+    `SetGlobals`, and MSIRToM3CG and MSIRToLLVM lay out their own items:
+    - a typecell's slot (`Type.AddCell`);
+    - an exception's descriptor pointer and descriptor (`Exceptionz`);
+    - a structured CONST's address slot and value (`Constant`).  The
+      owner wrote the address slot and nothing read it.
+  - *The change.*  The front end no longer reserves these slots.  The
+    CONST and EXCEPT fingerprints drop the offset; VAR keeps its own,
+    since importers reach a VAR at that offset (contract item 1).
+  - *The cost.*  Version stamps change for every unit that declares an
+    exception or a structured constant, so units built by master's CG
+    path no longer link with these.
 
 ### Known Limitations
 
