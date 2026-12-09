@@ -401,7 +401,8 @@ PROCEDURE ProcGetCallingConvention(p: Proc): CallingConvention;
    not by address as a Modula-3 procedure's.  Its stub carries the debug
    types of those records: SetParamDbgType for a record VALUE parameter
    (only on an external stub, which has no body), and ProcSetResultDbg for
-   a record result. *)
+   a record result.  A Modula-3 procedure with a hidden Result parameter
+   has the debug type of its result too, for a debugger's "_result". *)
 PROCEDURE ProcSetExternal(p: Proc;  v: BOOLEAN);
 PROCEDURE ProcIsExternal(p: Proc): BOOLEAN;
 PROCEDURE ProcSetResultDbg(p: Proc;  d: DbgT);

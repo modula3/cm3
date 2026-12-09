@@ -420,6 +420,10 @@ PROCEDURE BeginProc(name: TEXT;
         END;
         curProc := MSIR.NewProc(name, params^, resultT);
       END;
+      (* The hidden result parameter's record, for a debugger. *)
+      IF nRes = 1 THEN
+        MSIR.ProcSetResultDbg(curProc, MSIRType.DbgType(result));
+      END;
       (* A capture passed by address is the captured variable, to a
          debugger as to the code: describe it as a VAR formal is. *)
       FOR i := 0 TO nCaptures - 1 DO

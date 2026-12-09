@@ -60,6 +60,7 @@ TYPE DbgVarEntry  = RECORD
   metaIdx:     INTEGER;     (* !DILocalVariable metadata index *)
   isParam:     BOOLEAN;     (* TRUE => allocaVal is a param value, not alloca *)
   argNo:       INTEGER;     (* > 0: a formal parameter's 1-based number *)
+  artificial:  BOOLEAN;     (* the hidden result parameter *)
 END;
 (* Phase 4: composite type (Struct / FixedArray) DWARF nodes. *)
 TYPE DbgTypeEntry = RECORD
@@ -1643,7 +1644,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, "(");
           FOR k := 0 TO nOps - 1 DO
             IF k > 0 THEN Wr.PutText(wr, ", ") END;
-            LLTypedVal(wr, MSIR.InsnOperand(i, k));
+            LLArg(wr, MSIR.InsnOperand(i, k), CalleeMode(callee, k));
           END;
           IF locIdx >= 0
             THEN Wr.PutText(wr, "), !dbg !" & Fmt.Int(locIdx) & "\n");
@@ -1666,7 +1667,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, "(");
           FOR k := 0 TO nOps - 1 DO
             IF k > 0 THEN Wr.PutText(wr, ", ") END;
-            LLTypedVal(wr, MSIR.InsnOperand(i, k));
+            LLArg(wr, MSIR.InsnOperand(i, k), CalleeMode(callee, k));
           END;
           Wr.PutText(wr, ")\n");
           Wr.PutText(wr, "          to label %");
@@ -1718,7 +1719,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, "(");
           FOR k := 1 TO nOps - 1 DO
             IF k > 1 THEN Wr.PutText(wr, ", ") END;
-            LLTypedVal(wr, MSIR.InsnOperand(i, k));
+            LLArg(wr, MSIR.InsnOperand(i, k), MSIR.InsnArgMode(i, k - 1));
           END;
           IF locIdx >= 0
             THEN Wr.PutText(wr, "), !dbg !" & Fmt.Int(locIdx) & "\n");
@@ -1742,7 +1743,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, "(");
           FOR k := 1 TO nOps - 1 DO
             IF k > 1 THEN Wr.PutText(wr, ", ") END;
-            LLTypedVal(wr, MSIR.InsnOperand(i, k));
+            LLArg(wr, MSIR.InsnOperand(i, k), MSIR.InsnArgMode(i, k - 1));
           END;
           Wr.PutText(wr, ")\n");
           Wr.PutText(wr, "          to label %");
@@ -2236,13 +2237,104 @@ PROCEDURE CollectExterns(m: MSIR.Module;  externs: RefSeq.T) =
 
 (*-------------------------------------------------- proc signature emit *)
 
+(* The size in bytes LLVM gives a value of type t in memory (its alloc
+   size), with the natural layout LLType's structs have. *)
+PROCEDURE LLSize(t: MSIR.T): INTEGER =
+  VAR off, a, bw: INTEGER;
+  BEGIN
+    IF t = NIL THEN RETURN 0 END;
+    CASE MSIR.Kind(t) OF
+    | MSIR.TypeKind.Struct =>
+        off := 0;
+        FOR i := 0 TO MSIR.StructFieldCount(t) - 1 DO
+          VAR ft := MSIR.StructField(t, i).type;
+          BEGIN
+            a := FieldAlign(ft);
+            off := ((off + a - 1) DIV a) * a + LLSize(ft);
+          END;
+        END;
+        a := FieldAlign(t);
+        RETURN ((off + a - 1) DIV a) * a;
+    | MSIR.TypeKind.FixedArray =>
+        RETURN MSIR.FixedArrayLen(t) * LLSize(MSIR.FixedArrayElt(t));
+    | MSIR.TypeKind.IWide =>
+        RETURN WideWords(t) * WideUnit(t) DIV 8;
+    | MSIR.TypeKind.OpenArray =>
+        RETURN Target.Address.bytes
+                 + MSIR.OpenArrayRank(t) * Target.Integer.bytes;
+    | MSIR.TypeKind.I1 => RETURN 1;
+    | MSIR.TypeKind.F32 => RETURN 4;
+    | MSIR.TypeKind.F64 => RETURN 8;
+    | MSIR.TypeKind.F128 => RETURN 16;
+    ELSE
+      bw := MSIR.BitWidth(t);
+      IF bw <= 0 THEN RETURN Target.Address.bytes END;  (* pointers etc. *)
+      a := 1;
+      WHILE a * 8 < bw DO a := a * 2 END;
+      RETURN a;
+    END;
+  END LLSize;
+
+(* The alignment of a struct field of type t as LLMemType writes it: a
+   wide set is an array of words. *)
+PROCEDURE FieldAlign(t: MSIR.T): INTEGER =
+  VAR a: INTEGER;
+  BEGIN
+    IF t = NIL THEN RETURN 1 END;
+    CASE MSIR.Kind(t) OF
+    | MSIR.TypeKind.IWide => RETURN WideUnit(t) DIV 8;
+    | MSIR.TypeKind.FixedArray => RETURN FieldAlign(MSIR.FixedArrayElt(t));
+    | MSIR.TypeKind.Struct =>
+        a := 1;
+        FOR i := 0 TO MSIR.StructFieldCount(t) - 1 DO
+          a := MAX(a, FieldAlign(MSIR.StructField(t, i).type));
+        END;
+        RETURN a;
+    ELSE RETURN NaturalAlign(t);
+    END;
+  END FieldAlign;
+
+(* The attributes of a parameter or argument of mode mode and type t: on
+   the hidden result pointer and a Copied formal's (MSIR.ParamMode), what
+   the convention guarantees, so LLVM can forward a call's destination
+   into it as it would with sret (MSIR-design, contract item 4).  The
+   caller's temporary is fresh and the callee writes it whole: noalias,
+   writable.  A Copied actual is only read, by the callee's copy; it may
+   be the actual of a VAR formal too, so it is not noalias.  Neither
+   pointer outlives the call.  The alignment is the one Modula-3 lays the
+   type out at, which a designator has. *)
+PROCEDURE LLParamAttrs(wr: Wr.T;  mode: MSIR.ParamMode;  t: MSIR.T) =
+  VAR elt: MSIR.T;  a: INTEGER;
+  BEGIN
+    IF mode # MSIR.ParamMode.Result AND mode # MSIR.ParamMode.Copied THEN
+      RETURN;
+    END;
+    IF t = NIL OR MSIR.Kind(t) # MSIR.TypeKind.Ptr THEN RETURN END;
+    elt := MSIR.EltType(t);
+    IF mode = MSIR.ParamMode.Result
+      THEN Wr.PutText(wr, " noalias captures(none) writable");
+      ELSE Wr.PutText(wr, " readonly captures(none)");
+    END;
+    IF LLSize(elt) > 0 THEN  (* LLVM refuses dereferenceable(0) *)
+      Wr.PutText(wr, " dereferenceable(" & Fmt.Int(LLSize(elt)) & ")");
+    END;
+    IF MSIR.Kind(elt) = MSIR.TypeKind.IWide THEN
+      a := Target.Word.align DIV 8;
+    ELSE
+      a := MSIR.TypeAlign(elt) DIV 8;
+    END;
+    IF a > 1 THEN Wr.PutText(wr, " align " & Fmt.Int(a)) END;
+  END LLParamAttrs;
+
 PROCEDURE EmitParamList(wr: Wr.T;  p: MSIR.Proc) =
-  VAR n := MSIR.ProcParamCount(p);
+  VAR n := MSIR.ProcParamCount(p);  t: MSIR.T;
   BEGIN
     Wr.PutText(wr, "(");
     FOR i := 0 TO n - 1 DO
       IF i > 0 THEN Wr.PutText(wr, ", ") END;
-      LLType(wr, MSIR.ValueType(MSIR.ProcParam(p, i)));
+      t := MSIR.ValueType(MSIR.ProcParam(p, i));
+      LLType(wr, t);
+      LLParamAttrs(wr, MSIR.ProcParamMode(p, i), t);
       Wr.PutText(wr, " ");
       LLOpVal(wr, MSIR.ProcParam(p, i));
     END;
@@ -2251,15 +2343,37 @@ PROCEDURE EmitParamList(wr: Wr.T;  p: MSIR.Proc) =
 
 PROCEDURE EmitParamTypeList(wr: Wr.T;  p: MSIR.Proc) =
   (* Just types, no names — for declare statements *)
-  VAR n := MSIR.ProcParamCount(p);
+  VAR n := MSIR.ProcParamCount(p);  t: MSIR.T;
   BEGIN
     Wr.PutText(wr, "(");
     FOR i := 0 TO n - 1 DO
       IF i > 0 THEN Wr.PutText(wr, ", ") END;
-      LLType(wr, MSIR.ValueType(MSIR.ProcParam(p, i)));
+      t := MSIR.ValueType(MSIR.ProcParam(p, i));
+      LLType(wr, t);
+      LLParamAttrs(wr, MSIR.ProcParamMode(p, i), t);
     END;
     Wr.PutText(wr, ")");
   END EmitParamTypeList;
+
+(* Argument v of a call, passed as a parameter of mode mode. *)
+PROCEDURE LLArg(wr: Wr.T;  v: MSIR.Value;  mode: MSIR.ParamMode) =
+  BEGIN
+    IF mode = MSIR.ParamMode.Result OR mode = MSIR.ParamMode.Copied THEN
+      LLType(wr, MSIR.ValueType(v));
+      LLParamAttrs(wr, mode, MSIR.ValueType(v));
+      Wr.PutText(wr, " ");
+      LLOpVal(wr, v);
+    ELSE
+      LLTypedVal(wr, v);
+    END;
+  END LLArg;
+
+(* The mode of argument k of a direct call of callee. *)
+PROCEDURE CalleeMode(callee: MSIR.Proc;  k: INTEGER): MSIR.ParamMode =
+  BEGIN
+    IF k < MSIR.ProcParamCount(callee) THEN RETURN MSIR.ProcParamMode(callee, k) END;
+    RETURN MSIR.ParamMode.ByValue;
+  END CalleeMode;
 
 (*------------------------------------------------------- debug info *)
 
@@ -3225,6 +3339,7 @@ PROCEDURE BuildDebugInfo(m: MSIR.Module) =
                         dbgVars[dbgVarN].metaIdx     := metaN;
                         dbgVars[dbgVarN].isParam     := FALSE;
                         dbgVars[dbgVarN].argNo       := MSIR.AllocaDbgArg(insn);
+                        dbgVars[dbgVarN].artificial  := FALSE;
                         INC(dbgVarN);
                         INC(metaN);
                       END;
@@ -3256,7 +3371,26 @@ PROCEDURE BuildDebugInfo(m: MSIR.Module) =
                 dvT   : MSIR.T;
                 typeMetaIdx: INTEGER;
             BEGIN
-              IF NOT IsInternalVarName("%" & nm)
+              IF pmode = MSIR.ParamMode.Result
+                 AND MSIR.ProcResultDbg(p) # NIL
+                 AND RoomForVar()
+              THEN
+                (* The hidden result parameter, as M3C presents it: the
+                   procedure returns void, and an artificial "_result"
+                   is the record it points to. *)
+                typeMetaIdx := GetDbgTypeRefD(MSIR.ProcResultDbg(p), metaN);
+                dbgVars[dbgVarN].allocaVal   := pval;
+                dbgVars[dbgVarN].varName     := "_result";
+                dbgVars[dbgVarN].spIdx       := spIdx;
+                dbgVars[dbgVarN].fileIdx     := fileIdx;
+                dbgVars[dbgVarN].line        := pline;
+                dbgVars[dbgVarN].typeMetaIdx := typeMetaIdx;
+                dbgVars[dbgVarN].metaIdx     := metaN;
+                dbgVars[dbgVarN].isParam     := TRUE;
+                dbgVars[dbgVarN].argNo       := pi + 1;
+                dbgVars[dbgVarN].artificial  := TRUE;
+                INC(dbgVarN);  INC(metaN);
+              ELSIF NOT IsInternalVarName("%" & nm)
                  AND MSIR.ParamDbgType(p, pi) # NIL
                  AND MSIR.Kind(ptype) = MSIR.TypeKind.Ptr
                  AND RoomForVar()
@@ -3276,6 +3410,7 @@ PROCEDURE BuildDebugInfo(m: MSIR.Module) =
                 dbgVars[dbgVarN].metaIdx     := metaN;
                 dbgVars[dbgVarN].isParam     := TRUE;
                 dbgVars[dbgVarN].argNo       := pi + 1;
+                dbgVars[dbgVarN].artificial  := FALSE;
                 INC(dbgVarN);  INC(metaN);
               ELSIF NOT IsInternalVarName("%" & nm)
                  AND (pmode = MSIR.ParamMode.Readonly OR pmode = MSIR.ParamMode.Var)
@@ -3294,6 +3429,7 @@ PROCEDURE BuildDebugInfo(m: MSIR.Module) =
                 dbgVars[dbgVarN].metaIdx     := metaN;
                 dbgVars[dbgVarN].isParam     := TRUE;
                 dbgVars[dbgVarN].argNo       := pi + 1;
+                dbgVars[dbgVarN].artificial  := FALSE;
                 INC(dbgVarN);  INC(metaN);
               END;
             END;
@@ -3456,6 +3592,7 @@ PROCEDURE EmitDebugMetadata(wr: Wr.T) =
           & ", line: "                       & Fmt.Int(e.line)
           & ", type: !"                      & Fmt.Int(e.typeMetaIdx));
         IF e.argNo > 0 THEN Wr.PutText(wr, ", arg: " & Fmt.Int(e.argNo)) END;
+        IF e.artificial THEN Wr.PutText(wr, ", flags: DIFlagArtificial") END;
         Wr.PutText(wr, ")\n");
       END;
     END;
