@@ -316,8 +316,11 @@ PROCEDURE SigType (t: MSIR.T): M3CG.Type =
     RETURN MType (t);
   END SigType;
 
-(* The declared result type: CG returns aggregates through a hidden
-   "_result" address parameter, and the procedure returns nothing. *)
+(* The declared result type.  Only a C function (an <*EXTERNAL*>
+   procedure) has an aggregate result: MSIR gives any other procedure's a
+   hidden Result parameter (MSIR.ParamMode).  M3CG returns it through a
+   hidden "_return" address parameter, and the procedure returns nothing;
+   M3C makes it the C function's own result (ResultParam). *)
 PROCEDURE RetType (t: MSIR.T): M3CG.Type =
   BEGIN
     IF t # NIL AND IsAgg (t) THEN RETURN M3CG.Type.Void END;
@@ -330,9 +333,10 @@ PROCEDURE HasAggResult (p: MSIR.Proc): BOOLEAN =
     RETURN t # NIL AND IsAgg (t);
   END HasAggResult;
 
-(* Where the hidden result parameter goes, as CG's DeclareFormals. *)
-(* Whether a procedure's hidden result parameter is declared first, before
-   its formals; ResultBeforeArgs says when a call passes it first. *)
+(* Whether a C function's hidden result parameter is declared first,
+   before its formals, as CG's DeclareFormals; ResultBeforeArgs says when
+   a call passes it first.  A Modula-3 procedure's is MSIR's Result
+   parameter, always first. *)
 PROCEDURE ResultFirst (): BOOLEAN =
   BEGIN
     RETURN Target.DefaultCall.results_on_left;
@@ -1782,8 +1786,9 @@ PROCEDURE ImportProc (sym: TEXT;  p: MSIR.Proc): M3CG.Proc =
     RETURN q;
   END ImportProc;
 
-(* Declare p's parameters, including CG's hidden result parameter; return
-   the formals' Vars, and the result parameter's in the last element. *)
+(* Declare p's parameters, including a C function's hidden result
+   parameter; return the formals' Vars, and the result parameter's in the
+   last element. *)
 PROCEDURE DeclareParams (p: MSIR.Proc): REF ARRAY OF M3CG.Var =
   VAR n := MSIR.ProcParamCount (p);  t: MSIR.T;  a: INTEGER;
       pv := NEW (REF ARRAY OF M3CG.Var, n + 1);
@@ -1810,12 +1815,15 @@ PROCEDURE DeclareParams (p: MSIR.Proc): REF ARRAY OF M3CG.Var =
           IF d = NIL AND sz = Target.Address.bytes THEN
             uid := RefPtrFor (MSIR.ParamDbgType (p, k));
           END;
-          (* a formal with a slot may become that slot (SpillOf); an
-             aggregate's parameter is its address, and the copy the callee
-             makes carries the formal's name, as M3C names the CG walk's *)
+          (* a formal with a slot may become that slot (SpillOf); a Copied
+             one's parameter is its actual's address, and the copy the
+             callee makes carries the formal's name, as M3C names the CG
+             walk's *)
           VAR name := ParamName (p, k);
           BEGIN
-            IF IsAgg (t) THEN name := "_param_struct_pointer_" & name END;
+            IF MSIR.ProcParamMode (p, k) = MSIR.ParamMode.Copied THEN
+              name := "_param_struct_pointer_" & name;
+            END;
             pv[k] := cg.declare_param (ID (name), sz, a, SigType (t),
                                        uid, d # NIL, FALSE, M3CG.Maybe, tn);
           END;
@@ -1827,19 +1835,18 @@ PROCEDURE DeclareParams (p: MSIR.Proc): REF ARRAY OF M3CG.Var =
     RETURN pv;
   END DeclareParams;
 
-(* CG's hidden result parameter.  An <*EXTERNAL*> procedure's is m3front's
-   "_return", of the indirect type to its record, from which M3C makes the
-   record the C function's own result (#1218). *)
+(* A C function's hidden result parameter: m3front's "_return", of the
+   indirect type to its record, from which M3C makes the record the C
+   function's own result (#1218); "_result" if its type is unknown. *)
 PROCEDURE ResultParam (p: MSIR.Proc): M3CG.Var =
   VAR ptr := Target.Address.bytes;  ti: TInfo;  a: INTEGER;
   BEGIN
-    IF MSIR.ProcIsExternal (p) THEN
-      ti := InfoOf (MSIR.ProcResultDbg (p));
-      IF ti # NIL AND ti.ok
-        AND TypeidFor (ti.d, Size (MSIR.ProcResultType (p), a)) # 0 THEN
-        RETURN cg.declare_param (ID ("_return"), ptr, ptr, Addr, IndirectTo (ti),
-                                 FALSE, FALSE, M3CG.Maybe);
-      END;
+    <* ASSERT MSIR.ProcIsExternal (p) *>
+    ti := InfoOf (MSIR.ProcResultDbg (p));
+    IF ti # NIL AND ti.ok
+      AND TypeidFor (ti.d, Size (MSIR.ProcResultType (p), a)) # 0 THEN
+      RETURN cg.declare_param (ID ("_return"), ptr, ptr, Addr, IndirectTo (ti),
+                               FALSE, FALSE, M3CG.Maybe);
     END;
     RETURN cg.declare_param (ID ("_result"), ptr, ptr, Addr, 0, FALSE,
                              FALSE, M3CG.Maybe);
@@ -1855,7 +1862,9 @@ PROCEDURE ExternalStruct (p: MSIR.Proc;  k: INTEGER): INTEGER =
       RETURN 0;
     END;
     t := MSIR.ValueType (MSIR.ProcParam (p, k));
-    IF NOT IsAgg (t) THEN RETURN 0 END;
+    (* only a record: C has no array or set values (#1655), so m3front
+       makes those Copied *)
+    IF MSIR.Kind (t) # TypeKind.Struct THEN RETURN 0 END;
     RETURN TypeidFor (MSIR.ParamDbgType (p, k), Size (t, a));
   END ExternalStruct;
 
@@ -2159,8 +2168,8 @@ PROCEDURE DeclareProc (p: MSIR.Proc) =
       sym := CSymbol (p);  r: REFANY;
   BEGIN
     IF procs.get (sym, r) THEN RETURN END;
-    q := cg.declare_procedure (ID (sym), n + ORD (HasAggResult (p)),
-                               RetType (MSIR.ProcResultType (p)),
+    (* no C function: no hidden "_return" (RetType) *)
+    q := cg.declare_procedure (ID (sym), n, SigType (MSIR.ProcResultType (p)),
                                0, Conv (MSIR.ProcGetCallingConvention (p)),
                                TRUE, NIL);
     EVAL procs.put (sym, NEW (ProcRef, p := q));
@@ -2168,7 +2177,6 @@ PROCEDURE DeclareProc (p: MSIR.Proc) =
   END DeclareProc;
 
 VAR paramVars: TextRefTbl.T;
-    resultVar: M3CG.Var;  (* the current procedure's "_result", or NIL *)
     curProc: MSIR.Proc;   (* the procedure being generated *)
 
 (* The binder calls the module body, which the CG walk compiles into the
@@ -3295,11 +3303,7 @@ PROCEDURE Leave (from: MSIR.Scope;  target: MSIR.Block;  i: MSIR.Insn;
 PROCEDURE SaveResult (v: MSIR.Value) =
   VAR t := MSIR.ValueType (v);
   BEGIN
-    IF IsAgg (t) THEN
-      cg.load (resultVar, 0, Addr, Addr);
-      Push (v);
-      CopyAgg (t);
-    ELSIF retSlot # NIL THEN
+    IF retSlot # NIL THEN
       Push (v);
       cg.store (retSlot, 0, ZType (t), ZType (t));
     END;
@@ -3543,8 +3547,6 @@ PROCEDURE CallTree (i: MSIR.Insn): BOOLEAN =
         IF MemOp (MSIR.InsnCallee (i)) # Mem.None
            OR HasAggResult (MSIR.InsnCallee (i)) THEN RETURN FALSE END;
     | Op.CallIndirect =>
-        t := MSIR.InsnTargetType (i);
-        IF t # NIL AND IsAgg (t) THEN RETURN FALSE END;
     ELSE RETURN FALSE;
     END;
     t := MSIR.ValueType (res);
@@ -4858,22 +4860,15 @@ PROCEDURE GenProc (p: MSIR.Proc) =
     pv := r;
     StartLine (MSIR.ProcSrcLine (p));
     cg.begin_procedure (q);
-    resultVar := pv[MSIR.ProcParamCount (p)];
+    (* a procedure defined here is no C function: a large value among its
+       parameters is passed by address (MSIR.ParamMode.Copied), and copied
+       by its own code *)
     FOR k := 0 TO MSIR.ProcParamCount (p) - 1 DO
       VAR v := MSIR.ProcParam (p, k);  t := MSIR.ValueType (v);
       BEGIN
-        IF IsAgg (t) THEN
-          (* passed by address: the callee copies, as CG's do *)
-          VAR l := Loc0 (v);
-          BEGIN
-            cg.load_address (l.var, 0);
-            cg.load (pv[k], 0, Addr, Addr);
-            CopyAgg (t);
-          END;
-        ELSE
-          EVAL vals.put (MSIR.ValueName (v),
-                         NEW (ValLoc, kind := ValKind.Param, var := pv[k], t := t));
-        END;
+        <* ASSERT NOT IsAgg (t) *>
+        EVAL vals.put (MSIR.ValueName (v),
+                       NEW (ValLoc, kind := ValKind.Param, var := pv[k], t := t));
       END;
     END;
     (* Allocas become in-memory locals, wherever they occur. *)
@@ -5538,15 +5533,10 @@ PROCEDURE GenRet (v: MSIR.Value) =
   VAR t := MSIR.ValueType (v);
   BEGIN
     PopRaisesFrame ();
-    IF IsAgg (t) THEN
-      cg.load (resultVar, 0, Addr, Addr);
-      Push (v);
-      CopyAgg (t);
-      cg.exit_proc (M3CG.Type.Void);
-    ELSE
-      Push (v);
-      cg.exit_proc (SigType (t));
-    END;
+    <* ASSERT NOT IsAgg (t) *>  (* a large result goes through MSIR's
+                                    Result parameter *)
+    Push (v);
+    cg.exit_proc (SigType (t));
   END GenRet;
 
 PROCEDURE GenInsn (i: MSIR.Insn) =
@@ -5952,11 +5942,11 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
         END;
       END;
     | Op.CallIndirect =>
-        VAR rt0 := MSIR.InsnTargetType (i);  rtype := RetType (rt0);
-            agg := rt0 # NIL AND IsAgg (rt0);
+        (* a procedure value is called with the Modula-3 convention: a
+           large result goes through MSIR's Result parameter *)
+        VAR rtype := SigType (MSIR.InsnTargetType (i));
         BEGIN
           cg.start_call_indirect (rtype, Conv (MSIR.InsnCallConv (i)));
-          IF agg AND ResultBeforeArgs () THEN PassResult (res) END;
           VAR args := NEW (REF ARRAY OF Arg, MAX (nOps - 1, 0));
           BEGIN
             FOR k := 1 TO nOps - 1 DO
@@ -5968,11 +5958,9 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
             END;
             PassArgList (args^);
           END;
-          IF agg AND NOT ResultBeforeArgs () THEN PassResult (res) END;
           Push (MSIR.InsnOperand (i, 0));
           CallIndirect (rtype, Conv (MSIR.InsnCallConv (i)));
-          IF agg THEN
-          ELSIF res # NIL THEN
+          IF res # NIL THEN
             IF IsInt (rt) THEN Canon (rt) END;
             Def (res);
           ELSIF rtype # M3CG.Type.Void THEN
