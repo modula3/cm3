@@ -10,7 +10,7 @@
 MODULE RecordExpr;
 (* A record constructor. *) 
 
-IMPORT M3, M3ID, CG, Error, Type, RecordType, Target;
+IMPORT M3, M3ID, M3CG, Error, Type, RecordType, Target;
 IMPORT Value, Field, AssignStmt, M3Buf;
 IMPORT Expr, ExprRep, KeywordExpr, RangeExpr, ArrayExpr, CaptureAnalysis;
 IMPORT MSIR, MSIRBuilder, MSIRType, Text, ArrayType, TFloat;
@@ -33,7 +33,7 @@ TYPE
         constExpr     : Expr.T;
         globalOffset  : INTEGER := FIRST (INTEGER) (* Means uninitialized. *);
         RTErrorMsg    : TEXT := NIL;
-        RTErrorCode   := CG.RuntimeError.Unknown;
+        RTErrorCode   := M3CG.RuntimeError.Unknown;
         evalAttempted : BOOLEAN := FALSE;
         (* TRUE even if Evaluate was called unsuccessfully. *)
         is_const      : BOOLEAN := FALSE;
@@ -77,7 +77,7 @@ PROCEDURE New (type: Type.T;  args: Expr.List): Expr.T =
     p.evalAttempted  := FALSE;
     p.is_const       := FALSE;
     p.checked        := FALSE;
-    p.RTErrorCode    := CG.RuntimeError.Unknown;
+    p.RTErrorCode    := M3CG.RuntimeError.Unknown;
     p.RTErrorMsg     := NIL;
     RETURN p;
   END New;
@@ -152,7 +152,7 @@ PROCEDURE Qualify (e: Expr.T;  id: M3ID.T;  VAR result: Expr.T): BOOLEAN =
     RETURN FALSE;
   END Qualify;
 
-PROCEDURE MergeRTError (p: P; Code: CG.RuntimeError; Msg: TEXT) =
+PROCEDURE MergeRTError (p: P; Code: M3CG.RuntimeError; Msg: TEXT) =
   BEGIN
     IF p.RTErrorMsg = NIL THEN
       p.RTErrorCode := Code;
@@ -172,7 +172,7 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     Id        : M3ID.T;
     fieldInfo : Field.Info;
     posOK     : BOOLEAN;
-    RTErrorCode: CG.RuntimeError;
+    RTErrorCode: M3CG.RuntimeError;
     RTErrorMsg: TEXT;
   BEGIN
     p.tipe := Type.Check (p.tipe);
@@ -401,19 +401,19 @@ PROCEDURE RecConstrExpr (expr: Expr.T): P =
 
 (*EXPORTED:*)
 PROCEDURE CheckStaticRTErrEval
-  (expr: Expr.T; VAR(*OUT*) Code: CG.RuntimeError; VAR(*OUT*) Msg: TEXT) =
+  (expr: Expr.T; VAR(*OUT*) Code: M3CG.RuntimeError; VAR(*OUT*) Msg: TEXT) =
 (* Set Code and Msg if they are not set and expr is known to produce a
    statically unconditional runtime error when evaluated. *)
 (* Return the first-discovered error found and stored during Check. *)
   VAR constrExpr: P;
   BEGIN
-    IF Code # CG.RuntimeError.Unknown THEN RETURN END;
+    IF Code # M3CG.RuntimeError.Unknown THEN RETURN END;
     constrExpr := RecConstrExpr (expr);
     TYPECASE constrExpr OF
     | NULL =>
     | P(p) =>
       <* ASSERT p.checked *>
-      IF p.RTErrorCode # CG.RuntimeError.Unknown THEN
+      IF p.RTErrorCode # M3CG.RuntimeError.Unknown THEN
         Code := p.RTErrorCode;
         Msg := p.RTErrorMsg;
       END;

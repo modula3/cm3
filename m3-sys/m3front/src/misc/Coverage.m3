@@ -8,7 +8,7 @@
 
 MODULE Coverage;
 
-IMPORT Text, M3ID, Value, Host, Scanner, Target, CG, Word;
+IMPORT Text, M3ID, Value, Host, Scanner, Target, Word;
 IMPORT MSIR, MSIRBuilder, MSIREmit;
 
 TYPE
@@ -36,8 +36,6 @@ VAR
   used    : REF ARRAY OF LineSeen := NIL;
   procs   : ProcHead := NIL;
   nProcs  : INTEGER := 0;
-  tbl     : CG.Var := NIL;
-  lines_offset : INTEGER;
 
   (* The MSIR walk's table (D38): a ptr to it, the byte offset of lines[0],
      and the lines it has counted. *)
@@ -81,105 +79,6 @@ PROCEDURE NoteProcedure (v: Value.T) =
     END;
     INC (nProcs);
   END NoteProcedure;
-
-PROCEDURE GenerateTables () =
-  VAR
-    nLines    := MAX (0, maxLine - minLine) + 1;
-    l_header  := TLen (Header);
-    l_fname   := TLen (Host.filename);
-    l_trailer := TLen (Trailer);
-    size    : INTEGER;
-    p       : ProcHead;
-    i, len  : INTEGER;
-  BEGIN
-    IF (NOT Host.coverage) THEN RETURN END;
-
-    (* compute the size of the coverrage tables *)
-    size := 0;
-    INC (size, l_header * Target.Char.size);     (*header*)
-    INC (size, Target.Integer.size);             (*timestamp*)
-    INC (size, Target.Integer.size);             (*fileLen*)
-    INC (size, l_fname * Target.Char.size);      (*file*)
-    INC (size, Target.Integer.size);             (*firstLine*)
-    INC (size, Target.Integer.size);             (*nLines*)
-    INC (size, nLines * Target.Integer.size);    (*lines*)
-    INC (size, Target.Integer.size);             (*nProcs*)
-    p := procs;  i := 0;
-    WHILE (p # NIL) DO
-      IF (p.proc # NIL) THEN
-        p.name := M3ID.ToText (Value.CName (p.proc));
-        len := TLen (p.name);
-        INC (size, Target.Integer.size);         (*len[p]*)
-        INC (size, len * Target.Char.size);      (*pname[p]*)
-        INC (size, Target.Integer.size);         (*cnt[p]*)
-        INC (i);
-      END;
-      p := p.next;
-    END;
-    INC (size, l_trailer * Target.Char.size);  (*trailer*)
-
-    (* allocate the variable *)
-    tbl := CG.Declare_global (M3ID.NoID, size, Target.Address.align,
-                              CG.Type.Struct, 0, exported := FALSE, init := TRUE);
-
-    (* initialize the coverage tables *)
-    CG.Begin_init (tbl);
-    size := 0;
-
-    CG.Init_chars (size, Header, FALSE);
-    INC (size, l_header * Target.Char.size);     (*header*)
-
-    (* CG.Init_int (size, Target.Integer.size, TInt.Zero, FALSE); *)
-    INC (size, Target.Integer.size);             (*timestamp*)
-
-    CG.Init_intt (size, Target.Integer.size, Text.Length (Host.filename), FALSE);
-    INC (size, Target.Integer.size);             (*fileLen*)
-
-    CG.Init_chars (size, Host.filename, FALSE);
-    INC (size, l_fname * Target.Char.size);      (*file*)
-
-    CG.Init_intt (size, Target.Integer.size, minLine, FALSE);
-    INC (size, Target.Integer.size);             (*firstLine*)
-
-    CG.Init_intt (size, Target.Integer.size, nLines, FALSE);
-    INC (size, Target.Integer.size);             (*nLines*)
-
-    lines_offset := size;
-    FOR x := 0 TO nLines-1 DO
-      IF (used # NIL) AND (used [x+minLine] # LineSeen.no)
-        THEN len := 0;
-        ELSE len := -1;
-      END;
-      CG.Init_intt (size, Target.Integer.size, len, FALSE);
-      INC (size, Target.Integer.size);    (*lines[x]*)
-    END;
-
-    CG.Init_intt (size, Target.Integer.size, i, FALSE);
-    INC (size, Target.Integer.size);             (*nProcs*)
-
-    p := procs;
-    WHILE (p # NIL) DO
-      IF (p.proc # NIL) THEN
-        len := TLen (p.name);
-
-        CG.Init_intt (size, Target.Integer.size, Text.Length (p.name), FALSE);
-        INC (size, Target.Integer.size);         (*len[p]*)
-
-        CG.Init_chars (size, p.name, FALSE);
-        INC (size, len * Target.Char.size);      (*pname[p]*)
-
-        (* CG.Init_int (size, Target.Integer.size, 0, FALSE); *)
-        p.offset := size;
-        INC (size, Target.Integer.size);         (*cnt[p]*)
-      END;
-      p := p.next;
-    END;
-
-    CG.Init_chars (size, Trailer, FALSE);
-    INC (size, l_trailer * Target.Char.size);    (*trailer*)
-
-    CG.End_init (tbl);
-  END GenerateTables;
 
 PROCEDURE TLen (t: TEXT): INTEGER =
   VAR Grain := Target.Integer.size DIV Target.Char.size;
@@ -346,7 +245,6 @@ PROCEDURE Reset () =
     used    := NIL;
     procs   := NIL;
     nProcs  := 0;
-    tbl     := NIL;
   END Reset;
 
 BEGIN

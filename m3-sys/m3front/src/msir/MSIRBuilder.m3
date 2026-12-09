@@ -1827,7 +1827,8 @@ PROCEDURE ExcDescFor (v: Value.T): MSIR.ExcDesc =
        exception: Module.Exc"; a null name there prints blank and then SEGVs. *)
     desc := MSIR.NewExcDesc(name, uid,
               Value.GlobalName(v, dots := TRUE, with_module := TRUE),
-              argType := mt, argByRef := byRef);
+              argType := mt, argByRef := byRef,
+              implicit := Exceptionz.IsImplicit(v));
     MSIR.ModuleAddExcDesc(m, desc);
     RETURN desc;
   END ExcDescFor;
@@ -1912,11 +1913,11 @@ PROCEDURE TypeLinkValueForObject(t: Type.T): MSIR.Value =
     RETURN MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), addr);
   END TypeLinkValueForObject;
 
-PROCEDURE AddRevelation (lhsUID, rhsUID: INTEGER) =
+PROCEDURE AddRevelation (lhsUID, rhsUID: INTEGER;  partial := FALSE) =
   VAR m := MSIREmit.CurrentModule();
   BEGIN
     IF m = NIL THEN RETURN END;
-    MSIR.ModuleAddRevelation(m, MSIR.NewRevelation(lhsUID, rhsUID));
+    MSIR.ModuleAddRevelation(m, MSIR.NewRevelation(lhsUID, rhsUID, partial));
   END AddRevelation;
 
 PROCEDURE HookProc (h: RunTyme.Hook): MSIR.Proc =

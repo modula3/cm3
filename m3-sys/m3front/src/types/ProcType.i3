@@ -8,22 +8,20 @@
 
 INTERFACE ProcType;
 
-IMPORT M3, M3ID, CG, Type, Value, CallExpr;
+IMPORT M3, M3ID, M3CG, Type, Value, CallExpr;
 
 PROCEDURE Parse          (): Type.T;
-PROCEDURE ParseSignature (name: M3ID.T;  cc: CG.CallingConvention): Type.T;
+PROCEDURE ParseSignature (name: M3ID.T;  cc: M3CG.CallingConvention): Type.T;
 
 PROCEDURE MethodSigAsProcSig (sig, objType: Type.T): Type.T;
 
 PROCEDURE Is        (t: Type.T): BOOLEAN;
-PROCEDURE NFormals  (t: Type.T): INTEGER;
 PROCEDURE Formals   (t: Type.T): Value.T (*list*);
 PROCEDURE Result    (t: Type.T): Type.T;
-PROCEDURE ResultTypename (t: Type.T): M3ID.T;
-PROCEDURE CGResult  (t: Type.T): CG.Type;
+PROCEDURE CGResult  (t: Type.T): M3CG.Type;
 PROCEDURE Raises    (t: Type.T): M3.ExSet;
 PROCEDURE Methods   (t: Type.T): CallExpr.MethodList;
-PROCEDURE CallConv  (t: Type.T): CG.CallingConvention;
+PROCEDURE CallConv  (t: Type.T): M3CG.CallingConvention;
 
 PROCEDURE LargeResult (t: Type.T): BOOLEAN;
 PROCEDURE IsCompatible (procSig, objectType, methodSig: Type.T): BOOLEAN;

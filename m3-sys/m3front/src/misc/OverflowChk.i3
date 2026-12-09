@@ -23,9 +23,9 @@
 
 INTERFACE OverflowChk;
 
-IMPORT CG, MSIR;
+IMPORT M3CG, MSIR;
 
-PROCEDURE Signed (t: CG.Type): BOOLEAN;
+PROCEDURE Signed (t: M3CG.Type): BOOLEAN;
 (* TRUE if t is the stack type of INTEGER or LONGINT, i.e. arithmetic on
    t is checked when Host.doOverflowChk. *)
 

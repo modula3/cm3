@@ -8,7 +8,7 @@
 
 MODULE SubscriptExpr;
 
-IMPORT CG, Expr, ExprRep, ArrayType, Error, Type, Int, LInt;
+IMPORT M3CG, Expr, ExprRep, ArrayType, Error, Type, Int, LInt;
 IMPORT ArrayExpr, OpenArrayType, Host, EnumExpr;
 IMPORT CheckExpr, SubtractExpr, IntegerExpr, ErrType;
 IMPORT RefType, DerefExpr, Target, TInt, M3RT;
@@ -110,7 +110,7 @@ PROCEDURE GenRangeCheck
     IF TInt.LT (minb, mini) AND TInt.LT (maxi, maxb) THEN
       b := TInt.Subtract (maxi, mini, z);  <*ASSERT b *>
       p.biased_b := CheckExpr.New (p.biased_b, TInt.Zero, z,
-                                   CG.RuntimeError.SubscriptOutOfRange);
+                                   M3CG.RuntimeError.SubscriptOutOfRange);
       p.biased_b.origin := p.origin;
       Expr.TypeCheck (p.biased_b, cs);
     ELSIF TInt.LT (minb, mini) THEN
@@ -119,7 +119,7 @@ PROCEDURE GenRangeCheck
           & "subscript is below array index type.");
       END;
       p.biased_b := CheckExpr.NewLower (p.biased_b, TInt.Zero,
-                                   CG.RuntimeError.SubscriptOutOfRange);
+                                   M3CG.RuntimeError.SubscriptOutOfRange);
       p.biased_b.origin := p.origin;
       Expr.TypeCheck (p.biased_b, cs);
     ELSIF TInt.LT (maxi, maxb) THEN
@@ -129,7 +129,7 @@ PROCEDURE GenRangeCheck
       END;
       b := TInt.Subtract (maxi, mini, z);  <*ASSERT b *>
       p.biased_b := CheckExpr.NewUpper (p.biased_b, z,
-                                   CG.RuntimeError.SubscriptOutOfRange);
+                                   M3CG.RuntimeError.SubscriptOutOfRange);
       p.biased_b.origin := p.origin;
       Expr.TypeCheck (p.biased_b, cs);
     END;
@@ -292,7 +292,7 @@ PROCEDURE SubscriptExprAlign (p: P): Type.BitAlignT =
           RETURN arrayAlign (* element's align is no smaller than array's. *);
         END
       END;
-      RETURN CG.GCD (arrayAlign, eltPack);
+      RETURN Expr.GCD (arrayAlign, eltPack);
     END;
     RETURN Expr.Alignment (p.a);
   END SubscriptExprAlign;
@@ -377,7 +377,7 @@ PROCEDURE CheckIndexMSIR (idx, oa: MSIR.Value) =
     END;
     i := MSIRBuilder.CoerceToMSIR (blk, idx, MSIR.ValueType (len));
     MSIRBuilder.EmitSubscriptCheck (i, len,
-                                    ORD (CG.RuntimeError.SubscriptOutOfRange));
+                                    ORD (M3CG.RuntimeError.SubscriptOutOfRange));
   END CheckIndexMSIR;
 
 PROCEDURE CheckFlatIndexMSIR (idx: MSIR.Value;  n: INTEGER) =
@@ -387,7 +387,7 @@ PROCEDURE CheckFlatIndexMSIR (idx: MSIR.Value;  n: INTEGER) =
     IF NOT Host.doRangeChk OR idx = NIL THEN RETURN END;
     MSIRBuilder.EmitSubscriptCheck (
       MSIRBuilder.CoerceToMSIR (MSIRBuilder.CurrentBlock (), idx, intT),
-      MSIR.ConstInt (intT, n), ORD (CG.RuntimeError.SubscriptOutOfRange));
+      MSIR.ConstInt (intT, n), ORD (M3CG.RuntimeError.SubscriptOutOfRange));
   END CheckFlatIndexMSIR;
 
 PROCEDURE FlatElemMSIR (p: P;  flat, idxVal: MSIR.Value): MSIR.Value =
@@ -754,7 +754,7 @@ PROCEDURE OpenChainMSIR (p: P;  VAR oa, idx: MSIR.Value): BOOLEAN =
     n := MSIR.BuildOpenArraySize (blk, "", oa, p.shapeSs);
     IF Host.doRangeChk THEN
       MSIRBuilder.EmitSubscriptCheck (
-        i, n, ORD (CG.RuntimeError.SubscriptOutOfRange));
+        i, n, ORD (M3CG.RuntimeError.SubscriptOutOfRange));
       blk := MSIRBuilder.CurrentBlock ();
     END;
     IF left = NIL THEN

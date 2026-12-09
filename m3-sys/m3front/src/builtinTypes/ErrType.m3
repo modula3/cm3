@@ -8,7 +8,7 @@
 
 MODULE ErrType;
 
-IMPORT M3, Type, TypeRep, Tipe, CG;
+IMPORT M3, Type, TypeRep, Tipe, M3CG;
 
 TYPE
   P = Type.T BRANDED "ErrType.T" OBJECT
@@ -29,8 +29,8 @@ PROCEDURE Check (p: P) =
     p.info.size      := 0;
     p.info.min_size  := 0;
     p.info.alignment := 1;
-    p.info.mem_type  := CG.Type.Addr;
-    p.info.stk_type  := CG.Type.Addr;
+    p.info.mem_type  := M3CG.Type.Addr;
+    p.info.stk_type  := M3CG.Type.Addr;
     p.info.class     := Type.Class.Error;
     p.info.isTraced  := FALSE;
     p.info.isEmpty   := FALSE;

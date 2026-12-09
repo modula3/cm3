@@ -4,7 +4,7 @@
 MODULE Brand;
 
 IMPORT M3, Expr, M3String, M3WString, M3Buf, Scanner, Module;
-IMPORT TextExpr, Target, Type, Token, M3ID, Error, CG, Word, Text;
+IMPORT TextExpr, Target, Type, Token, M3ID, Error, Word, Text;
 
 REVEAL
   T = BRANDED "Brand.T" REF RECORD
@@ -133,29 +133,6 @@ PROCEDURE DuplicateError (t: T) =
       Scanner.offset := save;
     END;
   END DuplicateError;
-
-PROCEDURE Compile (t: T): INTEGER =
-  VAR offset := -1;  len, n_bytes: INTEGER;
-  BEGIN
-    IF (t = NIL) THEN
-      (* no brand *)
-    ELSIF (t.val8 # NIL) THEN
-      len := Target.Char.size * (M3String.Length (t.val8) + 1);
-      n_bytes := (len - Target.Char.size) DIV Target.Int8.size;
-      offset := Module.Allocate (Target.Integer.size + len,
-                                 Target.Integer.align, TRUE, "brand");
-      CG.Init_intt (offset, Target.Integer.size, n_bytes, TRUE);
-      M3String.Init_chars (offset + Target.Integer.size, t.val8, TRUE);
-    ELSIF (t.val32 # NIL) THEN
-      len := Target.Word32.size * (M3WString.Length (t.val32) + 1);
-      n_bytes := (len - Target.Word32.size) DIV Target.Int8.size;
-      offset := Module.Allocate (Target.Integer.size + len,
-                                 Target.Integer.align, TRUE, "brand");
-      CG.Init_intt (offset, Target.Integer.size, n_bytes, TRUE);
-      M3WString.Init_chars (offset + Target.Integer.size, t.val32, TRUE);
-    END;
-    RETURN offset;
-  END Compile;
 
 PROCEDURE GenFPrint (t: T;  VAR x: M3.FPInfo) =
   BEGIN

@@ -1,0 +1,4 @@
+INTERFACE Op;
+TYPE T <: ROOT;
+PROCEDURE New (): T;
+END Op.

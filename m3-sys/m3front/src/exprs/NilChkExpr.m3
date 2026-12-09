@@ -8,7 +8,7 @@
 
 MODULE NilChkExpr;
 
-IMPORT CG, Expr, ExprRep, Type, AddressExpr;
+IMPORT M3CG, Expr, ExprRep, Type, AddressExpr;
 IMPORT Target, TInt, RefType, Host, OpenArrayType, M3RT;
 IMPORT MSIR, MSIRBuilder;
 
@@ -109,7 +109,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     IF (p.offset < 0) OR (EasyCheck <= p.offset) THEN
       k := MSIR.Kind (MSIR.ValueType (v));
       IF k = MSIR.TypeKind.Ptr OR k = MSIR.TypeKind.GcRef THEN
-        MSIRBuilder.EmitNilCheck (v, ORD (CG.RuntimeError.BadMemoryReference));
+        MSIRBuilder.EmitNilCheck (v, ORD (M3CG.RuntimeError.BadMemoryReference));
       END;
     END;
     RETURN v;

@@ -10,7 +10,7 @@
 MODULE Variable;
 (* Including formal parameters. *)
 
-IMPORT M3, M3ID, CG, Value, ValueRep, Error;
+IMPORT M3, M3ID, Value, ValueRep, Error;
 IMPORT Scope, AssignStmt, Formal, M3String;
 IMPORT Target, TInt, Token, Ident, Module, CallExpr;
 IMPORT Decl, Null, Int, LInt, Fmt, Tracer;
@@ -18,6 +18,7 @@ IMPORT Expr, IntegerExpr, ArrayExpr, TextExpr, NamedExpr;
 IMPORT Type, OpenArrayType, ArrayType, ErrType, TipeMap;
 IMPORT RTIO, RTParams, MSIR, MSIRBuilder, MSIRType, MSIREmit;
 IMPORT Text, Scanner;
+IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, cur;
 
 VAR debug := FALSE;
@@ -42,18 +43,10 @@ REVEAL
         alias       : T         := NIL;
         trace       : Tracer.T  := NIL;
         bounds      : BoundPair := NIL;
-        cg_var      : CG.Var    := NIL; (* Used if it's a local, formal, or external. *)
-        bss_var     : CG.Var    := NIL; (* Used if it's a global. *)
-        nextTWACGVar : T; (* Link field for list of Variable.Ts that have a
-                             non-NIL bss_var or cg_var. *)
         initValOffset : INTEGER := 0;
         offset      : INTEGER   := 0;
         size        : INTEGER   := 0;
         align       : AlignVal  := 0;
-        cg_align    : AlignVal  := 0;
-        (* 4 bits suffices, 8 bits provides endian neutral output of C++ backend *)
-        mem_type    : BITS (*4*)8 FOR CG.Type := FIRST (CG.Type);
-        stk_type    : BITS (*4*)8 FOR CG.Type := FIRST (CG.Type);
         indirect    : M3.Flag   := FALSE;
         packed_rep  : M3.Flag   := FALSE; (* repType set by SetRepType, kept packed *)
         open_ok     : M3.Flag   := FALSE;
@@ -101,25 +94,6 @@ TYPE
     min : Target.Int;
     max : Target.Int;
   END;
-
-VAR
-  TsWCGVars: T := NIL;
-  (* Linked list of Variable.Ts that have a non-NIL bss_var or cg_var. *)
-
-(* EXPORTED *)
-PROCEDURE Reset () =
-(* Toss as garbage, any CG.Var nodes that we've created *)
-  VAR t, u: T;
-  BEGIN
-    t := TsWCGVars;
-    WHILE (t # NIL) DO
-      u := t;  t := t.nextTWACGVar;
-      u.cg_var      := NIL;
-      u.bss_var     := NIL;
-      u.nextTWACGVar := NIL;
-    END;
-    TsWCGVars := NIL;
-  END Reset;
 
 (* EXPORTED *)
 PROCEDURE ParseDecl (READONLY att: Decl.Attributes) =
@@ -191,8 +165,6 @@ PROCEDURE New (name: M3ID.T;  used: BOOLEAN): T =
     t.used        := used;
     t.readonly    := FALSE;
     t.extName     := M3ID.NoID;
-    t.mem_type    := CG.Type.Void;
-    t.stk_type    := CG.Type.Void;
     RETURN t;
   END New;
 
@@ -788,8 +760,6 @@ PROCEDURE Check (t: T;  VAR cs: Value.CheckState) =
     END;
     t.size     := info.size;
     t.align    := info.alignment;
-    t.mem_type := info.mem_type;
-    t.stk_type := info.stk_type;
     IF (info.class = Type.Class.OpenArray)
       AND (t.formal = NIL) AND (NOT t.open_ok) THEN
       Error.ID (t.name, "Variable cannot have an open array type.");
@@ -906,7 +876,6 @@ PROCEDURE AllocGlobalVarSpace (t: T) =
   VAR size, align: INTEGER;
   VAR constInitExpr: Expr.T;
   VAR initRepType: Type.T := NIL;
-  VAR varID: M3ID.T;
   BEGIN
     (* Type.SetGlobals (t.type); *)
     (* IF (t.initExpr # NIL) THEN Type.SetGlobals (Expr.TypeOf (t.initExpr)) END; *)
@@ -922,7 +891,6 @@ PROCEDURE AllocGlobalVarSpace (t: T) =
     IF (t.indirect) THEN
       size  := Target.Address.size;
       align := Target.Address.align;
-      varID := M3ID.Add (t.qualName & "_INDIRECT_");
     ELSIF OpenArrayType.Is (t.type) AND OpenArrayType.Is (initRepType) THEN
       (* Only a variable that is itself an open array is a dope.  A fixed
          array whose initial value is an open array constant
@@ -931,15 +899,13 @@ PROCEDURE AllocGlobalVarSpace (t: T) =
       size  := Target.Address.size
                + OpenArrayType.OpenDepth(initRepType) * Target.Integer.size;
       align := MAX (Target.Address.align, Target.Integer.align);
-      varID := M3ID.Add (t.qualName & "_DOPE_");
     ELSE
       size  := t.size;
       align := t.align;
-      varID := M3ID.Add (t.qualName);
     END;
 
     (* declare the actual variable *)
-    t.offset := Module.Allocate (size, align, FALSE, id := varID);
+    t.offset := Module.Allocate (size, align, FALSE);
     t.allocated := TRUE;
   END AllocGlobalVarSpace;
 
@@ -955,122 +921,20 @@ PROCEDURE DeclType (t: T): Type.T =
     RETURN RepTypeOf (t);
   END DeclType;
 
-(* Externally dispatched-to *)
+(* Externally dispatched-to: what declaring t records -- its types' link
+   notes, an indirect's type for WebInfo, and that a zeroed global needs
+   no initialization; TRUE: its uses need a version stamp *)
 PROCEDURE Declare (t: T): BOOLEAN =
-  VAR
-    size       := t.size;
-    align      := t.align;
-    declType   := DeclType (t);
-    typeUID    := Type.GlobalUID (declType);
-    mtype      := Type.CGType (declType, in_memory := TRUE);
-    is_struct  := Type.IsStructured (t.type);
-    externName :TEXT := NIL;
-    externM3ID := M3ID.NoID;
-    typename   := M3ID.NoID;
-    indirect_text := " ";
+  VAR declType := DeclType (t);
   BEGIN
     Type.Compile (t.type);
     Type.Compile (declType);
-
-    t.cg_var  := NIL;
-    t.bss_var := NIL;
-
-    IF (is_struct) THEN mtype := CG.Type.Struct; END;
-
     IF (t.indirect) THEN
-      Type.Typename (t.type, typename);
-      typeUID := CG.Declare_indirect (typeUID, typename);
-      typename := M3ID.NoID;
-      size := Target.Address.size;
-      align := Target.Address.align;
-      mtype := CG.Type.Addr;
+      EVAL WebInfo.Indirect (Type.GlobalUID (declType));
     END;
-
-    (* declare the actual variable *)
-    IF (t.external) THEN
-      externName := Value.GlobalName (t, dots := FALSE, with_module := FALSE);
-      externM3ID := M3ID.Add (externName);
-      t.nextTWACGVar := TsWCGVars;  TsWCGVars := t;
-      Type.Typename (t.type, typename);
-
-      IF debug THEN
-        RTIO.PutText ("Variable.Declare t:");
-        RTIO.PutRef (t);
-        RTIO.PutText (" t.type:");
-        RTIO.PutRef (t.type);
-        RTIO.PutText (" typename:");
-        RTIO.PutInt (typename);
-        RTIO.PutText ("\n");
-        RTIO.Flush ();
-      END;
-
-      IF Target.BackendMode # Target.M3BackendMode_t.C THEN
-        typeUID := 0(*no mangling*);
-      END;
-      t.cg_var := CG.Import_global (externM3ID, size, align, mtype, typeUID, typename);
-      t.cg_align := align;
-
-    ELSIF (t.imported) THEN
-      <*ASSERT t.allocated*>
-
-    ELSIF (t.global) THEN
-      <*ASSERT t.allocated*>
-      CG.Declare_global_field (t.name, t.offset, size, typeUID, FALSE);
-      (* MSIR declares it later, in Module.DeclareGlobalsMSIR *)
-      IF (t.initZero) THEN t.initDone := TRUE END;
-      t.cg_align := align;
-      IF (t.indirect) THEN
-        t.cg_align := t.align;
-        t.nextTWACGVar := TsWCGVars;  TsWCGVars := t;
-        t.bss_var := CG.Declare_global (t.name, t.size, t.cg_align,
-                              CG.Type.Struct, Type.GlobalUID (t.type),
-                              exported := FALSE, init := FALSE);
-        CG.Init_var (t.offset, t.bss_var, 0, FALSE);
-      END;
-
-    ELSIF (t.formal = NIL) THEN
-      (* simple local variable *)
-      IF (size < 0) THEN
-        (* it's an open array local introduced by a WITH statement *)
-        align := MAX (Target.Address.align, Target.Integer.align);
-        size  := Target.Address.pack
-                  + OpenArrayType.OpenDepth(t.type) * Target.Integer.pack;
-      END;
-      (** align := FindAlignment (align, size); **)
-      t.cg_align := align;
-      t.nextTWACGVar := TsWCGVars;  TsWCGVars := t;
-      t.cg_var := CG.Declare_local (t.name, size, align, mtype, typeUID,
-                                    t.need_addr, t.up_level, CG.Maybe);
-    ELSE
-      (* parameter *)
-      IF (t.indirect) THEN
-        (* formal passed by reference => param is an address *)
-        indirect_text := " indirect "
-        (* typename is earlier in this function, for the target of the indirect *)
-      ELSE
-        (* simple parameter *)
-        (** align := FindAlignment (align, size); **)
-        Type.Typename (declType, typename);
-      END;
-
-      IF debug THEN
-        RTIO.PutText ("Variable.Declare" & indirect_text & "param type:");
-        RTIO.PutRef (t.type);
-        RTIO.PutText (" name:");
-        IF t.name # 0 THEN
-          RTIO.PutText (M3ID.ToText (t.name));
-        END;
-        RTIO.PutText (" typename:");
-        RTIO.PutInt (typename);
-        RTIO.PutText ("\n");
-        RTIO.Flush ();
-      END;
-
-      t.cg_align := t.align;
-      t.nextTWACGVar := TsWCGVars;  TsWCGVars := t;
-      t.cg_var := CG.Declare_param (t.name, size, align, mtype, typeUID, t.need_addr, t.up_level, CG.Maybe, typename);
+    IF (t.global) AND NOT (t.external OR t.imported) AND (t.initZero) THEN
+      t.initDone := TRUE;
     END;
-
     RETURN TRUE;
   END Declare;
 
@@ -1098,10 +962,7 @@ PROCEDURE ConstInit (t: T) =
     initAlign : AlignVal;
     initRepType : Type.T;
     initDepth : INTEGER;
-    typeUID       : INTEGER;
     constInitExpr : Expr.T;
-    initName      : TEXT;
-    initM3ID      : M3ID.T;
     initInfo : Type.Info;
   BEGIN
     IF t.external OR t.imported THEN RETURN END;
@@ -1109,14 +970,12 @@ PROCEDURE ConstInit (t: T) =
 
     IF t.initStatic AND NOT t.initAllocated THEN
       (* Allocate space in the global constant area for the initial value. *)
-      typeUID := Type.GlobalUID (t.type);
       constInitExpr := Expr.ConstValue (t.initExpr);
       <* ASSERT constInitExpr # NIL *>
       IF (t.indirect) THEN
-        typeUID  := CG.Declare_indirect (typeUID);
+        EVAL WebInfo.Indirect (Type.GlobalUID (t.type));
         initSize  := Target.Address.size;
         initAlign := Target.Address.align;
-        initName := t.qualName & "_INIT_INDIRECT_";
       ELSE
         initRepType := Expr.RepTypeOf (constInitExpr);
         EVAL Type.CheckInfo (initRepType, initInfo);
@@ -1126,24 +985,16 @@ PROCEDURE ConstInit (t: T) =
           (* Allocate space for the dope only. *)
           initSize := Target.Address.pack + initDepth * Target.Integer.pack;
           initAlign := MAX (Target.Address.align, Target.Integer.align);
-          initName := t.qualName & "_INIT_DOPE_";
         ELSE
           initSize  := initInfo.size;
           initAlign := initInfo.alignment;
-          initName := t.qualName & "_INIT_";
         END;
       END;
-      initM3ID := M3ID.Add (initName);
 (* TODO: Eliminate duplicate copies of same value, including reused,
          named constant. *)
       t.initValOffset
-        := Module.Allocate
-             (initSize, initAlign, TRUE, "init value for ", initM3ID);
+        := Module.Allocate (initSize, initAlign, TRUE);
       t.initAllocated := TRUE;
-      CG.Declare_global_field
-        (t.name, t.initValOffset, initSize, typeUID, TRUE);
-      CG.Comment
-        (t.initValOffset, TRUE, "init value for ", initName);
     END;
 
     IF (t.global) THEN
@@ -1348,42 +1199,6 @@ PROCEDURE CopyOpenArrayMSIR (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
   END CopyOpenArrayMSIR;
 
 (* EXPORTED *)
-PROCEDURE GenGlobalMap (s: Scope.T): INTEGER =
-  (* generate the garbage collector's map-proc for the variables of s *)
-  VAR started := FALSE;  info: Type.Info;  v := Scope.ToList (s);
-  BEGIN
-    WHILE (v # NIL) DO
-      TYPECASE Value.Base (v) OF
-      | NULL =>  (* do nothing *)
-      | T(t) =>  IF (NOT t.imported)
-                   AND (NOT t.external) THEN
-                   EVAL Type.CheckInfo (t.type, info);
-                   IF (info.isTraced) THEN
-                     IF (NOT started) THEN
-                       TipeMap.Start ();
-                       started := TRUE;
-                     END;
-                     t.used := TRUE;
-                     Value.Declare (t);
-                     IF (t.indirect) THEN
-                       TipeMap.Add (t.offset, TipeMap.Op.PushPtr, 0);
-                       Type.GenMap (t.type, 0, -1, refs_only := TRUE);
-                       TipeMap.Add (t.size, TipeMap.Op.Return, 0);
-                       TipeMap.SetCursor (t.offset + Target.Address.size);
-                     ELSE
-                       Type.GenMap (t.type, t.offset, -1, refs_only := TRUE);
-                     END;
-                   END;
-                 END;
-      ELSE (* do nothing *)
-      END;
-      v := v.next;
-    END;
-    IF (started)
-      THEN RETURN TipeMap.Finish ("global type map");
-      ELSE RETURN -1;
-    END;
-  END GenGlobalMap;
 
 (* EXPORTED *)
 PROCEDURE GenGlobalMapMSIR (s: Scope.T): MSIR.GcMapBytes =

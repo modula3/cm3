@@ -8,7 +8,7 @@
 
 MODULE EReel;
 
-IMPORT M3, Type, Target, Tipe, TypeRep, CG, TipeMap, TipeDesc;
+IMPORT M3, Type, Target, Tipe, TypeRep, M3CG, TipeMap, TipeDesc;
 
 TYPE
   P = Type.T BRANDED "EReel.T" OBJECT
@@ -29,8 +29,8 @@ PROCEDURE Check (p: P) =
     p.info.size      := Target.Extended.size;
     p.info.min_size  := Target.Extended.size;
     p.info.alignment := Target.Extended.align;
-    p.info.mem_type  := CG.Type.XReel;
-    p.info.stk_type  := CG.Type.XReel;
+    p.info.mem_type  := M3CG.Type.XReel;
+    p.info.stk_type  := M3CG.Type.XReel;
     p.info.class     := Type.Class.Extended;
     p.info.isTraced  := FALSE;
     p.info.isEmpty   := FALSE;

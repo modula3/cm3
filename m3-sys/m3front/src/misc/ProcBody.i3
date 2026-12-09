@@ -9,7 +9,7 @@ INTERFACE ProcBody;
 
 (* This interface manages the order that procedure bodies are emitted. *)
 
-IMPORT CG;
+IMPORT M3CG;
 
 TYPE
   T <: T_;
@@ -17,7 +17,7 @@ TYPE
     parent     : T       := NIL; (* set by Push *)
     level      : INTEGER := 0;   (* set by Push *)
     name       : TEXT    := NIL; (* set by client *)
-    cg_proc    : CG.Proc := NIL; (* set by client *)
+    cg_proc    : M3CG.Proc := NIL; (* set by client *)
   METHODS
     gen_decl ();
     gen_body ();
@@ -30,11 +30,8 @@ PROCEDURE Push (t: T);
 PROCEDURE Pop ();
 (* pops the current procedure *)
 
-PROCEDURE Schedule (t: T);
-(* schedules "t" to be written as a top-level procedure *)
-
-PROCEDURE EmitAll (VAR proc_info: INTEGER);
-(* generate all the procedure bodies and build the global proc table. *)
+PROCEDURE EmitAll ();
+(* generate all the procedure bodies. *)
 
 PROCEDURE Reset ();
 

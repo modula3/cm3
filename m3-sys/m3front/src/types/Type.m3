@@ -8,13 +8,13 @@
 
 UNSAFE MODULE Type EXPORTS Type, TypeRep;
 
-IMPORT CG, Error, Token, Scanner, NamedType, Word;
+IMPORT M3CG, Error, Token, Scanner, NamedType, Word;
 IMPORT ArrayType, PackedType, EnumType, ObjectType, RefType;
 IMPORT ProcType, UserProc, RecordType, SetType, SubrangeType, OpaqueType;
 IMPORT Value, Module, Host, TypeFP, TypeTbl, WCharr, Brand;
 IMPORT Addr, Bool, Charr, Card, EReel, Int, LInt, LReel, Mutex, Null;
 IMPORT ObjectRef, ObjectAdr, Reel, Reff, Textt, Target, TInt;
-IMPORT Text, M3RT, TipeMap, TipeDesc, ErrType, OpenArrayType, M3ID;
+IMPORT Text, TipeMap, TipeDesc, ErrType, M3ID;
 IMPORT RTIO, RTParams, MSIREmit;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 FROM M3 IMPORT QID;
@@ -37,7 +37,6 @@ REVEAL
   ModuleInfo = BRANDED "Type.ModuleInfo" REF RECORD
     module_types   : T         := NIL;
     full_cells     : CellInfo  := NIL;
-    cell_ptrs      : CellPtr   := NIL;
     next_to_set    : T         := NIL;
     module         : Module.T  := NIL;
     in_order       : BOOLEAN   := FALSE;
@@ -48,14 +47,6 @@ TYPE
     next     : CellInfo  := NIL;
     type     : T         := NIL;
     unit     : Module.T  := NIL;
-    offset   : INTEGER   := 0;
-  END;
-
-TYPE
-  CellPtr = REF RECORD
-    next   : CellPtr := NIL;
-    type   : T       := NIL;
-    offset : INTEGER := 0;
   END;
 
 VAR compile_started : BOOLEAN    := FALSE;
@@ -311,7 +302,7 @@ PROCEDURE Base (t: T): T =
   END Base;
 
 (*EXPORTED*)
-PROCEDURE CGType (t: T;  in_memory: BOOLEAN): CG.Type =
+PROCEDURE CGType (t: T;  in_memory: BOOLEAN): M3CG.Type =
   BEGIN
     t := Check (t);
     IF (in_memory)
@@ -432,18 +423,14 @@ PROCEDURE IsForeignCell (t: T): BOOLEAN =
 
 (*EXPORTED*)
 PROCEDURE AddCell (t: T) =
-  VAR c := NEW (CellInfo);  size := M3RT.TC_SIZE;  u: T;
+  (* The typecell itself is MSIRToM3CG's or MSIRToLLVM's to lay out, so it
+     has no slot in the module's global data. *)
+  VAR c := NEW (CellInfo);
   BEGIN
     t := Strip (t);
-    IF (t.info.class = Class.Object) THEN
-      size := M3RT.OTC_SIZE;
-    ELSIF RefType.Split (t, u) AND OpenArrayType.Is (u) THEN
-      size := M3RT.ATC_SIZE;
-    END;
     c.next   := cur.full_cells;  cur.full_cells := c;
     c.type   := t;
     c.unit   := cur.module;
-    c.offset := Module.Allocate (size, Target.Address.align, FALSE, "typecell");
     EVAL TypeTbl.Put (visible_cells, t, c);
   END AddCell;
 
@@ -749,47 +736,7 @@ PROCEDURE NoteTypes (m: Module.T) =
     END;
   END NoteTypes;
 
-PROCEDURE AddCellPtr (t: T): CellPtr =
-  VAR c := NEW (CellPtr);
-  BEGIN
-    c.next   := cur.cell_ptrs;  cur.cell_ptrs := c;
-    c.type   := t;
-    c.offset := Module.Allocate (2 * Target.Address.pack,
-                                 Target.Address.align, FALSE, "typecell ptr");
-    RETURN c;
-  END AddCellPtr;
-
-PROCEDURE FindCell (t: T): CellPtr =
-  VAR c := cur.cell_ptrs;  u := Check (t);
-  BEGIN
-    LOOP
-      IF (c = NIL) THEN RETURN AddCellPtr (u); END;
-      IF IsEqual (c.type, u, NIL) THEN RETURN c; END;
-      c := c.next;
-    END;
-  END FindCell;
-
 (*EXPORTED*)
-PROCEDURE LoadInfo (t: T;  offset: INTEGER;  addr: BOOLEAN := FALSE) =
-  VAR
-    c := FindCell (t);
-    v := Module.GlobalData (FALSE);
-  BEGIN
-    IF (offset < 0) THEN
-      <*ASSERT NOT addr*>
-      CG.Load_addr (v, c.offset, M3RT.TC_ALIGN);
-    ELSIF (offset = M3RT.TC_typecode) THEN
-      CG.Load_int (Target.Integer.cg_type, v, c.offset + Target.Address.pack);
-    ELSE
-      CG.Load_addr (v, c.offset, M3RT.TC_ALIGN);
-      IF (addr) THEN
-        CG.Load_indirect (CG.Type.Addr, offset, Target.Address.size);
-        CG.Boost_addr_alignment (Target.Address.align);
-      ELSE
-        CG.Load_indirect (Target.Integer.cg_type, offset, Target.Integer.size);
-      END;
-    END;
-  END LoadInfo;
 
 (*EXPORTED*)
 PROCEDURE InitCost (t: T;  ifZeroed: BOOLEAN): INTEGER =
@@ -868,46 +815,23 @@ PROCEDURE GenCellsMSIR () =
     END;
   END GenCellsMSIR;
 
-PROCEDURE GenCells (): INTEGER =
-  VAR cell := cur.full_cells;  prev := 0;
+PROCEDURE GenCells () =
+  VAR cell := cur.full_cells;
   BEGIN
-    IF (cell = NIL) THEN RETURN -1; END;
     WHILE (cell # NIL) DO
-      CG.Comment (cell.offset, FALSE, "typecell for ", Name (cell.type));
       IF (cell.type.info.class = Class.Ref) THEN
-        RefType.InitTypecell     (cell.type, cell.offset, prev);
         RefType.InitTypecellMSIR (cell.type);
       ELSE
-        ObjectType.InitTypecell     (cell.type, cell.offset, prev);
-        (* The object-layout link note belongs to this step, not to either
-           payload, so it is made once whichever payloads run (D29). *)
+        (* The object-layout link note belongs to this step, not to the
+           typecell, so it is made once (D29). *)
         ObjectType.NoteOffsets      (cell.type, cell.type);
         ObjectType.InitTypecellMSIR (cell.type);
       END;
-      prev := cell.offset;
       cell := cell.next;
     END;
-    RETURN prev;
   END GenCells;
 
 (*EXPORTED*)
-PROCEDURE GenCellPtrs (): INTEGER =
-  VAR
-    unit := Module.GlobalData (FALSE);
-    cell := cur.cell_ptrs;
-    prev := 0;
-  BEGIN
-    (* initialize the linked list of type cell pointers *)
-    IF (cell = NIL) THEN RETURN -1; END;
-    WHILE (cell # NIL) DO
-      IF (prev # 0) THEN CG.Init_var (cell.offset, unit, prev, FALSE); END;
-      CG.Init_intt (cell.offset + Target.Address.pack, Target.Integer.size,
-                      GlobalUID (cell.type), FALSE);
-      prev := cell.offset;
-      cell := cell.next;
-    END;
-    RETURN prev;
-  END GenCellPtrs;
 
 (********************** variable initialization **************************)
 

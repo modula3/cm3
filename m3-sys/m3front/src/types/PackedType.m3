@@ -8,7 +8,7 @@
 
 MODULE PackedType;
 
-IMPORT M3, CG, Word, Type, TypeRep, Error, Expr, Target;
+IMPORT M3, WebInfo, Word, Type, TypeRep, Error, Expr, Target;
 IMPORT M3Buf, Token, IntegerExpr, Scanner, TipeDesc;
 IMPORT NamedType;
 IMPORT MSIR, MSIRBuilder, TInt;
@@ -231,8 +231,8 @@ PROCEDURE IsStraddleFree
 PROCEDURE Compiler (p: P) =
   BEGIN
     Type.Compile (p.baseType);
-    CG.Declare_packed (Type.GlobalUID (p), p.newSize,
-                       Type.GlobalUID (p.baseType));
+    WebInfo.Declare_packed (Type.GlobalUID (p), p.newSize,
+                            Type.GlobalUID (p.baseType));
   END Compiler;
 
 (* Externally dispatched-to: *) 

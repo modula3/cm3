@@ -8,7 +8,7 @@
 
 MODULE LReel;
 
-IMPORT M3, Type, Target, Tipe, TypeRep, CG, TipeMap, TipeDesc;
+IMPORT M3, Type, Target, Tipe, TypeRep, M3CG, TipeMap, TipeDesc;
 
 TYPE
   P = Type.T BRANDED "LReel.T" OBJECT
@@ -29,8 +29,8 @@ PROCEDURE Check (p: P) =
     p.info.size      := Target.Longreal.size;
     p.info.min_size  := Target.Longreal.size;
     p.info.alignment := Target.Longreal.align;
-    p.info.mem_type  := CG.Type.LReel;
-    p.info.stk_type  := CG.Type.LReel;
+    p.info.mem_type  := M3CG.Type.LReel;
+    p.info.stk_type  := M3CG.Type.LReel;
     p.info.class     := Type.Class.Longreal;
     p.info.isTraced  := FALSE;
     p.info.isEmpty   := FALSE;

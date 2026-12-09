@@ -33,8 +33,6 @@ PROCEDURE NoteRefName (t: Type.T;  name: TEXT);
 PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T);
 (* describe the typecell of the REF type 't' (see Typecell) *)
 
-PROCEDURE InitTypecell (t: Type.T;  offset, prev: INTEGER);
-
 PROCEDURE TypecellAddrMSIR (t: Type.T): MSIR.Value;
 (* The typecell of REF type t at a use site (NEW, RAISE).  As CG: when
    another unit owns the cell (Type.IsForeignCell), reach it through a

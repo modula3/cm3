@@ -6,7 +6,7 @@
 
 GENERIC MODULE FetchDec (Rep, Atomic);
 
-IMPORT CG, CallExpr, Expr, ExprRep, Procedure, Target, TInt, M3ID;
+IMPORT M3CG, CallExpr, Expr, ExprRep, Procedure, Target, TInt, M3ID;
 IMPORT Value, Formal, Type, ProcType, Error, EnumExpr, Addr, Module;
 IMPORT IntegerExpr, Int;
 IMPORT MSIR, MSIRBuilder, MSIRType;
@@ -31,7 +31,7 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
       END;
     ELSIF EnumExpr.Split (ce.args[2], order, t) AND TInt.ToInt (order, z) THEN
       CASE z OF
-      | ORD(CG.MemoryOrder.Sequential) =>
+      | ORD(M3CG.MemoryOrder.Sequential) =>
         (* ok *)
       ELSE
         Error.Warn (0, "FetchDec currently only supports Order.Sequential");

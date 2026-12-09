@@ -8,7 +8,7 @@
 
 MODULE TypeCaseStmt;
 
-IMPORT M3ID, CG, Expr, Stmt, StmtRep, Type, Variable, Scope;
+IMPORT M3ID, M3CG, Expr, Stmt, StmtRep, Type, Variable, Scope;
 IMPORT Error, Token, ObjectAdr, Scanner;
 IMPORT Host, Reff, Tracer;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
@@ -350,7 +350,7 @@ PROCEDURE CompileMSIR (p: P) =
       Stmt.CompileMSIR (p.elseBody);
     ELSIF (NOT foundForSure) AND (Host.doTCaseChk) THEN
       (* no case holds the value's type *)
-      MSIRBuilder.EmitFault (ORD (CG.RuntimeError.UnhandledTypecase));
+      MSIRBuilder.EmitFault (ORD (M3CG.RuntimeError.UnhandledTypecase));
     END;
     IF NOT MSIRBuilder.CurrentBlockTerminated () THEN
       MSIR.BuildBr (MSIRBuilder.CurrentBlock (), merge,

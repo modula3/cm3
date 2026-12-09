@@ -8,7 +8,7 @@
 
 MODULE Subarray;
 
-IMPORT CG, CallExpr, Expr, ExprRep, Type, Procedure, Error, ArrayType, Card;
+IMPORT M3CG, CallExpr, Expr, ExprRep, Type, Procedure, Error, ArrayType, Card;
 IMPORT OpenArrayType, CheckExpr, Host, Target, TInt, M3RT, IntegerExpr;
 IMPORT ErrType, ArrayExpr;
 IMPORT MSIR, MSIRBuilder, MSIRType;
@@ -74,7 +74,7 @@ PROCEDURE RTCheckNonNeg (e: Expr.T;  VAR cs: Expr.CheckState): Expr.T =
 (* TODO: Warn on statically-detectable negative value. *)
     Expr.GetBounds (e, min, max);
     IF TInt.LT (min, TInt.Zero) OR TInt.LT (max, min) THEN
-      e := CheckExpr.NewLower (e, TInt.Zero, CG.RuntimeError.ValueOutOfRange);
+      e := CheckExpr.NewLower (e, TInt.Zero, M3CG.RuntimeError.ValueOutOfRange);
       Expr.TypeCheck (e, cs);
     END;
     RETURN e;
@@ -104,7 +104,7 @@ PROCEDURE SubarrayExprAlign (ce: CallExpr.T): Type.BitAlignT =
       END; 
       eltPack  := ArrayType.EltPack (arrayType);
     END;
-    RETURN CG.GCD (align, eltPack);
+    RETURN Expr.GCD (align, eltPack);
   END SubarrayExprAlign;
 
 PROCEDURE GetCard (e: Expr.T;  VAR i: INTEGER;  VAR x: Target.Int): BOOLEAN =
@@ -166,7 +166,7 @@ PROCEDURE CheckRangeMSIR (start, len: Expr.T;  array: Type.T;
     blk := MSIRBuilder.CurrentBlock ();
     MSIRBuilder.EmitRangeCheck (MSIR.BuildIAdd (blk, "", startVal, lenVal),
                                 MSIR.ConstIntT (intT, Target.Integer.min), nVal,
-                                FALSE, ORD (CG.RuntimeError.ValueOutOfRange));
+                                FALSE, ORD (M3CG.RuntimeError.ValueOutOfRange));
   END CheckRangeMSIR;
 
 PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
@@ -265,7 +265,7 @@ PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
       blk := MSIRBuilder.CurrentBlock ();
       MSIRBuilder.EmitShapeCheck (
         MSIR.BuildIAnd (blk, "", startOff, MSIR.ConstInt (intT, Target.Byte - 1)),
-        MSIR.ConstInt (intT, 0), ORD (CG.RuntimeError.UnalignedAddress));
+        MSIR.ConstInt (intT, 0), ORD (M3CG.RuntimeError.UnalignedAddress));
       blk := MSIRBuilder.CurrentBlock ();
       startOff := MSIR.BuildILShr (blk, "", startOff, MSIR.ConstInt (intT, 3));
     END;

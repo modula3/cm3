@@ -8,7 +8,7 @@
 
 MODULE CheckExpr;
 
-IMPORT M3, CG, Expr, ExprRep, Type, IntegerExpr, EnumExpr, Host;
+IMPORT M3, M3CG, Expr, ExprRep, Type, IntegerExpr, EnumExpr, Host;
 IMPORT Target, TInt, Error, Word;
 IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
 
@@ -27,7 +27,7 @@ TYPE
         min   : Target.Int;
         max   : Target.Int;
         class : Class;
-        err   : CG.RuntimeError;
+        err   : M3CG.RuntimeError;
       OVERRIDES
         typeOf       := TypeOf;
         repTypeOf    := RepTypeOf;
@@ -47,25 +47,25 @@ TYPE
       END;
 
 PROCEDURE New (a: Expr.T;  READONLY min, max: Target.Int;
-               err: CG.RuntimeError): Expr.T =
+               err: M3CG.RuntimeError): Expr.T =
   BEGIN
     RETURN Create (a, min, max, Class.cBOTH, err);
   END New;
 
 PROCEDURE NewLower (a: Expr.T;  READONLY min: Target.Int;
-                    err: CG.RuntimeError): Expr.T =
+                    err: M3CG.RuntimeError): Expr.T =
   BEGIN
     RETURN Create (a, min, TInt.Zero, Class.cLOWER, err);
   END NewLower;
 
 PROCEDURE NewUpper (a: Expr.T;  READONLY max: Target.Int;
-                    err: CG.RuntimeError): Expr.T =
+                    err: M3CG.RuntimeError): Expr.T =
   BEGIN
     RETURN Create (a, TInt.Zero, max, Class.cUPPER, err);
   END NewUpper;
 
 PROCEDURE Create (a: Expr.T; READONLY min, max: Target.Int; c: Class;
-                  err: CG.RuntimeError): Expr.T =
+                  err: M3CG.RuntimeError): Expr.T =
   VAR p: P;
   BEGIN
     IF (NOT Host.doRangeChk) THEN RETURN a END;
@@ -146,7 +146,7 @@ PROCEDURE Bounder (p: P;  VAR min, max: Target.Int) =
    signed or unsigned by e's declared type. *)
 PROCEDURE DoCheckMSIR (v: MSIR.Value;  e: Expr.T;
                        READONLY min, max: Target.Int;
-                       doLo, doHi: BOOLEAN;  err: CG.RuntimeError) =
+                       doLo, doHi: BOOLEAN;  err: M3CG.RuntimeError) =
   VAR lo, hi: Target.Int;
   BEGIN
     Guard (v, min, max, doLo, doHi, err,
@@ -155,7 +155,7 @@ PROCEDURE DoCheckMSIR (v: MSIR.Value;  e: Expr.T;
   END DoCheckMSIR;
 
 PROCEDURE EmitBoundsMSIR (v: MSIR.Value;  READONLY min, max: Target.Int;
-                          doLo, doHi: BOOLEAN;  err: CG.RuntimeError) =
+                          doLo, doHi: BOOLEAN;  err: M3CG.RuntimeError) =
   BEGIN
     IF Checkable (v) THEN
       Guard (v, min, max, doLo, doHi, err, unsigned := FALSE);
@@ -163,7 +163,7 @@ PROCEDURE EmitBoundsMSIR (v: MSIR.Value;  READONLY min, max: Target.Int;
   END EmitBoundsMSIR;
 
 PROCEDURE Guard (v: MSIR.Value;  READONLY min, max: Target.Int;
-                 doLo, doHi: BOOLEAN;  err: CG.RuntimeError;
+                 doLo, doHi: BOOLEAN;  err: M3CG.RuntimeError;
                  unsigned: BOOLEAN) =
   (* One range_check; a side not checked gets the type's extreme, which
      the check's expansion omits. *)
@@ -213,7 +213,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
 
 PROCEDURE EmitChecksMSIR (v: MSIR.Value;  e: Expr.T;
                           READONLY min, max: Target.Int;
-                          err: CG.RuntimeError): MSIR.Value =
+                          err: M3CG.RuntimeError): MSIR.Value =
   VAR minE, maxE: Target.Int;  doLo, doHi: BOOLEAN;  x: Expr.T;
   BEGIN
     IF NOT Host.doRangeChk OR NOT Checkable (v) THEN RETURN v END;

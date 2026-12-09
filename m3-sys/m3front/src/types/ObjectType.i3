@@ -36,14 +36,18 @@ PROCEDURE GetFieldsOffsetAndAlign (t: Type.T;  VAR offset, align: INTEGER);
 PROCEDURE Detail (t: Type.T;  VAR super: Type.T;  VAR brand: TEXT;
                   VAR traced: BOOLEAN;
                   VAR fieldSize, fieldOffset, methodOffset: INTEGER): BOOLEAN;
-(* If t is an object type, return what Compiler passes CG.Declare_object:
-   its supertype, brand (NIL if unbranded), tracedness, the size of its own
-   fields and their offset (-1 if a supertype is opaque), and its methods'
-   offset. *)
+(* If t is an object type, return its supertype, brand (NIL if unbranded),
+   tracedness, the size of its own fields and their offset (-1 if a
+   supertype is opaque), and its methods' offset. *)
 
 PROCEDURE FieldList (t: Type.T): Value.T;
 (* Returns the list of field Values defined directly in t (not inherited).
    Iterate with v.next; call Field.Split(v, info) for each entry. *)
+
+PROCEDURE MethodList (t: Type.T): Value.T;
+(* Returns the list of method Values defined directly in t, its new methods
+   and its overrides.  Iterate with v.next; call Method.SplitX(v, info) for
+   each entry. *)
 
 PROCEDURE FieldAlignment (t: Type.T): INTEGER;
 (* Return the alignment of 't's fields. *)
@@ -65,8 +69,6 @@ PROCEDURE UserName (t: Type.T): TEXT;
 
 PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T);
 (* describe the typecell of the object type 't' (see Typecell) *)
-
-PROCEDURE InitTypecell (t: Type.T;  offset, prev: INTEGER);
 
 PROCEDURE InitTypecellMSIR (t: Type.T);
 

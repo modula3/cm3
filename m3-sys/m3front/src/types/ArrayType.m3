@@ -8,10 +8,11 @@
 
 MODULE ArrayType;
 
-IMPORT M3, CG, Type, TypeRep, Error, Token;
+IMPORT M3, M3CG, Type, TypeRep, Error, Token;
 IMPORT OpenArrayType, RecordType;
 IMPORT Word, Target, TInt, TipeMap, TipeDesc, ErrType;
 IMPORT MSIR, MSIRBuilder;
+IMPORT WebInfo;
 FROM Scanner IMPORT Match, GetToken, cur;
 
 VAR MaxBitSize := LAST (INTEGER);
@@ -259,69 +260,6 @@ PROCEDURE EltsAreBitAddressed (t: Type.T): BOOLEAN =
   END EltsAreBitAddressed;
 
 (* EXPORTED: *)
-PROCEDURE GenIndex (t: Type.T) =
-(* Given "ADR(a)" and "index" on the stack, generate code to replace them
-   by "ADR(a[index])" on the stack.  Beginning and ending "addresses" are
-   CG 'ValRec's and may include a 'bits' expression. Generates no bounds
-   checks. *)
-(* Works for an open array too, but uses elt_pack of the first nonopen element
-   type, so, for an open array of depth > 1, 'index' must have been already
-   multiplied by the product of element counts of inner open dimensions. *)
-(* PRE: t is Checked. *)
-  VAR array_info : Type.Info;
-  VAR p := Reduce (t); (* If non-NIL, p is a fixed array type. *) 
-  VAR bit_index: CG.Val;
-  VAR array_align : INTEGER (* of the elements, not the dope fields. *);
-  VAR elt_pack: INTEGER;
-  VAR eltsBitAddressed: BOOLEAN;
-  BEGIN
-    IF (p = NIL) THEN (* t is an open array. *)
-      eltsBitAddressed := OpenArrayType.EltsAreBitAddressed (t);
-      t := Type.CheckInfo(Type.StripPacked(t), array_info);
-      array_align := array_info.alignment;
-      elt_pack := OpenArrayType.EltPack (t);
-    ELSE (* Fixed array, p is its narrow type. *) 
-      eltsBitAddressed := p.eltsBitAddressed;
-      array_align := p.alignment;
-      elt_pack := p.elt_pack;
-    END;
-    IF NOT eltsBitAddressed THEN
-      <* ASSERT elt_pack MOD Target.Byte = 0 *> 
-      CG.Index_bytes (elt_pack);
-    ELSE (* We have an array with non-byte-aligned packed elements. *)
-      IF (elt_pack # 1) THEN
-        (* compute the bit-offset of the indexed element *)
-        CG.Load_intt (elt_pack);
-        CG.Multiply (Target.Integer.cg_type);
-      END;
-      IF TRUE
-         OR p # NIL (* fixed array*) AND p.total_size <= p.alignment THEN
-        IF p # NIL AND NOT IsPowerOf2 (elt_pack) THEN
-          (* Its elements may cross a byte: tell CG the array's size. *)
-          CG.Index_bits (span := p.total_size);
-        ELSE
-          CG.Index_bits ();
-        END;
-      ELSE
-        bit_index := CG.Pop ();
-        CG.Push (bit_index);
-        CG.Load_intt (array_align);
-        CG.Div (Target.Integer.cg_type, CG.Sign.Positive, CG.Sign.Positive);
-        CG.Index_bytes (array_align);
-        CG.Push (bit_index);
-        CG.Load_intt (array_align);
-        CG.Mod (Target.Integer.cg_type, CG.Sign.Positive, CG.Sign.Positive);
-        CG.Index_bits ();
-        CG.Free (bit_index);
-      END;
-    END;
-  END GenIndex;
-
-PROCEDURE IsPowerOf2 (n: INTEGER): BOOLEAN =
-  BEGIN
-    RETURN n > 0 AND Word.And (n, n - 1) = 0;
-  END IsPowerOf2;
-
 (* Externally dispatched-to: *) 
 PROCEDURE Check (p: P) =
   VAR min_size: INTEGER;
@@ -374,8 +312,8 @@ PROCEDURE Check (p: P) =
     p.info.size      := p.total_size;
     p.info.min_size  := min_size;
     p.info.alignment := p.alignment;
-    p.info.mem_type  := CG.Type.Struct;
-    p.info.stk_type  := CG.Type.Addr;
+    p.info.mem_type  := M3CG.Type.Struct;
+    p.info.stk_type  := M3CG.Type.Addr;
     p.info.class     := Type.Class.Array;
     p.info.isTraced  := elt_info.isTraced;
     p.info.isEmpty   := elt_info.isEmpty;
@@ -436,7 +374,7 @@ PROCEDURE Compiler (p: P) =
     self  := Type.GlobalUID (p);
     index := Type.GlobalUID (p.indexType);
     elt   := Type.GlobalUID (p.elementType);
-    CG.Declare_array (self, index, elt, p.total_size);
+    WebInfo.Declare_array (self, index, elt, p.total_size);
   END Compiler;
 
 (* Externally dispatched-to: *) 

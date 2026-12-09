@@ -9,9 +9,10 @@
 MODULE Revelation;
 
 IMPORT M3ID, Value, Type, Error, OpaqueType, Scope, Decl, Host;
-IMPORT ObjectType, RefType, Scanner, Token, Module, ValueRep, CG;
-IMPORT M3RT, Target, Reff, MSIRBuilder, MSIREmit, MSIR, MSIRType;
+IMPORT ObjectType, RefType, Scanner, Token, Module, ValueRep;
+IMPORT Reff, MSIRBuilder, MSIREmit, MSIR, MSIRType;
 IMPORT PersistentRevelation, PersistentRevelationArraySort, PersistentRevelationSeq, PersistentRevelationSeqRep;
+IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
 FROM M3 IMPORT QID;
 
@@ -56,8 +57,10 @@ REVEAL
           count  : INTEGER    := 0;
           idents : List       := NIL;
           hash   : HashTable  := NIL;
+          order  : REF ARRAY OF List := NIL;
           seq    : PersistentRevelationSeq.T := NIL;
-          (* The visible revelations are in the union of idents and hash
+          (* The visible revelations are in the union of idents and hash;
+           * order holds hash's, in declaration order, for the iterator.
            * seq is a temporary, placed here to reduce heap allocations.
            *)
         END;
@@ -67,9 +70,8 @@ TYPE
     cur       : List;
     set       : Set;
     next_list : List;
-    next_node : Node;
-    next_hash : INTEGER;
-    max_hash  : INTEGER;
+    next_ord  : INTEGER;
+    max_ord   : INTEGER;
   END;
 
 VAR top := NewSet (NIL);
@@ -193,6 +195,10 @@ PROCEDURE TypeCheck (s: Set) =
         IF (n # NIL) THEN keys[n_keys] := n;  INC (n_keys) END;
       END;
     END;
+
+    (* the iterator's order: declaration order, not hash-bucket order *)
+    s.order := NEW (REF ARRAY OF List, n_bound);
+    FOR i := 0 TO n_bound-1 DO s.order[i] := bound[n_bound-1-i] END;
 
     (* type check the lhs and rhs *)
     FOR i := n_bound-1 TO 0 BY -1 DO DoCheck0 (bound[i].ident) END;
@@ -525,7 +531,7 @@ PROCEDURE Reuse (s: Set) =
     END;
   END Reuse;
 
-PROCEDURE Declare (s: Set;  VAR full_info, partial_info: INTEGER) =
+PROCEDURE Declare (s: Set) =
   VAR l: List;  n_full, n_partial := 0;  iter: Iterator;  more: BOOLEAN;
   BEGIN
     (* generate the link info for the revelations defined or used here
@@ -546,14 +552,8 @@ PROCEDURE Declare (s: Set;  VAR full_info, partial_info: INTEGER) =
       END;
     UNTIL NOT more;
 
-    full_info := -1;
-    partial_info := -1;
-    IF (n_full > 0) THEN
-      full_info := GenList (s, n_full, TRUE);
-    END;
-    IF (n_partial > 0) THEN
-      partial_info := GenList (s, n_partial, FALSE);
-    END;
+    IF (n_full > 0) THEN GenList (s, TRUE) END;
+    IF (n_partial > 0) THEN GenList (s, FALSE) END;
   END Declare;
 
 PROCEDURE AddInheritedMSIR (s: Set) =
@@ -588,17 +588,14 @@ PROCEDURE AddInheritedMSIR (s: Set) =
     END;
   END AddInheritedMSIR;
 
-PROCEDURE GenList (s: Set;  cnt: INTEGER;  eq: BOOLEAN): INTEGER =
+PROCEDURE GenList (s: Set;  eq: BOOLEAN) =
+  (* the exported full (eq) or partial revelations, sorted, for MSIR *)
   VAR
-    base := Module.Allocate (cnt * M3RT.RV_SIZE + Target.Integer.size,
-                             Target.Integer.align, TRUE, "revelations");
-    offs := base;
     iter : Iterator;
     l    : List;
     seq   := s.seq;
     array : REF ARRAY OF PersistentRevelation.T;
   BEGIN
-
     (* Collect into array in hash order, sort, and output. *)
 
     seq.sz := 0;
@@ -619,15 +616,11 @@ PROCEDURE GenList (s: Set;  cnt: INTEGER;  eq: BOOLEAN): INTEGER =
     PersistentRevelationArraySort.Sort(SUBARRAY(array^, 0, seq.sz));
 
     FOR i := 0 TO seq.sz - 1 DO
-      CG.Init_intt (offs + M3RT.RV_lhs_id, Target.Integer.size, array[i].lhs_id, TRUE);
-      CG.Init_intt (offs + M3RT.RV_rhs_id, Target.Integer.size, array[i].rhs_id, TRUE);
-      INC (offs, M3RT.RV_SIZE);
-      IF MSIREmit.IsEnabled() AND eq THEN
-        MSIRBuilder.AddRevelation(array[i].lhs_id, array[i].rhs_id);
+      IF MSIREmit.IsEnabled() THEN
+        MSIRBuilder.AddRevelation(array[i].lhs_id, array[i].rhs_id,
+                                  partial := NOT eq);
       END;
     END;
-
-    RETURN base;
   END GenList;
 
 PROCEDURE DeclareRevelation (t: T;  exported: BOOLEAN;
@@ -653,7 +646,7 @@ PROCEDURE DeclareRevelation (t: T;  exported: BOOLEAN;
                              lhs_uid, rhs_uid, t.equal, NOT exported);
     IF (exported) THEN
       IF (t.equal) THEN
-        CG.Reveal_opaque (lhs_uid, rhs_uid);
+        WebInfo.Reveal_opaque (lhs_uid, rhs_uid);
         IF MSIREmit.IsEnabled () AND MSIREmit.CurrentModule () # NIL THEN
           MSIR.ModuleAddReveal (MSIREmit.CurrentModule (), lhs_uid, rhs_uid);
         END;
@@ -665,15 +658,21 @@ PROCEDURE DeclareRevelation (t: T;  exported: BOOLEAN;
     END;
   END DeclareRevelation;
 
+(* The iterator visits the unchecked revelations (idents), then the checked
+   ones in declaration order (order).  Not in hash-bucket order: the hash
+   key, OpaqueType.UID, is an M3ID number, which depends on how many
+   identifiers were interned before it (imports, the units compiled earlier
+   in the same run, the compiler's own build), so bucket order made the
+   order in which a unit declares its revelations, and hence its generated
+   code, depend on them. *)
 PROCEDURE InitIterator (s: Set;  VAR i: Iterator) =
   BEGIN
     i.cur       := NIL;
     i.set       := s;
     i.next_list := s.idents;
-    i.next_node := NIL;
-    i.next_hash := 0;
-    i.max_hash  := 0;
-    IF (s.hash # NIL) THEN i.max_hash := NUMBER (s.hash^); END;
+    i.next_ord  := 0;
+    i.max_ord   := 0;
+    IF (s.order # NIL) THEN i.max_ord := NUMBER (s.order^); END;
   END InitIterator;
 
 PROCEDURE Iterate (VAR i: Iterator): BOOLEAN =
@@ -683,16 +682,11 @@ PROCEDURE Iterate (VAR i: Iterator): BOOLEAN =
       i.next_list := i.next_list.next;
       RETURN TRUE;
     END;
-    IF (i.next_node # NIL) THEN
-      i.next_list := i.next_node.contents;
-      i.next_node := i.next_node.next;
-      RETURN Iterate (i);
+    IF (i.next_ord < i.max_ord) THEN
+      i.cur := i.set.order[i.next_ord];
+      INC (i.next_ord);
+      RETURN TRUE;
     END;
-    WHILE (i.next_hash < i.max_hash) AND (i.next_node = NIL) DO
-      i.next_node := i.set.hash[i.next_hash];
-      INC (i.next_hash);
-    END;
-    IF (i.next_node # NIL) THEN RETURN Iterate (i); END;
     i.cur := NIL;
     RETURN FALSE;
   END Iterate;

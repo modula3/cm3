@@ -4814,27 +4814,47 @@ PROCEDURE EmitTypeLinks(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN) =
                    & " ]\n");
   END EmitTypeLinks;
 
-(*----------------------------------------------- full_rev emission *)
+(*------------------------------------- full_rev and partial_rev emission *)
 
-(* Emit the null-terminated RT0.Revelation array for full REVEAL records.
-   Returns the global name if any revelations exist, NIL otherwise.
+(* Emit the null-terminated RT0.Revelation array for the module's full REVEAL
+   records (partial = FALSE) or its partial ones (partial = TRUE).  Returns
+   the global name, or NIL if there are none of that kind.
    RTLinker.DeclareModuleTypes traverses m.full_rev calling NoteFullRevelation
-   for each entry to map the opaque TypeLink UID to the revealed TypeCell slot. *)
-PROCEDURE EmitRevelations(wr: Wr.T;  m: MSIR.Module;  modName, ip_t: TEXT): TEXT =
-  VAR nRev := MSIR.ModuleRevelationCount(m);
-      nm   := modName & "_M3_full_rev";
+   for each entry to map the opaque TypeLink UID to the revealed TypeCell
+   slot; RTLinker.VerifyModuleTypes checks each m.partial_rev entry.
+   typeDone: whether %RT0_RV_t has been defined. *)
+PROCEDURE EmitRevelations(wr: Wr.T;  m: MSIR.Module;  modName, ip_t: TEXT;
+                          partial: BOOLEAN;  VAR typeDone: BOOLEAN): TEXT =
+  VAR nRev := 0;
+      nm   : TEXT;
   BEGIN
+    FOR i := 0 TO MSIR.ModuleRevelationCount(m) - 1 DO
+      IF MSIR.RevelationIsPartial(MSIR.ModuleRevelation(m, i)) = partial THEN
+        INC(nRev);
+      END;
+    END;
     IF nRev = 0 THEN RETURN NIL END;
+    IF partial THEN
+      nm := modName & "_M3_part_rev";
+      Wr.PutText(wr, "\n; partial_rev — REVEAL T <: U records for RTLinker.VerifyModuleTypes\n");
+    ELSE
+      nm := modName & "_M3_full_rev";
+      Wr.PutText(wr, "\n; full_rev — REVEAL records for RTLinker.NoteFullRevelation\n");
+    END;
     (* RT0.Revelation = RECORD lhs_id, rhs_id: INTEGER END — terminated by { 0, 0 } *)
-    Wr.PutText(wr, "\n; full_rev — REVEAL records for RTLinker.NoteFullRevelation\n");
-    Wr.PutText(wr, "%RT0_RV_t = type { " & ip_t & ", " & ip_t & " }\n");
+    IF NOT typeDone THEN
+      Wr.PutText(wr, "%RT0_RV_t = type { " & ip_t & ", " & ip_t & " }\n");
+      typeDone := TRUE;
+    END;
     Wr.PutText(wr, "@" & nm & " = internal global ["
                        & Fmt.Int(nRev + 1) & " x %RT0_RV_t] [\n");
-    FOR i := 0 TO nRev - 1 DO
+    FOR i := 0 TO MSIR.ModuleRevelationCount(m) - 1 DO
       VAR r := MSIR.ModuleRevelation(m, i);
       BEGIN
-        Wr.PutText(wr, "  %RT0_RV_t { " & ip_t & " " & Fmt.Int(MSIR.RevelationLhsUID(r))
-                       & ", " & ip_t & " " & Fmt.Int(MSIR.RevelationRhsUID(r)) & " },\n");
+        IF MSIR.RevelationIsPartial(r) = partial THEN
+          Wr.PutText(wr, "  %RT0_RV_t { " & ip_t & " " & Fmt.Int(MSIR.RevelationLhsUID(r))
+                         & ", " & ip_t & " " & Fmt.Int(MSIR.RevelationRhsUID(r)) & " },\n");
+        END;
       END;
     END;
     Wr.PutText(wr, "  %RT0_RV_t { " & ip_t & " 0, " & ip_t & " 0 }\n]\n");
@@ -4987,6 +5007,8 @@ PROCEDURE EmitModuleBinder(wr: Wr.T;  m: MSIR.Module;  externs: RefSeq.T) =
     gcMapName   : TEXT := NIL;  (* NIL if no traced module globals *)
     procInfoName: TEXT := NIL;  (* NIL if the module defines no procs *)
     fullRevName : TEXT := NIL;  (* NIL if no full REVEAL records *)
+    partRevName : TEXT := NIL;  (* NIL if no partial REVEAL records *)
+    rvTypeDone  := FALSE;
     ip_t       := "i" & Fmt.Int(Target.Integer.size);   (* INTEGER type string *)
     ap_t       := "i" & Fmt.Int(Target.Address.size);   (* ADDRESS type string *)
   VAR isInterface  := MSIR.ModuleIsInterface(m);
@@ -5112,8 +5134,10 @@ PROCEDURE EmitModuleBinder(wr: Wr.T;  m: MSIR.Module;  externs: RefSeq.T) =
       gcMapName := modName & "_M3_gc_map";
     END;
 
-    (* Emit full_rev array for REVEAL records (RTLinker.NoteFullRevelation). *)
-    fullRevName := EmitRevelations(wr, m, modName, ip_t);
+    (* Emit the full_rev and partial_rev arrays for REVEAL records
+       (RTLinker.NoteFullRevelation, RTLinker.VerifyModuleTypes). *)
+    fullRevName := EmitRevelations(wr, m, modName, ip_t, FALSE, rvTypeDone);
+    partRevName := EmitRevelations(wr, m, modName, ip_t, TRUE, rvTypeDone);
 
     (* Emit named type — field types from MIIsInt array. *)
     Wr.PutText(wr, "\n");
@@ -5218,7 +5242,11 @@ PROCEDURE EmitModuleBinder(wr: Wr.T;  m: MSIR.Module;  externs: RefSeq.T) =
                                THEN fieldVal := "@" & fullRevName;
                                ELSE fieldVal := "null";
                              END;
-      | MI_part_rev       => fieldType := "ptr"; fieldVal := "null";           fieldName := "part_rev";
+      | MI_part_rev       => fieldType := "ptr"; fieldName := "part_rev";
+                             IF partRevName # NIL
+                               THEN fieldVal := "@" & partRevName;
+                               ELSE fieldVal := "null";
+                             END;
       | MI_proc_info      => fieldType := "ptr"; fieldName := "proc_info";
                              IF procInfoName # NIL
                                THEN fieldVal := "@" & procInfoName;
@@ -5645,7 +5673,9 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
     EmitTypeLinks(wr, m, forRuntime);
 
     (* Exception descriptors: RT0.ExceptionDesc = { INTEGER uid, ptr name,
-       INTEGER implicit = 0 }; layout checked against M3RT.ED_* (D24).
+       INTEGER implicit }; layout checked against M3RT.ED_* (D24).  implicit
+       is ORD of the exception's <*IMPLICIT*>: under ex_frame it lets the
+       exception through a RAISES frame that does not list it.
        The `name` field must point at the qualified name string ("Module.Exc")
        so RTException.Crash can print it (a null name there prints blank and
        then SEGVs in M3toC.StoT). *)
@@ -5669,7 +5699,8 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
           Wr.PutText(wr, "@" & MSIR.ExcDescName(d)
                          & " = internal global { " & ipT & ", ptr, " & ipT
                          & " } { " & ipT & " " & Fmt.Int(MSIR.ExcDescUID(d))
-                         & ", " & nameRef & ", " & ipT & " 0 }\n");
+                         & ", " & nameRef & ", " & ipT & " "
+                         & Fmt.Int(ORD(MSIR.ExcDescImplicit(d))) & " }\n");
         END;
       END;
     END;

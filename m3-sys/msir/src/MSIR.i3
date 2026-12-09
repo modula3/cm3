@@ -308,8 +308,13 @@ TYPE DbgObj = REF RECORD
   fieldOffset := -1;
   methodOffset := -1;
   fields      : REF ARRAY OF DbgField := NIL;
+  methods     : REF ARRAY OF DbgMethod := NIL;  (* its own new methods, not overrides *)
   name        : TEXT := NIL;     (* its qualified name, Module.T; NIL if none *)
 END;
+(* A method an object type declares: its name and the type of its signature
+   (a procedure type).  Debug information only: the gcc back end names an
+   object's methods in its stabs (declare_method). *)
+TYPE DbgMethod = RECORD name: TEXT;  sig: DbgT END;
 PROCEDURE DbgSetObject (d: DbgT;  o: DbgObj);
 PROCEDURE DbgObject (d: DbgT): DbgObj;    (* NIL: not an object type *)
 
@@ -532,13 +537,16 @@ PROCEDURE ModuleProc(m: Module;  i: INTEGER): Proc;
 
 (* A per-exception static descriptor: { uid: i64, name: ptr, implicit: i64 }.
    Created by NewExcDesc; emitted as a module-level internal global.
+   implicit: the exception was declared <*IMPLICIT*> (RuntimeError.E), so
+   under ex_frame it passes a RAISES frame that does not list it.
    uid = M3FP.ToInt(fingerprint of exception global name) — 32-bit hash.
    The Value returned by ExcDescValue has ptr type; MSIRRuntime passes it
    as RTHooks.RaiseEx's exception argument when it expands raise (D35). *)
 TYPE ExcDesc <: REFANY;
 
 PROCEDURE NewExcDesc(name: TEXT;  uid: INTEGER;  display: TEXT := NIL;
-                     argType: T := NIL;  argByRef := FALSE): ExcDesc;
+                     argType: T := NIL;  argByRef := FALSE;
+                     implicit := FALSE): ExcDesc;
 PROCEDURE ExcDescArgType (d: ExcDesc): T;    (* the argument's type; NIL if none *)
 (* TRUE if the raise passes the argument's address rather than its value in
    the activation's argument word (the front end's convention). *)
@@ -552,6 +560,7 @@ PROCEDURE ExcDescBoxCell (d: ExcDesc): Value;
 PROCEDURE ExcDescName (d: ExcDesc): TEXT;    (* LLVM global symbol *)
 PROCEDURE ExcDescUID  (d: ExcDesc): INTEGER;
 PROCEDURE ExcDescDisplay (d: ExcDesc): TEXT; (* qualified name, e.g. "Main.a"; NIL if none *)
+PROCEDURE ExcDescImplicit (d: ExcDesc): BOOLEAN;
 PROCEDURE ExcDescValue(d: ExcDesc): Value;   (* ptr to descriptor *)
 
 PROCEDURE ModuleAddExcDesc  (m: Module;  d: ExcDesc);
@@ -700,14 +709,19 @@ PROCEDURE ModuleAddTypeLink  (m: Module;  tl: TypeLink);
 PROCEDURE ModuleTypeLinkCount(m: Module): INTEGER;
 PROCEDURE ModuleTypeLink     (m: Module;  i: INTEGER): TypeLink;
 
-(* REVEAL records — analog of RT0.Revelation / CG full_rev array.
-   Each entry records (lhs_id = opaque UID, rhs_id = revealed UID) so that
-   RTLinker.NoteFullRevelation can map opaque TypeLinks to revealed TypeCells. *)
+(* REVEAL records — analog of RT0.Revelation, the module's full_rev and
+   partial_rev arrays.  Each entry records (lhs_id = opaque UID, rhs_id =
+   revealed UID).  A full revelation (T = U) lets
+   RTLinker.NoteFullRevelation map opaque TypeLinks to revealed TypeCells;
+   a partial one (T <: U) is checked at startup by
+   RTLinker.VerifyModuleTypes.  Each kind is in the order the front end
+   adds it. *)
 TYPE Revelation <: REFANY;
 
-PROCEDURE NewRevelation (lhsUID, rhsUID: INTEGER): Revelation;
+PROCEDURE NewRevelation (lhsUID, rhsUID: INTEGER;  partial := FALSE): Revelation;
 PROCEDURE RevelationLhsUID (r: Revelation): INTEGER;
 PROCEDURE RevelationRhsUID (r: Revelation): INTEGER;
+PROCEDURE RevelationIsPartial (r: Revelation): BOOLEAN;
 
 PROCEDURE ModuleAddRevelation  (m: Module;  r: Revelation);
 PROCEDURE ModuleRevelationCount(m: Module): INTEGER;
@@ -733,6 +747,15 @@ PROCEDURE ModuleTextLitCnt  (m: Module;  uid: INTEGER): INTEGER;
 PROCEDURE ModuleAddImportBinder  (m: Module;  binder: TEXT);
 PROCEDURE ModuleImportBinderCount(m: Module): INTEGER;
 PROCEDURE ModuleImportBinder     (m: Module;  i: INTEGER): TEXT;
+
+(*------------------------------------------------- exported interfaces *)
+
+(* The interfaces the unit exports, by name, in the order the front end
+   notes them, each once; an interface exports itself.  Debug information
+   only: the gcc back end lists them in the unit's stabs (export_unit). *)
+PROCEDURE ModuleAddExport  (m: Module;  name: TEXT);
+PROCEDURE ModuleExportCount(m: Module): INTEGER;
+PROCEDURE ModuleExport     (m: Module;  i: INTEGER): TEXT;
 
 (*-------------------------------------------------------- module globals *)
 

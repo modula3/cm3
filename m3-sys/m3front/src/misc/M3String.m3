@@ -8,7 +8,7 @@
 
 MODULE M3String;
 
-IMPORT M3Buf, Text, Word, CG, Target;
+IMPORT M3Buf, Text, Word;
 
 TYPE
   Buf       = ARRAY OF CHAR;
@@ -117,18 +117,6 @@ PROCEDURE Put (wr: M3Buf.T;  t: T) =
       Put (wr, t.suffix);
     END;
   END Put;
-
-PROCEDURE Init_chars (offset: INTEGER;  t: T;  is_const: BOOLEAN) =
-  BEGIN
-    IF (t = NIL) THEN
-      (* done *)
-    ELSIF (t.body # NIL) THEN
-      CG.Init_chars (offset, t.body, is_const);
-    ELSE
-      Init_chars (offset, t.prefix, is_const);
-      Init_chars (offset + t.prefix.length * Target.Char.size, t.suffix, is_const);
-    END;
-  END Init_chars;
 
 PROCEDURE Length (t: T): INTEGER =
   BEGIN

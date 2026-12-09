@@ -8,9 +8,10 @@
 
 MODULE OpenArrayType;
 
-IMPORT M3, CG, Type, TypeRep, Error, Target, TInt, Word;
+IMPORT M3, M3CG, Type, TypeRep, Error, Target, TInt, Word;
 IMPORT ArrayType, PackedType, RecordType, TipeMap, TipeDesc;
 IMPORT MSIR, MSIRBuilder, M3RT;
+IMPORT WebInfo;
 
 TYPE
   P = Type.T BRANDED "OpenArrayType.P" OBJECT
@@ -176,8 +177,8 @@ PROCEDURE Check (p: P) =
     p.info.min_size  := -1;
     p.info.alignment := dope_align;
     p.info.addr_align:= p.NonopenEltAlign;
-    p.info.mem_type  := CG.Type.Addr;
-    p.info.stk_type  := CG.Type.Addr;
+    p.info.mem_type  := M3CG.Type.Addr;
+    p.info.stk_type  := M3CG.Type.Addr;
     p.info.class     := Type.Class.OpenArray;
     p.info.isTraced  := NonopenEltInfo.isTraced;
     p.info.isEmpty   := NonopenEltInfo.isEmpty;
@@ -213,7 +214,8 @@ PROCEDURE Compiler (p: P) =
   VAR size := Target.Address.pack + OpenDepth (p) * Target.Integer.pack;
   BEGIN
     Type.Compile (p.EltType);
-    CG.Declare_open_array (Type.GlobalUID(p), Type.GlobalUID(p.EltType), size);
+    WebInfo.Declare_open_array (Type.GlobalUID(p), Type.GlobalUID(p.EltType),
+                                size);
   END Compiler;
 
 (* Externally dispatched-to: *)

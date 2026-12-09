@@ -13,7 +13,7 @@ IMPORT LLGen; (* Could be a dummy.  See the m3makefile. *)
 IMPORT M3CG, Msg, Utils, NTObjFile, M3x86, M3ObjFile;
 IMPORT M3CG_BinWr, M3CG_Ops, M3CG_Tee, M3CG_Wr, M3CG_DoNothing, M3ID;
 IMPORT MSIR, MSIREmit, MSIRToM3CG, RTParams, Stdio, FileWr, OSError;
-IMPORT Target; 
+IMPORT Target, Host; 
 
 VAR
   obj_file : M3ObjFile.T := NIL;
@@ -51,6 +51,11 @@ PROCEDURE TeeBinWr (cg: M3CG_Ops.Public; f_ir_name: TEXT): M3CG_Ops.Public =
     result := M3CG_Tee.New (cg, M3CG_BinWr.New (ir_wr));
     RETURN result;
   END TeeBinWr;
+
+PROCEDURE BackEndError (msg: TEXT) =
+  BEGIN
+    Msg.Error (NIL, "code generator: ", msg);
+  END BackEndError;
 
 (* EXPORTED: *)
 PROCEDURE Open (library (* or program *): TEXT;
@@ -115,6 +120,11 @@ PROCEDURE Open (library (* or program *): TEXT;
       tee := FALSE;
     END;
 
+    (* The back end's own errors (M3x86's Err, for one) are reported, as
+       they were when the front end's CG.Init gave the back end it drove
+       Error.Msg; the back end that MSIRToM3CG drives had no handler. *)
+    cg.set_error_handler (BackEndError);
+
     IF RTParams.IsPresent ("m3cgtext") AND tee THEN
       (* the M3CG text beside the target, for any back end *)
       text_name := target_name & ".m3cg";
@@ -160,6 +170,13 @@ PROCEDURE obj_or (m: MSIR.Module): TEXT =
     RETURN MSIR.ModuleName (m);
   END obj_or;
 
+(* The front end's -load_map (the default) and -No_load_map, as the CG
+   walk printed the load map. *)
+PROCEDURE LoadMap (): BOOLEAN =
+  BEGIN
+    RETURN Host.verbose OR Host.load_map;
+  END LoadMap;
+
 (* EXPORTED: *)
 PROCEDURE Close (<*UNUSED*> cg: M3CG.T;  ok := TRUE) =
   VAR m: MSIR.Module;  why: Wr.T := NIL;
@@ -182,10 +199,10 @@ PROCEDURE Close (<*UNUSED*> cg: M3CG.T;  ok := TRUE) =
       IF text_wr # NIL THEN
         (* The text first, by a lowering of its own: it is complete even
            if the backend then fails, and needs no tee's label map. *)
-        MSIRToM3CG.Lower (m, M3CG_Wr.New (text_wr));
+        MSIRToM3CG.Lower (m, M3CG_Wr.New (text_wr), LoadMap ());
         TRY Wr.Flush (text_wr) EXCEPT Wr.Failure, Thread.Alerted => END;
       END;
-      MSIRToM3CG.Lower (m, msir_c);
+      MSIRToM3CG.Lower (m, msir_c, LoadMap ());
       msir_on := FALSE;
       msir_c := NIL;
       IF why # NIL AND why # Stdio.stderr THEN

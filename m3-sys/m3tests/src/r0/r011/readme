@@ -1,0 +1,4 @@
+A partial revelation (OpPart: Op.T <: OpPart.S) that the full one (Op.m3)
+contradicts.  No compilation unit sees both and the linker does not compare
+them, so the runtime's startup check of each unit's partial revelations
+(RTLinker.VerifyModuleTypes) is what reports it.

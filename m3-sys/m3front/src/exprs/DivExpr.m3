@@ -8,7 +8,7 @@
 
 MODULE DivExpr;
 
-IMPORT CG, Expr, ExprRep, Type, Int, LInt, IntegerExpr, TInt, Target;
+IMPORT M3CG, Expr, ExprRep, Type, Int, LInt, IntegerExpr, TInt, Target;
 IMPORT MSIR, MSIRBuilder;
 IMPORT Host, OverflowChk;
 
@@ -82,7 +82,7 @@ PROCEDURE Fold (p: P): Expr.T =
     RETURN e3;
   END Fold;
 
-PROCEDURE MayOverflow (a, b: Expr.T;  t: CG.Type): BOOLEAN =
+PROCEDURE MayOverflow (a, b: Expr.T;  t: M3CG.Type): BOOLEAN =
   VAR first, amin, amax, bmin, bmax: Target.Int;
   BEGIN
     IF    t = Target.Integer.cg_type THEN first := Target.Integer.min;

@@ -8,7 +8,7 @@
 
 INTERFACE Type;
 
-IMPORT M3, CG, Target, M3ID, MSIR;
+IMPORT M3, M3CG, Target, M3ID, MSIR;
 
 TYPE
   T          = M3.Type;
@@ -33,11 +33,11 @@ TYPE
     min_size  : INTEGER;  (* minimum size in bits. *)
     alignment : INTEGER;  (* minimum alignment in bits *)
     addr_align: INTEGER := Target.Word8.align;
-    (* ^When stk_type = CG.Type.Addr, the alignment of dereferenced location. *)
+    (* ^When stk_type = M3CG.Type.Addr, the alignment of dereferenced location. *)
     hash      : INTEGER;  (* internal hash code *)
     name      := M3ID.NoID;
-    stk_type  : CG.Type;  (* code generator representation on operator stack *)
-    mem_type  : CG.Type;  (* code generator representation as a variable *)
+    stk_type  : M3CG.Type;  (* code generator representation on operator stack *)
+    mem_type  : M3CG.Type;  (* code generator representation as a variable *)
     class     : Class;
     isTraced  : M3.Flag;
     isEmpty   : M3.Flag;
@@ -87,7 +87,7 @@ PROCEDURE StripPacked (t: T): T;
 PROCEDURE Base (t: T): T;
 (* return the base type of 't' (strip renaming, packing & subranges) *)
 
-PROCEDURE CGType (t: T;  in_memory: BOOLEAN := FALSE): CG.Type;
+PROCEDURE CGType (t: T;  in_memory: BOOLEAN := FALSE): M3CG.Type;
 (* returns the code generator's representation for 't', either
    as a variable in memory or as an operand on the evaluation stack
    depending on 'in_memory' *)
@@ -159,10 +159,6 @@ PROCEDURE AddCell (t: T);
    time by Module.SetGlobals, but that only gets types created during
    the Check phase.  This is for types that can be only created later. *)
 
-PROCEDURE LoadInfo (t: T;  offset: INTEGER;  addr := FALSE);
-(* loads the specified field of 't's typecell.  If 'offset' is less than
-   zero, 'LoadInfo' loads the address of the typecell.  *)
-
 PROCEDURE InitValueMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
                          zeroed: BOOLEAN);
 (* Initialize the storage of type t that starts bitOff bits past the
@@ -195,9 +191,8 @@ PROCEDURE LinkName (t: T;  tag: TEXT): TEXT;
 
 (*** phase 5 ***)
 
-PROCEDURE GenCells (): INTEGER;
-(* generate the current module's linked list of typecells
-   and return its offset in the module global data. *)
+PROCEDURE GenCells ();
+(* generate the MSIR of the current module's typecells *)
 
 PROCEDURE GenCellsMSIR ();
 (* MSIR-only: register MSIR TypeDescs for all OBJECT/REF types declared
@@ -205,10 +200,6 @@ PROCEDURE GenCellsMSIR ();
    Called from DeclareGlobalsMSIR so TypeDescs appear in the module .ll
    even when the interface phase already registered the same types
    (preventing the visible_cells check from skipping them in full_cells). *)
-
-PROCEDURE GenCellPtrs (): INTEGER;
-(* generate the current module's linked list of pointers to typecells
-   and return its offset in the module global data. *)
 
 END Type.
 

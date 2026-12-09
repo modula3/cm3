@@ -6,7 +6,7 @@
 
 GENERIC MODULE Load (Rep, Atomic);
 
-IMPORT CG, CallExpr, Expr, ExprRep, Procedure, Target, TInt, M3ID;
+IMPORT M3CG, CallExpr, Expr, ExprRep, Procedure, Target, TInt, M3ID;
 IMPORT Value, Formal, Type, ProcType, Error, EnumExpr;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 
@@ -19,11 +19,11 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     EVAL Formal.CheckArgs (cs, ce.args, formals, ce.proc);
     IF EnumExpr.Split (ce.args[1], order, t) AND TInt.ToInt (order, z) THEN
       CASE z OF
-      | ORD(CG.MemoryOrder.Release) =>
+      | ORD(M3CG.MemoryOrder.Release) =>
         Error.Msg ("Order.Release not allowed on Load");
-      | ORD(CG.MemoryOrder.AcquireRelease) =>
+      | ORD(M3CG.MemoryOrder.AcquireRelease) =>
         Error.Msg ("Order.AcquireRelease not allowed on Load");
-      | ORD(CG.MemoryOrder.Relaxed) =>
+      | ORD(M3CG.MemoryOrder.Relaxed) =>
         (* ok *)
       ELSE
         Error.Warn (0, "Load currently only supports Order.Relaxed");

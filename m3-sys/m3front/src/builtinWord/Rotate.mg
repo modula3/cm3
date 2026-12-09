@@ -4,7 +4,7 @@
 
 GENERIC MODULE Rotate (Rep);
 
-IMPORT CG, CallExpr, Expr, ExprRep, Procedure, Formal, Type, SubrangeType;
+IMPORT M3CG, CallExpr, Expr, ExprRep, Procedure, Formal, Type, SubrangeType;
 IMPORT Int, IntegerExpr, Value, ProcType, CheckExpr, Target, TInt, TWord;
 IMPORT MSIR, MSIRBuilder;
 FROM Rep IMPORT T;
@@ -129,7 +129,7 @@ PROCEDURE RotateLeftMSIR (ce: CallExpr.T): MSIR.Value =
     IF x = NIL OR n = NIL THEN RETURN NIL END;
     (* n is in [0..Size-1], or ValueOutOfRange. *)
     n := CheckExpr.EmitChecksMSIR (n, ce.args[1], TInt.Zero, max,
-                                   CG.RuntimeError.ValueOutOfRange);
+                                   M3CG.RuntimeError.ValueOutOfRange);
     IF n = NIL THEN RETURN NIL END;
     b := MSIRBuilder.CurrentBlock ();
     CoerceWordOperands (b, W, wt, x, n);
@@ -147,7 +147,7 @@ PROCEDURE RotateRightMSIR (ce: CallExpr.T): MSIR.Value =
     IF x = NIL OR n = NIL THEN RETURN NIL END;
     (* n is in [0..Size-1], or ValueOutOfRange. *)
     n := CheckExpr.EmitChecksMSIR (n, ce.args[1], TInt.Zero, max,
-                                   CG.RuntimeError.ValueOutOfRange);
+                                   M3CG.RuntimeError.ValueOutOfRange);
     IF n = NIL THEN RETURN NIL END;
     b := MSIRBuilder.CurrentBlock ();
     CoerceWordOperands (b, W, wt, x, n);

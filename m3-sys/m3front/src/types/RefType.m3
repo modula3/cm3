@@ -8,12 +8,13 @@
 
 MODULE RefType;
 
-IMPORT M3, M3ID, CG, Token, Type, TypeRep, Scanner, ObjectType, Target;
+IMPORT M3, M3ID, M3CG, Token, Type, TypeRep, Scanner, ObjectType, Target;
 IMPORT Null, Reff, Addr, Error, Module, M3Buf, Brand;
 IMPORT Revelation, OpenArrayType, TipeMap, TipeDesc, TypeFP;
 IMPORT ProcType, ObjectAdr, Word, M3RT;
 IMPORT RTIO, RTParams;
 IMPORT MSIR, MSIRBuilder, MSIREmit, Typecell, Fmt;
+IMPORT WebInfo;
 
 VAR debug := FALSE;
 
@@ -160,8 +161,8 @@ PROCEDURE Check (p: P) =
     p.info.size      := Target.Address.size;
     p.info.min_size  := Target.Address.size;
     p.info.alignment := Target.Address.align;
-    p.info.mem_type  := CG.Type.Addr;
-    p.info.stk_type  := CG.Type.Addr;
+    p.info.mem_type  := M3CG.Type.Addr;
+    p.info.stk_type  := M3CG.Type.Addr;
     p.info.class     := Type.Class.Ref;
     p.info.isTraced  := p.isTraced;
     p.info.isEmpty   := FALSE;
@@ -197,21 +198,10 @@ PROCEDURE Check (p: P) =
 
 (* Externally dispatched-to: *)
 PROCEDURE Compiler (p: P) =
-  VAR typeid: CG.TypeUID;
-      user_name: TEXT;
-      target_typename := M3ID.NoID;
   BEGIN
     Type.Compile (p.target);
-    typeid := Type.GlobalUID (p);
-    user_name := p.user_name;
-    IF user_name # NIL THEN
-      target_typename := M3ID.Add (user_name);
-    END;
-    CG.Declare_pointer (typeid, Type.GlobalUID (p.target),
-                        Brand.ToText (p.brand), p.isTraced, target_typename);
-    IF user_name # NIL THEN
-      CG.Declare_typename (typeid, target_typename);
-    END;
+    WebInfo.Declare_pointer (Type.GlobalUID (p), Type.GlobalUID (p.target),
+                             Brand.ToText (p.brand), p.isTraced);
   END Compiler;
 
 (* EXPORTED *)
@@ -291,67 +281,6 @@ PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T) =
   END Describe;
 
 (* EXPORTED *)
-PROCEDURE InitTypecell (t: Type.T;  offset, prev: INTEGER) =
-  VAR
-    p           : P := t;
-    d           : Typecell.T;
-    brand, type_map, gc_map, type_desc: INTEGER;
-    initProc    : CG.Proc;
-    isz         : INTEGER := Target.Integer.size;
-    name_offs   : INTEGER := 0;
-    globals     := Module.GlobalData (is_const := FALSE);
-    consts      := Module.GlobalData (is_const := TRUE);
-  BEGIN
-    Describe (p, d);
-    brand     := Brand.Compile (d.brand);
-    type_map  := TipeMap.Emit (d.typeMap, "type map for ", Type.Name (p));
-    gc_map    := TipeMap.Emit (d.gcMap, "type map for ", Type.Name (p));
-    type_desc := TipeDesc.Emit (d.typeDesc, "type description for ",
-                                Type.Name (p));
-    initProc  := NIL;  (* MSIR registers its own (GenInitProcMSIR) *)
-
-    IF (d.name # NIL) THEN
-      name_offs := CG.EmitText (d.name, is_const := TRUE);
-    END;
-
-    (* generate my Type cell info *)
-    CG.Init_intt   (offset + M3RT.TC_selfID, isz, d.uid, FALSE);
-    FOR i := FIRST (d.fp.byte) TO LAST (d.fp.byte) DO
-      CG.Init_intt (offset + M3RT.TC_fp + i * 8, 8, d.fp.byte[i], FALSE);
-    END;
-    CG.Init_intt (offset + M3RT.TC_traced, 8, ORD (d.traced), FALSE);
-    CG.Init_intt (offset + M3RT.TC_kind, 8, ORD (d.kind), FALSE);
-    CG.Init_intt (offset + M3RT.TC_dataAlignment, 8, d.dataAlign, FALSE);
-    CG.Init_intt (offset + M3RT.TC_dataSize, isz, d.dataSize, FALSE);
-    IF (type_map >= 0) THEN
-      CG.Init_var (offset + M3RT.TC_type_map, consts, type_map, FALSE);
-    END;
-    IF (gc_map >= 0) THEN
-      CG.Init_var (offset + M3RT.TC_gc_map, consts, gc_map, FALSE);
-    END;
-    IF (type_desc >= 0) THEN
-      CG.Init_var (offset + M3RT.TC_type_desc, consts, type_desc, FALSE);
-    END;
-    IF (initProc # NIL) THEN
-      CG.Init_proc (offset + M3RT.TC_initProc, initProc, FALSE);
-    END;
-    IF (brand >= 0) THEN
-      CG.Init_var (offset + M3RT.TC_brand, consts, brand, FALSE);
-    END;
-    IF (d.name # NIL) THEN
-      CG.Init_var (offset + M3RT.TC_name,  consts, name_offs, FALSE);
-    END;
-    IF (prev # 0) THEN
-      CG.Init_var (offset + M3RT.TC_next,  globals, prev, FALSE);
-    END;
-
-    IF (d.kind = M3RT.TypeKind.Array) THEN
-      (* REF ARRAY specific extensions to the typecell *)
-      CG.Init_intt (offset + M3RT.ATC_nDimensions, isz, d.nDims, FALSE);
-      CG.Init_intt (offset + M3RT.ATC_elementSize, isz, d.elemSize, FALSE);
-    END;
-
-  END InitTypecell;
 
 (* EXPORTED *)
 PROCEDURE TypecellAddrMSIR (t: Type.T): MSIR.Value =

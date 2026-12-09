@@ -8,7 +8,7 @@
 
 INTERFACE Procedure;
 
-IMPORT CG, Value, Type, CallExpr, Decl, Scope, CaptureAnalysis, Variable;
+IMPORT Value, Type, CallExpr, Decl, Scope, CaptureAnalysis, Variable;
 
 TYPE T <: Value.T;
 
@@ -17,7 +17,6 @@ PROCEDURE ParseDecl (READONLY att: Decl.Attributes;
 
 PROCEDURE HasBody     (t: T): BOOLEAN;
 PROCEDURE IsNested    (t: T): BOOLEAN;
-PROCEDURE StaticLevel (t: T): INTEGER;
 
 PROCEDURE DefinePredefined
                  (name      : TEXT;
@@ -31,20 +30,6 @@ PROCEDURE CheckBody (t: T;  VAR cs: Value.CheckState);
 PROCEDURE IsEqual    (a, b: Value.T): BOOLEAN;
 PROCEDURE NoteExport (impl, intf: Value.T);
 
-PROCEDURE CGName (t: T): CG.Proc;
-(* return a back-end reference to the procedure 't'. *)
-
-PROCEDURE StartCall (t: T);
-(* generate code the start a procedure call *)
-
-PROCEDURE EmitValueCall (t: T): CG.Val;
-(* generate code to finish a procedure call and return the procedure's result
-   in a temporary. *)
-
-PROCEDURE EmitCall (t: T);
-(* generate code to finish a procedure call and leave any return result
-   on the stack. *)
-   
 PROCEDURE Reset ();
 
 PROCEDURE NoteUsedMSIR (t: Value.T);

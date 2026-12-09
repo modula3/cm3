@@ -9,12 +9,13 @@
 
 MODULE Procedure;
 
-IMPORT M3, M3ID, CG, Value, ValueRep, Type, Scope, Error, Host;
+IMPORT M3, M3ID, M3CG, Value, ValueRep, Type, Scope, Error, Host;
 IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage;
 IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal;
 IMPORT Module, Int;
-IMPORT MSIRBuilder, CaptureAnalysis;
+IMPORT MSIRBuilder, CaptureAnalysis, IntRefTbl;
+IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
 VAR debug := FALSE;
@@ -39,8 +40,7 @@ REVEAL
         fails        : ESet.T;
         assignable   : BOOLEAN;
         (* ^Can be assigned to a variable and passed as a parameter. *) 
-        cg_proc      : CG.Proc;
-        next_cg_proc : T;
+        cg_proc      : M3CG.Proc;
         end_origin   : INTEGER;
         captures     : REF ARRAY OF CaptureAnalysis.Capture := NIL;
         (* ^MSIR: a nested procedure's capture list (SetCaptures). *)
@@ -76,12 +76,9 @@ VAR (*CONST*)
   returnName := M3ID.NoID;
 
 VAR
+  named: IntRefTbl.T := NIL;  (* the procedures the unit has named *)
   defined_procs: T := NIL;
   (* interface procedures that are implemented in the current compilation unit *)
-
-VAR
-  cg_procs: T := NIL;
-  (* procedures that have M3CG attachments *)
 
 PROCEDURE Reset () =
   VAR t, u: T;
@@ -94,16 +91,7 @@ PROCEDURE Reset () =
       u.next_defn := NIL;
     END;
     defined_procs := NIL;
-
-    (* release any M3CG objects that were created. *)
-    t := cg_procs;
-    WHILE (t # NIL) DO
-      u := t;  t := t.next_cg_proc;
-      u.cg_proc      := NIL;
-      u.next_cg_proc := NIL;
-      u.body         := NIL;
-    END;
-    cg_procs := NIL;
+    named := NIL;
   END Reset;
 
 (* A scope in which a procedure is declared, other than a module's, has a
@@ -267,7 +255,6 @@ PROCEDURE Create (name: M3ID.T): T =
     t.needs_raises := TRUE;
     t.fails        := NIL;
     t.cg_proc      := NIL;
-    t.next_cg_proc := NIL;
     t.end_origin   := t.origin;
     RETURN t;
   END Create;
@@ -355,7 +342,7 @@ PROCEDURE CheckBody (p: T;  VAR cs: Value.CheckState) =
     raises    : ESet.T;
     save      : Value.CheckState;
     f_info    : Formal.Info;
-    cconv     : CG.CallingConvention;
+    cconv     : M3CG.CallingConvention;
   BEGIN
     IF (p.body = NIL) THEN RETURN END;
 
@@ -456,44 +443,33 @@ PROCEDURE CheckValueUse (v: Value.T): BOOLEAN =
     RETURN ok;
   END CheckValueUse;
 
-PROCEDURE ImportProc (p: T;  name: TEXT;  n_formals: INTEGER;
-                      cg_result: CG.Type; return_typeid: CG.TypeUID;
-                      return_typename: M3ID.T;
-                      cc: CG.CallingConvention) =
-  VAR zz: Scope.T;  new: BOOLEAN; id := M3ID.Add (name);
+PROCEDURE ImportProc (p: T;  name: TEXT;  cc: M3CG.CallingConvention) =
+  (* the formals' types, for their link notes and WebInfo, the first time
+     the unit names the procedure *)
+  VAR zz: Scope.T;
   BEGIN
-
-    IF debug THEN
-      RTIO.PutText ("ImportProc:");
-      RTIO.PutRef (p);
-      RTIO.PutText (" name:");
-      RTIO.PutText (name);
-      RTIO.PutText (":");
-      RTIO.PutInt (id);
-      RTIO.PutText (" return_typename:");
-      RTIO.PutInt (return_typename);
-      RTIO.PutText ("\n");
-      RTIO.Flush ();
-    END;
-
-    <*ASSERT p.cg_proc = NIL*>
-    p.next_cg_proc := cg_procs;  cg_procs := p;
-    p.cg_proc := CG.Import_procedure (id, n_formals,
-                                      cg_result, cc, new, return_typeid, return_typename,
-                                      external := p.external);
-    IF (new) THEN
-      (* declare the formals *)
-      IF (p.syms # NIL) THEN
-        zz := Scope.Push (p.syms);
-        Scope.Enter (p.syms);
-        Scope.Pop (zz);
-      ELSE
-        DeclareFormals (p, cc);
-      END;
+    IF NOT NoteName (M3ID.Add (name)) THEN
+      (* named already *)
+    ELSIF (p.syms # NIL) THEN
+      zz := Scope.Push (p.syms);
+      Scope.Enter (p.syms);
+      Scope.Pop (zz);
+    ELSE
+      DeclareFormals (p, cc);
     END;
   END ImportProc;
 
-PROCEDURE DeclareFormals (p: T;  cc: CG.CallingConvention) =
+PROCEDURE NoteName (n: M3ID.T): BOOLEAN =
+  (* TRUE the first time the unit names a procedure n *)
+  VAR ref: REFANY;
+  BEGIN
+    IF (named = NIL) THEN named := NEW (IntRefTbl.Default).init () END;
+    IF named.get (n, ref) THEN RETURN FALSE END;
+    EVAL named.put (n, NIL);
+    RETURN TRUE;
+  END NoteName;
+
+PROCEDURE DeclareFormals (p: T;  cc: M3CG.CallingConvention) =
   VAR
     v       : Value.T;
     formals := ProcType.Formals (p.signature);
@@ -517,65 +493,30 @@ PROCEDURE DeclareFormals (p: T;  cc: CG.CallingConvention) =
   END DeclareFormals;
 
 PROCEDURE DeclareResult (result: Type.T) =
-  VAR result_id : INTEGER;
   BEGIN
     IF (result # NIL) AND ProcType.LargeResult (result) THEN
-      IF (returnName = M3ID.NoID) THEN returnName := M3ID.Add ("_return"); END;
-      result_id := CG.Declare_indirect (Type.GlobalUID (result));
-      EVAL CG.Declare_param (returnName, Target.Address.size,
-                Target.Address.align, CG.Type.Addr, result_id,
-                in_memory := FALSE, up_level := FALSE, f := CG.Maybe);
+      (* the result's indirect type, for WebInfo *)
+      EVAL WebInfo.Indirect (Type.GlobalUID (result));
     END;
   END DeclareResult;
 
+(* Externally dispatched-to: what declaring p records -- its signature's
+   link notes, and its formals' (WebInfo) when it is imported; TRUE: its
+   uses need a version stamp *)
 PROCEDURE Declarer (p: T): BOOLEAN =
-  VAR
-    zz: Scope.T;
-    parent: CG.Proc := NIL;
-    cg_result: CG.Type;
-    result: Type.T := NIL;
-    name := Value.GlobalName (p, dots := FALSE);
-    n_formals: INTEGER;
-    cconv: CG.CallingConvention;
-    result_typeid := 0;
+  VAR zz: Scope.T;  name: TEXT;
   BEGIN
-
     IF p.predefined AND p.body = NIL AND NOT p.assignable THEN
-      (* Don't bother importing procedures that can't be assigned
-         or passed, or declaring their signatures, but do generate 
-         a version stamp dependency *)
+      (* Don't bother declaring the signatures of procedures that can't be
+         assigned or passed, but do generate a version stamp dependency *)
       RETURN TRUE;
     END;
 
     IF (p.intf_peer # NIL) THEN
       Type.Compile (p.intf_peer.signature);
     END;
-
     Type.Compile (p.signature);
-    result := ProcType.Result (p.signature);
-    EVAL Type.GlobalUID (p.signature);
-    (* try to compile the imported type first... *)
-
-    cg_result := ProcType.CGResult (p.signature);
-    IF cg_result # CG.Type.Void THEN
-      result_typeid := Type.GlobalUID (result);
-    END;
-    n_formals := ProcType.NFormals (p.signature);
-    cconv     := ProcType.CallConv (p.signature);
-
-
-    IF debug THEN
-      RTIO.PutText ("Procedure.Declarer p:");
-      RTIO.PutRef (p);
-      RTIO.PutText (" name:");
-      RTIO.PutText (name);
-      RTIO.PutText (" p.signature:");
-      RTIO.PutRef (p.signature);
-      RTIO.PutText (" result:");
-      RTIO.PutRef (result);
-      RTIO.PutText ("\n");
-      RTIO.Flush ();
-    END;
+    name := Value.GlobalName (p, dots := FALSE);
 
     IF (p.body = NIL) THEN
       (* it's not a local procedure *)
@@ -585,24 +526,12 @@ PROCEDURE Declarer (p: T): BOOLEAN =
         RETURN FALSE;
       ELSE
         (* it's an imported procedure *)
-        ImportProc (p, name, n_formals, cg_result,
-                    result_typeid,
-                    ProcType.ResultTypename (p.signature),
-                    cconv);
+        ImportProc (p, name, ProcType.CallConv (p.signature));
         RETURN TRUE;
       END;
     END;
 
-    IF (p.body.parent # NIL) THEN parent := p.body.parent.cg_proc END;
-
-    p.next_cg_proc := cg_procs;  cg_procs := p;
-    p.cg_proc := CG.Declare_procedure (M3ID.Add (name),
-                    n_formals, cg_result, p.body.level,  cconv,
-                    exported := (p.exported OR p.imported),
-                    parent := parent,
-                    return_typeid := result_typeid,
-                    return_typename := ProcType.ResultTypename (p.signature));
-    p.body.cg_proc := p.cg_proc;
+    EVAL NoteName (M3ID.Add (name));
     Scanner.offset := p.origin;
     IF (p.syms # NIL) THEN
       zz := Scope.Push (p.syms);
@@ -785,7 +714,7 @@ PROCEDURE EndBodyMSIR (p: T) =
     Scanner.offset := p.end_origin;
     MSIRBuilder.GenLocation ();
     IF ProcType.Result (p.signature) # NIL AND Host.doReturnChk THEN
-      MSIRBuilder.EmitFault (ORD (CG.RuntimeError.NoReturnValue));
+      MSIRBuilder.EmitFault (ORD (M3CG.RuntimeError.NoReturnValue));
     END;
   END EndBodyMSIR;
 
@@ -874,22 +803,6 @@ PROCEDURE IsNested (t: T): BOOLEAN =
     RETURN (t # NIL) AND (t.body # NIL) AND (t.body.level # 0);
   END IsNested;
 
-PROCEDURE StaticLevel (t: T): INTEGER =
-  BEGIN
-    IF (t = NIL) OR (t.body = NIL)
-      THEN RETURN 0;
-      ELSE RETURN t.body.level;
-    END;
-  END StaticLevel;
-
-PROCEDURE CGName (t: T): CG.Proc =
-  BEGIN
-    IF (t.impl_peer # NIL) THEN t := t.impl_peer; END;
-    t.used := TRUE;
-    Value.Declare (t);
-    RETURN t.cg_proc;
-  END CGName;
-
 PROCEDURE EmitDecl (x: Body) =
   BEGIN
     Value.Declare (x.self);
@@ -907,7 +820,7 @@ PROCEDURE GenBody (p: T) =
   VAR
     tresult  : Type.T;
     zz       : Scope.T;
-    cconv    : CG.CallingConvention;
+    cconv    : M3CG.CallingConvention;
     msirSkip : BOOLEAN;
     outer    : Tracer.T := NIL;
   BEGIN
@@ -932,8 +845,6 @@ PROCEDURE GenBody (p: T) =
     tresult := ProcType.Result (p.signature);
     cconv   := ProcType.CallConv (p.signature);
 
-    CG.Gen_location (p.origin);
-    CG.Begin_procedure (p.cg_proc);
     IF NOT msirSkip THEN
       EVAL MSIRBuilder.BeginProc (Value.GlobalName (p, dots := FALSE, with_module := TRUE),
                                   ProcType.Formals (p.signature),
@@ -965,7 +876,6 @@ PROCEDURE GenBody (p: T) =
       IF NOT msirSkip AND MSIRBuilder.InProc () THEN
         Scope.InitValuesMSIR (p.syms);
       END;
-      Scope.Exit (p.syms);
 
       IF NOT msirSkip AND MSIRBuilder.InProc () THEN
         Coverage.CountProcedureMSIR (p);
@@ -982,8 +892,6 @@ PROCEDURE GenBody (p: T) =
     IF NOT msirSkip THEN
       MSIRBuilder.EndProc ();
     END;
-    CG.End_procedure (p.cg_proc);
-
     Scope.Pop (zz);
     Tracer.Restore (outer);
   END GenBody;
@@ -1005,47 +913,6 @@ PROCEDURE NoteRaisesMSIR (t: T) =
     FOR i := 0 TO n - 1 DO excs[i] := l.e;  l := l.next END;
     MSIRBuilder.SetProcRaises (excs^);
   END NoteRaisesMSIR;
-
-PROCEDURE StartCall (t: T) =
-  VAR result := ProcType.CGResult (t.signature);
-  BEGIN
-    IF (t.impl_peer # NIL) THEN t := t.impl_peer; END;
-    t.used := TRUE;
-    Value.Declare (t);
-    CG.Start_call_direct (t.cg_proc, StaticLevel (t), result);
-  END StartCall;
-
-PROCEDURE EmitValueCall (t: T): CG.Val =
-  VAR result := ProcType.CGResult (t.signature);
-      handler,handler_body : CG.Label;
-      info : CG.Var;
-  BEGIN
-    IF (t.impl_peer # NIL) THEN t := t.impl_peer; END;
-
-    IF Marker.NextHandler(handler,handler_body,info) THEN
-      CG.Invoke_direct (t.cg_proc, result, handler);
-      Marker.Invoked();
-    ELSE
-      CG.Call_direct (t.cg_proc, result);
-    END;
-    RETURN Marker.EmitExceptionTest (t.signature, need_value := TRUE);
-  END EmitValueCall;
-
-PROCEDURE EmitCall (t: T) =
-  VAR result := ProcType.CGResult (t.signature);
-      handler,handler_body : CG.Label;
-      info : CG.Var;
-  BEGIN
-    IF (t.impl_peer # NIL) THEN t := t.impl_peer; END;
-
-    IF Marker.NextHandler(handler,handler_body,info) THEN
-      CG.Invoke_direct (t.cg_proc, result, handler);
-      Marker.Invoked();
-    ELSE
-      CG.Call_direct (t.cg_proc, result);
-    END;
-    EVAL Marker.EmitExceptionTest (t.signature, need_value := FALSE);
-  END EmitCall;
 
 PROCEDURE Redefined (t: T;  other: Value.T;) =
   VAR save: INTEGER;

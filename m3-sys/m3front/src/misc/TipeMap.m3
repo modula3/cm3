@@ -7,7 +7,7 @@
 
 MODULE TipeMap;
 
-IMPORT Target, CG, Module, Word;
+IMPORT Target, Word;
 
 CONST (* # of bytes of operand in the map *)
   ArgBytes = ARRAY Op OF [0..8] {
@@ -150,30 +150,6 @@ PROCEDURE Start () =
     n_bytes := 0;
     cursor  := 0;
   END Start;
-
-PROCEDURE Finish (a, b, c, d: TEXT := NIL): INTEGER =
-  BEGIN
-    RETURN Emit (FinishBytes (), a, b, c, d);
-  END Finish;
-
-PROCEDURE Emit (x: Bytes;  a, b, c, d: TEXT := NIL): INTEGER =
-  VAR base, offset: INTEGER;
-  BEGIN
-    IF (x = NIL) THEN RETURN -1 END;
-
-    (* allocate space *)
-    base := Module.Allocate (NUMBER (x^) * Target.Int8.size,
-                             Target.Int8.align, TRUE, "type_map");
-    CG.Comment (base, TRUE, a, b, c, d);
-
-    (* generate the bytes *)
-    offset := base;
-    FOR i := 0 TO LAST (x^) DO
-      CG.Init_intt (offset, Target.Int8.size, x[i], is_const := TRUE);
-      INC (offset, Target.Int8.size);
-    END;
-    RETURN base;
-  END Emit;
 
 PROCEDURE FinishBytes (): Bytes =
   VAR res: Bytes;

@@ -3,7 +3,7 @@ MODULE MSIRType;
 IMPORT MSIR, Type, Int, LInt, Bool, Target;
 IMPORT Addr, Reff, Charr, WCharr, Reel, LReel, EReel;
 IMPORT RecordType, Field, M3ID, Value, Text, RefType, ArrayType, TInt;
-IMPORT OpenArrayType, SetType;
+IMPORT OpenArrayType, SetType, Method;
 IMPORT EnumType, ObjectType, Fmt, NamedType, ProcType, Formal, ESet;
 
 (* Per-module translation cache: maps base Type.T pointer → MSIR.T.
@@ -979,7 +979,7 @@ PROCEDURE AttachSignature (d: MSIR.DbgT;  u: Type.T) =
 PROCEDURE AttachObject (d: MSIR.DbgT;  u: Type.T) =
   VAR super: Type.T;  brand: TEXT;  traced: BOOLEAN;
       fs, fo, mo, n := 0;  v: Value.T;  fi: Field.Info;  ti: Type.Info;
-      o: MSIR.DbgObj;
+      mi: Method.Info;  o: MSIR.DbgObj;
   BEGIN
     IF d = NIL OR MSIR.DbgObject(d) # NIL THEN RETURN END;
     IF NOT ObjectType.Detail(u, super, brand, traced, fs, fo, mo) THEN RETURN END;
@@ -1000,6 +1000,24 @@ PROCEDURE AttachObject (d: MSIR.DbgT;  u: Type.T) =
       o.fields[k] := MSIR.DbgField{name := M3ID.ToText(fi.name),
                                    type := DbgType(fi.type),
                                    bitOffset := fi.offset, bitSize := ti.size};
+      v := v.next;
+    END;
+    (* its own new methods, as ObjectType.Compiler declared them *)
+    n := 0;  v := ObjectType.MethodList(u);
+    WHILE v # NIL DO
+      Method.SplitX(v, mi);
+      IF NOT mi.override THEN INC(n) END;
+      v := v.next;
+    END;
+    o.methods := NEW(REF ARRAY OF MSIR.DbgMethod, n);
+    n := 0;  v := ObjectType.MethodList(u);
+    WHILE v # NIL DO
+      Method.SplitX(v, mi);
+      IF NOT mi.override THEN
+        o.methods[n] := MSIR.DbgMethod{name := M3ID.ToText(mi.name),
+                                       sig := DbgType(mi.signature)};
+        INC(n);
+      END;
       v := v.next;
     END;
   END AttachObject;

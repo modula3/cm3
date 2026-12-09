@@ -23,9 +23,6 @@ PROCEDURE NoteProcedure (v: Value.T);
 
 (***** phase 1 - before code generation *****)
 
-PROCEDURE GenerateTables ();
-(* produce the C declarations necessary to hold the profile information *)
-
 
 (***** phase 2 - during code generation *****)
 

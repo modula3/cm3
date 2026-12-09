@@ -1165,6 +1165,7 @@ REVEAL Module = BRANDED "MSIR.Module" REF RECORD
      are used before any module body runs. *)
   excDescs:      RefSeq.T;                         (* elements: ExcDesc *)
   importBinders: RefSeq.T;                         (* elements: TEXT binder names *)
+  exports: RefSeq.T;                               (* elements: TEXT interface names *)
   typeDescs:     RefSeq.T;                         (* elements: TypeDesc *)
   retainedDbg:   RefSeq.T;                         (* elements: DbgT *)
   typeRels:      RefSeq.T;                         (* elements: TypeRel *)
@@ -1426,12 +1427,15 @@ REVEAL ExcDesc = BRANDED "MSIR.ExcDesc" REF RECORD
   argType : T := NIL;      (* the argument's type; NIL if none *)
   argByRef: BOOLEAN := FALSE;
   boxCell:  Value := NIL;     (* by reference: the box's typecell (D35) *)
+  implicit: BOOLEAN := FALSE; (* declared <*IMPLICIT*> *)
 END;
 
 PROCEDURE NewExcDesc(name: TEXT;  uid: INTEGER;  display: TEXT := NIL;
-                     argType: T := NIL;  argByRef := FALSE): ExcDesc =
+                     argType: T := NIL;  argByRef := FALSE;
+                     implicit := FALSE): ExcDesc =
   VAR d := NEW(ExcDesc);  v := NEW(Value);
   BEGIN
+    d.implicit := implicit;
     d.argType := argType;
     d.argByRef := argByRef;
     d.name    := name;
@@ -1449,6 +1453,7 @@ PROCEDURE NewExcDesc(name: TEXT;  uid: INTEGER;  display: TEXT := NIL;
 PROCEDURE ExcDescName (d: ExcDesc): TEXT    = BEGIN RETURN d.name   END ExcDescName;
 PROCEDURE ExcDescUID  (d: ExcDesc): INTEGER = BEGIN RETURN d.uid    END ExcDescUID;
 PROCEDURE ExcDescDisplay (d: ExcDesc): TEXT = BEGIN RETURN d.display END ExcDescDisplay;
+PROCEDURE ExcDescImplicit (d: ExcDesc): BOOLEAN = BEGIN RETURN d.implicit END ExcDescImplicit;
 PROCEDURE ExcDescValue(d: ExcDesc): Value   = BEGIN RETURN d.ptrVal END ExcDescValue;
 PROCEDURE ExcDescArgType(d: ExcDesc): T     = BEGIN RETURN d.argType END ExcDescArgType;
 PROCEDURE ExcDescArgByRef(d: ExcDesc): BOOLEAN = BEGIN RETURN d.argByRef END ExcDescArgByRef;
@@ -1718,11 +1723,18 @@ PROCEDURE ModuleTypeLink(m: Module; i: INTEGER): TypeLink =
 REVEAL Revelation = BRANDED "MSIR.Revelation" REF RECORD
   lhsUID: INTEGER;
   rhsUID: INTEGER;
+  partial: BOOLEAN;
 END;
 
-PROCEDURE NewRevelation(lhsUID, rhsUID: INTEGER): Revelation =
+PROCEDURE NewRevelation(lhsUID, rhsUID: INTEGER;  partial := FALSE): Revelation =
   VAR r := NEW(Revelation);
-  BEGIN r.lhsUID := lhsUID; r.rhsUID := rhsUID; RETURN r END NewRevelation;
+  BEGIN
+    r.lhsUID := lhsUID;  r.rhsUID := rhsUID;  r.partial := partial;
+    RETURN r;
+  END NewRevelation;
+
+PROCEDURE RevelationIsPartial(r: Revelation): BOOLEAN =
+  BEGIN RETURN r.partial END RevelationIsPartial;
 
 PROCEDURE RevelationLhsUID(r: Revelation): INTEGER =
   BEGIN RETURN r.lhsUID END RevelationLhsUID;
@@ -1765,6 +1777,18 @@ PROCEDURE ModuleImportBinderCount(m: Module): INTEGER =
 PROCEDURE ModuleImportBinder(m: Module;  i: INTEGER): TEXT =
   BEGIN RETURN m.importBinders.get(i) END ModuleImportBinder;
 
+PROCEDURE ModuleAddExport(m: Module;  name: TEXT) =
+  BEGIN
+    FOR i := 0 TO m.exports.size() - 1 DO
+      IF Text.Equal(m.exports.get(i), name) THEN RETURN END;
+    END;
+    m.exports.addhi(name);
+  END ModuleAddExport;
+PROCEDURE ModuleExportCount(m: Module): INTEGER =
+  BEGIN RETURN m.exports.size() END ModuleExportCount;
+PROCEDURE ModuleExport(m: Module;  i: INTEGER): TEXT =
+  BEGIN RETURN m.exports.get(i) END ModuleExport;
+
 PROCEDURE NewModule(name: TEXT): Module =
   VAR m := NEW(Module);
   BEGIN
@@ -1774,6 +1798,7 @@ PROCEDURE NewModule(name: TEXT): Module =
     m.globalInits   := NEW(RefSeq.T).init();
     m.excDescs      := NEW(RefSeq.T).init();
     m.importBinders := NEW(RefSeq.T).init();
+    m.exports       := NEW(RefSeq.T).init();
     m.typeDescs      := NEW(RefSeq.T).init();
     m.retainedDbg    := NEW(RefSeq.T).init();
     m.typeRels       := NEW(RefSeq.T).init();

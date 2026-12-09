@@ -8,7 +8,7 @@
 
 MODULE Number;
 
-IMPORT CG, CallExpr, Expr, ExprRep, Type, Procedure, Card, Error, ArrayExpr;
+IMPORT M3CG, CallExpr, Expr, ExprRep, Type, Procedure, Card, Error, ArrayExpr;
 IMPORT ArrayType, TypeExpr, IntegerExpr, Int, EnumType, Target, TInt;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 
@@ -123,7 +123,7 @@ PROCEDURE NumberMSIR (ce: CallExpr.T): MSIR.Value =
       BEGIN
         MSIRBuilder.EmitRangeCheck (v, MSIR.ConstIntT (mt, Target.Integer.min),
                                     MSIR.ConstInt (mt, 0), unsigned := FALSE,
-                                    errCode := ORD (CG.RuntimeError.ValueOutOfRange));
+                                    errCode := ORD (M3CG.RuntimeError.ValueOutOfRange));
         RETURN v;
       END;
     END;

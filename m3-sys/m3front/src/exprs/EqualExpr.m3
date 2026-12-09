@@ -8,7 +8,7 @@
 
 MODULE EqualExpr;
 
-IMPORT M3, CG, Expr, ExprRep, Type, TargetMap;
+IMPORT M3, M3CG, Expr, ExprRep, Type, TargetMap;
 IMPORT Bool, Int, Reel, LReel, EReel, SetExpr;
 IMPORT IntegerExpr, ReelExpr, EnumExpr, AddressExpr;
 IMPORT ProcExpr, TextExpr, Error, M3WString;
@@ -138,13 +138,13 @@ PROCEDURE SimpleStructType (READONLY info: Type.Info): BOOLEAN =
        AND (info.size >= 0)
        AND (info.size MOD info.alignment = 0)
        AND (info.size DIV info.alignment <= Max_unroll)
-       AND (FindCompareType (info.size, info.alignment) # CG.Type.Void);
+       AND (FindCompareType (info.size, info.alignment) # M3CG.Type.Void);
   END SimpleStructType;
 
-PROCEDURE FindCompareType (size, align: INTEGER): CG.Type =
-  CONST Z = ARRAY [0..3] OF CG.Type { CG.Type.Word64, CG.Type.Word32,
-                                      CG.Type.Word16, CG.Type.Word8 };
-  VAR t: CG.Type;
+PROCEDURE FindCompareType (size, align: INTEGER): M3CG.Type =
+  CONST Z = ARRAY [0..3] OF M3CG.Type { M3CG.Type.Word64, M3CG.Type.Word32,
+                                      M3CG.Type.Word16, M3CG.Type.Word8 };
+  VAR t: M3CG.Type;
   BEGIN
     FOR i := FIRST (Z) TO LAST (Z) DO
       t := Z[i];
@@ -154,7 +154,7 @@ PROCEDURE FindCompareType (size, align: INTEGER): CG.Type =
         RETURN t;
       END;
     END;
-    RETURN CG.Type.Void;
+    RETURN M3CG.Type.Void;
   END FindCompareType;
 
 PROCEDURE EqCheck (a: P;  e: Expr.T;  x: M3.EqAssumption): BOOLEAN =
@@ -167,426 +167,6 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  x: M3.EqAssumption): BOOLEAN =
     ELSE      RETURN FALSE;
     END;
   END EqCheck;
-
-PROCEDURE CompileTest (x1, x2 : CG.Val;
-                       t1, t2 : Type.T;
-                       false  : CG.Label;
-                       freq   : CG.Frequency) =
-  VAR
-    u1_info, u2_info: Type.Info;
-    u1 := Type.Base (t1);  (* strip the BITS FOR *)
-    u2 := Type.Base (t2);
-  BEGIN
-    EVAL Type.CheckInfo (u1, u1_info);
-    EVAL Type.CheckInfo (u2, u2_info);
-    IF (u1_info.class = Type.Class.Record) THEN
-      CompileRecord (x1, x2, u1, false, freq);
-
-    ELSIF (u1_info.class = Type.Class.Array)
-       OR (u1_info.class = Type.Class.OpenArray) THEN
-      CompileArray (x1, x2, u1, u2, false, freq);
-
-    ELSIF (u1_info.class = Type.Class.Set) THEN
-      CG.Push (x1);
-      IF (u1_info.size <= Target.Integer.size) THEN
-        CG.Load_indirect
-          (Target.Word.cg_type, 0, Target.Integer.size, u1_info.alignment);
-      END;
-      CG.Push (x2);
-      IF (u1_info.size <= Target.Integer.size) THEN
-        CG.Load_indirect
-          (Target.Word.cg_type, 0, Target.Integer.size, u2_info.alignment);
-      END;
-      CG.Set_compare (u1_info.size, CG.Cmp.EQ);
-      CG.If_false (false, freq);
-
-    ELSIF (u1_info.class = Type.Class.Procedure)
-       OR (u2_info.class = Type.Class.Procedure) THEN
-      (* we're already inside some variable => no frame pointers *)
-      CG.Push (x1);
-      CG.Load_indirect (CG.Type.Addr, 0, Target.Address.size, CG.ProcAlign ());
-      CG.Push (x2);
-      CG.Load_indirect (CG.Type.Addr, 0, Target.Address.size, CG.ProcAlign ());
-      CG.If_compare (CG.Type.Addr, CG.Cmp.NE, false, freq);
-
-    ELSE (* simple scalars *)
-      EVAL Type.CheckInfo (t1, u1_info);  (* can't ignore BITS FOR *)
-      EVAL Type.CheckInfo (t2, u2_info);
-      CG.Push (x1);
-      CG.Boost_addr_alignment (Target.Address.align);
-      CG.Load_indirect (u1_info.stk_type, 0, u1_info.size, u1_info.alignment);
-      CG.Push (x2);
-      CG.Boost_addr_alignment (Target.Address.align);
-      CG.Load_indirect (u2_info.stk_type, 0, u2_info.size, u2_info.alignment);
-      CG.If_compare (u1_info.stk_type, CG.Cmp.NE, false, freq);
-    END;
-  END CompileTest;
-
-PROCEDURE CompileArray (p1, p2 : CG.Val;
-                        t1, t2 : Type.T;
-                        false  : CG.Label;
-                        freq   : CG.Frequency) =
-  VAR i1, i2, e1, e2: Type.T;
-  BEGIN
-    IF CompileSolid (p1, p2, t1, t2, false, freq) THEN RETURN END;
-    EVAL ArrayType.Split (t1, i1, e1);
-    EVAL ArrayType.Split (t2, i2, e2);
-    GenShapeCheck (p1, p2, i1, e1, i2, e2, false, freq);
-    GenValueCheck (t1, i1, e1, p1, t2, i2, e2, p2, false, freq);
-  END CompileArray;
-
-PROCEDURE GenShapeCheck (p1, p2 : CG.Val;
-                         i1, e1 : Type.T;
-                         i2, e2 : Type.T;
-                         false  : CG.Label;
-                         freq   : CG.Frequency) =
-  VAR n := 0;
-  BEGIN
-    LOOP
-      IF (i1 # NIL) AND (i2 # NIL) THEN RETURN END;
-
-      IF (i1 = NIL) THEN
-        CG.Push (p1);
-        CG.Open_size (n);
-      ELSE
-        CG.Load_integer (Target.Integer.cg_type, Type.Number (i1));
-      END;
-      IF (i2 = NIL) THEN
-        CG.Push (p2);
-        CG.Open_size (n);
-      ELSE
-        CG.Load_integer (Target.Integer.cg_type, Type.Number (i2));
-      END;
-      CG.If_compare (Target.Integer.cg_type, CG.Cmp.NE, false, freq);
-
-      IF NOT ArrayType.Split (e1, i1, e1) THEN RETURN END;
-      IF NOT ArrayType.Split (e2, i2, e2) THEN RETURN END;
-      n := n + 1;
-    END;
-  END GenShapeCheck;
-
-
-PROCEDURE GenValueCheck (t1, i1, e1: Type.T;  p1: CG.Val; 
-                         t2, i2, e2: Type.T;  p2: CG.Val;
-                         false: CG.Label;
-                         freq: CG.Frequency) =
-  VAR
-    d1 := OpenArrayType.OpenDepth (t1);
-    d2 := OpenArrayType.OpenDepth (t2);
-    x: CG.Val;
-  BEGIN
-    IF (d1 > 0) AND (d2 > 0) THEN
-      IF (d1 <= d2)
-        THEN GenOpenValueCheck (t1, p1, p2, false, freq);
-        ELSE GenOpenValueCheck (t2, p1, p2, false, freq);
-      END;
-    ELSIF (d1 > 0) THEN
-      CG.Push (p1);
-      CG.Open_elt_ptr (OpenArrayType.EltAlign (t1));
-      x := CG.Pop ();
-      GenFixedValueCheck (t2, i2, e2, x, p2, false, freq);
-      CG.Free (x);
-    ELSIF (d2 > 0) THEN
-      CG.Push (p2);
-      CG.Open_elt_ptr (OpenArrayType.EltAlign (t2));
-      x := CG.Pop ();
-      GenFixedValueCheck (t1, i1, e1, p1, x, false, freq);
-      CG.Free (x);
-    ELSE (* d1 = 0 AND d2 = 0 *)
-      GenFixedValueCheck (t1, i1, e1, p1, p2, false, freq);
-    END;
-  END GenValueCheck;
-
-PROCEDURE GenOpenValueCheck (t1: Type.T;  p1, p2: CG.Val; 
-                             false: CG.Label;  freq: CG.Frequency) =
-  VAR
-    d1  := OpenArrayType.OpenDepth (t1);
-    elt := OpenArrayType.NonopenEltType (t1);
-    cnt       : CG.Val;
-    elt_align : INTEGER;
-    elt_pack  : INTEGER;
-    top       : CG.Label;
-    o1, o2    : CG.Val;
-    info      : Type.Info;
-    bits      := OpenArrayType.EltsAreBitAddressed (t1);
-    ubits     : CG.Type;
-  BEGIN
-    elt := Type.CheckInfo (elt, info);
-    elt_align := info.alignment;
-    elt_pack  := (info.size + elt_align - 1) DIV elt_align * elt_align;
-    (* Elements under a byte (BITS 4 FOR [0 .. 15]) are that many bits
-       apart, not their size rounded up to their alignment, and are
-       addressed by bit (ArrayType.GenIndex).  Taken a byte apart, only
-       the first element of each byte was compared, and as many bytes read
-       as there are elements: two such arrays that differed at an odd
-       index were equal. *)
-
-    (* compute the total number of elements that need to be compared *)
-    FOR i := 0 TO d1-1 DO
-      CG.Push (p1);
-      CG.Open_size (i);
-      IF (i # 0) THEN CG.Multiply (Target.Integer.cg_type) END;
-    END;
-    CG.Load_intt (1);
-    CG.Subtract (Target.Integer.cg_type);
-    cnt := CG.Pop_temp ();
-
-    top := CG.Next_label (2);
-    CG.Jump (top+1); (* test for empty arrays *)
-
-    CG.Set_label (top);
-
-    (* compute the address of the elements *)
-    CG.Push (p1);
-    CG.Open_elt_ptr (elt_align);
-    CG.Push (cnt);
-    IF bits THEN ArrayType.GenIndex (t1) ELSE CG.Index_bytes (elt_pack) END;
-    o1 := CG.Pop ();
-
-    CG.Push (p2);
-    CG.Open_elt_ptr (elt_align);
-    CG.Push (cnt);
-    IF bits THEN ArrayType.GenIndex (t1) ELSE CG.Index_bytes (elt_pack) END;
-    o2 := CG.Pop ();
-
-    IF bits AND NOT Type.IsStructured (elt) THEN
-      (* each as the bits it is, from where it is: CompileTest's scalar
-         load takes an element to be at a byte.  And as unsigned bits,
-         whatever the element's type: equal bits are equal values, and the
-         integrated back end cannot sign-extend a field at a bit offset
-         that is not constant. *)
-      IF info.size <= Target.Word.size
-        THEN ubits := Target.Word.cg_type;
-        ELSE ubits := Target.Long.cg_type;
-      END;
-      CG.Push (o1);
-      CG.Load_indirect (ubits, 0, info.size);
-      CG.Push (o2);
-      CG.Load_indirect (ubits, 0, info.size);
-      CG.If_compare (ubits, CG.Cmp.NE, false, freq);
-    ELSE
-      CompileTest (o1, o2, elt, elt, false, freq);
-    END;
-
-    (* free the element pointers *)
-    CG.Free (o1);
-    CG.Free (o2);
-
-    (* decrement the count *)
-    CG.Push (cnt);
-    CG.Load_integer (Target.Integer.cg_type, TInt.One);
-    CG.Subtract (Target.Integer.cg_type);
-    CG.Store_temp (cnt);
-
-    (* test for completion *)
-    CG.Set_label (top+1);
-    CG.Push (cnt);
-    CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
-    CG.If_compare (Target.Integer.cg_type, CG.Cmp.GE, top, CG.Likely);
-
-    CG.Free (cnt);
-  END GenOpenValueCheck;
-
-PROCEDURE GenFixedValueCheck (t1, i1, e1: Type.T;  p1, p2: CG.Val; 
-                              false: CG.Label;  freq: CG.Frequency) =
-  VAR
-    cnt       : CG.Val;
-    n_elts    : INTEGER;
-    b         : BOOLEAN;
-    top       : CG.Label;
-    o1, o2    : CG.Val;
-    pack      : INTEGER;
-  BEGIN
-    (* compute the total number of elements that need to be compared *)
-    b := TInt.ToInt (Type.Number (i1), n_elts); <* ASSERT b *>
-    IF (n_elts <= 0) THEN RETURN END;
-
-    pack := ArrayType.EltPack (t1);
-    IF (pack MOD Target.Byte # 0) THEN
-      (* Packed elements not on byte boundaries.  A loop would address them
-         at a run-time bit offset, which CompileTest's loads cannot take, so
-         compare them one by one at their static bit offsets. *)
-      FOR k := 0 TO n_elts - 1 DO
-        CG.Push (p1);
-        CG.Add_offset (k * pack);
-        o1 := CG.Pop ();
-        CG.Push (p2);
-        CG.Add_offset (k * pack);
-        o2 := CG.Pop ();
-        CompileTest (o1, o2, e1, e1, false, freq);
-        CG.Free (o1);
-        CG.Free (o2);
-      END;
-      RETURN;
-    END;
-
-    CG.Load_intt (n_elts - 1);
-    cnt := CG.Pop_temp ();
-
-    top := CG.Next_label (2);
-    CG.Set_label (top);
-
-    (* compute the address of the elements *)
-    CG.Push (p1);
-    CG.Push (cnt);
-    ArrayType.GenIndex (t1);
-    o1 := CG.Pop ();
-
-    CG.Push (p2);
-    CG.Push (cnt);
-    ArrayType.GenIndex (t1);
-    o2 := CG.Pop ();
-
-    CompileTest (o1, o2, e1, e1, false, freq);
-
-    (* free the element pointers *)
-    CG.Free (o1);
-    CG.Free (o2);
-
-    (* decrement the count *)
-    CG.Push (cnt);
-    CG.Load_integer (Target.Integer.cg_type, TInt.One);
-    CG.Subtract (Target.Integer.cg_type);
-    CG.Store_temp (cnt);
-
-    (* test for completion *)
-    CG.Set_label (top+1);
-    CG.Push (cnt);
-    CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
-    CG.If_compare (Target.Integer.cg_type, CG.Cmp.GE, top, CG.Likely);
-
-    CG.Free (cnt);
-  END GenFixedValueCheck;
-
-PROCEDURE CompileRecord (p1, p2: CG.Val;  t: Type.T;
-                         false: CG.Label;  freq: CG.Frequency) =
-  VAR
-    v      : Value.T;
-    field  : Field.Info;
-    o1, o2 : CG.Val;
-  BEGIN
-    IF CompileSolid (p1, p2, t, t, false, freq) THEN RETURN END;
-    EVAL RecordType.Split (t, v);
-    WHILE (v # NIL) DO
-      Field.Split (v, field);
-      CG.Push (p1);
-      CG.Add_offset (field.offset);
-      o1 := CG.Pop ();
-      CG.Push (p2);
-      CG.Add_offset (field.offset);
-      o2 := CG.Pop ();
-      CompileTest (o1, o2, field.type, field.type, false, freq);
-      CG.Free (o1);
-      CG.Free (o2);
-      v := v.next;
-    END;
-  END CompileRecord;
-
-PROCEDURE CompileSolid (p1, p2: CG.Val;  t1, t2: Type.T;
-                         false: CG.Label;  freq: CG.Frequency): BOOLEAN =
-  VAR
-    info1, info2 : Type.Info;
-    cmp_type     : CG.Type;
-    chunk_align  : INTEGER;
-    chunk_size   : INTEGER;
-    n_chunks     : INTEGER;
-    cnt          : CG.Val;
-    top          : CG.Label;
-  BEGIN
-    EVAL Type.CheckInfo (t1, info1);
-    EVAL Type.CheckInfo (t2, info2);
-    IF (NOT info1.isSolid) OR (NOT info2.isSolid) THEN RETURN FALSE END;
-    IF (info1.size < 0) OR (info1.size # info2.size) THEN RETURN FALSE END;
-
-    chunk_align := MIN (info1.alignment, info2.alignment);
-    cmp_type := FindCompareType (info1.size, chunk_align);
-    IF (cmp_type = CG.Type.Void) THEN RETURN FALSE; END;
-    chunk_size := TargetMap.CG_Size [cmp_type];
-    n_chunks   := info1.size DIV chunk_size;
-
-    IF (n_chunks <= Max_unroll) THEN
-
-      (* unroll the loop of comparisons *)
-      FOR i := 0 TO n_chunks - 1 DO
-        CG.Push (p1);
-        CG.Load_indirect (cmp_type, i * chunk_size, chunk_size, chunk_align);
-        CG.Push (p2);
-        CG.Load_indirect (cmp_type, i * chunk_size, chunk_size, chunk_align);
-        CG.If_compare (Target.Word.cg_type, CG.Cmp.NE, false, freq);
-      END;
-
-    ELSE
-      (* generate a loop of comparisons *)
-      CG.Load_intt (n_chunks - 1);
-      cnt := CG.Pop_temp ();
-
-      top := CG.Next_label (2);
-      CG.Set_label (top);
-
-      (* compute the address of the elements and load them *)
-      CG.Push (p1);
-      CG.Push (cnt);
-      CG.Index_bytes (chunk_size);
-      CG.Load_indirect (cmp_type, 0, chunk_size, chunk_align);
-
-      CG.Push (p2);
-      CG.Push (cnt);
-      CG.Index_bytes (chunk_size);
-      CG.Load_indirect (cmp_type, 0, chunk_size, chunk_align);
-
-      (* do the comparison *)
-      CG.If_compare (Target.Word.cg_type, CG.Cmp.NE, false, freq);
-
-      (* decrement the count *)
-      CG.Push (cnt);
-      CG.Load_integer (Target.Integer.cg_type, TInt.One);
-      CG.Subtract (Target.Integer.cg_type);
-      CG.Store_temp (cnt);
-
-      (* test for completion *)
-      CG.Set_label (top+1);
-      CG.Push (cnt);
-      CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
-      CG.If_compare (Target.Integer.cg_type, CG.Cmp.GE, top, CG.Likely);
-
-      CG.Free (cnt);
-    END;
-
-    RETURN TRUE;
-  END CompileSolid;
-
-(*************************
-PROCEDURE MinFieldAlignment (f: Scope.T): INTEGER =
-    (* compute the minimum field alignment that's needed *)
-  VAR
-    n, min  : INTEGER;
-    fields  : Scope.ValueList;
-    index   : INTEGER;
-    offset  : INTEGER;
-    type    : Type.T;
-  BEGIN
-    Scope.ToList (f, fields, n);
-    min := MAX (Target.Address.align, Target.Integer.align);
-    FOR i := 0 TO n-1 DO
-      Field.Split (fields[i], index, offset, type);
-      min := GCD (min, offset);
-    END;
-    RETURN min;
-  END MinFieldAlignment;
-
-PROCEDURE GCD (x, y: INTEGER): INTEGER =
-  BEGIN
-    IF (x <= 0) OR (y <= 0) THEN RETURN 1 END;
-    LOOP
-      IF    (x = 0) THEN RETURN y;
-      ELSIF (y = 0) THEN RETURN x;
-      ELSIF (x < y) THEN y := y MOD x;
-      ELSIF (y < x) THEN x := x MOD y;
-      ELSE  RETURN x;
-      END;
-    END;
-  END GCD;
-********************************)
 
 PROCEDURE Fold (p: P): Expr.T =
   VAR e1, e2: Expr.T;  s: INTEGER;
@@ -1516,12 +1096,12 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
         RETURN MSIR.BuildICmp (blk, "", pred, lv, rv);
       END;
       (* SimpleStruct: load each chunk as integer and compare chunk-by-chunk. *)
-      VAR cmpT: CG.Type;  chunkBits, nChunks: INTEGER;
+      VAR cmpT: M3CG.Type;  chunkBits, nChunks: INTEGER;
           iT: MSIR.T;  addrA, addrB, cmpVal, result: MSIR.Value;
           msirT: MSIR.T;
       BEGIN
         cmpT := FindCompareType (taInfo.size, taInfo.alignment);
-        IF cmpT = CG.Type.Void THEN
+        IF cmpT = M3CG.Type.Void THEN
           MSIRBuilder.Abandon ("non-scalar equality: no compare chunk type");
           RETURN NIL;
         END;

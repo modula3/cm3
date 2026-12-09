@@ -8,7 +8,7 @@
 
 MODULE LoopStmt;
 
-IMPORT CG, Scanner, Stmt, StmtRep, Marker, Token, CaptureAnalysis;
+IMPORT M3CG, Scanner, Stmt, StmtRep, Marker, Token, CaptureAnalysis;
 IMPORT MSIR, MSIRBuilder;
 
 TYPE
@@ -34,7 +34,7 @@ PROCEDURE Parse (): Stmt.T =
 
 PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
   BEGIN
-    Marker.PushExit (CG.No_label);
+    Marker.PushExit (M3CG.No_label);
     Stmt.TypeCheck (p.body, cs);
     Marker.Pop ();
   END Check;

@@ -8,16 +8,16 @@
 INTERFACE CheckExpr;
 (* Range checks for ordinal types. *)
 
-IMPORT Expr, Target, CG, MSIR;
+IMPORT Expr, Target, M3CG, MSIR;
 
 (* Check pass: *)
 
 PROCEDURE New      (a: Expr.T;  READONLY min, max: Target.Int;
-                    err: CG.RuntimeError): Expr.T;
+                    err: M3CG.RuntimeError): Expr.T;
 PROCEDURE NewLower (a: Expr.T;  READONLY min: Target.Int;
-                    err: CG.RuntimeError): Expr.T;
+                    err: M3CG.RuntimeError): Expr.T;
 PROCEDURE NewUpper (a: Expr.T;  READONLY max: Target.Int;
-                    err: CG.RuntimeError): Expr.T;
+                    err: M3CG.RuntimeError): Expr.T;
 
 (* New, NewLower, and NewUpper insert a CheckExpr.T node that, when
    compiled, will emit conditional RT range checks on its operand expression.
@@ -29,7 +29,7 @@ PROCEDURE NewUpper (a: Expr.T;  READONLY max: Target.Int;
 
 PROCEDURE EmitChecksMSIR (v: MSIR.Value;  e: Expr.T;
                           READONLY min, max: Target.Int;
-                          err: CG.RuntimeError): MSIR.Value;
+                          err: M3CG.RuntimeError): MSIR.Value;
 (* Operating on an ALREADY-compiled value 'v' (the MSIR result of
    expression 'e'): emits ReportFault range guards so v is contained in
    [min..max], checking only the bounds that 'e's static range can violate,
@@ -37,7 +37,7 @@ PROCEDURE EmitChecksMSIR (v: MSIR.Value;  e: Expr.T;
    Returns v unchanged.  No-op for non-integer values or outside a proc. *)
 
 PROCEDURE EmitBoundsMSIR (v: MSIR.Value;  READONLY min, max: Target.Int;
-                          doLo, doHi: BOOLEAN;  err: CG.RuntimeError);
+                          doLo, doHi: BOOLEAN;  err: M3CG.RuntimeError);
 (* Guard v, a signed INTEGER- or LONGINT-width value, against min (if doLo)
    and max (if doHi) with signed comparisons, whatever v's static range, as
    INC and DEC check the updated value.  The caller decides doLo/doHi (and

@@ -3,7 +3,7 @@
 
 MODULE M3WString;
 
-IMPORT M3Buf, Text, Word, CG, Target;
+IMPORT M3Buf, Text, Word, Target;
 
 TYPE
   HashTable = REF ARRAY OF T;
@@ -111,26 +111,6 @@ PROCEDURE PutLiteral (wr: M3Buf.T;  t: T) =
     PutChars (wr, t);
     M3Buf.PutChar (wr, '"');
   END PutLiteral;
-
-PROCEDURE Init_chars (offset: INTEGER;  t: T;  is_const: BOOLEAN) =
-  VAR TargetWCBitsize: INTEGER;
-  BEGIN 
-    IF (t = NIL) THEN
-      (* done *)
-    ELSE
-      TargetWCBitsize := Target.WideCharSize();
-      IF (t.body # NIL) THEN
-        FOR i := 0 TO t.length-1 DO
-          CG.Init_intt (offset, TargetWCBitsize, t.body[i], is_const);
-          INC (offset, TargetWCBitsize);
-        END;
-      ELSE
-        Init_chars (offset, t.prefix, is_const);
-        Init_chars (offset + t.prefix.length * TargetWCBitsize, 
-                    t.suffix, is_const);
-      END;
-    END; 
-  END Init_chars;
 
 PROCEDURE GetChar (t: T;  i: INTEGER): INTEGER =
   (* Walk the tree to find the i-th character's code point. *)

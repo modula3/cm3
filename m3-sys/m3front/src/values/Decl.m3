@@ -9,7 +9,7 @@
 MODULE Decl;
 
 IMPORT M3, M3ID, M3String, Token, Error, ESet, Module, Exceptionz;
-IMPORT Constant, Tipe, Variable, Procedure, Revelation, CG, Target;
+IMPORT Constant, Tipe, Variable, Procedure, Revelation, M3CG, Target;
 FROM Scanner IMPORT GetToken, Match, cur;
 
 TYPE
@@ -123,7 +123,7 @@ PROCEDURE Parse (interface, top_level: BOOLEAN;  VAR fails: M3.ExSet) =
   END Parse;
 
 PROCEDURE ParseExternalPragma (VAR alias  : M3ID.T;
-                               VAR cc     : CG.CallingConvention;
+                               VAR cc     : M3CG.CallingConvention;
                                VAR got_cc : BOOLEAN) =
   VAR txt: TEXT;
   BEGIN

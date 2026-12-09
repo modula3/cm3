@@ -32,7 +32,9 @@ PROCEDURE Inherit (s: Set;  import: Value.T);
 
 PROCEDURE TypeCheck  (s: Set);
 
-PROCEDURE Declare (s: Set;  VAR full_info, partial_info: INTEGER);
+PROCEDURE Declare (s: Set);
+(* declare the revelations defined or used here, for their link notes and
+   WebInfo, and add the exported ones to the current MSIR module. *)
 
 PROCEDURE LookUp (key: Type.T): Type.T;
 

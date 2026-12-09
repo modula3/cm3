@@ -9,10 +9,11 @@
 
 MODULE RecordType;
 
-IMPORT M3, M3ID, CG, Type, TypeRep, Scope, Expr, Value, Token;
+IMPORT M3, M3ID, M3CG, Type, TypeRep, Scope, Expr, Value, Token;
 IMPORT Error, Field, Ident, PackedType, Target, TipeDesc;
 IMPORT Word, M3Buf;
 IMPORT MSIR, MSIRBuilder;
+IMPORT WebInfo;
 FROM Scanner IMPORT Match, GetToken, cur;
 
 VAR MaxBitSize := LAST (INTEGER);
@@ -168,8 +169,8 @@ PROCEDURE Check (p: P) =
     p.info.size      := p.recSize;
     p.info.min_size  := min_size;
     p.info.alignment := p.align;
-    p.info.mem_type  := CG.Type.Struct;
-    p.info.stk_type  := CG.Type.Addr;
+    p.info.mem_type  := M3CG.Type.Struct;
+    p.info.stk_type  := M3CG.Type.Addr;
     p.info.class     := Type.Class.Record;
   END Check;
 
@@ -345,7 +346,7 @@ PROCEDURE Compiler (p: P) =
       o := o.next;
       INC (n);
     END;
-    CG.Declare_record (Type.GlobalUID (p), p.recSize, n);
+    WebInfo.Declare_record (Type.GlobalUID (p), p.recSize, n);
     o := fields;
     WHILE (o # NIL) DO  Field.EmitDeclaration (o);  o := o.next;  END;
   END Compiler;

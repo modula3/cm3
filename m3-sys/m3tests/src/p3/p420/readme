@@ -1,0 +1,5 @@
+An exception declared <*IMPLICIT*> (as RuntimeError.E is) passes through a
+procedure whose RAISES clause does not list it: raised directly, through
+RAISES {} and through RAISES {Plain}, and a subscript fault's
+RuntimeError.E likewise.  Only targets that check RAISES clauses at run
+time (ex_frame) read the descriptor's implicit flag.

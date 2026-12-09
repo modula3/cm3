@@ -9,7 +9,7 @@
 
 MODULE AssignStmt;
 
-IMPORT CG, Stmt, StmtRep, Expr, Type, Error, Module, Target, TInt;
+IMPORT M3CG, Stmt, StmtRep, Expr, Type, Error, Module, Target, TInt;
 IMPORT Token, Scanner, CallStmt, Addr, CheckExpr, ErrType;
 IMPORT M3ID, Value, NamedExpr, ArrayType, ConsExpr;
 IMPORT QualifyExpr, SetExpr, RecordExpr, ArrayExpr;
@@ -76,7 +76,7 @@ PROCEDURE CheckMethod (p: P;  VAR cs: Stmt.CheckState) =
 (* EXPORTED: *) 
 PROCEDURE Check
   (tlhs: Type.T;  rhsExpr: Expr.T;  VAR cs: Stmt.CheckState; IsError := FALSE )=
-  VAR Code: CG.RuntimeError;
+  VAR Code: M3CG.RuntimeError;
   VAR Msg: TEXT;
   BEGIN
     CheckStaticRTErrExec ( tlhs, rhsExpr, cs, (*OUT*)Code, (*OUT*)Msg, IsError);
@@ -85,11 +85,11 @@ PROCEDURE Check
 (* EXPORTED: *) 
 PROCEDURE CheckStaticRTErrExec
   (tlhs: Type.T;  rhsExpr: Expr.T;  VAR cs: Stmt.CheckState;
-   VAR(*OUT*) Code: CG.RuntimeError; VAR(*OUT*) Msg: TEXT; IsError := FALSE
+   VAR(*OUT*) Code: M3CG.RuntimeError; VAR(*OUT*) Msg: TEXT; IsError := FALSE
   ) =
 (* Like Check, but if a warning is produced for a runtime error that is
    statically inevitable whenever its code is executed, return the RT error
-   Code # CG.RuntimeError.Unknown and a message text. in Msg.*)
+   Code # M3CG.RuntimeError.Unknown and a message text. in Msg.*)
 
   VAR
     base_tlhs := Type.Base (tlhs); (* strip renaming, packing, and subranges. *)
@@ -98,7 +98,7 @@ PROCEDURE CheckStaticRTErrExec
     lhsTypeClass: Type.Class;
   BEGIN
     Msg := NIL;
-    Code := CG.RuntimeError.Unknown;
+    Code := M3CG.RuntimeError.Unknown;
     tlhs := Type.CheckInfo (tlhs, lhs_type_info);
     base_tlhs := Type.CheckInfo (base_tlhs, base_lhs_type_info);
     lhsTypeClass := base_lhs_type_info.class;
@@ -141,7 +141,7 @@ PROCEDURE CheckStaticRTErrExec
 
 PROCEDURE CheckOrdinal
   (tlhs: Type.T;  rhsExpr: Expr.T;
-   VAR(*OUT*) Code: CG.RuntimeError; VAR(*OUT*) Msg: TEXT; IsError: BOOLEAN
+   VAR(*OUT*) Code: M3CG.RuntimeError; VAR(*OUT*) Msg: TEXT; IsError: BOOLEAN
   ) =
    
   VAR lmin, lmax, rmin, rmax: Target.Int;
@@ -173,7 +173,7 @@ PROCEDURE CheckOrdinal
       ELSE
         Error.Warn
           (2, "Ordinal value not assignable at runtime " & reason & " (2.3.1).");
-        Code := CG.RuntimeError.ValueOutOfRange;
+        Code := M3CG.RuntimeError.ValueOutOfRange;
         Msg := "value out of range."
       END;
     ELSE 
@@ -209,7 +209,7 @@ PROCEDURE CheckReference
   END CheckReference;
 
 PROCEDURE CheckProcedure
-  (proc: Expr.T; VAR(*OUT*) Code: CG.RuntimeError; VAR(*OUT*) Msg: TEXT; IsError: BOOLEAN) =
+  (proc: Expr.T; VAR(*OUT*) Code: M3CG.RuntimeError; VAR(*OUT*) Msg: TEXT; IsError: BOOLEAN) =
   VAR name: M3ID.T;
   VAR obj: Value.T;
   VAR valueClass: Value.Class;
@@ -239,7 +239,7 @@ PROCEDURE CheckProcedure
           Error.WarnID
             (2, Value.CName (obj),
              "Nested procedure not assignable at runtime (2.3.1).");
-          Code := CG.RuntimeError.NarrowFailed;
+          Code := M3CG.RuntimeError.NarrowFailed;
           Msg := "Nested procedure assigned.";
         END;
       END;
@@ -297,7 +297,7 @@ PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhsExpr: Expr.T;
       Type.Class.Enum =>
         IF Type.GetBounds (tlhs, min, max) THEN
           RETURN CheckExpr.EmitChecksMSIR (rhsVal, rhsExpr, min, max,
-                                           CG.RuntimeError.ValueOutOfRange);
+                                           M3CG.RuntimeError.ValueOutOfRange);
         END;
     | Type.Class.Object, Type.Class.Opaque, Type.Class.Ref =>
         IF Host.doNarrowChk THEN
@@ -307,12 +307,12 @@ PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhsExpr: Expr.T;
         CASE ProcRTCheckKind (rhsExpr) OF
         | RTCheckKind.Fail =>
             (* Assigning a statically nested procedure faults (2.3.1). *)
-            MSIRBuilder.EmitFault (ORD (CG.RuntimeError.NarrowFailed));
+            MSIRBuilder.EmitFault (ORD (M3CG.RuntimeError.NarrowFailed));
         | RTCheckKind.Conditional =>
             (* A procedure variable that might hold a nested procedure:
                fault if it does. *)
             MSIRBuilder.EmitClosureFault (rhsVal,
-                                          ORD (CG.RuntimeError.NarrowFailed));
+                                          ORD (M3CG.RuntimeError.NarrowFailed));
         | RTCheckKind.None => (* statically top-level: no check *)
         END;
     ELSE (* no check *)
@@ -323,14 +323,14 @@ PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhsExpr: Expr.T;
 (* --------------------------- Compile ------------------------------ *)
 
 (* EXPORTED: *) 
-PROCEDURE DoGenRTAbort ( Code: CG.RuntimeError ): BOOLEAN =
+PROCEDURE DoGenRTAbort ( Code: M3CG.RuntimeError ): BOOLEAN =
   BEGIN
     CASE Code OF
-    | CG.RuntimeError.ValueOutOfRange
+    | M3CG.RuntimeError.ValueOutOfRange
     => RETURN Host.doRangeChk;
-    | CG.RuntimeError.NarrowFailed
+    | M3CG.RuntimeError.NarrowFailed
     => RETURN Host.doNarrowChk;
-    | CG.RuntimeError.IncompatibleArrayShape
+    | M3CG.RuntimeError.IncompatibleArrayShape
     => RETURN Host.doNarrowChk;
 (* TODO: We should have a separate compiler switch for this one. *)
     ELSE RETURN FALSE;
@@ -509,7 +509,7 @@ PROCEDURE EmitShapeChecksMSIR (lhsRepType: Type.T;  rhsExpr: Expr.T;
       END;
       IF l # NIL AND r # NIL THEN
         MSIRBuilder.EmitShapeCheck
-          (l, r, ORD (CG.RuntimeError.IncompatibleArrayShape));
+          (l, r, ORD (M3CG.RuntimeError.IncompatibleArrayShape));
       END;
       INC (depth);
       lhsRepType := lhsEltType;
@@ -565,7 +565,7 @@ PROCEDURE CompileMSIR (p: P) =
       BEGIN
         IF Type.GetBounds (Expr.TypeOf (p.lhs), lmin, lmax) THEN
           EVAL CheckExpr.EmitChecksMSIR (rhsVal, p.rhs, lmin, lmax,
-                                         CG.RuntimeError.ValueOutOfRange);
+                                         M3CG.RuntimeError.ValueOutOfRange);
         END;
       END;
       MSIRBuilder.InsertBitLoc (loc, rhsVal);

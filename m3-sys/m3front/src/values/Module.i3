@@ -8,7 +8,7 @@
 
 INTERFACE Module;
 
-IMPORT M3ID, Type, Value, Scope, CG;
+IMPORT M3ID, Type, Value, Scope;
 
 TYPE T <: Value.T;
 
@@ -42,17 +42,11 @@ PROCEDURE GetNextCounter (VAR c: ARRAY [0..4] OF CHAR);
 (* Return the next counter value for the current module and
    increment the counter. *)
 
-PROCEDURE Allocate (size, align: INTEGER;  is_const: BOOLEAN;
-                    tag: TEXT := NIL;  id := M3ID.NoID): INTEGER;
+PROCEDURE Allocate (size, align: INTEGER;  is_const: BOOLEAN): INTEGER;
 (* allocate 'size' bits of space with the specified alignment
    in the current module's global data or constant segment.  Return the
    bit offset of allocated data. *)
 
-PROCEDURE GlobalData (is_const: BOOLEAN): CG.Var;
-(* returns the current module's global data segment.  *)
-
-PROCEDURE LoadGlobalAddr (t: T;  offset: INTEGER;  is_const: BOOLEAN);
-(* generate code to load the address of 't's global constant/data + 'offset'. *)
 (* PRE: t = Current () OR NOT is_const. *)
 
 PROCEDURE ImportInterface (t: T);

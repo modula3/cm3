@@ -8,7 +8,7 @@
 
 MODULE TextExpr;
 
-IMPORT M3, CG, Expr, ExprRep, M3String, Textt, M3Buf, Text;
+IMPORT M3, M3CG, Expr, ExprRep, M3String, Textt, M3Buf, Text;
 IMPORT Target, M3WString, Word;
 IMPORT MSIR, MSIRBuilder, MSIREmit;
 
@@ -45,7 +45,7 @@ TYPE LiteralTable = REF ARRAY OF P;
          The CG allocate offset is in literals[uid](P).cgOffset.
          Use Split8/Split32 on it to extract string content for MSIR. *)
 
-VAR globalConstsCGVar : CG.Var  := NIL;
+VAR globalConstsCGVar : M3CG.Var  := NIL;
 VAR literals : LiteralTable := NIL;
 VAR methodListOffset : INTEGER := -1;
     (* ^Offset w/in global constant area of a list of addresses of

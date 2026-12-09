@@ -8,7 +8,7 @@
 
 MODULE Scope;
 
-IMPORT M3, M3ID, M3Buf, CG, Value, Module, Error, Procedure;
+IMPORT M3, M3ID, M3Buf, Value, Module, Error, Procedure;
 IMPORT Scanner, ValueRep, Variable, Tracer, Convert;
 FROM M3 IMPORT QID;
 
@@ -250,7 +250,6 @@ PROCEDURE Enter (t: T) =
   VAR v: Value.T;  c: Value.Class;
   BEGIN
     IF (t = NIL) THEN RETURN END;
-    IF (t.nested) THEN CG.Begin_block () END;
     v := t.head;
     WHILE (v #  NIL) DO
       c := Value.ClassOf (v);
@@ -307,11 +306,6 @@ PROCEDURE ForEachValue (t: T;  visit: ValueVisitor) =
     v := t.head;
     WHILE v # NIL DO  visit (v);  v := v.next;  END;
   END ForEachValue;
-
-PROCEDURE Exit (t: T) =
-  BEGIN
-    IF (t.nested) THEN CG.End_block () END;
-  END Exit;
 
 PROCEDURE WarnUnused (t: T) =
   VAR save, level: INTEGER;  vc: Value.Class;  v: Value.T;

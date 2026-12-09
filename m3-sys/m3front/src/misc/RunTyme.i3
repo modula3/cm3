@@ -7,7 +7,7 @@
 
 INTERFACE RunTyme;
 
-IMPORT M3, M3ID, Module, Procedure, CG;
+IMPORT M3ID, Module, Procedure;
 
 TYPE
   Hook = {
@@ -34,14 +34,5 @@ PROCEDURE LookUpProc (h: Hook): Procedure.T;
 (* return a handle on the procedure that implements hook 'h' *)
 
 PROCEDURE Reset ();
-
-PROCEDURE EmitCheckLoadTracedBlock (t: M3.Type;  n: CG.Val := NIL;
-                                    stride: INTEGER := 0);
-(* PRE: s0.A is the address of a block that a copy has just filled from
-   global, heap or indirect storage.  Pop it, and emit the read barrier
-   (RTHooks.CheckLoadTracedBlock) for the traced references in the block:
-   one value of type 't' if 'n' is NIL, otherwise 'n' values of type 't',
-   'stride' bytes apart.  No call if incremental collection is off or 't'
-   holds no traced references. *)
 
 END RunTyme.

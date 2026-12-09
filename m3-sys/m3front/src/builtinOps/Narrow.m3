@@ -8,7 +8,7 @@
 
 MODULE Narrow;
 
-IMPORT CG, CallExpr, Expr, ExprRep, Type, Error, TypeExpr;
+IMPORT M3CG, CallExpr, Expr, ExprRep, Type, Error, TypeExpr;
 IMPORT Procedure, ObjectType, Reff, Null, RefType;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 
@@ -108,7 +108,7 @@ PROCEDURE EmitMSIR (refVal: MSIR.Value;  tlhs, trhs: Type.T): MSIR.Value =
       (* only NIL narrows to NULL *)
       RETURN MSIRBuilder.EmitNarrow (refVal, NIL, MSIR.TypeTest.Null,
                                      Type.GlobalUID (tlhs),
-                                     ORD (CG.RuntimeError.NarrowFailed),
+                                     ORD (M3CG.RuntimeError.NarrowFailed),
                                      MSIRType.Translate (tlhs));
     END;
     VAR t := Type.Base (tlhs);  cell: MSIR.Value;  test: MSIR.TypeTest;
@@ -116,7 +116,7 @@ PROCEDURE EmitMSIR (refVal: MSIR.Value;  tlhs, trhs: Type.T): MSIR.Value =
       IF NOT TypeTestArgs (t, cell, test) THEN RETURN NIL END;
       (* the narrowed value has the destination type (D33) *)
       RETURN MSIRBuilder.EmitNarrow (refVal, cell, test, Type.GlobalUID (t),
-                                     ORD (CG.RuntimeError.NarrowFailed),
+                                     ORD (M3CG.RuntimeError.NarrowFailed),
                                      MSIRType.Translate (tlhs));
     END;
   END EmitMSIR;

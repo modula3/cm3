@@ -122,6 +122,308 @@ infrastructure that follows. See D20.
 
 ---
 
+## Goal: one ABI per target
+
+**Back-end interoperability on each target.**  There is one ABI per
+target, modulo the EH model (Tony, 2026-12-09).  Units from any back end
+on a target link together: M3C through MSIRToM3CG, the gcc back end,
+MSIRToLLVM, and the integrated back end while it exists.  The one
+exception is the EH model: `ex_stack` and `ex_frame` units are
+incompatible and are never linked together.
+
+### The ABI contract
+
+Every back end on a target meets these six items.
+
+1. **Cross-unit data layout.**
+   - *What is shared.*  A unit's global data starts with its ModuleInfo
+     (the M3RT layout).  The interface's VARs follow, at the offsets the
+     front end assigns (`Variable.AllocGlobalVarSpace`).  Each VAR's offset is in
+     its fingerprint (`VAR <name>@<offset>`), so a unit built against
+     other offsets fails the version-stamp check.
+   - *How an importer reaches a VAR.*  It loads the owner's interface
+     record from its own import chain (`@<Mod>_M3_imp.k`, field
+     `II_import`) and adds the VAR's offset
+     (`MSIRBuilder.GlobalMapAddImport`, `Variable.RegisterExternMSIR`).
+   - *Everything else is private to the unit*, and its back end lays it
+     out.  The 2026-12-09 findings show how each is reached:
+     - Typecells: through each unit's own TypeLink {defn, uid}, which
+       `RTLinker.ResolveTypeLinks` resolves by uid
+       (`MSIRBuilder.TypeLinkValueForRef`).
+     - Exception descriptors: through each unit's own
+       `<Mod>__<Exc>_excptr`, matched by uid (`MSIRBuilder.ExcDescFor`).
+     - Structured constants: materialized at each use
+       (`NamedExpr.CompileMSIR`).  An array constant's uses in its own
+       unit share one image (`ArrayExpr.ConstArrayMSIR`).
+     - Global initializers and other unit-private data.
+   - *What the front end no longer reserves.*  It reserves no
+     global-data slot for typecells, exception descriptors or a
+     structured CONST's address (6b.3, 2026-12-09).  So the CONST and
+     EXCEPT fingerprints carry no offset; only VAR's keeps one.
+   - *Effect of the fingerprint change.*  It changes those units'
+     version stamps.  Units built by master's CG path reached exceptions
+     by offset, so they no longer link with these.
+   - *Both lowerings meet the contract today.*  MSIRToM3CG packs the
+     rest into the `M_`/`I_<Mod>` data and constant segments.
+     MSIRToLLVM gives `@<Mod>_M3_info` as `%RT0_ModuleInfo_t` followed by
+     the VAR bytes, and makes the rest separate internal globals
+     (`EmitModuleBinder`).
+2. **The EH model: one runtime protocol per target.**
+   - *What the protocol fixes:* the thrown object, the personality, and
+     the m3core runtime that raises and dispatches.  Every back end on
+     the target emits for that one protocol.
+   - *Today there are two `ex_stack` runtimes:*
+     - `m3core/src/runtime/ex_stack/`: C++ `throw _M3Exc{act}` and
+       `__gxx_personality_v0`, used by M3C and MSIRToLLVM;
+     - `ex_stack_llvm/`: Peter's LSDA scan of uids, with no C++ runtime.
+       It does not build (O22).
+   - *"`ex_stack` on T" must become one protocol.*  O22 chooses its end
+     state, and the change is made on all of T's back ends at once.
+   - *`ex_frame`* is the setjmp protocol of `ex_frame/`, the same for
+     every back end.
+3. **Procedure closures and the static link.**
+   - *What the contract fixes:*
+     - the representation of a procedure value: a plain code pointer,
+       or a closure `{CL_marker = -1, CL_proc, CL_frame}`;
+     - how an indirect call tells them apart (O18);
+     - how a nested procedure receives its environment.
+   - *The two routes differ* (D15, "Static links on the C path"):
+     - Master's CG route passes a static link last.
+     - The MSIR route lambda-lifts and calls `shim(env, args...)`.
+
+     They do not interoperate, so a closure made by one and called by
+     the other fails.
+   - *The target's convention.*  On msir, with D25 step 6, every unit
+     takes the MSIR route, so the MSIR convention is the target's, for
+     every back end.
+4. **Aggregate passing and return.**  Tony (2026-12-09): large
+   parameters and results follow one convention across the MSIR back
+   ends on a target.  Master compatibility is not required; only
+   MSIRToM3CG (→ M3C, gcc, integrated x86) and MSIRToLLVM must agree.
+   - *Findings (2026-12-09, read-only).*
+
+     | Question | Today |
+     | --- | --- |
+     | How MSIR represents them | Implicitly, by value.  A VALUE aggregate formal is a `ByValue` parameter of the aggregate type (`MSIRBuilder.FormalParam`); a large result is the procedure's result type, returned by `ret <agg>` (the "native large-result ABI" note in `MSIRBuilder.BeginProc`).  There is no hidden result parameter: parameters are `[captures…, formals…]`, and a closure shim is `(env, formals…)` returning the aggregate (`GetOrCreateClosureShim`).  Each lowering decides. |
+     | MSIRToM3CG | It adds CG's hidden `_result` parameter itself (`DeclareParams`, `ResultParam`, `PassResult`; `RetType` makes the procedure void) and passes VALUE aggregates by address with a callee copy (`SigType` gives `Addr`; `_param_struct_pointer_`).  The result goes first iff `Target.DefaultCall.results_on_left` (`ResultFirst`); the call order follows `args_left_to_right` (`PassArgList`, `ResultBeforeArgs`).  `standard_structs` is never read: aggregates always go by address, and `pop_struct` is used only for an EXTERNAL record (`ExternalStruct`). |
+     | M3C vs gcc on AMD64_LINUX | They disagree today, within msir.  `Target.InitCallingConventions` gives C `results_on_left = TRUE` and gcc `FALSE`, so M3C-built units take `_result` as the first parameter and gcc-built units as the last. |
+     | Integrated x86 (I386_NT) | Only the M3CG stream order differs.  `args_left_to_right = FALSE` reverses the `pop_param` order so the pushes give the cdecl stack layout; `results_on_left = TRUE` with `ResultBeforeArgs = FALSE` pushes `_result` last, so it is the leftmost machine argument, as in M3C.  `standard_structs = FALSE` has no effect, since MSIRToM3CG never calls `pop_struct` for a Modula-3 procedure.  So the machine ABI of M3 procedures should match M3C's; no mixed link has checked it. |
+     | MSIRToLLVM | No `sret` and no `byval`: it emits first-class aggregates, `define { i64, i64, i64, i64 } @Main__Mk(i64)` and `@Main__Sum({ i64, i64, i64, i64 } %a.r, i64)` (`EmitProc`, `EmitParamList`, `LLType`).  The machine ABI is whatever LLVM's codegen makes of them, which is neither C's nor M3C's (llc, 2026-12-09).  On arm64 a 4- or 5-word result comes back in x0..x4, and only a 9-word one through x8.  On x86_64 a 4-word result goes through a demoted hidden pointer in rdi.  `{ i8, i8, i8 }` comes back in al, dl, cl.  An aggregate parameter is split into one register or stack slot per field. |
+     | EXTERNAL records by value (p411) | M3C passes and returns them as C does (#1551).  MSIRToM3CG → gcc and → integrated still pass by address with a hidden result pointer (p411 is a known failure there).  MSIRToLLVM declares them as first-class aggregates (`declare { i32, i32 } @XC_mk4(i32, i32)`), which matches C only by accident (e.g. AArch64 `{ double, double }`).  `{ i16, i16 }`, `{ i32, i32 }` and 32-byte records differ from C on both targets.  So the known-failures note "MSIRToLLVM still passes them by address" is inaccurate. |
+     | Link guard | MSIRObj objects reference `m3_abi_msir_v1`, which only an MSIRObj-built m3core defines (`RTAbiMSIR.c`; `MSIRToLLVM.Module`).  That is how the divergence is fenced off today, and it rules out the mixed-link test until the conventions agree. |
+
+   - **Decisions (Tony, 2026-12-09).**
+     1. *MSIR fixes the convention before any lowering.*
+        - A large result goes through an explicit hidden pointer, always
+          first:
+          - plain `(result, formals…)`;
+          - lifted `(result, captures…, formals…)`;
+          - closure shim `(result, env, formals…)`;
+          - method `(result, self, …)`.
+        - The callee stores through the pointer and does `ret void`.
+          The caller always passes a fresh temporary.
+        - VALUE aggregates go by address, and the callee copies them.
+        - No `sret` for Modula-3 procedures.  MSIRToLLVM puts
+          `noalias captures(none) writable dereferenceable(N) align(A)`
+          on the hidden pointer, at the definition and at each call.
+        - `m3_abi_msir_v1` becomes `m3_abi_msir_v2`.
+        - Debug information keeps M3C's presentation for now: `void`
+          plus an artificial `_result` parameter.
+     2. *EXTERNAL procedures with records by value, in MSIRToLLVM.*
+        - Implement C's aggregate ABI for SysV x86-64, AAPCS64 and Apple
+          arm64: coercion, `byval` or indirect, and `sret` where C uses
+          it.
+        - On other targets, a record it cannot classify is a
+          compile-time error.
+        - Fix the inaccurate known-failures notes for p411; p411 must
+          pass through MSIRToLLVM.
+     3. *Timing.*  Its own step, after 6b.3 lands and before the
+        msir → master merge.  Implementation starts only once 6b.3 is
+        pushed and landed.
+   - **The step: one calling convention for large values.**
+     - *Work, in order:*
+       1. MSIRBuilder: the hidden result parameter in `BeginProc`, the
+          procedure stubs (`LookupOrCreateProc`) and the closure shims
+          (`GetOrCreateClosureShim`), and VALUE aggregates passed by
+          address with the copy in the callee's prologue.
+       2. Calls: `EmitCall`, `EmitCallIndirect`, `EmitClosureCall` (the
+          shim arm inserts `env` after the result) and `EmitMethodCall`
+          pass a fresh temporary first.  RETURN, and the FINALLY return
+          paths in MSIREH, store through the pointer and `ret void`.
+       3. The verifier: an aggregate result or a ByValue aggregate
+          parameter on a non-EXTERNAL procedure is an error.
+       4. MSIRToM3CG drops its own hidden-parameter logic for Modula-3
+          procedures (`HasAggResult`, `ResultParam`, `RetType`,
+          `PassResult`, `ResultFirst`).  It keeps the EXTERNAL `_return`
+          and `pop_struct` paths and the `args_left_to_right` stream
+          order.
+       5. MSIRToLLVM: the five attributes on the hidden pointer.  The C
+          aggregate ABI for EXTERNAL procedures (classification and
+          coercion, `byval`/indirect, `sret`) on the three targets, and
+          the compile-time error elsewhere.  `m3_abi_msir_v2` in
+          MSIRToLLVM and `RTAbiMSIR.c`.
+     - *Verification:*
+       - m3tests on every MSIR back end: MSIRToM3CG → M3C (ARM64_DARWIN,
+         AMD64_DARWIN, AMD64_LINUX, I386_LINUX, the Windows targets),
+         → gcc (AMD64_LINUX), → integrated (I386_NT), and MSIRToLLVM
+         (MSIRObj on the three `ex_stack` targets);
+       - the scoreboard;
+       - M3C's output unchanged: byte-identical generated C across the
+         tree, since M3C's `_result` is already first and its VALUE
+         aggregates already go by address;
+       - p411 passing through MSIRToLLVM and M3C, with its known-failures
+         entries removed or corrected;
+       - the mixed-link test this unblocks (see *Follow-ups* below):
+         m3core through MSIRToM3CG with an application through
+         MSIRToLLVM on one `ex_stack` target.  It exercises records
+         returned and passed by value across units and through closures
+         and methods, exceptions, and EXTENDED.  It needs the
+         `m3_abi_msir` guard to accept a C-built m3core once the
+         conventions agree.
+       - the `.ll` attribute check above, repeated on the real output:
+         the temporary for `r := F (x)` into a local is gone at `-O2`.
+   - *The proposal as assessed* (adopted as decision 1 above).  MSIR fixes the convention once,
+     in MSIRBuilder, before any lowering:
+     - a large result is an explicit hidden pointer parameter at a fixed
+       position, first, with no `sret` (see below);
+     - a VALUE aggregate is passed by address, and the callee copies it.
+
+     The lowerings then see only pointers, and the back ends cannot
+     diverge.  EXTERNAL procedures keep by-value aggregates in MSIR and
+     follow the target's C ABI:
+     - M3C does so already.
+     - MSIRToLLVM implements the target's aggregate rules (SysV x86-64,
+       AAPCS64 and Apple arm64 for the three `ex_stack` targets), or
+       rejects what it does not classify.
+     - The gcc and integrated back ends keep p411 as a known failure
+       until they implement it.
+   - *Size, roughly.*
+     - MSIRBuilder: `BeginProc`/`FormalParam`, the procedure stubs, the
+       closure shims, `EmitCall`/`EmitCallIndirect`/`EmitClosureCall`/
+       `EmitMethodCall`, RETURN (store through the result pointer, then
+       `ret void`), the FINALLY return paths, and the verifier: a few
+       hundred lines.
+     - MSIRToM3CG: about 80 lines go (`HasAggResult`, `ResultParam` for
+       M3 procedures, `RetType`, `PassResult`, `ResultFirst`).  It keeps
+       the EXTERNAL `_return` and `pop_struct` paths, and still reverses
+       the stream for `args_left_to_right = FALSE`.
+     - MSIRToLLVM: nothing for M3 procedures.  The C ABI for EXTERNAL
+       aggregates is the larger part, 250-400 lines for the three
+       targets.
+     - `m3_abi_msir_v1` becomes v2.
+     - M3C's output does not change when the position is first.
+   - *First or last.*
+     - *First keeps M3C and the integrated back end unchanged*, since
+       their `_result` is already leftmost; only gcc changes.
+     - *First has a fixed position whatever the arity*, so methods
+       (`result, self, …`) and procedure values need no arity to find it.
+     - *First is in C's own hidden-pointer register on x86-64* (rdi).
+       AArch64 C uses x8, so there it is an ordinary x0.  Modula-3
+       procedures do not use `sret` either way (below), so nothing
+       depends on the coincidence.
+     - *Captures and closures.*  Put the result pointer first in every
+       procedure-value form:
+       - lifted procedure: `(result, captures…, formals…)`;
+       - shim: `(result, env, formals…)`;
+       - plain procedure: `(result, formals…)`.
+
+       Then the closure arm of an indirect call only inserts `env` after
+       the result.
+     - *Last would collide with the static link.*  It is a trailing
+       hidden parameter on master's CG route, so two trailing hidden
+       parameters would need an order between them.  And last moves with
+       the arity.
+   - *Keep:* the caller always passes a fresh temporary for the result,
+     never the destination's own address.  Otherwise a FINALLY that
+     raises after the store has already changed the destination.  The
+     fresh temporary also keeps `noalias` (below) true.
+   - *Modula-3 procedures in MSIRToLLVM* (Tony, 2026-12-09).
+     - No `sret`.  The large result goes through the plain hidden
+       pointer parameter in the position MSIR fixes, so every MSIR back
+       end does the same thing.
+     - The optimizer's facts are recovered with attributes on that
+       parameter, at the definition and at each call:
+       `noalias captures(none) writable dereferenceable(<size>)
+       align(<align>)`.
+   - *Checked with LLVM 22.1.8* (`opt-22`, magpie `cm3-llvm22`,
+     2026-12-09).  All five attributes parse; `nocapture` is accepted
+     and upgraded to `captures(none)`.  The test is `r := Mk (n)` lowered
+     as a temporary, a call, then a memcpy to the destination, and
+     `-passes=memcpyopt` and `-O2` were run on it.  Call-slot
+     optimization forwards the destination into the call, dropping the
+     temporary and the memcpy, in these cases:
+
+     | Hidden parameter's attributes | Local destination | The caller's own result parameter (`RETURN Mk (n)`), call `nounwind` | The same, call may unwind |
+     | --- | --- | --- | --- |
+     | none | kept | forwarded if the caller's parameter is `noalias writable dereferenceable` | kept |
+     | `sret(%R) align 8` | kept | kept | kept |
+     | `noalias captures(none) writable dereferenceable(32) align 8` | **forwarded** | **forwarded** | kept |
+     | the same without `writable` | **forwarded** | kept (the destination must be `writable`) | kept |
+     | the same without `captures(none)` | kept | kept | kept |
+
+     - `captures(none)` is what lets a local destination be forwarded.
+     - `writable` (with `noalias` and `dereferenceable`) on the
+       procedure's own result parameter lets `RETURN F (x)` write
+       straight into the caller's temporary.
+     - When the call may unwind, LLVM never forwards a destination the
+       caller can see.  That is the fresh-temporary rule above, enforced
+       by the optimizer, so FINALLY semantics are safe.  Most Modula-3
+       calls may unwind (any call can raise `RuntimeError.E`), so the
+       local-destination case is the one that usually applies.
+     - `sret` alone enables none of these.
+   - *EXTERNAL (C-interface) procedures keep `sret`* and follow the
+     target's full C ABI:
+     - the hidden pointer is the first-argument register on x86-64 SysV
+       (rdi) and Win64 (rcx), and x8 on ARM64;
+     - on i386 the callee pops the hidden pointer (System V);
+     - records small enough to go in registers are not `sret` at all:
+       they are coerced as clang does (`i64`, `{ i64, i64 }`,
+       `{ double, double }`, an HFA on AArch64), and passed in
+       registers or by `byval`/indirect pointer per the target.
+
+     This is the 250-400 lines above, per target family.
+   - *Debug information* (assessed; decision 1 keeps M3C's `void` plus
+     artificial `_result` for now).
+     - A Modula-3 procedure could be described as returning the record,
+       with the hidden pointer an artificial parameter (`DIFlagArtificial`)
+       or left out of the DISubroutineType.  DWARF allows that.
+     - Display works: backtraces and `frame variable` show
+       `R Main.Mk (n)`.
+     - But a debugger that calls the procedure or prints the value on
+       `finish` assumes the platform C ABI for a record result.  That is
+       right on x86-64 SysV for records over 16 bytes (rdi, rax), and
+       wrong on ARM64 (x8, where we use x0) and for records in registers.
+     - Feasible for display.  Before a debugger calls such a procedure,
+       either mark the subroutine type with a non-C calling convention
+       (DISubroutineType `cc:`) and check what lldb and gdb do with it,
+       or keep `void` plus the artificial `_result` parameter as M3C
+       does.  Not required.
+5. **Target representations.**
+   - EXTENDED: `_Float128` (`fp128`) on AMD64_LINUX, `double` elsewhere.
+   - The sizes and encodings of BOOLEAN and CHAR.
+   - `Target` is the one source, read by every back end.
+6. **Symbol names.**
+   - `M_<Mod>` and `I_<Mod>` for the module and interface data;
+   - `<Mod>__<Proc>` for procedures;
+   - the module init and binder procedures;
+   - `main`.
+
+### Follow-ups
+
+- **m3linker rejects a mixed EH link.**  It records each unit's EH model
+  in its link info and refuses a link that mixes them.  A small master
+  change, after d5.12.3.
+- **A mixed-link CI test on one `ex_stack` target.**  It comes after the
+  large-value calling-convention step (contract item 4), which it
+  depends on.  m3core goes through MSIRToM3CG and an application through
+  MSIRToLLVM.  The test exercises:
+  - exceptions raised and handled across units;
+  - closures passed across units;
+  - procedures returning records;
+  - EXTENDED.
+
+---
+
 ## Axes
 
 ### A1. Type system
@@ -191,6 +493,134 @@ Commitments:
   (`Bad(msg) =>`) become block parameters loaded from the activation.
 - `try_finally` lowers with the FINALLY body **duplicated**: once on the
   normal/return path, once in a cleanup landingpad.
+- **TRY FINALLY and LOCK get `cleanup` landing pads, not catch clauses**
+  (issue #1637; in the MSIR plan by Tony's decision, 2026-12-09).
+  - *The problem.*  On `ex_stack`, M3C closes TRY FINALLY and LOCK with
+    `catch (_M3Exc&)` (`M3C.end_try`), so the C++ search phase takes
+    them for handlers.  An exception that no TRY EXCEPT handles then
+    runs the FINALLY and LOCK clauses before it is reported, on a stack
+    already unwound.  A FINALLY that returns or exits hides the error
+    altogether.
+  - *What the language says.*  By 2.3.7 an exception with no handler
+    makes the RAISE itself the checked runtime error.  `ex_frame` and
+    Windows SEH get this right.
+  - *Why not in M3C.*  It won't be fixed there, because a C++
+    destructor cannot express a FINALLY body that returns, exits or
+    raises.
+  - *Where MSIR stands today.*  MSIR's lowering has the same shape:
+    `MSIREH.FinallyPad` builds `landingpad ... catch ptr @_ZTI6_M3Exc`
+    (`isCleanup := FALSE`).
+  - *The plan.*  The LLVM lowering gives a Finally scope (TRY FINALLY,
+    and LOCK, which is one) a `landingpad ... cleanup` pad.  The
+    personality's search phase then skips it, and an exception with no
+    handler is reported at the RAISE with the stack intact.  On the
+    cleanup path the FINALLY code ends in `resume`.
+  - *To check with it.*  The runtime's raise must report when the
+    search phase finds no handler, rather than leave that to
+    `std::terminate`.
+  - *Tests.*  The issue's example (a FINALLY that RETURNs), and the same
+    case without the RETURN.
+  - *A deliberate improvement over master*, which is still wrong here
+    (M3C).  So master and msir will differ on these programs by design.
+  - *Documentation, with the fix* (Tony).  Say how unhandled exceptions
+    and cleanups interact, so that the note ships when the MSIR fix
+    lands:
+    - FINALLY and LOCK clauses run for any exception that something
+      handles, `RuntimeError.E` included.
+    - CM3 maps the 2.3.7 error (raising outside every handler) to
+      `RuntimeError.E (UnhandledException)`; see
+      `RTException.DefaultBackstop`.
+    - So a long-running program or thread that wants its cleanups to run
+      on unexpected failures should handle `RuntimeError.E` at its top
+      level.  Unwinding to that handler runs every FINALLY and LOCK on
+      the way, as Java does.
+    - Without such a handler, an unhandled exception stops the program
+      at the RAISE without running them, with the stack intact, as SEH
+      does and as C# does for unhandled exceptions.
+
+    *Rationale* (Tony, 2026-12-08): Modula-3 lets the programmer choose
+    between surviving with cleanups and failing fast, where Java always
+    survives per thread.  The definition (2.3.7) stays the rule.  The
+    note goes in `docs/`: a short page there, or the exceptions section
+    of the user guide.
+- **The back ends' EH architecture** (adopted by Tony, 2026-12-08;
+  amended 2026-12-09 to "one ABI per target, modulo the EH model", see
+  *Goal: one ABI per target* above; plan only, nothing switches now).
+  1. *Intended architecture.*
+     - *The EH model is chosen per target, and every back end on that
+       target implements it.*  It is part of the target's ABI (contract
+       item 2): one thrown object, one personality, one m3core runtime.
+       The 2026-12-08 split, "M3C → `ex_frame`, LLVM → `ex_stack`", is
+       per target now, not per back end.
+     - *On an `ex_stack` target M3C keeps C++ EH*, the target's protocol.
+       #1637 is fixed there by the cleanup encoding (item 2 below) plus
+       a runtime check on the C path that reports an exception no
+       handler takes at the RAISE.  Or it stays M3C's documented known
+       deviation until LLVM is the default back end on that target.
+     - *LLVM via MSIR on an `ex_stack` target.*  Conforming once FINALLY
+       and LOCK are cleanup landing pads (#1637, above), and zero-cost.
+     - *Plain-C M3C, on `ex_frame`* (conforming with #1635, portable C,
+       no C++ runtime), fits targets where C is the only back end, so
+       nothing else has to share its EH model.
+
+     *What else makes M3C emit C++* (a first scan of M3C's output, 2026-12-09):
+     - The Builder names M3C's output `.cpp` (`Builder.m3`, `CCodeName`),
+       so gcc and clang compile it as C++ by extension, with or without
+       `-x c++`.
+     - `m3_loophole` is a function template, used by every `loophole`
+       (`m3_loophole<T>(x)`).  It is not under `#ifdef __cplusplus`.  C
+       would need a macro (gcc/clang `__typeof__` with
+       `__builtin_memcpy`, or a union) and something for MSVC's C.
+     - `struct _M3Exc` sits between an unguarded `} /* extern "C" */`
+       and `extern "C" {` in the prelude.
+     - `INFINITY`/`NAN` fall back to `#include <limits>` and
+       `std::numeric_limits` for compilers without the builtins (old
+       MSVC).  C has them in `<math.h>`.
+     - `M3_ALIGNED` uses `alignas` only under `__cplusplus`, after the
+       gcc/clang/MSVC attributes, so it is already C-ready.
+
+     The definitive check is compiling M3C's `ex_frame` output with `gcc
+     -x c` across the tree.
+  2. *M3CG cleanup encoding.*  Needed now for the LLVM path, and cheap.
+     - *Today.*  `landing_pad`'s catch list is `{0}` for TRY FINALLY,
+       LOCK and EXCEPT ELSE (master's `TryFinStmt`, `LockStmt` and
+       `TryStmt`; on msir, `MSIRToM3CG.FinallyPad`).  So M3CG cannot
+       tell a cleanup from a catch-all.
+     - *Proposal.*  An empty catch list (`NUMBER (catches) = 0`) means a
+       cleanup.
+     - *Consumers.*  M3C, the M3CG readers and writers, MSIRToM3CG, and
+       the integrated LLVM back end while it exists.  The gcc back end is
+       `ex_frame` and is unaffected.
+     - *Watch.*  `MSIRToM3CG.ExceptPad` passes the named handlers' uids
+       only, so a TRY whose only handler is ELSE gives an empty list
+       today.  Under the proposal it must pass `{0}` (catch-all).
+     - *When.*  With 6b.4, when the types move to `M3CG` anyway.
+  3. *Switching a target from `ex_stack` to `ex_frame`.*  It switches
+     every back end on the target at once, since the EH model is the
+     target's (amended 2026-12-09).
+     - For a target where M3C is the only back end: once the measurement
+       below shows the cost is negligible.
+     - Target by target, each with the reverse two-phase bootstrap, and
+       the config, CI and known-failures updates.
+  4. *Measurement* (after d5.12.3, on magpie, AMD64_LINUX, M3C).  The
+     concrete commands, the micro-benchmark and the results table are
+     prepared and kept outside the tree until the run.
+     - Build the same tree twice: `ex_stack` (current) and `ex_frame`
+       (`M3_USE_STACK_WALKER` unset).
+     - Measure:
+       - (a) cm3 compiling itself plus the full-upgrade package set,
+         wall and user time, 3 runs each;
+       - (b) the m3tests run time;
+       - (c) micro-benchmarks: a TRY/FINALLY loop, a LOCK loop, a call
+         to a RAISES-checked procedure, and a RAISE caught one frame up
+         (the raise path, where `ex_frame` should win);
+       - (d) the text size of m3core, libm3 and cm3.
+     - Also note any `volatile` or setjmp handling the `ex_frame` build
+       needs.  M3C marks no local `volatile` in a procedure that calls
+       setjmp.  C11 7.13.2.1 leaves a non-volatile local that is
+       modified between setjmp and longjmp indeterminate, so check that
+       the `ex_frame` path keeps such locals in memory.
+     - The results go here as a table.
 - Lowering is **target-conditional**: `Has_stack_walker` targets emit
   `invoke`/`landingpad`/`resume`; non-stack-walker targets fall back to
   setjmp scaffolding, with the same MSIR input.
@@ -1502,6 +1932,8 @@ bootstrap.
   better fit there.  O22 (a Modula-3 personality instead of C++'s) is not
   required for the switch, but it is a goal (decided 2026-12-04): it
   makes the LLVM path independent of C++ on Unix-like targets.
+- *Version:* 6.0.0 is tied to this point, with the one-ABI contract
+  complete (D25 step 9, *Version plan*; Tony, 2026-12-09).
 
 ### O24. MSIRToC instead of MSIRToM3CG and M3C.
 
@@ -2088,6 +2520,28 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
          pre-translated C then comes from the MSIR path, so that CI and
          users start from an MSIR-built compiler; and an announcement
          (m3devel and a Discussion) pointing to the CG → MSIR guide.
+       - *Version plan* (Tony, 2026-12-09):
+         - *d5.12.x:* maintenance releases on master until msir lands.
+         - *d5.13.0:* the first release with msir on master.
+           - It is link-incompatible with d5.12, so every library must be
+             rebuilt, and version stamps enforce that.  The reasons:
+             - the reserved-slot removal changes VAR stamps (6b.3);
+             - the CONST and EXCEPT fingerprints drop their offsets;
+             - the large-result convention changes on the gcc path
+               (contract item 4);
+             - the `m3_abi_msir` guard moves to v2.
+           - The release notes must say "rebuild everything; units from
+             d5.12 do not link".
+           - Upgrading is still from a bootstrap.
+         - *6.0.0:* at O23, when MSIRToLLVM is the preferred back end on
+           the main targets and the one-ABI contract (*Goal: one ABI per
+           target*) is complete.  That means the per-target EH model, the
+           m3linker EH-model check, and the mixed-link test passing.
+           - This is also when to decide whether to drop the "d" prefix.
+             If it is dropped, the tag and `CM3VERSIONNUM` become `6.0.0`
+             and `060000`.
+           - Before that, check the scripts that parse the version, and
+             Victor's variant tags.
 - Clutter (session transcripts, a test binary, editor backups) removed in
   `77a724b298`.
 
@@ -5265,6 +5719,440 @@ end's methods and procedures and checked by hand where it was unsure.
   added and 13,813 deleted under m3-sys.  m3tests on AMD64_LINUX
   (magpie, 2026-12-07): 561/561 through M3C and 561/561 through
   MSIRToM3CG, 879 units lowered, none falling back.
+
+**The 6b.3 inventory and plan (2026-12-08).**  An inventory of the CG
+calls left in m3front after 6b.2, made on `8ad5f3a554` with a scan of
+every procedure outside `misc/CG.m3` that names a `CG.i3` procedure or
+`M3CG` directly, a call graph of the survivors, and a reading of each.
+Nothing is deleted yet; this is for approval.
+- *Where the calls go.*  In every mode the front end's M3CG stream is
+  `M3CG_DoNothing`: `M3Backend.Open` returns it when `LowersM3CG` holds
+  (MSIR → M3CG, the default), and `Builder.Pass0_InitCodeGenerator` in
+  the MSIR modes.  MSIRToM3CG and MSIRToLLVM build the unit from its MSIR
+  module alone.  So nothing the remaining calls emit reaches a back end;
+  what matters is their side effects on the front end's own state (below).
+  The unit's load map (`Host.load_map`, on by default) is printed as a
+  `CG.Comment` in `Module.Compile`, so it is already lost.
+- *Size.*  84 procedures outside `CG.m3` still call it: 2,778 lines, 413
+  calls.  91 of `CG.i3`'s 175 procedures have a caller; 84 have none, and
+  88 of `CG.m3`'s 252 procedures (956 lines) are reachable only from
+  those.  By group (lines are of the whole procedures; in most, only
+  the CG part goes):
+
+  | Group | Procedures | Lines | On the MSIR path |
+  |---|---|---|---|
+  | Already dead | `EqualExpr`'s CG comparison (`CompileTest` … `CompileSolid`, 7), `ArrayType.GenIndex`, `Marker.SetLock`/`PopFrame`, `RunTyme.EmitCheckLoadTracedBlock`/`PassBlockParam` | 506 | nothing calls them; their callers went in 6b.2 |
+  | The unit | `M3Front.DoCompile` (`CG.Init`), `Module.Compile`/`CompileInterface` (begin/end unit, `export_unit`, `widechar_size`, the load map), `External.GenLinkInfo` (`import_unit`/`export_unit`), `RunTyme.LookUpNewProc` (`set_runtime_proc`) | 170 | MSIRToM3CG's own begin/end unit, `widechar_size`, `set_runtime_proc` |
+  | Global data | `Module.DeclareGlobalData`/`LoadGlobalAddr`, `Variable.Declare`/`ConstInit`, `Constant.Declarer`/`ConstInit`, `M3String`/`M3WString.Init_chars`, `ESet.Declare`/`EmitNames`, `Exceptionz.Declarer`/`LoadSelf` | 423 | the data and constant segments, globals at the front end's offsets (`DeclareGlobalsMSIR`), text literals, RAISES lists, exception descriptors (`EmitExc`) |
+  | Types | `Type.GenCells`/`GenCellPtrs`/`LoadInfo`, `RefType` and `ObjectType` typecells and method suites, eleven types' `Compiler` methods (the `declare_*` type information), `Brand.Compile`, `TipeDesc.Emit`, `TipeMap.Emit`, `Tipe.Compile`, `Field`/`Formal.EmitDeclaration` | 588 | TypeDescs (`GenCellsMSIR`, `InitTypecellMSIR`, `GenInitProcMSIR`, `GenLinkProcMSIR`); MSIRToM3CG's `DeclareTypes`/`EmitType` |
+  | Revelations, coverage | `Revelation.GenList`/`DeclareRevelation`, `Coverage.GenerateTables` | 176 | full revelations (`AddRevelation`, `EmitRevs`), `GenerateTablesMSIR`; partial revelations: nothing (gap 2) |
+  | Procedures | `ProcBody.EmitAll`/`EmitBody` (the RT0.ProcInfo table), `Procedure.ImportProc`/`DeclareResult`/`Declarer`, `GenBody`'s begin/end procedure, `StartCall`/`EmitCall`/`EmitValueCall`, `Scope.Enter`/`Exit` (begin/end block), `TryFinStmt.EmitDecl`, `Marker.EmitScopeTable`/`EmitExceptionTest`/`CaptureResult`, `Exceptionz.DeclareRaiseProc`/`EmitBody` | 596 | `DeclareProc`, the proc-info table, `PushRaisesFrame`; the try-scope table and the `_RAISE` procedures have no counterpart and no reader |
+  | Linking, module body | `Module.EmitDecl`/`EmitBody` (their CG halves), `BuildImportLink`, `GenLinkerInfo`, `BinderDeclareParam` | 184 | `EmitModuleInfo`, `EmitImports`, `GenBinder`, `GenLinkProcs` |
+  | Not code generation | `CG.GCD` (`Subarray`/`Qualify`/`SubscriptExprAlign`), the `M3CG.RuntimeError` type (`Adr.CompileMSIR`, `MSIRBuilder.CheckCallee`) | 135 | stay; `GCD` leaves `CG.m3` with 6b.4 |
+
+- *Gaps: what the CG half writes that the MSIR path does not.*  Two are
+  bugs on msir today, independent of 6b.3:
+  1. *An exception's `implicit` flag.*  `Exceptionz.Declarer` stores
+     `ORD (t.implicit)` at `M3RT.ED_implicit`; MSIR's descriptor has no
+     such field (`EmitExc` writes the uid and name, MSIRToLLVM a 0).
+     `RuntimeError.E` is `<*IMPLICIT*>`, and under `ex_frame`
+     `RTExFrame` lets an implicit exception through a RAISES frame
+     (`ScopeKind.Raises`/`RaisesNone`) and blocks any other the clause
+     does not list.  MSIRToM3CG pushes those frames (`PushRaisesFrame`),
+     so on an `ex_frame` target a runtime error raised inside a
+     procedure whose RAISES clause is enforced is reported as blocked,
+     where master lets it reach a handler.
+  2. *Partial revelations.*  `GenList (eq := FALSE)` builds
+     `RT0.ModuleInfo.partial_rev`, which `RTLinker.VerifyModuleTypes`
+     checks at startup (`RTTypeSRC.VerifyPartialRevelation`).  MSIR
+     records only full revelations, so a program built on msir never
+     makes that check.
+
+  Not gaps, because nothing reads them: `ModuleInfo.try_scopes`
+  (`Marker.EmitScopeTable`; RT0 says `RTExStack.Scope`, and nothing in
+  m3core reads it); the `<Exc>_RAISE` procedures and the descriptor slot
+  after `ED_SIZE` that points at one (only the CG walk's RAISE called
+  them).  To check, not assumed: the operations MSIRToM3CG never emits
+  (`import_unit`, `export_unit`, `begin_block`, `end_block`,
+  `declare_exception`, `declare_method`, `declare_override`,
+  `note_procedure_origin`).  M3C ignores them; the integrated x86 and
+  gcc back ends may use some for debug information, which the debugging
+  audit's comparisons should cover before 6b.3 ends.
+- *What removal needs first.*
+  (1) *Allocation.*  User globals get their offsets at type check
+  (`Module.SetGlobals`, `Variable.AllocGlobalVarSpace`) and MSIR places
+  them there; a VAR's fingerprint includes its offset (`AddFPTag`,
+  `@offset`).  The CG halves' `Module.Allocate` calls (proc info,
+  typecells, brands, method lists, revelations, import records, constant
+  images, ...) come at compile time, after `SetGlobals`, and MSIRToM3CG
+  lays out its own items after the globals, so dropping them should
+  change only the front end's own segment sizes; step 1 confirms it.
+  `Constant`'s MSIR half calls `SetGlobals` itself.
+  (2) *Version stamps.*  `Value.Declare` notes a stamp when
+  `t.declare ()` returns TRUE, and the declare methods (`Variable.Declare`,
+  `Procedure.Declarer`, `Constant.Declarer`, `Exceptionz.Declarer`) both
+  emit the CG declarations and decide that.  They split into a predicate
+  that stays and a CG part that goes; `Value.Declare` keeps the stamp
+  and `t.declared`, and `Scope.Enter` keeps calling it.
+  (3) *State the MSIR half reads.*  `Variable.ConstInit` sets
+  `initDone`, allocates the constant image (`initStatic`,
+  `initAllocated`) and gives the compile-time error "Variable's initial
+  value contains runtime assignability failure(s)"; those stay.  The
+  procedure scheduling (`ProcBody.Schedule`, `EmitAll`, `EmitBody`)
+  drives `GenBody`'s MSIR half and `Module.EmitBody`'s, and stays without
+  the proc-info table.  `cg_proc` is non-NIL everywhere (DoNothing's
+  sentinel) and is read by `ProcBody.EmitAll`, `Module.EmitDecl`/
+  `EmitBody`/`GenLinkerInfo`, `Procedure` and `TryFinStmt`; each test
+  goes with the CG code it guards, or becomes the MSIR condition it
+  stands for.
+  (4) *Link notes* (O17 (B)) inside procedures that lose their CG part
+  stay where they are: `Type.Compile`'s `note_type`,
+  `OpaqueType.Compiler`'s `note_opaque`, `DeclareRevelation`'s
+  `note_revelation`, `CompileInterface`'s `note_interface_use` and
+  `note_generic_use`, `Module.Compile`'s `note_unit`.
+  (5) *Diagnostics.*  The scan finds no other error in the CG parts:
+  `Variable.ConstInit`'s stays (3), and `M3Front.DoCompile`'s file-name
+  warning is not CG's.  Step 1 probes each group with both walks, as
+  6b.2's did.
+  (6) *6b.4.*  `CG.i3`'s types (`CG.Var`, `CG.Proc`, `CG.Type`, ...)
+  remain as field and parameter types across the front end
+  (`cg_type` alone has 271 uses, and MSIR reads it); they become
+  `M3CG`'s with 6b.4, when `M3Front` stops taking an `M3CG.T` and
+  `CG.m3` goes.
+- *Order.*
+  0. Gaps 1 and 2, on msir, each with an m3test (gap 1 needs an
+     `ex_frame` target: I386_LINUX or AMD64_NT).
+  1. The walk off, as 6b.2's step 1: the module-level CG parts stop
+     running behind one switch, keeping allocation, stamps, `initDone`,
+     link notes and the scheduling.  Verified on magpie: generated C and
+     `.m3x` of m3core, libm3 and the std packages unchanged with and
+     without it (AMD64_LINUX, and I386_LINUX for `ex_frame`), m3tests
+     through M3C and through MSIRToM3CG.
+  2. The deletion, by group, each commit building and passing m3tests:
+     the already dead (506 lines, then `CG.m3`'s 956), types, values,
+     misc, the unit.  About 2,100 lines of module-level procedures lose
+     their CG parts.
+  3. 6b.4: `CG.m3`'s remaining wrappers, `M3Front` without `M3CG.T`.
+- *Decisions.*
+  1. Fix gaps 1 and 2 before 6b.3, as msir bugs, each its own commit.
+     Recommended: yes.
+  2. Delete the already-dead group now, as 6b.2's remainder.
+     Recommended: yes, as 6b.3's first commit.
+  3. Debug-only declarations (the types' `Compiler` methods,
+     `Formal`/`Field.EmitDeclaration`, begin/end block,
+     `declare_exception`, `declare_method`): MSIRToM3CG's `DeclareTypes`
+     covers what M3C uses.  For the integrated x86 and gcc back ends,
+     either MSIRToM3CG emits what they use, or their debug information
+     differs.  Recommended: compare first, with the debugging audit's
+     method, and emit what they actually use.
+     *Corrected in step 1:* these declarations are not debug-only.  21
+     of `CG.m3`'s wrappers (`Import_unit`, `Export_unit`, the
+     `Declare_*` type, field, formal, method and override declarations,
+     `Declare_opaque`, `Reveal_opaque`) also feed `WebInfo`, which writes
+     the package's `.M3WEB`, shipped and read by cm3ide's BrowserDB and
+     m3browser; and `WebInfo.Declare_method`/`Declare_override` evaluate
+     the default procedure (`UserProc.IsProcedureLiteral`), which marks
+     it used, so the unit's version stamps and type notes depend on them
+     too.  See step 1.
+  4. The load map, already lost: drop it, or print one from MSIRToM3CG,
+     which now decides the layout.  Recommended: drop; it was a comment
+     in the generated code.
+  5. `try_scopes` and the `_RAISE` procedures: drop without replacement,
+     leaving RT0's field NIL.  Recommended: yes; removing the field from
+     RT0 is a runtime change for master, later.
+  6. The declare methods: a "needs a version stamp" predicate, or keep
+     the methods with empty CG parts.  Recommended: the predicate.
+- *Decided (Tony, 2026-12-08).*  All six as recommended: gaps 1 and 2
+  first, as msir bugs, each its own commit with an m3test; the
+  already-dead group is 6b.3's first deletion commit; for the integrated
+  x86 and gcc back ends, compare what they use of the declarations
+  MSIRToM3CG never emits, then emit that from MSIRToM3CG; the load map
+  goes; `try_scopes` and the `_RAISE` procedures go, RT0's field left
+  NIL; the declare methods become a "needs a version stamp" predicate.
+- *Step 0, the gaps (2026-12-08).*  Branch msir-6b3.  `554f80367e`: an
+  MSIR exception descriptor records `<*IMPLICIT*>`
+  (`Exceptionz.IsImplicit`), and MSIRToM3CG and MSIRToLLVM write it at
+  `ED_implicit`; m3tests p420.  `29b833000a`: MSIR records partial
+  revelations too, MSIRToM3CG fills `MI_part_rev` and MSIRToLLVM emits
+  `_M3_part_rev`; m3tests r011, whose partial revelation contradicts the
+  full one, stops at startup as on master.  Each test fails on msir
+  before its fix and passes after it and with master's compiler.
+  - *The `ex_frame` target.*  I386_LINUX with the C back end uses C++ EH
+    since #1585, so it is no longer an `ex_frame` target.  The `ex_frame`
+    checks use AMD64_LINUX through the gcc back end
+    (`M3_BACKEND_MODE = "ExternalAssembly"`, known failures in
+    `AMD64_LINUX-msircg-gcc`).  There p420 stops before the fix with
+    `Exception "Main.Imp" not in RAISES list`.
+  - *On `ex_stack` neither is read.*  No `ex_stack` target checks a RAISES
+    clause at run time: master's `Procedure.StartRaises` gives the frame
+    no size when there is a stack walker, MSIRToM3CG pushes a RAISES
+    frame only under `ex_frame`, MSIRToLLVM pushes none, and `RTExStack`
+    has no RAISES handling.  So the descriptor's implicit flag is written
+    but not read there, and an exception that escapes a RAISES clause is
+    not reported, on master as on msir.
+- *Step 1, the walk off (2026-12-08).*  `CG.ModuleWork ()` is FALSE
+  unless `@M3cgmodule` is given; the module-level CG parts run only when
+  it holds.  Allocation that MSIR reads (`SetGlobals`), version stamps,
+  `initDone`, the link notes and the procedure scheduling run either way.
+  The first comparison, on the merged tree with the walk off and on
+  (AMD64_LINUX, M3C and the gcc back end), found the generated C the
+  same as a multiset of lines but in a different order in a few hundred
+  files, with padding fields (`L_n`) renumbered, and m3core's `.m3x`
+  missing 13 `RTHeap` records.  Two causes, two decisions, and the step
+  in two commits:
+  - *Revelation order.*  `Revelation`'s iterator walked a checked set in
+    hash-bucket order, keyed by `OpaqueType.UID`, an M3ID number.  The
+    M3ID table is global to the cm3 run, and the walk's `M3ID.Add` calls
+    shift every later number, so with the walk off `DeclareRevelation`
+    ran in a different order; that changed `ModuleRetainDbgType`'s
+    order and so MSIRToM3CG's type order and its `L_n` numbering.  Bisected
+    with an instrumented compiler (the first unit whose revelation order
+    differs, then the M3ID numbers).  On master the same order depends on
+    the units compiled earlier in the run, so a clean build and an
+    incremental one give `.m3x` files with the `R`/`O` records in a
+    different order: branch `revelation-decl-order`, for master, with a
+    demonstration.  A second, separate cause of build-history-dependent
+    link information (state left by earlier units in the run, seen in
+    m3tk) is written up as an issue for master.
+  - *WebInfo* (the `RTHeap` records).  `WebInfo.Declare_method` and
+    `Declare_override` evaluate the default procedure
+    (`UserProc.IsProcedureLiteral` → `Expr.ConstValue`), which marks it
+    used, so with the walk off `RTHeap`'s default methods got no version
+    stamps (`i`) or type notes (`t`).  The 21 wrappers that feed WebInfo
+    (decision 3, corrected) also produce the shipped `.M3WEB`.
+  - *Decided (Tony, 2026-12-08).*  (a) No separate MSIR declaration
+    phase: `Module.EmitDecl`/`EmitBody` without their CG halves already
+    are the MSIR path's declaration and body phases (they may take
+    `EmitDeclMSIR`/`EmitBodyMSIR`-style names when step 2 deletes the CG
+    parts).  (b) Keep `.M3WEB`: the front end feeds WebInfo itself at the
+    21 sites, walk on or off.  In step 1 the wrappers skip only their
+    `cg.*` call when the walk is off, and the walk-off paths make the
+    calls the walk made for WebInfo (`Declare_indirect` for indirect
+    variables, constants, exceptions and large results;
+    `Declare_formal`; `Import_unit`/`Export_unit`).  In step 2 the types'
+    `Compiler` methods keep a declaration part that only feeds WebInfo.
+    Done means `.M3WEB` and the `RTHeap` records are byte-identical with
+    the walk on and off.  (c) Step 1 in two commits: *1a*, revelations in
+    declaration order, with the walk on; *1b*, the walk off,
+    byte-identical to 1a.
+  - *1a, verified* (magpie, AMD64_LINUX).  Against msir (step 0) on M3C,
+    1,630 files of C, `.m3x` and `.mx`: 1,500 identical; 125 only
+    reordered (105 C files, 94 of them m3tk's; two `.mx`; 18 `.m3x` with
+    the same records); 4 C files reordered with `L_n` renumbered (m3tk,
+    sgml); and m3front's own `.m3x` (`Revelation.Set` has a new field).  Through the gcc back
+    end, 1,704 files: 1,511 identical; 20 reordered (`.M3WEB`s and an
+    `.mx`) and 18 `.m3x` with the same records; 153 `.mc`/`.ic`
+    (m3tk, netobj, arithmetic, sgml and a few others) that, printed by
+    `m3cgcat`, are the same lines reordered, except `M3CLex`, whose two
+    local subrange type ids swap; and m3front's `.m3x` and `.M3WEB`.  m3tests through M3C: 565
+    tests, 0 failing, through MSIRToM3CG (`ci-m3cg`) and plain; through
+    the gcc back end 565 tests, 1 failing, the known failure, through
+    MSIRToM3CG and plain.  The audit scoreboard: 273 probes, 273
+    SAME, as on msir.
+  - *1b, verified* (magpie, AMD64_LINUX, M3C and the gcc back end).
+    The walk off and on (`@M3cgmodule`) give byte-identical C (`.mc`/
+    `.ic` for gcc), `.m3x`, `.mx` and `.M3WEB` across the tree (1,688
+    files for M3C, 1,704 for gcc, sgml included), and the same 14
+    diagnostics.  The front packages (m3core, libm3, set, sysutils,
+    m3middle, m3objfile, m3linker, m3back, msir, m3cggen, m3quake,
+    m3front, m3cgcat, mklib, cm3), built both ways with the new compiler:
+    code, `.m3x` (m3core's 13 `RTHeap` records among them), `.mx` and
+    `.M3WEB` byte-identical.  1b's tree with the walk off against 1a's:
+    byte-identical except m3front's own `.m3x` and `.M3WEB`, whose
+    source differs.  m3tests: 565 tests through M3C, 0 failing, through
+    MSIRToM3CG and plain; through the gcc back end 565, 1 failing, the
+    known failure, both ways.
+- *Step 2, the deletion (2026-12-08).*  Five commits on msir-6b3, each
+  building and passing m3tests: the CG code nothing called
+  (`073dadce5f`); the types' declarations (`0eca0cc263`); the values'
+  (`e94faa381a`); the module's tables (`5f898af4a4`); and the unit
+  (`edf465c6e4`).  Together they delete 7,891 lines and add 291.  The
+  front end now emits no M3CG at all and `@M3cgmodule` is gone.  `CG`
+  keeps only the M3CG types its clients still name (`RuntimeError`,
+  `Type`, `Var`, `Label`, `CallingConvention`, …), an opaque `Val`, and
+  `GCD`: 87 lines, down from 5,122.
+  - *Types.*  The eleven types' `Compiler` methods, `Tipe.Compile`,
+    `Field`/`Formal.EmitDeclaration`, `ESet`'s raises lists and
+    `Revelation`'s `Reveal_opaque` now call `WebInfo` directly, as
+    decision (b) planned.  The 21 `CG` wrappers that fed WebInfo are
+    gone.  `WebInfo.Indirect` replaces `CG.Declare_indirect`: it keeps a
+    per-unit table, writes the `Q` record the first time, and returns
+    the indirect's id.  `ObjectType.Compiler` keeps `GetOffsets (p,
+    TRUE)` for the offsets' link notes (`FindMagic`).  The typecells'
+    CG halves are deleted, along with `Brand.Compile`, the method-list
+    emitters and `FillMethods`.
+  - *Values.*  The declare methods of `Variable`, `Constant`,
+    `Exceptionz` and `Procedure` keep only what the MSIR path needs from
+    declaring a value:
+    - the types' link notes (`Type.Compile`);
+    - an indirect's type for WebInfo;
+    - the global storage (`SetGlobals`) and, for a zeroed global,
+      `initDone`;
+    - for a procedure, its formals the first time the unit names it.
+
+    `Procedure.NoteName` replaces `CG.NoteProcName`.  Each method still
+    returns TRUE when the value's uses need a version stamp.  So decision
+    6's "predicate" is a predicate with these recording side effects,
+    not a pure one: what declaring a value records has to happen
+    somewhere, and these methods are where it happens.  Also deleted:
+    the `_RAISE` procedures (decision 5; RT0's field stays NIL), the
+    constants' `const_init`, and the variables' CG state.
+  - *Tables.*  MSIRToM3CG and MSIRToLLVM build the unit's tables, so the
+    front end's CG versions go: the RT0.ProcInfo table, the try-scope
+    table, the coverage table, the global type map, the typecell
+    pointers, the type-descriptor and exception-list emitters, the
+    string initializers, and `GenLinkerInfo`'s CG half.  Also gone: the
+    CG halves of `Scope.Enter` (`Scope.Exit` itself goes) and
+    `TryFinStmt`'s handler declaration.  `RunTyme` notes a runtime hook
+    used with `Procedure.NoteUsedMSIR` (`CGName` goes).
+  - *The unit.*  `M3Front.DoCompile` calls
+    `Host.env.init_code_generator` where `CG.Init` did, because the
+    builder opens the unit's object file and back end there; the M3CG
+    stream it returns is unused.  `Module.Compile` loses begin/end unit,
+    the widechar size, the segments and the body's declaration.  The
+    module body's procedures take MSIR names (decision (a)):
+    `EmitDeclMSIR` does nothing (`MSIRBuilder.BeginModuleInit` declares
+    it) and `EmitBodyMSIR` compiles it.  An import link is only
+    registered with MSIR (`NoteImportLink`).  The load map goes
+    (decision 4): `Module.Allocate` loses its tag and id, and
+    `-load_map` is accepted and ignored.  `Revelation.Declare` returns
+    nothing and `GenList` feeds MSIR only.  External's and the
+    interface's unit records go to WebInfo directly.
+  - *What stays for later* (Tony, 2026-12-09).
+    1. *The declare methods* stay as they are.  `declare ()` returns
+       "needs a version stamp" and also records the link notes,
+       `WebInfo.Indirect` and `initDone`.  A later change could split
+       the BOOLEAN out as a pure `needs_stamp ()`.  The pattern is
+       inherited from master's `ValueRep.declare (): BOOLEAN`, and step
+       2's comments on each method say what it records.
+    2. *`init_code_generator`* stays for now.  `M3Front.DoCompile` calls
+       the hook only because the builder opens the unit's object file
+       and back end there.  Moving that into the driver is a later
+       clean-up.
+    3. *Procedure-level vestiges.*  `Marker`'s frames still carry CG
+       labels, variables and `e_set`, and its `Push*` procedures take
+       them.  Some unused CG-typed fields remain elsewhere.  (Step 3
+       removes the `CG.Val` fields, since `Val` has no `M3CG`
+       counterpart.)
+  - *Verified* (magpie, AMD64_LINUX, M3C and the gcc back end), each
+    commit against step 1's walk-off build (1b):
+    - The tree's C (`.mc`/`.ic` for gcc), `.m3x`, `.mx` and `.M3WEB`
+      are byte-identical except m3front's own `.m3x` and `.M3WEB`.
+    - The front packages built with the new compiler are byte-identical
+      except m3front's own files.
+    - The diagnostics are the same.
+    - m3tests: 565 tests through M3C, 0 failing, through MSIRToM3CG
+      (`ci-m3cg`: 888 units lowered, none falling back) and plain;
+      through the gcc back end 565, 1 failing, the known failure, both
+      ways.
+
+    The audit scoreboard on the last commit: 273 probes, 273 SAME.  So removing the
+    walk's `M3ID.Add` calls (load-map names, procedure names) changed
+    nothing else: since 1a, nothing in the output depends on M3ID
+    numbering.
+- *Step 3, 6b.4: `CG` goes (2026-12-09).*  One commit, `07769b65a7`
+  (78 files, 330 lines added, 408 deleted).  `misc/CG.i3` and `CG.m3`
+  are gone.
+  - *The types.*  The front end names the M3CG types directly:
+    `CG.RuntimeError`, `Type`, `Var`, `Label`, `Proc`,
+    `CallingConvention`, `MemoryOrder`, `TypeUID` and `No_label` become
+    `M3CG`'s.
+  - *GCD* moves to `Expr`, beside `Alignment`, whose companions use it
+    (`SubarrayExprAlign`, `QualifyExprAlign`, `SubscriptExprAlign`).
+  - *`CG.Val`* had no `M3CG` counterpart, so its five fields go
+    (`ArrayExpr`'s level info, `QualifyExpr.temp`); nothing read them.
+  - *Comments* that name master's CG procedures (`CG.Check_byte_aligned`,
+    `CG.Copy`, ...) keep those names.
+  - *The driver.*  It already hands each unit's MSIR module to
+    MSIRToM3CG (`M3Backend`, `MSIREmit.LastModule`) or MSIRToLLVM.
+    `M3Front` still takes an `M3CG.T` through `init_code_generator`,
+    which stays for now (later list, item 2).
+  - *Verified* (magpie, AMD64_LINUX, M3C and the gcc back end), against
+    step 1's walk-off build, as step 2 was:
+    - The tree's generated code, `.m3x`, `.mx` and `.M3WEB` are
+      byte-identical except m3front's own `.m3x` and `.M3WEB`.
+    - The front packages are byte-identical except m3front's own files.
+    - The diagnostics are the same 14.
+    - m3tests through M3C: 565 tests, 0 failing, through MSIRToM3CG (888
+      units lowered, none falling back) and plain.  Through gcc: 565, 1
+      failing (the known failure), both ways.
+    - The audit scoreboard: 273 probes, 273 SAME.
+- *Decision 3's comparison (2026-12-09; read-only, for review).*  The
+  question: what do the integrated x86 back end (`m3back/src/M3x86.m3`)
+  and the gcc back end (`m3cc/gcc/gcc/m3cg/parse.c`, which reads the
+  `.mc` file `M3CG_BinWr` writes) do with the M3CG operations
+  MSIRToM3CG never emits?  Both back ends run through MSIRToM3CG today.
+  msir CI's "AMD64_LINUX gcc" and "I386_NT integrated" jobs use them,
+  and after D25 so will master's I386_LINUX gcc and I386_NT integrated
+  jobs (`i386_linux.yml`, `i386_nt.yml`).  I386_NT's config defaults to
+  the integrated back end (`NT.common`, `M3_BACKEND_MODE = "0"`).
+  The operations are the M3CG_Ops methods that MSIRToM3CG.m3 never calls,
+  less the instructions it lowers some other way.  Class (a) means
+  ignored or a no-op; (b) means used for debug information only; (c)
+  means needed for correctness.
+
+  | Operation | Master's front end | x86 | gcc | Class |
+  |---|---|---|---|---|
+  | `import_unit` | `External.GenLinkInfo` | the `-v` log only (M3x86.m3:369) | ignored (parse.c:3773) | (a) |
+  | `export_unit` | `Module.m3`:960 | the log only (M3x86.m3:379) | kept, and written by `end_unit` as the unit's `i` stabs record, the interfaces it exports (parse.c:3778, 3765-3767) | gcc (b) |
+  | `begin_block`, `end_block` | `Scope.m3`:242, 276 | `end_block` frees the block's locals' slots for reuse (M3x86.m3:1510-1543) | a `BIND_EXPR`; a local declared inside attaches to the block (parse.c:4813-4837, 4410) | x86: frame size only; gcc (b): the lexical scopes of locals |
+  | `declare_exception` | `Exceptionz.m3`:362 | the log only (M3x86.m3:649) | "nothing yet" (parse.c:4296) | (a) |
+  | `declare_method` | `ObjectType.m3`:569 | the log only (M3x86.m3:619) | a method entry in the object's stabs record (parse.c:4245) | gcc (b) |
+  | `note_procedure_origin` | only with `-no-inline_nested_procs` (`Procedure.LangInit`, `TryFinStmt`; the default is TRUE, `Host.m3`:28) | the log only (M3x86.m3:1545) | `fatal_error` (parse.c:4839) | (a); must not be emitted |
+  | `comment` | 14 sites | to the log (M3x86.m3:4489) | no-op (parse.c:6144) | (a) |
+  | `init_label` | `Marker.m3`:705, the `try_scopes` table | a label's address in data (M3x86.m3:1144) | the same (parse.c:4588) | (a) once `try_scopes` is gone (decision 5); nothing reads it |
+  | `declare_constant` | no caller | | | (a) |
+  | `set_error_handler` | `CG.Init` (`CG.m3`:185) | its errors' reporter, for M3x86, Codex86 and Stackx86 (M3x86.m3:306); NIL if never set (M3x86.m3:52) | does not apply (a separate process) | (c), for diagnostics only |
+
+  Findings:
+  - *Correctness: nothing.*  MSIRToM3CG's objects declare
+    `n_methods` = 0 (`EmitObject`), so gcc's object record is complete
+    without `declare_method` (it counts methods down,
+    parse.c:4222-4255).  M3C ignores all of these (`M3C.m3`:6752-6773,
+    4185, 4226; `init_label` asserts FALSE, 6212).
+  - *`set_error_handler` (diagnostics).*  Since the driver began
+    lowering MSIR, the front end has passed `Error.Msg` to the
+    `M3CG_DoNothing` that `M3Backend.Open` returns (M3Backend.m3:121-128),
+    not to the back end that MSIRToM3CG drives.  Step 2 removed even
+    that call.  So when the x86 back end hits an internal error (`Err`,
+    M3x86.m3:4849, e.g. "Illegal size in copy"), it calls a NIL
+    procedure instead of printing the message.  The build fails either
+    way, but without the message.  This predates 6b.3.  Proposed fix:
+    `M3Backend.Open` gives the back end it creates a handler (the
+    driver's `Msg.Error` or the like).  One line, before 6b.3 ends.
+  - *Debug information, gcc only.*  Three things are missing from the
+    stabs that m3gdb reads:
+    - method names in object records (`declare_method`);
+    - the list of interfaces a module exports (`export_unit`, the `i`
+      record);
+    - the lexical block scopes of locals (`begin_block`/`end_block`):
+      every local is in the procedure's outermost block.
+
+    The x86 back end writes no debug information from any of them.
+    Per decision 3, MSIRToM3CG should emit what gcc uses:
+    - `export_unit`, from the module's export list;
+    - `declare_method`, from the object's methods (`MSIR.DbgObject`,
+      the vtable's method names), with `n_methods` to match.
+
+    Block scopes need lexical scopes in MSIR's debug information, which
+    it does not record (its scopes are EH scopes).  That belongs with
+    the DWARF work (O23), not 6b.3.  Before emitting, check with m3gdb
+    what each adds, as the debugging audit did.
+- *The front end's reserved slots* (Tony, 2026-12-09; option (b),
+  revised under "one ABI per target", see *Goal: one ABI per target*).
+  - *The problem.*  The new load map showed gaps in each unit's global
+    data that nothing used.  The front end reserved them at
+    `SetGlobals`, and MSIRToM3CG and MSIRToLLVM lay out their own items:
+    - a typecell's slot (`Type.AddCell`);
+    - an exception's descriptor pointer and descriptor (`Exceptionz`);
+    - a structured CONST's address slot and value (`Constant`).  The
+      owner wrote the address slot and nothing read it.
+  - *The change.*  The front end no longer reserves these slots.  The
+    CONST and EXCEPT fingerprints drop the offset; VAR keeps its own,
+    since importers reach a VAR at that offset (contract item 1).
+  - *The cost.*  Version stamps change for every unit that declares an
+    exception or a structured constant, so units built by master's CG
+    path no longer link with these.
 
 ### Known Limitations
 

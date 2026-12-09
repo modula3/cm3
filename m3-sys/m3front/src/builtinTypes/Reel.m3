@@ -8,7 +8,7 @@
 
 MODULE Reel;
 
-IMPORT M3, Type, TypeRep, Target, Tipe, CG, TipeMap, TipeDesc;
+IMPORT M3, Type, TypeRep, Target, Tipe, M3CG, TipeMap, TipeDesc;
 
 TYPE
   P = Type.T BRANDED "Reel.T" OBJECT
@@ -29,8 +29,8 @@ PROCEDURE Check (p: P) =
     p.info.size      := Target.Real.size;
     p.info.min_size  := Target.Real.size;
     p.info.alignment := Target.Real.align;
-    p.info.mem_type  := CG.Type.Reel;
-    p.info.stk_type  := CG.Type.Reel;
+    p.info.mem_type  := M3CG.Type.Reel;
+    p.info.stk_type  := M3CG.Type.Reel;
     p.info.class     := Type.Class.Real;
     p.info.isTraced  := FALSE;
     p.info.isEmpty   := FALSE;

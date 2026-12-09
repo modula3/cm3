@@ -9,7 +9,7 @@
 
 INTERFACE Marker;
 
-IMPORT CG, Type, Variable, ESet, MSIR;
+IMPORT M3CG, Type, Variable, ESet, MSIR;
 
 CONST
   Return_exception = -1;
@@ -17,35 +17,33 @@ CONST
 
 PROCEDURE Pop ();
 PROCEDURE InvokeSeen () : BOOLEAN;
-PROCEDURE Invoked ();
-(* pop to top scope. *)
 
 (* TRY-EXCEPT *)
-PROCEDURE PushTry     (l_start, l_stop, l_stopBody: CG.Label := CG.No_label;
-                       info: CG.Var := NIL;  ex: ESet.T := NIL;
+PROCEDURE PushTry     (l_start, l_stop, l_stopBody: M3CG.Label := M3CG.No_label;
+                       info: M3CG.Var := NIL;  ex: ESet.T := NIL;
                        msirScope: MSIR.Scope := NIL);
-PROCEDURE PushTryElse (l_start, l_stop, l_stopBody: CG.Label := CG.No_label;
-                       info: CG.Var := NIL;  msirElse: MSIR.Block := NIL;
+PROCEDURE PushTryElse (l_start, l_stop, l_stopBody: M3CG.Label := M3CG.No_label;
+                       info: M3CG.Var := NIL;  msirElse: MSIR.Block := NIL;
                        msirScope: MSIR.Scope := NIL);
 (* The C walk passes the labels and info; the MSIR walk passes the ELSE
    code, where an EXIT or RETURN in the protected body goes, and the EH
    scope of the protected body (as for PushTry and PushFinally). *)
 
 (* TRY-FINALLY *)
-PROCEDURE PushFinally     (l_start, l_stop, l_stopBody: CG.Label := CG.No_label;
-                           info: CG.Var := NIL;  msirScope: MSIR.Scope := NIL);
+PROCEDURE PushFinally     (l_start, l_stop, l_stopBody: M3CG.Label := M3CG.No_label;
+                           info: M3CG.Var := NIL;  msirScope: MSIR.Scope := NIL);
 (* LOCK-END *)
-PROCEDURE PushLock (l_start, l_stop: CG.Label;  mutex: CG.Var);
+PROCEDURE PushLock (l_start, l_stop: M3CG.Label;  mutex: M3CG.Var);
 
 (* LOOP-EXIT *)
-PROCEDURE PushExit (l_stop: CG.Label := CG.No_label;
+PROCEDURE PushExit (l_stop: M3CG.Label := M3CG.No_label;
                     msirExit: MSIR.Block := NIL);
 (* The C walk passes the loop's exit label; the MSIR walk its exit block. *)
 PROCEDURE ExitOK   (): BOOLEAN;
 
 (* TRY-PASSING (RAISES) *)
 (* PROCEDURE-RETURN *)
-PROCEDURE PushProcedure (t: Type.T;  v: Variable.T;  cc: CG.CallingConvention);
+PROCEDURE PushProcedure (t: Type.T;  v: Variable.T;  cc: M3CG.CallingConvention);
 PROCEDURE ReturnVar     (VAR(*OUT*) t: Type.T;  VAR(*OUT*) v: Variable.T);
 PROCEDURE ReturnOK      (): BOOLEAN;
 
@@ -57,18 +55,6 @@ PROCEDURE EmitExitMSIR ();
 PROCEDURE EmitReturnMSIR (v: MSIR.Value);
 (* RETURN, with v the result (NIL for none): to an enclosing TRY EXCEPT
    ELSE's ELSE code, which drops v, or out of the procedure. *)
-PROCEDURE EmitScopeTable (doEmit : BOOLEAN := FALSE): INTEGER;
-PROCEDURE EmitExceptionTest (signature: Type.T;  need_value: BOOLEAN): CG.Val;
-PROCEDURE NextHandler (VAR(*OUT*) handler: CG.Label;
-                       VAR(*OUT*) handler_body: CG.Label;
-                       VAR(*OUT*) info: CG.Var): BOOLEAN;
-PROCEDURE PopFrame (frame: CG.Var);
-(* generate code to link and unlink 'frame' from the global
-   stack of exception frames *)
-
-PROCEDURE SetLock (acquire: BOOLEAN;  var: CG.Var;  offset: INTEGER);
-(* generate the call to acquire or release a mutex *)
-
 PROCEDURE Reset ();
 
 END Marker.
