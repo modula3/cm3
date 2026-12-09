@@ -1,0 +1,3 @@
+NEW of an open array of elements packed in fewer than eight bits gives
+each element its default: two and four to a byte, counts that fill
+bytes and counts that do not, none, two dimensions, and a global.
