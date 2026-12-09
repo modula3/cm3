@@ -932,11 +932,31 @@ PROCEDURE Zero (full_t: T) =
           AND (t.info.alignment >= Target.Integer.align)
           AND (size MOD Target.Integer.align = 0) THEN
           ZeroWords (size);
+        ELSIF (size MOD Target.Byte) # 0 THEN
+          (* A packed type of a size that is not whole bytes (BITS 63 FOR
+             ARRAY [0 .. 62] OF BITS 1 FOR BOOLEAN): CG.Zero clears only
+             whole units of memory. *)
+          ZeroBits (size);
         ELSE
           CG.Zero (size);
         END;
     END;
   END Zero;
+
+PROCEDURE ZeroBits (size: INTEGER) =
+  (* Mem [s0.A : size] := 0, in pieces of a word or less; pop. *)
+  VAR lv := CG.Pop ();  offset := 0;  n: INTEGER;
+  BEGIN
+    WHILE (size > 0) DO
+      n := MIN (size, Target.Integer.size);
+      CG.Push (lv);
+      CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
+      CG.Store_indirect (Target.Integer.cg_type, offset, n);
+      INC (offset, n);
+      DEC (size, n);
+    END;
+    CG.Free (lv);
+  END ZeroBits;
 
 PROCEDURE ZeroWords (size: INTEGER) =
   VAR lv := CG.Pop ();  offset := 0;
