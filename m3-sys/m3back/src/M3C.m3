@@ -5796,7 +5796,10 @@ PROCEDURE Var_Volatile(var: Var_t): TEXT =
    -O2 an EXCEPT handler can read a stale value (#1638).  The declarations
    put it after the type, to qualify the object itself (a pointer, not
    what it points to); load and store also access it as volatile, because
-   gcc does not keep a store through a non-volatile lvalue.  An access
+   gcc does not keep a store through a non-volatile lvalue.  A parameter
+   is not declared volatile (C++20 deprecates it: -Wvolatile, which
+   MinGW's g++ reports): the body uses a volatile local copy of it under
+   its name (Param_Shadowed).  An access
    through the variable's address (load_address, then load_indirect or
    store_indirect) is not volatile: the address is an ADDRESS. *)
 BEGIN
@@ -5843,31 +5846,30 @@ VAR struct := "";
 BEGIN
     IF var.cgtype = CGType.Struct AND NOT PassStructsByValue AND NOT ExternalByValue (var) THEN
         struct := "_param_struct_pointer_";
+    ELSIF Param_Shadowed(var) THEN
+        struct := "_param_volatile_";
     END;
     RETURN struct & NameT(var.name);
 END Param_Name;
 
+PROCEDURE Param_Shadowed(var: Var_t): BOOLEAN =
+(* Is the parameter, in a procedure that calls setjmp, copied on entry into
+   a volatile local of its name, which the body uses (Var_Volatile)?  Not if
+   it is up-level (its frame field is volatile) or a record passed by pointer
+   (its local copy is). *)
+BEGIN
+    RETURN Text.Length(Var_Volatile(var)) > 0 AND NOT var.up_level
+           AND NOT (var.cgtype = CGType.Struct AND NOT PassStructsByValue AND NOT ExternalByValue (var));
+END Param_Shadowed;
+
 PROCEDURE Param_Declare(var: Var_t): TEXT =
-BEGIN
-    RETURN Param_DeclareQualified(var, "");
-END Param_Declare;
-
-PROCEDURE Param_Define(var: Var_t): TEXT =
-(* The parameter in the function's definition: volatile in a procedure that
-   calls setjmp (Var_Volatile).  The qualifier is on the parameter itself,
-   which a declaration may omit (it is not part of the function's type). *)
-BEGIN
-    RETURN Param_DeclareQualified(var, Var_Volatile(var));
-END Param_Define;
-
-PROCEDURE Param_DeclareQualified(var: Var_t; qualifier: TEXT): TEXT =
 VAR struct := " ";
 BEGIN
     IF NOT PassStructsByValue AND var.cgtype = CGType.Struct AND NOT ExternalByValue (var) THEN
         struct := "*";
     END;
-    RETURN var.Type() & struct & qualifier & var.Name();
-END Param_DeclareQualified;
+    RETURN var.Type() & struct & var.Name();
+END Param_Declare;
 
 PROCEDURE declare_local(
     self: T;
@@ -5947,9 +5949,7 @@ BEGIN
                 ELSE
                     after_param := ")";
                 END;
-                IF ansi AND kind = FunctionPrototype_t.Define THEN
-                    text := text & Param_Define(param) & after_param;
-                ELSIF ansi THEN
+                IF ansi THEN
                     text := text & param.Declare() & after_param;
                 ELSIF define_kr THEN
                     text := text & param.Name() & after_param;
@@ -6865,6 +6865,18 @@ BEGIN
 
     IF proc.has_try THEN
         print(self, "void* _m3_caught=0;\n");
+    END;
+
+    (* ex_frame: the volatile local copies of parameters (Param_Shadowed),
+       before any setjmp *)
+
+    FOR i := FIRST(params^) TO LAST(params^) DO
+        WITH param = params[i] DO
+            IF param.used AND Param_Shadowed(param) THEN
+                print(self, Var_Type(param) & " " & Var_Volatile(param) & Var_Name(param) & ";\n");
+                print(self, VolatileTarget(param, Var_Name(param)) & "=" & Param_Name(param) & ";\n");
+            END;
+        END;
     END;
 
     (* declare and zero non-uplevel struct param values (uplevels are in the frame struct) *)
