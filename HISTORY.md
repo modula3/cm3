@@ -260,6 +260,15 @@ Work under way includes MSIR, a typed SSA intermediate representation between
 the front end and the back ends, with an LLVM back end (see `MSIR-design.md`
 on the `msir` branch).
 
+Release numbers have the form d5.*series*.*point*: 5 continues the CM3 5.x
+line, whose last release in elego's era was 5.8.6. A new series marks a
+release whose compiled units cannot be linked with the previous series', as
+d5.12.0 did when it brought `ex_stack`; the point number marks maintenance
+releases within a series. The `d` prefix has marked every release since d5.10.0. The plan
+(December 2026) is d5.13.0 for the first release with MSIR on master, which
+needs every library rebuilt, and 6.0.0 when the LLVM back end through MSIR
+becomes the preferred back end on the main targets.
+
 The commit history records the people who carried CM3 through these years,
 among them Olaf Wagner, Dragiša Durić, Henning Thielemann, Antony Hosking,
 Jay Krell, Randy Coleburn, Rodney Bates, Mika Nyström, Peter McKinna and Eric
