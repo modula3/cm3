@@ -1,0 +1,4 @@
+"../Main.m3", line 35: warning: Open array passed by value. (a)
+"../Main.m3", line 49: warning: Open array passed by value. (a)
+"../Main.m3", line 74: warning: Open array passed by value. (a)
+3 warnings encountered
