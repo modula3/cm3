@@ -13,7 +13,7 @@ IMPORT Token, Error, Scanner, Value, Scope, M3String, M3WString, Brand;
 IMPORT Module, Type, BuiltinTypes, Host, Tracer, M3Header, InfoModule;
 IMPORT BuiltinOps, WordModule, LongModule, M3, Time, Coverage, Marker, TypeFP;
 IMPORT Ident, TextExpr, Procedure, SetExpr, TipeDesc, Pathname;
-IMPORT ESet, CG, TextWr, Target, ProcBody, RunTyme, M3ID, Variable;
+IMPORT ESet, CG, TextWr, ProcBody, RunTyme, M3ID, Variable;
 IMPORT Text;
 IMPORT AtomicAddrModule, AtomicBoolModule, AtomicCharrModule, AtomicIntModule;
 IMPORT AtomicLIntModule, AtomicReffModule, AtomicWCharrModule;
@@ -54,11 +54,6 @@ PROCEDURE Compile (READONLY input    : SourceFile;
       Host.filename := input.name;
 
       IF NOT Host.Initialize (options) THEN RETURN FALSE; END;
-
-      IF NOT Host.stack_walker THEN
-        (* command line override... *)
-        Target.Has_stack_walker := FALSE;
-      END;
 
       IF (builtins = NIL) THEN Initialize () END;
 
