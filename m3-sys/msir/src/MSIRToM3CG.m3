@@ -3454,6 +3454,28 @@ PROCEDURE Deferrable (i: MSIR.Insn): BOOLEAN =
     RETURN NOT IsAgg (t) AND NOT IsOddInt (t);
   END Deferrable;
 
+(* An aggregate's load is not otherwise deferred: its lowering copies the
+   value into a local of its own, as the user's lowering expects.  But
+   where its only use is as the value a Store in the same block stores,
+   and only pure instructions lie between them, nothing can write the
+   source in between, so the Store copies straight from the source: one
+   copy, not two (s := F (x), whose result is loaded from the caller's
+   temporary, and a record assignment a := b).  The CG walk copied so too,
+   with overlap FALSE: two aggregates of one type overlap only if they are
+   the same variable or through unsafe code. *)
+PROCEDURE AggLoad (i: MSIR.Insn): BOOLEAN =
+  VAR res := MSIR.InsnResult (i);
+  BEGIN
+    RETURN MSIR.InsnOp (i) = Op.Load AND res # NIL
+       AND MSIR.ValueName (res) # NIL AND IsAgg (MSIR.ValueType (res));
+  END AggLoad;
+
+(* Is u a Store, and operand k the value it stores? *)
+PROCEDURE StoredBy (u: MSIR.Insn;  k: INTEGER): BOOLEAN =
+  BEGIN
+    RETURN MSIR.InsnOp (u) = Op.Store AND k = 0;
+  END StoredBy;
+
 (* Does u's lowering push its operand k exactly once? *)
 PROCEDURE PushesOnce (u: MSIR.Insn;  k: INTEGER;  raises: BOOLEAN): BOOLEAN =
   VAR op := MSIR.InsnOp (u);  rt: MSIR.T := NIL;
@@ -3696,10 +3718,11 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
         END;
         FOR j := n - 1 TO 0 BY -1 DO
           i := MSIR.BlockInsn (b, j);
-          IF Deferrable (i)
+          IF (Deferrable (i) OR AggLoad (i))
              AND uses.get (MSIR.ValueName (MSIR.InsnResult (i)), r) THEN
             u := r;
             IF u.n = 1 AND u.blk = b AND u.idx > j AND u.k >= 0
+               AND (NOT AggLoad (i) OR StoredBy (MSIR.BlockInsn (b, u.idx), u.k))
                AND PushesOnce (MSIR.BlockInsn (b, u.idx), u.k, raises) THEN
               VAR e := at[u.idx];  (* where i would now be generated *)
               BEGIN
@@ -5566,7 +5589,10 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
 
     | Op.NilCheck, Op.SubscriptCheck, Op.RangeCheck => GenCheck (i);
     | Op.Load =>
-        IF IsAgg (rt) THEN
+        IF IsAgg (rt) AND Inlining (res) THEN
+          (* deferred to the Store that copies it (AggLoad): its address *)
+          Push (MSIR.InsnOperand (i, 0));
+        ELSIF IsAgg (rt) THEN
           cg.load_address (Loc0 (res).var, 0);
           Push (MSIR.InsnOperand (i, 0));
           CopyAgg (rt);
