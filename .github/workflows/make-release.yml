@@ -50,6 +50,7 @@ jobs:
         scripts/concierge.py make-dist --target I386_LINUX
         scripts/concierge.py make-dist --target I386_NT
         scripts/concierge.py make-dist --target ARM64_LINUX
+        scripts/concierge.py make-dist --target ARM64_NT
 
     - name: Upload artifacts
       uses: actions/upload-artifact@v6
@@ -123,6 +124,7 @@ jobs:
           - {target: AMD64_DARWIN, os: macos-15-intel,  artifact: dist-macos, kind: unix}
           - {target: AMD64_NT,     os: windows-latest,  artifact: dist-linux, kind: msvc, arch: x64}
           - {target: I386_NT,      os: windows-latest,  artifact: dist-linux, kind: msvc, arch: x86}
+          - {target: ARM64_NT,     os: windows-11-arm,  artifact: dist-linux, kind: msvc, arch: arm64}
           - {target: AMD64_MINGW,  os: windows-latest,  artifact: dist-linux, kind: mingw}
     name: verify ${{ matrix.target }}
     runs-on: ${{ matrix.os }}

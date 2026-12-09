@@ -1778,6 +1778,8 @@ class InstallCommand(ConciergeCommand):
             setup = setup + ["-A", "x64"]
         elif self.config() == "I386_NT":
             setup = setup + ["-A", "Win32"]
+        elif self.config() == "ARM64_NT":
+            setup = setup + ["-A", "ARM64"]
 
         self.rmdir(self.prefix())
 
