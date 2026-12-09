@@ -12,7 +12,7 @@ UNSAFE MODULE Main;
    libm3.  The correct CG type is struct.
 *)
 
-IMPORT Fmt, Long, TextWr, Stdio, Wr;
+IMPORT Fmt, Long, TextWr, Stdio, Wr, Swap;
 
 <*FATAL ANY*>
 
@@ -63,8 +63,11 @@ PROCEDURE GetEndian() : Endian =
   END GetEndian;
 
 PROCEDURE Swap8(READONLY i: Int64On32): Int64On32 =
+  (* As Swap.Swap8, which MD5.m3 uses: reverse all eight bytes, so that a
+     big-endian target gets the little-endian bytes MD5 wants.  Swapping
+     only the two words left each word's bytes in big-endian order. *)
   BEGIN
-    RETURN Int64On32 {i.b, i.a}
+    RETURN Int64On32 {Swap.Swap4 (i.b), Swap.Swap4 (i.a)}
   END Swap8;
 
 (* LengthBlock is the original failing code from MD5.m3. *)
@@ -82,27 +85,13 @@ PROCEDURE LengthBlock(ctrl : RefMD5Control) : RefBlock =
     RETURN buf;
   END LengthBlock;
 
-(* A different way of computing the result, without using LOOPHOLE. *)
+(* A different way of computing the result, without using LOOPHOLE: the
+   eight bytes of Val, least significant first, as MD5 wants them whatever
+   the target's byte order. *)
 PROCEDURE To8Bytes (Val: LONGINT; VAR bytes8: Block8) =
   BEGIN
-    IF endian = Endian.Big THEN
-      bytes8 [7] := VAL(Long.And (Val, 16_FFL), Byte);
-      bytes8 [6] := VAL(Long.And (Long.Shift (Val, -8), 16_FFL), Byte);
-      bytes8 [5] := VAL(Long.And (Long.Shift (Val, -16), 16_FFL), Byte);
-      bytes8 [4] := VAL(Long.And (Long.Shift (Val, -24), 16_FFL), Byte);
-      bytes8 [3] := VAL(Long.And (Long.Shift (Val, -32), 16_FFL), Byte);
-      bytes8 [2] := VAL(Long.And (Long.Shift (Val, -40), 16_FFL), Byte);
-      bytes8 [1] := VAL(Long.And (Long.Shift (Val, -48), 16_FFL), Byte);
-      bytes8 [0] := VAL(Long.And (Long.Shift (Val, -56), 16_FFL), Byte);
-    ELSE
-      bytes8 [0] := VAL(Long.And (Val, 16_FFL), Byte);
-      bytes8 [1] := VAL(Long.And (Long.Shift (Val, -8), 16_FFL), Byte);
-      bytes8 [2] := VAL(Long.And (Long.Shift (Val, -16), 16_FFL), Byte);
-      bytes8 [3] := VAL(Long.And (Long.Shift (Val, -24), 16_FFL), Byte);
-      bytes8 [4] := VAL(Long.And (Long.Shift (Val, -32), 16_FFL), Byte);
-      bytes8 [5] := VAL(Long.And (Long.Shift (Val, -40), 16_FFL), Byte);
-      bytes8 [6] := VAL(Long.And (Long.Shift (Val, -48), 16_FFL), Byte);
-      bytes8 [7] := VAL(Long.And (Long.Shift (Val, -56), 16_FFL), Byte);
+    FOR i := 0 TO 7 DO
+      bytes8 [i] := VAL(Long.And (Long.Shift (Val, -8 * i), 16_FFL), Byte);
     END;
   END To8Bytes;
 

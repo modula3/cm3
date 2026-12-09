@@ -964,6 +964,14 @@ PROCEDURE push (t: T; READONLY src_mvar: MVar) =
     INC(t.stacktop);
   END push;
 
+PROCEDURE Overlaps (READONLY a, b: MVar): BOOLEAN =
+(* Do a and b share a byte of the same variable? *)
+  BEGIN
+    RETURN a.var # NIL AND a.var = b.var
+       AND a.mvar_offset < b.mvar_offset + CG_Bytes[b.mvar_type]
+       AND b.mvar_offset < a.mvar_offset + CG_Bytes[a.mvar_type];
+  END Overlaps;
+
 PROCEDURE pop (t: T; READONLY dest_mvar: MVar) =
   VAR indreg: Regno;
       dest_mvarA: ARRAY OperandPart OF MVar;
@@ -1020,10 +1028,12 @@ PROCEDURE pop (t: T; READONLY dest_mvar: MVar) =
         ELSE
           sweep(t, dest_mvar);
 
+          (* A register that holds a copy of any byte stored here holds
+             it no longer, whatever type it was loaded as: a packed
+             record's byte stored as Int8 after it was loaded as Word8
+             must not be read back from the old Word8 copy. *)
           FOR i := 0 TO NRegs DO
-            IF t.reguse[i].last_store = dest_mvar
-                OR t.reguse[i].last_store = dest_mvarA[0]
-                OR t.reguse[i].last_store = dest_mvarA[destSize - 1] THEN
+            IF Overlaps (t.reguse[i].last_store, dest_mvar) THEN
               t.reguse[i].last_store := NoStore;
             END;
           END;

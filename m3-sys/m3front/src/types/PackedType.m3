@@ -8,7 +8,7 @@
 
 MODULE PackedType;
 
-IMPORT M3, CG, Word, Type, TypeRep, Error, Expr, Target;
+IMPORT M3, CG, Word, Type, TypeRep, Error, Expr, Target, TInt;
 IMPORT M3Buf, Token, IntegerExpr, Scanner, TipeDesc;
 IMPORT NamedType;
 
@@ -256,8 +256,30 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
 
 (* Externally dispatched-to: *) 
 PROCEDURE GenInit (p: P;  zeroed: BOOLEAN) =
+  (* An ordinal's initial value is stored in the packed type's bits, not in
+     its base type's: BITS 4 FOR [1 .. 10] is a byte unpacked, and storing a
+     byte would write the four bits after it, past the end of an array or
+     record whose last element or field it is.  Other base types initialize
+     their own pieces (a record its fields, an array its elements), or have
+     the packed type's size. *)
+  VAR min, max, v: Target.Int;  info: Type.Info;
   BEGIN
-    Type.InitValue (p.baseType, zeroed);  (* BUG!! *)
+    IF Type.IsOrdinal (p.baseType)
+      AND Type.GetBounds (p.baseType, min, max) THEN
+      EVAL Type.CheckInfo (p.baseType, info);
+      IF TInt.LT (TInt.Zero, min) OR TInt.LT (max, TInt.Zero) THEN
+        v := min;
+      ELSIF zeroed THEN
+        CG.Discard (CG.Type.Addr);
+        RETURN;
+      ELSE
+        v := TInt.Zero;
+      END;
+      CG.Load_integer (info.stk_type, v);
+      CG.Store_indirect (info.stk_type, 0, p.newSize);
+    ELSE
+      Type.InitValue (p.baseType, zeroed);
+    END;
   END GenInit;
 
 (* Externally dispatched-to: *) 

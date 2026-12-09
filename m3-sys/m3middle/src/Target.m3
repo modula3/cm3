@@ -8,7 +8,7 @@
 
 MODULE Target;
 
-IMPORT Text, TargetMap, M3RT, TextUtils, Ext;
+IMPORT Text, TargetMap, M3RT, TextUtils;
 
 TYPE
   (* Just a few systems need special handling and are listed here.
@@ -179,21 +179,17 @@ PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): 
 
     Has_stack_walker          := FALSE;
 
-    (* EXTENDED is 128-bit (_Float128) only on AMD64_LINUX.
-       On all other targets it maps to LONGREAL (64-bit IEEE double).
-       The module-level initializer uses Ext.BitSize which is baked in at
-       compile time from the HOST target's ExtendedRep; reset here for any
-       host/target mismatch, both ways. *)
+    (* EXTENDED is 128-bit (_Float128) only on AMD64_LINUX.  On all other
+       targets it is LONGREAL's binary64.  Neither depends on the host:
+       TFloat folds binary128 in software. *)
     IF NOT Text.Equal(system, "AMD64_LINUX") THEN
       Extended := Float_type{CGType.XReel, Precision.Extended, 64, 64, 8,
-                     Float{Precision.Extended, 0, -1.79769313486231570x+308},
-                     Float{Precision.Extended, 0, 1.79769313486231570x+308}};
+                     Float{Precision.Extended, MinBinary64},
+                     Float{Precision.Extended, MaxBinary64}};
     ELSE
-      (* 128-bit layout even on a 64-bit-EXTENDED host; FIRST/LAST then stay
-         limited to the host's EXTENDED range. *)
       Extended := Float_type{CGType.XReel, Precision.Extended, 128, 128, 16,
-                     Float{Precision.Extended, 0, Ext.Min},
-                     Float{Precision.Extended, 0, Ext.Max}};
+                     Float{Precision.Extended, MinBinary128},
+                     Float{Precision.Extended, MaxBinary128}};
     END;
 
     (* add the system-specific customization *)

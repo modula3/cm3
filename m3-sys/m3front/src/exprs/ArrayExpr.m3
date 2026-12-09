@@ -816,7 +816,8 @@ PROCEDURE CommonEltPack
    eltPackInconsistent, if element packings are unequal.
    otherwise, the common eltPack. *)
 (* PRE: Both superType and subType are assignable to top.levels^[depth].repType *)
-(* PRE: subType <: superType, not necessarily properly. *)
+(* PRE: subType <: superType, not necessarily properly, at the top level;
+   below it the two are swapped where the open one is subType. *)
 
   VAR result: INTEGER;
   VAR superIndexType, superEltType: Type.T; 
@@ -834,6 +835,17 @@ PROCEDURE CommonEltPack
         := ArrayType.Split
              (superType, (*VAR*)superIndexType, (*VAR*)superEltType);
       <* ASSERT subIsArray = superIsArray *>
+      IF superIndexType # NIL AND subIndexType = NIL THEN
+        (* The caller chose superType by its top level, and openness can
+           differ deeper: ARRAY OF A3 against ARRAY OF ARRAY OF INTEGER
+           has A3 fixed where ARRAY OF INTEGER is open.  Make superType
+           the open one at this level. *)
+        VAR t := superType; BEGIN superType := subType; subType := t END;
+        VAR t := superIndexType; BEGIN
+          superIndexType := subIndexType; subIndexType := t END;
+        VAR t := superEltType; BEGIN
+          superEltType := subEltType; subEltType := t END;
+      END;
       IF NOT subIsArray THEN result := eltPackIrrelevant;
       ELSE
         IF superIndexType # NIL
@@ -2053,6 +2065,11 @@ PROCEDURE PrepRecurse
 	       top.shallowestDynDepth < 0 OR depth + 1 = top.shallowestDynDepth *>
 	  <* ASSERT NOT OpenArrayType.Is (constr.semType ) *>
 	  <* ASSERT argFlatOffset >= 0 *>
+	  (* argFlatOffset is the last explicit argument's, which the fill
+	     copies.  eltAlign was set above only if that argument was not
+	     itself a constructor, so set it here for every case. *)
+	  eltAlign
+	    := CG.GCD (top.topEltsAlign, argFlatOffset MOD Target.Word.size);
           argConstr := ArrayConstrExpr (lArgExpr);
 	  CASE top.resultKind OF
 
@@ -2089,6 +2106,14 @@ PROCEDURE PrepRecurse
 	      (* ^The elements of this constructor, which lie selfFlatOffset
 	         into those of top when it is nested. *)
 	      CG.Push (dotSsVal);
+	      IF OpenArrayType.OpenDepth (constrLevelInfo.repType) > 1 THEN
+	        (* GenIndex steps by the innermost elements of an open array
+	           of open arrays.  This level's semType is fixed, so its
+	           elements have static size constrEltPack. *)
+	        CG.Load_intt
+	          (constrEltPack DIV OpenArrayType.EltPack (constrLevelInfo.repType));
+	        CG.Multiply (Target.Integer.cg_type);
+	      END;
 	      ArrayType.GenIndex (constrLevelInfo.repType); (* Addr to store to. *)
 	      GenPushLHSEltsAddr (top, argFlatOffset, eltAlign);
 	      (* ^Addr to fetch from -- where last explicit arg was assigned into

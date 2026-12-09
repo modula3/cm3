@@ -17,12 +17,7 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
   BEGIN
     EVAL Formal.CheckArgs (cs, ce.args, formals, ce.proc);
     IF EnumExpr.Split (ce.args[3], order, t) AND TInt.ToInt (order, success) THEN
-      CASE success OF
-      | ORD(CG.MemoryOrder.Sequential) =>
-        (* ok *)
-      ELSE
-        Error.Warn (0, "CompareSwap currently only supports Order.Sequential");
-      END;
+      (* every order is allowed *)
     ELSE
       success := ORD(CG.MemoryOrder.Sequential);
       Error.Msg ("success must be an enumeration constant");
@@ -33,10 +28,8 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
         Error.Msg ("Order.Release not allowed for failure");
       | ORD(CG.MemoryOrder.AcquireRelease) =>
         Error.Msg ("Order.AcquireRelease not allowed for failure");
-      | ORD(CG.MemoryOrder.Sequential) =>
-        (* ok *)
       ELSE
-        Error.Warn (0, "CompareSwap currently only supports Order.Sequential");
+        (* ok *)
       END;
     ELSE
       failure := ORD(CG.MemoryOrder.Sequential);
@@ -115,8 +108,8 @@ PROCEDURE Initialize () =
                                  Compile,
                                  CallExpr.NoLValue,
                                  CallExpr.NoLValue,
-                                 CallExpr.NotBoolean,
-                                 CallExpr.NotBoolean,
+                                 CallExpr.PrepNoBranch,
+                                 CallExpr.NoBranch,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
