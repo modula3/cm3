@@ -95,9 +95,12 @@ that holds them and extract the bits explicitly;
 references and objects.  Use the <TT>Ctypes</TT> types in records shared
 with C.
 </UL>
-A known exception is I386_LINUX, where <TT>LONGREAL</TT> and
-<TT>LONGINT</TT> fields are aligned to 8 bytes but the i386 C ABI aligns
-<TT>double</TT> and <TT>long long</TT> in structs to 4 (issue #1647).
+There is one known exception, on 32-bit targets.  There the alignment of
+<TT>LONGREAL</TT> and <TT>LONGINT</TT> depends on the back end: 8 bytes
+with the C back end, 4 with the others.  C aligns <TT>double</TT> and
+<TT>long long</TT> in structs to 4 on i386 Linux but to 8 on Windows.  So
+records with such fields do not match C on I386_LINUX with the C back end
+(issue #1647), or on I386_NT with the integrated back end.
 <P>
 
 Layout alone does not decide how C passes a struct by value: that also

@@ -6,3 +6,4 @@
 p172 p185
 p411  # records to and from C by value (EXTERNAL): this backend still passes them by address (#1539)
 p418  # the Atomic interfaces: m3core builds them only for the C back end (#39)
+p431  # LONGREAL and LONGINT fields are aligned to 4 by this back end (Target.m3, 32-bit targets); MSVC aligns double and long long to 8
