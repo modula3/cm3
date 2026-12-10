@@ -1,7 +1,6 @@
 # AMD64_LINUX, llvm backend (StAloneLlvmObj).  Until #1425 this job ran its
 # m3tests with the gcc backend; these are the llvm backend's own failures.
 p411  # records to and from C by value (EXTERNAL): this backend still passes them by address (#1539)
-p426  # more records to and from C by value (EXTERNAL), as p411
 p432  # a record holding an array, to C by value (EXTERNAL): this backend still passes records by address (#1539)
 p434  # records to and from C by value (EXTERNAL): this backend still passes records by address (#1539)
 p428  # records with padding to and from C by value (EXTERNAL): this backend still passes records by address (#1539)

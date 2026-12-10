@@ -1,2 +1,1 @@
 # AMD64_LINUX through MSIRToM3CG and the C backend (M3C)
-p426  # M3C writes a record's tail padding as a field, so {LONGREAL; REAL} is not C's struct and SysV passes it in the wrong register class; remove when master's M3C padding fix merges into msir

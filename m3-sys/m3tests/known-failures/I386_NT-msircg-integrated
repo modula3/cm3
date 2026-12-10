@@ -8,5 +8,7 @@
 # an intermediate result is not rounded to the operands' precision; the C
 # and gcc backends use SSE2 on I386 (#1537) and pass them.
 p172 p185
-p411  # records to and from C by value (EXTERNAL): this backend still passes them by address (#1539), as through the CG walk
-p426  # more records to and from C by value (EXTERNAL), as p411
+p411  # records to and from C by value (EXTERNAL): the CG walk passes it since #1664; through MSIRToM3CG, as p434
+p418  # the Atomic interfaces: m3core builds them only for the C back end (#39), as I386_NT-integrated; and M3x86's fence asserts u.call # NIL
+p434  # records from C (#1664): MSIRToM3CG imports an EXTERNAL procedure with a record result with a Void result and no result typeid, so M3x86 counts the hidden pointer in __stdcall's "@n" (_XP_mkp4s@12, C's @8); the call-convention step
+?p335  # flaky since #1662 aligned LONGREAL to 8 on I386_NT: master's CG walk fails it too (integration run 48639046238 at 9e75175a9f; passed at f0a0e4e5c6)
