@@ -1310,6 +1310,7 @@ END;
 
 TYPE Record_t = Type_t OBJECT
     fields: RefSeq.T := NIL; (* Field_t *)
+    c_align := 1; (* CAlign of its struct, once record_define has run *)
 OVERRIDES
     canBeForwardDeclared := type_canBeForwardDeclared_true;
     forwardDeclare := record_forwardDeclare;
@@ -1374,6 +1375,9 @@ VAR x := self;
     int_type, i, bit_pad, bit_offset := 0;
     field: Field_t := NIL;
     name := "";
+    natural := TRUE;  (* no bit field yet: C lays out what precedes *)
+    align, max_align := 1;
+    checks := "";  (* where padding is left to C, C checks the offsets *)
 BEGIN
     IF debug THEN
       comment (self, "record_define " & Type_Fmt (record));
@@ -1399,6 +1403,25 @@ BEGIN
                 IntToDec(field.bit_offset) & " name:" & name);
         END;
         bit_pad := field.bit_offset - bit_offset;
+        (* Padding that C inserts anyway, before a field at the next offset
+           its alignment allows, is not written: as a member it would be
+           data, which changes how the ABI passes the struct (SysV x86-64
+           classes {double; float; char[4]} INTEGER in its second
+           eightbyte, where {double; float} is SSE).  Not after a bit
+           field, whose packing C chooses. *)
+        IF natural AND (field.bit_size MOD 8) = 0 AND (bit_offset MOD 8) = 0 THEN
+            align := CAlign(field.type);
+            IF field.bit_offset DIV 8 = RoundUpBytes(bit_offset DIV 8, align) THEN
+                IF bit_pad > 0 THEN
+                    checks := checks & "typedef char " & record.base_text & "_"
+                        & name & "_offset[M3_OFFSETOF(struct " & record.base_text
+                        & "," & name & ")==" & IntToDec(field.bit_offset DIV 8)
+                        & "?1:-1];";
+                END;
+                bit_offset := field.bit_offset;
+                bit_pad := 0;
+            END;
+        END;
         (* padding: array of bytes followed by bitfield *)
         IF bit_pad > 0 THEN
 
@@ -1446,6 +1469,7 @@ BEGIN
                 int_type := 8;
             END;
             print(x, BitsToUInt[int_type] & " " & name & ":" & IntToDec(field.bit_size) & ";\n");
+            natural := FALSE;
         ELSIF field.bit_size > 0 AND CBitSize(field.type) # field.bit_size THEN
             (* A field of a packed type whose C type is not the field's
                size: BITS 24 FOR CHAR is a UCHAR, there being no C integer
@@ -1456,6 +1480,7 @@ BEGIN
             print(x, "UINT8 " & name & "[" & IntToDec(field.bit_size DIV 8) & "];\n");
         ELSE
             print(x, field.type.text & " " & name & ";\n");
+            max_align := MAX(max_align, CAlign(field.type));
         END;
         INC(bit_offset, field.bit_size);
     END;
@@ -1464,6 +1489,13 @@ BEGIN
     IF bit_offset > bit_size THEN
         Err(x, "record fields exceed record");
     END;
+    (* not the tail padding C inserts anyway, as above *)
+    IF natural AND (bit_offset MOD 8) = 0 AND (bit_size MOD 8) = 0
+       AND bit_offset > 0
+       AND bit_size DIV 8 = RoundUpBytes(bit_offset DIV 8, max_align) THEN
+        bit_offset := bit_size;
+    END;
+    IF natural THEN record.c_align := max_align END;
     bit_pad := bit_size - bit_offset;
     IF bit_pad > 0 THEN
         i := bit_pad MOD 8;
@@ -1487,8 +1519,54 @@ BEGIN
     END;
     print(x, "};");
     SizeCheck(x, record.base_text, bit_size);
+    (* The C compiler checks that its padding is the record's: the offset
+       of each field whose padding it inserts, and with SizeCheck the tail.
+       (Leaving tail padding to C can only make the struct smaller, never
+       larger.  It may be larger than the record already, by a member of
+       an empty record, which C gives a byte.) *)
+    print(x, checks);
     endif(x);
 END record_define;
+
+(* The alignment C gives a struct member of this type, or a smaller one.
+   record_define leaves out the padding C inserts anyway before a member
+   (and at the end of the struct) by this alignment.  A smaller one than
+   C's is safe: it leaves out less, and the padding it writes keeps the
+   offsets, as all padding was written before.  So scalars of 8 bytes are
+   4-aligned on 32-bit targets (as the i386 System V ABI aligns them in
+   structs; Visual C++ aligns them to 8), EXTENDED of 16 bytes 8-aligned,
+   and packed fields and what M3C writes as bytes 1-aligned. *)
+PROCEDURE CAlign(type: Type_t): INTEGER =
+VAR elt: Type_t;  size: INTEGER;
+BEGIN
+    IF type = NIL OR type.isPacked() THEN RETURN 1 END;
+    TYPECASE type OF
+    | Record_t (r) => RETURN r.c_align;
+    | FixedArray_t (a) =>
+        (* as fixedArray_define: an array of its element's C type, or bytes *)
+        elt := a.element_type;
+        IF elt = NIL OR CBitSize(elt) # elt.bit_size OR elt.bit_size MOD 8 # 0
+           OR a.bit_size < elt.bit_size OR elt.bit_size = 0
+           OR a.bit_size MOD elt.bit_size # 0
+           OR (a.bit_size + 7) DIV 8 > MaxCArrayBytes THEN
+            RETURN 1;
+        END;
+        RETURN CAlign(elt);
+    | Array_t => RETURN 1;
+    ELSE
+    END;
+    IF type.cgtype = CGType.Struct OR type.cgtype = CGType.Void THEN RETURN 1 END;
+    size := CG_Bytes[type.cgtype];
+    IF type.bit_size # size * 8 THEN RETURN 1 END;
+    IF size <= 4 THEN RETURN size END;
+    IF Target.Word.size = 32 THEN RETURN 4 END;
+    RETURN 8;
+END CAlign;
+
+PROCEDURE RoundUpBytes(n, align: INTEGER): INTEGER =
+BEGIN
+    RETURN (n + align - 1) DIV align * align;
+END RoundUpBytes;
 
 (* Variables are declared with these struct types and accessed at the
    offsets of their Modula-3 types.  A struct smaller than its type (a
@@ -2651,6 +2729,15 @@ CONST Prefix = ARRAY OF TEXT {
 "#define M3_ALIGNED(n) alignas(n)",
 "#else",
 "#define M3_ALIGNED(n) /* alignment not expressible */",
+"#endif",
+
+(* M3_OFFSETOF(t, f): offsetof, for record_define's layout checks, without
+   <stddef.h> where the compiler has it built in. *)
+"#if defined(__GNUC__) || defined(__clang__)",
+"#define M3_OFFSETOF(t, f) __builtin_offsetof(t, f)",
+"#else",
+"#include <stddef.h>",
+"#define M3_OFFSETOF(t, f) offsetof(t, f)",
 "#endif",
 
 (* Modula-3 rounds the result of each floating-point operation to its type:

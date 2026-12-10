@@ -673,6 +673,7 @@ p_test ("p3", "p432", "a fixed array and a wide set passed by VALUE to C through
 p_test ("p3", "p430", "EXTERNAL procedures and procedure types that #1655's errors leave alone")
 p_test ("p3", "p433", "a warning where an EXTERNAL procedure that passes or returns a record by value is used as a procedure value")
 p_test ("p3", "p434", "records of every small size returned from C, and records, arrays and sets passed to it, with __cdecl and __stdcall")
+p_test ("p3", "p428", "records with padding passed to and returned from C by value through EXTERNAL procedures")
 p_test ("p3", "p418", "the Atomic interfaces: every operation, order and instance, and threads counting at once")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
