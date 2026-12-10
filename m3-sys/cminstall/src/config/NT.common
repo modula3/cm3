@@ -864,7 +864,7 @@ end
 
 %
 % Modula-3 has fixed sized buffers and fails assertions if we try
-% to give it more than 1k. This is lame.
+% to give it more than 1K. This is bad.
 %
 readonly proc EscapeList(List) is
     local Result = [ ]
