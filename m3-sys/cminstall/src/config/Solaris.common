@@ -162,6 +162,9 @@ proc configure_c_compiler() is
     else
       SYSTEM_CC = cc & " -xF -xcode=pic32" % pic13 if not many external references
     end
+    % Studio cc takes no GNU flags; by default (-xalias_level=any) it does
+    % not optimize on type-based aliasing (see Unix.common).
+    m3back_c_semantics = [ ]
   end
 
   % SYSTEM_LD = "/usr/ccs/bin/ld"
