@@ -95,12 +95,15 @@ that holds them and extract the bits explicitly;
 references and objects.  Use the <TT>Ctypes</TT> types in records shared
 with C.
 </UL>
-There is one known exception, on 32-bit targets.  There the alignment of
-<TT>LONGREAL</TT> and <TT>LONGINT</TT> depends on the back end: 8 bytes
-with the C back end, 4 with the others.  C aligns <TT>double</TT> and
-<TT>long long</TT> in structs to 4 on i386 Linux but to 8 on Windows.  So
-records with such fields do not match C on I386_LINUX with the C back end
-(issue #1647), or on I386_NT with the integrated back end.
+On 32-bit targets, <TT>LONGREAL</TT> and <TT>LONGINT</TT> are aligned as
+the target's C compiler aligns a <TT>double</TT> or <TT>long long</TT>
+member of a struct, with every back end: to 4 bytes on the i386 System V
+targets (Linux, the BSDs, Solaris, Darwin) and on 32-bit ARM Darwin, and
+to 8 on 32-bit Windows (MSVC, MinGW, Cygwin) and on the other 32-bit
+targets.  The one known exception is the AIX "power" alignment, which
+PPC_DARWIN and PPC32_AIX use: it aligns a <TT>double</TT> member to 4
+unless it is the first member of the struct, which no alignment of the
+type can match.
 <P>
 
 Layout alone does not decide how C passes a struct by value: that also

@@ -5776,11 +5776,13 @@ BEGIN
 END Var_Name;
 
 PROCEDURE Var_Align(var: Var_t): TEXT =
-(* The front end may align a local more strictly than C would: a record
-   with a LONGREAL field is 8-aligned on 32-bit targets, but the i386
-   System V ABI aligns doubles in structures to 4 bytes, and M3C's struct
-   for the record only pads the field offsets.  Ask for the alignment the
-   front end assumed. *)
+(* The front end may align a local more strictly than C would.  M3C's
+   struct for a record only pads the field offsets, so C aligns it as its
+   members' C types, and a member that M3C declares as bytes (a packed
+   field, say) brings no alignment of its own.  (Before #1647 a record
+   with a LONGREAL field was also one: the front end aligned it to 8 on
+   I386_LINUX, where C aligns a double member to 4.)  Ask for the
+   alignment the front end assumed. *)
 BEGIN
     IF var.alignment > Target.Integer.bytes THEN
         RETURN "M3_ALIGNED(" & IntToDec(var.alignment) & ") ";
