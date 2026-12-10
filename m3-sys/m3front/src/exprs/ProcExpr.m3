@@ -111,6 +111,7 @@ PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
 PROCEDURE GenLiteral (p: P;  offset: INTEGER;  <*UNUSED*>type: Type.T;
                       is_const: BOOLEAN) =
   BEGIN
+    Procedure.CheckValueUse (p.proc);
     CG.Init_proc (offset, Procedure.CGName (p.proc), is_const);
   END GenLiteral;
 

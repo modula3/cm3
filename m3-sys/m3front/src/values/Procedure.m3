@@ -122,7 +122,12 @@ PROCEDURE ParseDecl (READONLY att: Decl.Attributes;
       END;
     END;
     IF (cc = NIL) THEN cc := Target.DefaultCall; END;
-    t.signature := ProcType.ParseSignature (id, cc);
+    (* An EXTERNAL procedure always has a convention, the default if its
+       pragma names none; it passes records as C does (#1539).  Any other
+       procedure has one only from a pragma such as <*CALLBACK*>. *)
+    t.signature := ProcType.ParseSignature (id, cc,
+                     explicitCC := (att.callingConv # NIL)
+                                   AND NOT att.isExternal);
 
     IF debug THEN
       RTIO.PutText ("ParseDecl id:");
@@ -300,8 +305,48 @@ PROCEDURE Check (p: T;  VAR cs: Value.CheckState) =
 
     Value.TypeCheck (p.intf_peer, cs);
 
+    IF p.external THEN CheckExternalFormals (p) END;
+
     (* defer the rest to CheckBody *)
   END Check;
+
+PROCEDURE CheckExternalFormals (p: T) =
+(* A formal or the result of an EXTERNAL procedure, a C function, that is
+   itself a procedure is called by C (a callback) or from Modula-3 through
+   a procedure value.  Neither passes or returns records as C does (#1655). *)
+  VAR formal := ProcType.Formals (p.signature);  info: Formal.Info;
+      why: TEXT;
+  BEGIN
+    WHILE (formal # NIL) DO
+      Formal.Split (formal, info);
+      IF ProcType.CByValue (info.type, why) THEN
+        Error.ID (p.name, "EXTERNAL procedure cannot take procedure"
+          & " parameter '" & M3ID.ToText (info.name) & "': in the type of '"
+          & M3ID.ToText (info.name) & "', " & why
+          & "; only a direct call of an EXTERNAL procedure does that");
+      END;
+      formal := formal.next;
+    END;
+    IF ProcType.CByValue (ProcType.Result (p.signature), why) THEN
+      Error.ID (p.name, "EXTERNAL procedure cannot return a procedure: in"
+        & " the result's type, " & why
+        & "; only a direct call of an EXTERNAL procedure does that");
+    END;
+  END CheckExternalFormals;
+
+PROCEDURE CheckValueUse (v: Value.T) =
+  VAR why: TEXT;
+  BEGIN
+    TYPECASE Value.Base (v) OF
+    | NULL =>
+    | T(t) =>
+        IF t.external AND ProcType.CByValue (t.signature, why) THEN
+          Error.ID (t.name, "EXTERNAL procedure cannot be used as a value: its "
+            & why & "; only a direct call does that");
+        END;
+    ELSE
+    END;
+  END CheckValueUse;
 
 PROCEDURE CheckBody (p: T;  VAR cs: Value.CheckState) =
   VAR
@@ -398,6 +443,7 @@ PROCEDURE Load (t: T) =
     IF (t.builtin) THEN
       Error.ID (t.name, "builtin operation is not a procedure");
     END;
+    CheckValueUse (t);
     IF (t.impl_peer # NIL) THEN t := t.impl_peer; END;
     t.used := TRUE;
     Value.Declare (t);
