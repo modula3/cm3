@@ -222,6 +222,24 @@ if not defined ("m3back_c_semantics")
   m3back_c_semantics = [ "-fno-strict-aliasing", "-fno-strict-overflow", "-fwrapv" ]
 end
 
+% Keep only the flags this C compiler takes without complaint: some clang
+% versions accept -fno-strict-overflow but warn that it does nothing, and
+% Darwin compiles with -Werror.  Checked once, against SYSTEM_CC.
+m3back_c_semantics_checked = FALSE
+proc check_c_semantics() is
+  if m3back_c_semantics_checked
+    return
+  end
+  m3back_c_semantics_checked = TRUE
+  local ok = [ ]
+  foreach a in m3back_c_semantics
+    if equal(try_exec("@" & SYSTEM_CC & " -Werror " & a & " -c -x c /dev/null -o /dev/null >/dev/null 2>&1"), 0)
+      ok += a
+    end
+  end
+  m3back_c_semantics = ok
+end
+
 if not defined ("compile_c")
 
 proc compile_c(source, object, options, optimize, debug) is
@@ -236,6 +254,7 @@ proc compile_c(source, object, options, optimize, debug) is
     end
 
     configure_c_compiler()
+    check_c_semantics()
 
     local args = options
     args += m3back_c_semantics
