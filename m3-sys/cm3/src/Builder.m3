@@ -149,6 +149,11 @@ TYPE
     binding : QValue.Binding;
   END;
 
+PROCEDURE IsWindows (s: State): BOOLEAN =
+  BEGIN
+    RETURN s.target_oskind = M3Path.OSKind.Win32;
+  END IsWindows;
+
 PROCEDURE SetupNamingConventionsInternal (VAR s : State; mach : Quake.Machine) =
   VAR
     value : QValue.Binding;
@@ -2574,7 +2579,7 @@ PROCEDURE GenerateCMain (s: State;  Main_O: TEXT) =
     MxGen.GenerateMain (s.link_base, wr, NIL, Msg.level >= Msg.Level.Debug,
                         (* Use of target_oskind needs work:
                            NT386GNU can generate Windowed apps. *)
-                        s.gui AND (s.target_oskind = M3Path.OSKind.Win32),
+                        s.gui AND IsWindows (s),
                         s.lazy_init);
     Utils.CloseWriter (wr, init_code);
     ETimer.Pop ();
@@ -2694,7 +2699,7 @@ PROCEDURE GenCGMain (s: State;  object: TEXT) =
     END;
     IF cg # NIL THEN
       MxGen.GenerateMain (s.link_base, NIL, cg, Msg.level >= Msg.Level.Debug,
-                          s.gui AND (s.target_oskind = M3Path.OSKind.Win32),
+                          s.gui AND IsWindows (s),
                           s.lazy_init);
       M3Backend.Close(cg);
     ELSE
@@ -2945,7 +2950,7 @@ PROCEDURE WriteProgramDesc (s: State;  desc_file, main_o: TEXT) =
   PROCEDURE Emit (wr: Wr.T) RAISES {Wr.Failure, Thread.Alerted} =
     BEGIN
       (* Use of target_oskind needs work. *)
-      IF (s.target_oskind = M3Path.OSKind.Win32) THEN
+      IF IsWindows (s) THEN
         Wr.PutText (wr, "-out:");
         Wr.PutText (wr, s.result_name);
         Wr.PutText (wr, ".exe");
@@ -3029,7 +3034,7 @@ PROCEDURE BuildBootProgram (s: State) =
       MxGen.GenerateMain (s.link_base, wr, NIL, Msg.level >=Msg.Level.Debug,
                           (* Use of target_oskind needs work:
                              NT386GNU can generate Windowed apps. *)
-                          s.gui AND (s.target_oskind = M3Path.OSKind.Win32),
+                          s.gui AND IsWindows (s),
                           s.lazy_init);
     END EmitMain;
 
@@ -3146,7 +3151,7 @@ PROCEDURE BuildLibrary (s: State;  shared: BOOLEAN) =
     Msg.Debug ("building the library...", Wr.EOL);
     Utils.Remove (lib_file);
 
-    IF (s.target_oskind = M3Path.OSKind.Win32) THEN
+    IF IsWindows (s) THEN
       GenLibDef (name.base);
     END;
 
