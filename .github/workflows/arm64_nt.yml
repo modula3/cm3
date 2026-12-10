@@ -1,9 +1,10 @@
 ---
 name: ARM64_NT
-# As amd64_nt.yml, natively on ARM64 Windows.  The bootstrap
-# (cm3-boot-ARM64_NT) was made from master after d5.12.2, which could not
-# build for ARM64_NT (no thread context before #1554), with
-#   scripts/concierge.py make-bootstrap --target ARM64_NT
+# As amd64_nt.yml, natively on ARM64 Windows.  make-release does not
+# build ARM64_NT, so its bootstrap (cm3-boot-ARM64_NT) is added to each
+# release by hand, made from the release tag with the release's own
+# ARM64_DARWIN cm3:
+#   scripts/concierge.py make-dist --target ARM64_NT
 
 on:
   workflow_call:
@@ -13,11 +14,11 @@ on:
         required: false
         type: string
       release:
-        default: https://github.com/modula3/cm3/releases/download/d5.12.2
+        default: https://github.com/modula3/cm3/releases/download/d5.12.3
         required: false
         type: string
       bootstrap:
-        default: cm3-boot-ARM64_NT-d5.12.2.7z
+        default: cm3-boot-ARM64_NT-d5.12.3.7z
         required: false
         type: string
 
