@@ -1071,6 +1071,10 @@ PROCEDURE create_temp_var (u: U; type: Type; s: ByteSize; a: Alignment;
 
     u.current_proc.framesize := Word.And(u.current_proc.framesize + a - 1,
                                          Alignmask[a]);
+    IF a > 4 THEN
+      (* The frame offset is a multiple of a, but EBP is only 4-aligned. *)
+      u.current_proc.realign := TRUE;
+    END;
 
     INC(u.current_proc.framesize, s);
 
@@ -1493,10 +1497,15 @@ PROCEDURE ProbeFrame (u: U) =
        D: sub esp, eax
          jmp back           ; to the byte after the prologue's imm32
      EAX is free here: the static link arrives in ECX. *)
-  CONST JMP = 16_E9;  NOP = 16_90;
-  VAR sub := u.procframe_ptr - 2;     (* the "81 EC imm32" *)
-      back := u.procframe_ptr + 4;
-      stub := u.obj.cursor(Seg.Text);
+  VAR stub := u.obj.cursor(Seg.Text);
+  BEGIN
+    AllocateProbed(u);
+    JumpToStub(u, stub);
+  END ProbeFrame;
+
+PROCEDURE AllocateProbed (u: U) =
+  (* ProbeFrame's stub, but for its "jmp back": "sub esp, frame" a page at
+     a time.  It uses EAX. *)
   BEGIN
     u.obj.append(Seg.Text, 16_B8, 1);                  (* mov eax, imm32 *)
     u.obj.append(Seg.Text, u.current_proc.framesize, 4);
@@ -1517,13 +1526,103 @@ PROCEDURE ProbeFrame (u: U) =
     u.obj.append(Seg.Text, 16_E8, 1);                  (*   -24 *)
     u.obj.append(Seg.Text, 16_2B, 1);                  (* D: sub esp, eax *)
     u.obj.append(Seg.Text, 16_E0, 1);
+  END AllocateProbed;
+
+PROCEDURE JumpToStub (u: U;  stub: INTEGER) =
+  (* End the stub at "stub" with "jmp back", to the byte after the
+     prologue's "sub esp, imm32", and make that "jmp stub; nop". *)
+  CONST JMP = 16_E9;  NOP = 16_90;
+  VAR sub := u.procframe_ptr - 2;     (* the "81 EC imm32" *)
+      back := u.procframe_ptr + 4;
+  BEGIN
     u.obj.append(Seg.Text, JMP, 1);                    (* jmp back *)
     u.obj.append(Seg.Text, back - (u.obj.cursor(Seg.Text) + 4), 4);
 
     u.obj.patch(Seg.Text, sub, JMP, 1);                (* jmp stub *)
     u.obj.patch(Seg.Text, sub + 1, stub - (sub + 5), 4);
     u.obj.patch(Seg.Text, sub + 5, NOP, 1);
-  END ProbeFrame;
+  END JumpToStub;
+
+PROCEDURE RealignFrame (u: U) =
+  (* The procedure has a local or temporary aligned to 8 (a LONGREAL, a
+     LONGINT or a record holding one, on I386_NT), at an EBP offset that
+     is a multiple of 8, but Win32 only keeps ESP 4-aligned, so EBP must be
+     made 8-aligned.  Every variable is addressed from EBP: the locals
+     below it, the parameters above it, and a nested procedure's up-level
+     references from its static link, which is EBP.  So the stub copies the
+     return address and the parameters down to an 8-aligned frame, and
+     builds the usual frame on the copy:
+
+         mov eax, ebp            ; the frame entered with: [eax] = caller's
+                                 ;   EBP, [eax+4] = return address, then
+                                 ;   the parameters
+         and esp, -8
+         sub esp, 4              ; if the parameters' size is not a
+                                 ;   multiple of 8
+         push [ebp+paramsize-4]  ; ... down to
+         push [ebp+8]            ; the parameters
+         push [ebp+4]            ; the return address
+         push [ebp]              ; the caller's EBP
+         mov ebp, esp            ; EBP = 0 mod 8
+         sub esp, frame          ; or AllocateProbed, with "mov edx, eax"
+                                 ;   around it
+         mov [ebp+entry_frame], eax
+         jmp back
+
+     The new frame looks just like the one it replaces, with [EBP] the
+     caller's EBP and [EBP+4] the return address, so a walk of the EBP
+     chain still works.  The procedure uses the copies of its parameters,
+     and nothing else knows where its parameters are: the caller pops or
+     ignores them, and a callee-cleans "ret n" pops the originals.  The
+     epilogue restores ESP to the frame entered with in place of "leave"
+     (procedure_epilogue).  EAX and EDX are free here: the static link
+     arrives in ECX.  A procedure whose variables are all 4-aligned is
+     unchanged. *)
+  VAR stub := u.obj.cursor(Seg.Text);
+      paramsize := u.current_proc.paramsize;
+      frame := u.current_proc.framesize;
+      slot := u.current_proc.entry_frame;
+  BEGIN
+    <* ASSERT paramsize MOD 4 = 0 AND paramsize >= 8 *>
+    <* ASSERT slot < 0 AND -slot <= frame *>
+    u.obj.append(Seg.Text, 16_89, 1);                  (* mov eax, ebp *)
+    u.obj.append(Seg.Text, 16_E8, 1);
+    u.obj.append(Seg.Text, 16_83, 1);                  (* and esp, -8 *)
+    u.obj.append(Seg.Text, 16_E4, 1);
+    u.obj.append(Seg.Text, 16_F8, 1);
+    IF paramsize MOD 8 # 0 THEN
+      u.obj.append(Seg.Text, 16_83, 1);                (* sub esp, 4 *)
+      u.obj.append(Seg.Text, 16_EC, 1);
+      u.obj.append(Seg.Text, 4, 1);
+    END;
+    FOR offset := paramsize - 4 TO 0 BY -4 DO          (* push [ebp+offset] *)
+      u.obj.append(Seg.Text, 16_FF, 1);
+      IF offset <= 127 THEN
+        u.obj.append(Seg.Text, 16_75, 1);
+        u.obj.append(Seg.Text, offset, 1);
+      ELSE
+        u.obj.append(Seg.Text, 16_B5, 1);
+        u.obj.append(Seg.Text, offset, 4);
+      END;
+    END;
+    u.obj.append(Seg.Text, 16_89, 1);                  (* mov ebp, esp *)
+    u.obj.append(Seg.Text, 16_E5, 1);
+    IF frame >= PageBytes THEN
+      u.obj.append(Seg.Text, 16_89, 1);                (* mov edx, eax *)
+      u.obj.append(Seg.Text, 16_C2, 1);
+      AllocateProbed(u);
+      u.obj.append(Seg.Text, 16_89, 1);                (* mov [ebp+slot], edx *)
+      u.obj.append(Seg.Text, 16_95, 1);
+    ELSE
+      u.obj.append(Seg.Text, 16_81, 1);                (* sub esp, frame *)
+      u.obj.append(Seg.Text, 16_EC, 1);
+      u.obj.append(Seg.Text, frame, 4);
+      u.obj.append(Seg.Text, 16_89, 1);                (* mov [ebp+slot], eax *)
+      u.obj.append(Seg.Text, 16_85, 1);
+    END;
+    u.obj.append(Seg.Text, slot, 4);
+    JumpToStub(u, stub);
+  END RealignFrame;
 
 PROCEDURE end_procedure (u: U;  p: Proc) =
   VAR realproc := NARROW(p, x86Proc);
@@ -1534,15 +1633,24 @@ PROCEDURE end_procedure (u: U;  p: Proc) =
       u.wr.NL    ();
     END;
 
-    procedure_epilogue(u);
-
     <* ASSERT u.in_proc *>
     <* ASSERT u.current_proc = p *>
+
+    IF u.current_proc.realign THEN
+      (* a slot for the frame pointer the procedure was entered with *)
+      u.current_proc.framesize := Word.And(u.current_proc.framesize + 3,
+                                           16_FFFFFFFC) + 4;
+      u.current_proc.entry_frame := -u.current_proc.framesize;
+    END;
+
+    procedure_epilogue(u);
 
     u.current_proc.framesize := Word.And(u.current_proc.framesize + 3,
                                          16_FFFFFFFC);
 
-    IF u.current_proc.framesize >= PageBytes THEN
+    IF u.current_proc.realign THEN
+      RealignFrame(u);
+    ELSIF u.current_proc.framesize >= PageBytes THEN
       ProbeFrame(u);
     ELSE
       u.obj.patch(Seg.Text, u.procframe_ptr, u.current_proc.framesize, 4);
@@ -1820,7 +1928,16 @@ PROCEDURE procedure_epilogue (u: U) =
       u.obj.patch(Seg.Text, u.procframe_ptr + 4, NOP, 1);
     END;
 
-    u.cg.noargOp(Op.oLEAVE);
+    IF u.current_proc.realign THEN
+      (* Back to the frame the procedure was entered with (RealignFrame):
+         mov esp, [ebp+entry_frame]; pop ebp. *)
+      u.obj.append(Seg.Text, 16_8B, 1);
+      u.obj.append(Seg.Text, 16_A5, 1);
+      u.obj.append(Seg.Text, u.current_proc.entry_frame, 4);
+      u.cg.popOp(u.cg.reg[EBP]);
+    ELSE
+      u.cg.noargOp(Op.oLEAVE);
+    END;
     IF u.current_proc.stdcall THEN
       u.cg.cleanretOp(u.current_proc.paramsize - 8);
     ELSE

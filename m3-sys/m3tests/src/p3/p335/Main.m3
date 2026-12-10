@@ -6,7 +6,15 @@
    4-byte boundary.  (Since #1647 the front end aligns it as C does.)  The
    alignment each check uses is the one the front end chose, the offset
    of the field after a CHAR, so the expected output is the same for
-   every target and backend. *)
+   every target and backend.
+
+   A local's address can depend on the stack pointer the procedure is
+   entered with, which on a 32-bit target is only 4-aligned: the
+   integrated backend's frames were not realigned for LONGREAL locals
+   (#1662), and the test passed or failed with the frames up the call
+   chain.  So Locals, UpLevel and Large run again from Via1 and Via2,
+   whose calls enter them with stack pointers 4 bytes apart.  Large's
+   frame spans pages, which are committed a page at a time on Windows. *)
 
 UNSAFE MODULE Main;
 
@@ -52,6 +60,32 @@ PROCEDURE UpLevel () =
     Inner ();
   END UpLevel;
 
+PROCEDURE Large () =
+  VAR c: CHAR;  a: ARRAY [0..199] OF RL;
+  BEGIN
+    c := 'y';  EVAL c;
+    Check ("large local RL", ADR (a[0].d), alignL);
+    Check ("large local RL", ADR (a[199].d), alignL);
+  END Large;
+
+PROCEDURE All () =
+  BEGIN
+    Locals ();
+    UpLevel ();
+    Large ();
+  END All;
+
+PROCEDURE Via1 (a, b: INTEGER) =
+  BEGIN
+    IF a = b THEN All () END;
+  END Via1;
+
+PROCEDURE Via2 (a, b: INTEGER;  <*UNUSED*> c: INTEGER) =
+  (* Via1 with one more parameter *)
+  BEGIN
+    IF a = b THEN All () END;
+  END Via2;
+
 PROCEDURE Aligns () =
   VAR l: RL;  x: RX;  i: RI;
   BEGIN
@@ -69,4 +103,7 @@ BEGIN
   Check ("heap RX", ADR (hx.x), alignX);
   Locals ();
   UpLevel ();
+  Large ();
+  Via1 (1, 1);
+  Via2 (2, 2, 2);
 END Main.
