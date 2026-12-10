@@ -1,2 +1,2 @@
-# I386_LINUX, C backend: no known failures.
-# (Kept, listing none, as a place for any; a missing file means the same.)
+# I386_LINUX, C backend.
+p431  # LONGREAL and LONGINT fields are aligned to 8 in records; i386 C aligns double and long long to 4 (#1647)

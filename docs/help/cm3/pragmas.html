@@ -58,6 +58,51 @@ are not checked
 against their external implementation.</EM>
 <P>
 
+<A NAME="CRECORDS"><B>Records shared with C.</B></A>
+Because those types are not checked, a record that describes a C struct
+must be laid out as the C compiler lays out the struct.  CM3 guarantees
+this for a record whose fields all have C counterparts:
+<UL>
+<LI>the integer types of <TT>Ctypes</TT> (<TT>char</TT>, <TT>short</TT>,
+<TT>int</TT>, <TT>long</TT>, <TT>long_long</TT> and their unsigned forms),
+<TT>INTEGER</TT>, <TT>LONGINT</TT> and <TT>CARDINAL</TT>;
+<LI><TT>REAL</TT> and <TT>LONGREAL</TT> (C's <TT>float</TT> and
+<TT>double</TT>);
+<LI><TT>ADDRESS</TT>, <TT>UNTRACED REF</TT> types and procedure types
+(C's pointers and function pointers);
+<LI>records and fixed-size arrays of these.
+</UL>
+Such a record has the size and alignment of the C struct, and each field
+has the offset of the corresponding C member, on every target.  The
+m3tests test <TT>p431</TT> checks this against the target's C compiler.
+<P>
+
+The guarantee does not extend to:
+<UL>
+<LI>packed fields (<TT>BITS n FOR T</TT>).  Modula-3 packs them its own way,
+and C compilers lay out bit-fields differently from one another, so a
+struct with bit-fields cannot be described portably.  Declare the word
+that holds them and extract the bits explicitly;
+<LI><TT>EXTENDED</TT>, which has no portable C counterpart;
+<LI>empty records, which C does not allow;
+<LI>open arrays, sets, <TT>BOOLEAN</TT>, <TT>CHAR</TT>, <TT>WIDECHAR</TT>,
+enumerations, subranges other than the <TT>Ctypes</TT> types, and traced
+references and objects.  Use the <TT>Ctypes</TT> types in records shared
+with C.
+</UL>
+A known exception is I386_LINUX, where <TT>LONGREAL</TT> and
+<TT>LONGINT</TT> fields are aligned to 8 bytes but the i386 C ABI aligns
+<TT>double</TT> and <TT>long long</TT> in structs to 4 (issue #1647).
+<P>
+
+Layout alone does not decide how C passes a struct by value: that also
+depends on the types of its members, for example whether they are floating
+point.  An <TT>&lt;*EXTERNAL*&gt;</TT> procedure's record parameters and
+results are passed as C passes the corresponding struct, when the procedure
+is called directly; see issue #1655 for calls through procedure variables
+and callbacks.
+<P>
+
 Beginning an interface with <TT>&lt;*EXTERNAL*&gt;</TT> declares all of the
 procedures and variables in that interface external.
 <P>
