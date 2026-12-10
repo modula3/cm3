@@ -85,6 +85,11 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/arm64_nt.yml
 
+  ARM64EC_NT:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/arm64ec_nt.yml
+
   I386_LINUX:
     needs: changes
     if: needs.changes.outputs.code == 'true'
