@@ -556,6 +556,9 @@ PROCEDURE InitBuiltins (t: T) =
 
       DefineArray (t, "no_extension",    NoExtension);
 
+      (* Advertise support so config can adapt to older/newer cm3. *)
+      Quake.Define (t, "SupportBulkC", "")
+
     EXCEPT Quake.Error (msg) =>
       Msg.FatalError (NIL, "unable to define M3/quake builtins: ", msg);
     END;
