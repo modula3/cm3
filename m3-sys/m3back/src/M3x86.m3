@@ -2018,7 +2018,7 @@ PROCEDURE load_integer  (u: U;  type: IType;  READONLY j: Target.Int) =
 
 PROCEDURE load_float    (u: U;  type: RType;  READONLY f: Target.Float) =
   (* push ; s0.type := f *)
-  VAR flarr: FloatBytes;
+  VAR flarr := FloatBytes {0, ..};  (* a REAL sets only 4 bytes *)
       size: INTEGER;
   BEGIN
     IF u.debug THEN

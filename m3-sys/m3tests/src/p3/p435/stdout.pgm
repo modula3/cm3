@@ -1,0 +1,4 @@
+ok   LONGREAL 2 * MinPos
+ok   REAL 2 * MinPos
+ok   REAL 1.0
+all ok
