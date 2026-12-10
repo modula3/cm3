@@ -2180,7 +2180,20 @@ bootstrap.
 
 ### O24. MSIRToC instead of MSIRToM3CG and M3C.
 
-**Open (Tony, 2026-12-04); recorded, to decide after D25.**  Once msir is
+**Decided (Tony, 2026-12-11): yes, MSIRToC.**  C stays strategic, as the
+bootstrap pathway, so C gets its own lowering from MSIR.  What decided it is
+types (O25, #1670): M3CG carries offsets and machine types, so M3C must write
+`*(ADDRESS*)(base+8)` for a field it declared as `T*`.  That breaks C's
+type-based aliasing rules, and gcc -O2 miscompiles p322; master turns
+those C assumptions off instead (#1669).  MSIRToM3CG can't carry access
+types, because M3CG has nowhere to put them, so only MSIRToC can emit C that
+is correct under C's own rules.  Extending M3CG instead was rejected: about
+300 operations, a dozen implementations and about 670 front-end call sites,
+months of work that would rebuild MSIR inside the old interface.
+MSIRToM3CG stays for the gcc and integrated back ends.  The original
+question follows.
+
+*Recorded (Tony, 2026-12-04).*  Once msir is
 integrated, the plan is for C to go MSIR -> MSIRToM3CG -> M3C and LLVM to
 go MSIR -> MSIRToLLVM.  Should C instead get its own lowering, MSIRToC,
 from MSIR straight to C?  It would be the first MSIR-native back end O20
@@ -2215,6 +2228,40 @@ mentions.
   2026-12-04 over m3core, libm3 and m3front: the CG walk asks for 18,805
   locals and 19,198 temporaries (18,628 freed); MSIR, after the call trees,
   for 94,244 locals and 143 temporaries.
+
+### O25. Typed field addresses and Modula-3 alias information.
+
+**Decided (Tony, 2026-12-11); next after the master merge.**  #1670 is the
+master-side case.  Arrays already have typed element addresses
+(`BuildArrayElemAddr`, `BuildOpenArrayElemAddr`), but record and object
+fields are still reached by byte offset (`BuildPtrAdd`, about 80 calls in
+m3front), so a back end can't tell which field an access touches.  In
+order:
+
+1. **A typed field-address operation:** base, record or object type,
+   field.  It lowers to `BuildPtrAdd`'s offset in MSIRToM3CG, to a GEP
+   in MSIRToLLVM, and to member access in MSIRToC.  Packed (bit) fields
+   keep their word-and-shift access; the operation names the containing
+   field.
+2. **Modula-3 alias information in MSIRToLLVM.**  TBAA metadata from
+   Modula-3's types:
+   - in a safe module a `REF T` and a `REF U` can't alias, which is a
+     stronger guarantee than C's;
+   - traced and untraced memory already differ (addrspace(1), D12);
+   - UNSAFE modules (LOOPHOLE, ADR, untraced arithmetic) get no TBAA.
+3. **MSIRToC (O24)** emitting C that is correct under C's rules:
+   - fields by member name;
+   - deliberate puns (LOOPHOLE, RECORD-as-bytes) through `memcpy` or
+     `may_alias` types;
+   - wrapping arithmetic in unsigned types, and address arithmetic in
+     `uintptr_t`, as Modula-3's FloatMode.i3 and p377 need.
+
+   Then #1669's `-fno-strict-aliasing -fno-strict-overflow -fwrapv` can
+   come off for MSIR-generated C.
+
+The old LLVM back end (llvm22, reading M3CG) is frozen: it keeps building
+and running in CI until MSIRToLLVM is on master, then retires as llvm13 and
+llvm18 did (#1661) (Tony, 2026-12-11).
 
 ## Cross-references
 
