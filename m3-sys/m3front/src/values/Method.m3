@@ -156,6 +156,9 @@ PROCEDURE Check (t: T;  VAR cs: Value.CheckState) =
       ELSIF NOT ProcType.IsCompatible (procType, t.parent, t.signature) THEN
         Error.ID
           (t.name, "Method default must be compatible with method signature  (2.2.9).");
+      ELSE
+        (* a method is called through the method list, as a procedure value *)
+        Procedure.CheckValueUse (proc);
       END;
     END;
   END Check;

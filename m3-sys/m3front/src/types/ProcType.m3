@@ -24,6 +24,9 @@ TYPE
         result     : Type.T;
         raises     : ESet.T;
         callConv   : CG.CallingConvention;
+        explicitCC : BOOLEAN;  (* 'callConv' was written as a pragma *)
+        name       : M3ID.T;   (* the procedure or type, for messages *)
+        isDecl     : BOOLEAN;  (* the signature of procedure 'name' *)
       OVERRIDES
         check      := Check;
         no_straddle:= TypeRep.AddrNoStraddle;
@@ -38,21 +41,23 @@ TYPE
       END;
 
 PROCEDURE Parse (): Type.T =
-  VAR callConv := Target.DefaultCall;
+  VAR callConv := Target.DefaultCall;  explicit := FALSE;
   BEGIN
     IF (cur.token = Token.T.tCALLCONV) THEN
       callConv := Target.FindConvention (M3ID.ToText (cur.id));
+      explicit := TRUE;
       GetToken (); (* tCALLCONV *)
       Match (Token.T.tENDPRAGMA);
     END;
     Match (Token.T.tPROCEDURE);
-    RETURN ParseSignature (M3ID.NoID, callConv);
+    RETURN ParseSignature (M3ID.NoID, callConv, explicit);
   END Parse;
 
 CONST FormalStart = Token.Set {Token.T.tVALUE, Token.T.tVAR, Token.T.tREADONLY,
                                Token.T.tIDENT, Token.T.tUNUSED};
 
-PROCEDURE ParseSignature (name: M3ID.T;  cc: CG.CallingConvention): Type.T =
+PROCEDURE ParseSignature (name: M3ID.T;  cc: CG.CallingConvention;
+                          explicitCC := FALSE): Type.T =
   TYPE  TK = Token.T;
   VAR   p: P := NIL;
 
@@ -73,6 +78,9 @@ PROCEDURE ParseSignature (name: M3ID.T;  cc: CG.CallingConvention): Type.T =
   BEGIN
     p := Create (Scope.PushNew (FALSE, name));
     p.callConv := cc;
+    p.explicitCC := explicitCC;
+    p.name := name;
+    p.isDecl := (name # M3ID.NoID);
 
     IF debug THEN Debug(":"); END;
 
@@ -222,8 +230,20 @@ PROCEDURE Create (s: Scope.T): P =
     p.result    := NIL;
     p.raises    := NIL;
     p.callConv  := Target.DefaultCall;
+    p.explicitCC := FALSE;
+    p.name      := M3ID.NoID;
+    p.isDecl    := FALSE;
     RETURN p;
   END Create;
+
+PROCEDURE NoteName (t: Type.T;  name: M3ID.T) =
+  BEGIN
+    TYPECASE t OF
+    | NULL =>
+    | P(p) => IF (p.name = M3ID.NoID) THEN p.name := name END;
+    ELSE
+    END;
+  END NoteName;
 
 PROCEDURE Check (p: P) =
   VAR
@@ -271,8 +291,29 @@ PROCEDURE Check (p: P) =
           Error.Msg ("procedures may not return open arrays");
         END;
       END;
+      IF p.explicitCC THEN CheckExplicitCC (p) END;
     DEC (Type.recursionDepth); (*------------------------------------*)
   END Check;
+
+PROCEDURE CheckExplicitCC (p: P) =
+(* A procedure type, or a procedure that is not EXTERNAL, written with a
+   calling-convention pragma, is called from C or calls C (a callback, or
+   a C function through a procedure variable).  A call through a procedure
+   value, and the body of a Modula-3 procedure, pass and return records
+   as Modula-3 does, by address, not as C does (#1655). *)
+  VAR why, what: TEXT;
+  BEGIN
+    IF CByValue (p, why) THEN
+      what := "<*" & p.callConv.name & "*> procedure";
+      IF NOT p.isDecl THEN what := what & " type" END;
+      what := what & " is not supported: its " & why
+                & "; only a direct call of an EXTERNAL procedure does that";
+      IF (p.name # M3ID.NoID)
+        THEN Error.ID (p.name, what);
+        ELSE Error.Msg (what);
+      END;
+    END;
+  END CheckExplicitCC;
 
 PROCEDURE Compiler (p: P) =
   VAR n_formals, n_raises: INTEGER;  v: Value.T;  result_id: CG.TypeUID;
@@ -467,6 +508,36 @@ PROCEDURE LargeResult (t: Type.T): BOOLEAN =
   BEGIN
     RETURN Type.IsStructured (t);
   END LargeResult;
+
+PROCEDURE CByValue (t: Type.T;  VAR why: TEXT): BOOLEAN =
+  VAR p := Reduce (t);  v: Value.T;  formal: Formal.Info;
+  BEGIN
+    IF (p = NIL) THEN RETURN FALSE END;
+    v := Scope.ToList (p.formals);
+    WHILE (v # NIL) DO
+      Formal.Split (v, formal);
+      IF (formal.mode = Formal.Mode.mVALUE) AND IsRecord (formal.type) THEN
+        why := "VALUE parameter '" & M3ID.ToText (formal.name)
+                 & "' is a record, which C passes by value";
+        RETURN TRUE;
+      END;
+      v := v.next;
+    END;
+    IF IsRecord (p.result) THEN
+      why := "result is a record, which C returns by value";
+      RETURN TRUE;
+    END;
+    RETURN FALSE;
+  END CByValue;
+
+PROCEDURE IsRecord (t: Type.T): BOOLEAN =
+(* A record, perhaps packed.  C passes a fixed array as a pointer to its
+   first element, and has no sets, so M3C passes those by address, as
+   Modula-3 does, also to C. *)
+  BEGIN
+    RETURN (t # NIL) AND (Type.CGType (t, in_memory := TRUE) = CG.Type.Struct)
+           AND (Type.Base (t).info.class = Type.Class.Record);
+  END IsRecord;
 
 PROCEDURE NFormals (t: Type.T): INTEGER =
   VAR p := Reduce (t);  v: Value.T;  n: INTEGER;
