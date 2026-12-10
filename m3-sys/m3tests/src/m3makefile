@@ -668,6 +668,7 @@ p_test ("p3", "p383", "an open constructor of fixed arrays passed to a formal wi
 p_test ("p3", "p361", "open array constants and constructors laid out with no dope")
 p_test ("p3", "p416", "NEW of an open array of sub-byte elements gives each its default")
 p_test ("p3", "p425", "ex_frame: a variable changed in a TRY keeps its new value in the handler, optimized (#1638)")
+p_test ("p3", "p432", "a fixed array and a wide set passed by VALUE to C through EXTERNAL procedures go by address")
 p_test ("p3", "p418", "the Atomic interfaces: every operation, order and instance, and threads counting at once")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
