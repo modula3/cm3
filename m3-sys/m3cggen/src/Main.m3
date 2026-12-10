@@ -70,6 +70,7 @@ BEGIN
   Out ("");
 
   Out ("#define M3CG_Version  0x", Fmt.Int (M3CG_Binary.Version, 16));
+  Out ("#define M3CG_OldVersion  0x", Fmt.Int (M3CG_Binary.OldVersion, 16));
   Out ("");
 
   Out ("typedef enum {");

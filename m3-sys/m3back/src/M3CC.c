@@ -6,9 +6,6 @@
 extern "C" {
 #endif
 
-typedef int BOOL;
-#define FALSE 0
-#define TRUE 1
 
 TEXT
 __cdecl

@@ -31,6 +31,7 @@ IMPORT M3ID;
 IMPORT Target;
 IMPORT TargetMap;
 IMPORT TFloat;
+IMPORT Compiler;
 IMPORT TInt, TWord;
 IMPORT M3CG;
 
@@ -3334,6 +3335,26 @@ PROCEDURE load_integer (self: U; t: IType; READONLY i: Target.Int) =
     RETURN result;
   END InitExt;
 
+PROCEDURE QuadWords (READONLY f: Target.Float): LLVM.QuadArr =
+  (* f's binary128 encoding as LLVM's APInt takes it: two host 64-bit
+     words, the less significant first *)
+  VAR
+    b: ARRAY [0..15] OF TFloat.Byte;
+    w: LLVM.QuadArr;
+    p := LOOPHOLE (ADR (w), UNTRACED REF ARRAY [0..15] OF BITS 8 FOR [0..255]);
+  BEGIN
+    EVAL TFloat.ToBytes (f, b);
+    FOR k := 0 TO 1 DO
+      FOR i := 0 TO 7 DO
+        IF Compiler.ThisEndian = Compiler.ENDIAN.LITTLE
+          THEN p[8*k + i] := b[8*k + i];
+          ELSE p[8*k + 7 - i] := b[8*k + i];
+        END;
+      END;
+    END;
+    RETURN w;
+  END QuadWords;
+
 PROCEDURE ConvertFloat (t: RType; READONLY f: Target.Float): LLVM.ValueRef =
   VAR
     result: LLVM.ValueRef;
@@ -3341,14 +3362,17 @@ PROCEDURE ConvertFloat (t: RType; READONLY f: Target.Float): LLVM.ValueRef =
   BEGIN
     realTy := LLvmType(t);
     IF t = Type.Reel OR t = Type.LReel THEN
-      result := LLVM.ConstReal(realTy, FLOAT(f.fraction, LONGREAL));
+      result := LLVM.ConstReal(realTy, TFloat.ToLongreal(f));
     ELSE                         (*Type.XReel*)
       IF ExtendedSize = 64 THEN
         (* extended is same as longreal *)
-        result := LLVM.ConstReal(realTy, FLOAT(f.fraction, LONGREAL));
+        result := LLVM.ConstReal(realTy, TFloat.ToLongreal(f));
       ELSE
         (* extended is 128 bits *)
-        result := LLVM.ConstFPFromBits(realTy, ADR(f.fraction));
+        VAR words := QuadWords(f);
+        BEGIN
+          result := LLVM.ConstFPFromBits(realTy, ADR(words));
+        END;
         (* or use the string conversion functions but loses precision.
           result := InitExt(realTy, f); *)
       END;

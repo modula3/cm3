@@ -1,0 +1,8 @@
+"../XC.i3", line 10: EXTERNAL procedure cannot take procedure parameter 'f': in the type of 'f', VALUE parameter 'p' is a record, which C passes by value; only a direct call of an EXTERNAL procedure does that (callback)
+"../XC.i3", line 11: EXTERNAL procedure cannot take procedure parameter 'f': in the type of 'f', result is a record, which C returns by value; only a direct call of an EXTERNAL procedure does that (callback_res)
+"../XC.i3", line 12: EXTERNAL procedure cannot take procedure parameter 'f': in the type of 'f', VALUE parameter 'p' is a record, which C passes by value; only a direct call of an EXTERNAL procedure does that (getcb)
+"../XC.i3", line 13: EXTERNAL procedure cannot return a procedure: in the result's type, result is a record, which C returns by value; only a direct call of an EXTERNAL procedure does that (retcb)
+4 errors encountered
+"../Main.m3", line 11: imported interface contains errors (XC)
+1 error encountered
+Fatal Error: package build failed

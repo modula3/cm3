@@ -122,8 +122,8 @@ TYPE
   END;
 
 CONST
-  IntfExtensions = ARRAY OF TEXT { ".ic", ".is", ".io", "_i.o" }; (* derived from .i3 *)
-  ImplExtensions = ARRAY OF TEXT { ".mc", ".ms", ".mo", "_m.o" }; (* derived from .m3 *)
+  IntfExtensions = ARRAY OF TEXT { ".ic", ".is", ".io", "_i.o", ".i3.obj", ".i3.o", ".i3.s", "_i.s" }; (* derived from .i3 *)
+  ImplExtensions = ARRAY OF TEXT { ".mc", ".ms", ".mo", "_m.o", ".m3.obj", ".m3.o", ".m3.s", "_m.s" }; (* derived from .m3 *)
   CExtensions    = ARRAY OF TEXT { ".s", ".o", ".obj" };          (* derived from .c, .cpp *)
   SExtensions    = ARRAY OF TEXT { ".o", ".obj" };                (* derived from .s *)
   NoExtension    = ARRAY OF TEXT { "" };
@@ -555,6 +555,9 @@ PROCEDURE InitBuiltins (t: T) =
       DefineArray (t, "s_extensions",    SExtensions);
 
       DefineArray (t, "no_extension",    NoExtension);
+
+      (* Advertise support so config can adapt to older/newer cm3. *)
+      Quake.Define (t, "SupportBulkC", "")
 
     EXCEPT Quake.Error (msg) =>
       Msg.FatalError (NIL, "unable to define M3/quake builtins: ", msg);

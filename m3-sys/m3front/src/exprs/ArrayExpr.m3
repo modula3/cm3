@@ -738,7 +738,8 @@ PROCEDURE CommonEltPack
    eltPackInconsistent, if element packings are unequal.
    otherwise, the common eltPack. *)
 (* PRE: Both superType and subType are assignable to top.levels^[depth].repType *)
-(* PRE: subType <: superType, not necessarily properly. *)
+(* PRE: subType <: superType, not necessarily properly, at the top level;
+   below it the two are swapped where the open one is subType. *)
 
   VAR result: INTEGER;
   VAR superIndexType, superEltType: Type.T; 
@@ -756,6 +757,17 @@ PROCEDURE CommonEltPack
         := ArrayType.Split
              (superType, (*VAR*)superIndexType, (*VAR*)superEltType);
       <* ASSERT subIsArray = superIsArray *>
+      IF superIndexType # NIL AND subIndexType = NIL THEN
+        (* The caller chose superType by its top level, and openness can
+           differ deeper: ARRAY OF A3 against ARRAY OF ARRAY OF INTEGER
+           has A3 fixed where ARRAY OF INTEGER is open.  Make superType
+           the open one at this level. *)
+        VAR t := superType; BEGIN superType := subType; subType := t END;
+        VAR t := superIndexType; BEGIN
+          superIndexType := subIndexType; subIndexType := t END;
+        VAR t := superEltType; BEGIN
+          superEltType := subEltType; subEltType := t END;
+      END;
       IF NOT subIsArray THEN result := eltPackIrrelevant;
       ELSE
         IF superIndexType # NIL

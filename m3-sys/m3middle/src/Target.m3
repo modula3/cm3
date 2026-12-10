@@ -8,7 +8,7 @@
 
 MODULE Target;
 
-IMPORT Text, TargetMap, M3RT, TextUtils, Ext;
+IMPORT Text, TargetMap, M3RT, TextUtils;
 
 TYPE
   (* Just a few systems need special handling and are listed here.
@@ -117,6 +117,53 @@ CONST start = ARRAY OF TEXT{"AMD64", "86",
     RETURN FALSE;
   END IsX86orAmd64;
 
+PROCEDURE Align64On32 (system: TEXT; backend_mode: M3BackendMode_t): CARDINAL =
+(* The alignment, in bits, of LONGINT, LONGREAL and EXTENDED (a double
+ * there) on the 32-bit target "system" (uppercased): the alignment the
+ * target's C compiler gives a "long long" or "double" member of a struct.
+ * Records shared with C then have the C struct's layout (see "Records
+ * shared with C" in docs/help/cm3/pragmas.html, and m3tests p431).
+ *
+ * It depends on the target, not on the back end.  Every back end puts a
+ * record's fields at the offsets the front end computes.  The C back end
+ * pads its structs to those offsets and leaves the members' alignment to
+ * the C compiler, so it needs nothing more when the alignments agree.
+ * These types used to be aligned to 32 with every back end but C, and to
+ * 64 with C, so records with such fields differed from C on I386_LINUX
+ * with the C back end (#1647) and on I386_NT with the integrated one. *)
+  BEGIN
+    IF System IN SET OF Systems{Systems.I386_NT,
+                                Systems.NT386,
+                                Systems.I386_MINGW,
+                                Systems.I386_CYGWIN,
+                                Systems.I386_INTERIX} THEN
+      (* MSVC aligns them to 8, and the gcc of MinGW and Cygwin follows it
+         (-malign-double is its default there); Interix is taken to do
+         the same. *)
+      RETURN 64;
+    ELSIF IsX86orAmd64 (system) THEN
+      (* The i386 System V ABI and those derived from it, which align them
+         to 4 in structs: Linux, the BSDs, Solaris, Haiku, DJGPP, and
+         Apple's i386 ABI. *)
+      RETURN 32;
+    ELSIF Text.Equal (system, "ARM_DARWIN") THEN
+      (* Apple's 32-bit ARM ABI (armv6/armv7 iOS) aligns them to 4. *)
+      RETURN 32;
+    ELSIF Text.Equal (system, "PPC_DARWIN")
+        OR TextUtils.StartsWith (system, "PPC32_AIX")
+        OR Text.Equal (system, "IBMR2") THEN
+      (* The AIX "power" alignment, which Darwin/PowerPC also uses, aligns
+         a double member to 4 unless it is the struct's first member, so no
+         one alignment of the type matches C.  Keep what was done before:
+         64 with the C back end, 32 with the others. *)
+      IF backend_mode = M3BackendMode_t.C THEN RETURN 64 ELSE RETURN 32 END;
+    ELSE
+      (* The others align them naturally, to 8: ARM EABI and ARM Windows,
+         PowerPC System V, MIPS, SPARC, PA-RISC, IA64, Alpha. *)
+      RETURN 64;
+    END;
+  END Align64On32;
+
 PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): BOOLEAN =
   VAR sys := 0;  max_align := 128;
       casePreservedSystem := system;
@@ -179,41 +226,36 @@ PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): 
 
     Has_stack_walker          := FALSE;
 
-    (* EXTENDED is 128-bit (_Float128) only on AMD64_LINUX.
-       On all other targets it maps to LONGREAL (64-bit IEEE double).
-       The module-level initializer uses Ext.BitSize which is baked in at
-       compile time from the HOST target's ExtendedRep; reset here for any
-       host/target mismatch, both ways. *)
+    (* EXTENDED is 128-bit (_Float128) only on AMD64_LINUX.  On all other
+       targets it is LONGREAL's binary64.  Neither depends on the host:
+       TFloat folds binary128 in software. *)
     IF NOT Text.Equal(system, "AMD64_LINUX") THEN
       Extended := Float_type{CGType.XReel, Precision.Extended, 64, 64, 8,
-                     Float{Precision.Extended, 0, -1.79769313486231570x+308},
-                     Float{Precision.Extended, 0, 1.79769313486231570x+308}};
+                     Float{Precision.Extended, MinBinary64},
+                     Float{Precision.Extended, MaxBinary64}};
     ELSE
-      (* 128-bit layout even on a 64-bit-EXTENDED host; FIRST/LAST then stay
-         limited to the host's EXTENDED range. *)
       Extended := Float_type{CGType.XReel, Precision.Extended, 128, 128, 16,
-                     Float{Precision.Extended, 0, Ext.Min},
-                     Float{Precision.Extended, 0, Ext.Max}};
+                     Float{Precision.Extended, MinBinary128},
+                     Float{Precision.Extended, MaxBinary128}};
     END;
 
     (* add the system-specific customization *)
 
     (* 32bit or 64bit *)
     IF (TextUtils.StartsWith(system, "ALPHA") OR
+        TextUtils.StartsWith(system, "S390X") OR  (* IBM Z: no "64" in name *)
         TextUtils.Contains(system, "64")) AND NOT
         TextUtils.Contains(system, "32") THEN (* possibly IA64, Alpha *)
       Init64();
-    ELSIF backend_mode # M3BackendMode_t.C THEN
-      (* Change only alignment.  Size is always 64:
-       * Aligning these types to 32 is incorrect on many but not all 32bit targets.
-       * C backend cannot portably reduce alignment but it can portably increase
-       * alignment. These types were 64-aligned for a very long time on
-       * all 32bit targets.
-       *)
-      Longint.align := 32;
-      Long.align := 32;
-      Longreal.align := 32;
-      Extended.align := 32;
+    ELSE
+      (* 32-bit: change only the alignment of the 64-bit types, whose size
+         is always 64.  It follows the target's C ABI; see Align64On32. *)
+      WITH align = Align64On32 (system, backend_mode) DO
+        Longint.align := align;
+        Long.align := align;
+        Longreal.align := align;
+        Extended.align := align;
+      END;
     END;
 
     (* big endian *)
@@ -226,7 +268,8 @@ PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): 
         OR TextUtils.StartsWith(system, "PPC")  (* ambiguous *)
         OR TextUtils.StartsWith(system, "SPARC")
         OR TextUtils.StartsWith(system, "SOL")
-        OR TextUtils.StartsWith(system, "IA64_HPUX") THEN
+        OR TextUtils.StartsWith(system, "IA64_HPUX")
+        OR TextUtils.StartsWith(system, "S390X") THEN
       endian := Endian.Big;
     END;
 

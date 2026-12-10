@@ -58,6 +58,62 @@ are not checked
 against their external implementation.</EM>
 <P>
 
+<A NAME="CRECORDS"><B>Records shared with C.</B></A>
+Because those types are not checked, a record that describes a C struct
+must be laid out as the C compiler lays out the struct.  CM3 guarantees
+this for a record whose fields all have C counterparts:
+<UL>
+<LI>the integer types of <TT>Ctypes</TT> (<TT>char</TT>, <TT>short</TT>,
+<TT>int</TT>, <TT>long</TT>, <TT>long_long</TT> and their unsigned forms),
+<TT>INTEGER</TT>, <TT>LONGINT</TT> and <TT>CARDINAL</TT>;
+<LI><TT>REAL</TT> and <TT>LONGREAL</TT> (C's <TT>float</TT> and
+<TT>double</TT>);
+<LI><TT>BOOLEAN</TT> (C's <TT>bool</TT>, one byte; not Win32's
+<TT>BOOL</TT>, which is an <TT>int</TT>: use <TT>WinDef.BOOL</TT> for that)
+and <TT>CHAR</TT> (C's <TT>unsigned char</TT>, which has the layout of
+<TT>char</TT>);
+<LI><TT>ADDRESS</TT>, <TT>UNTRACED REF</TT> types and procedure types
+(C's pointers and function pointers);
+<LI>records and fixed-size arrays of these.
+</UL>
+Such a record has the size and alignment of the C struct, and each field
+has the offset of the corresponding C member, on every target.  The
+m3tests test <TT>p431</TT> checks this against the target's C compiler.
+<P>
+
+The guarantee does not extend to:
+<UL>
+<LI>packed fields (<TT>BITS n FOR T</TT>).  Modula-3 packs them its own way,
+and C compilers lay out bit-fields differently from one another, so a
+struct with bit-fields cannot be described portably.  Declare the word
+that holds them and extract the bits explicitly;
+<LI><TT>EXTENDED</TT>, which has no portable C counterpart;
+<LI>empty records, which C does not allow;
+<LI><TT>WIDECHAR</TT>, whose size need not match C's <TT>wchar_t</TT>
+(2 bytes on Windows, 4 on Unix);
+<LI>open arrays, sets, enumerations other than <TT>BOOLEAN</TT>, subranges other than the <TT>Ctypes</TT> types, and traced
+references and objects.  Use the <TT>Ctypes</TT> types in records shared
+with C.
+</UL>
+On 32-bit targets, <TT>LONGREAL</TT> and <TT>LONGINT</TT> are aligned as
+the target's C compiler aligns a <TT>double</TT> or <TT>long long</TT>
+member of a struct, with every back end: to 4 bytes on the i386 System V
+targets (Linux, the BSDs, Solaris, Darwin) and on 32-bit ARM Darwin, and
+to 8 on 32-bit Windows (MSVC, MinGW, Cygwin) and on the other 32-bit
+targets.  The one known exception is the AIX "power" alignment, which
+PPC_DARWIN and PPC32_AIX use: it aligns a <TT>double</TT> member to 4
+unless it is the first member of the struct, which no alignment of the
+type can match.
+<P>
+
+Layout alone does not decide how C passes a struct by value: that also
+depends on the types of its members, for example whether they are floating
+point.  An <TT>&lt;*EXTERNAL*&gt;</TT> procedure's record parameters and
+results are passed as C passes the corresponding struct, when the procedure
+is called directly; see issue #1655 for calls through procedure variables
+and callbacks.
+<P>
+
 Beginning an interface with <TT>&lt;*EXTERNAL*&gt;</TT> declares all of the
 procedures and variables in that interface external.
 <P>

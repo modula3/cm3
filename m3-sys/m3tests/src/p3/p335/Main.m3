@@ -1,8 +1,9 @@
 (* Variables of a record type are aligned as the front end laid the
-   record out.  A record with a LONGREAL is 8-aligned for the C backend
-   even on 32-bit targets, but M3C's C struct for it only pads the field
-   offsets, and the i386 System V ABI aligns doubles in structures to 4:
-   a local of such a record could start at a 4-byte boundary.  The
+   record out.  When this test was written, a record with a LONGREAL was
+   8-aligned for the C backend even on I386_LINUX, but M3C's C struct for
+   it only pads the field offsets, and the i386 System V ABI aligns
+   doubles in structures to 4: a local of such a record could start at a
+   4-byte boundary.  (Since #1647 the front end aligns it as C does.)  The
    alignment each check uses is the one the front end chose, the offset
    of the field after a CHAR, so the expected output is the same for
    every target and backend. *)

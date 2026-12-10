@@ -18,12 +18,20 @@ INTERFACE TFloat;
     otherwise they return FALSE.
 *)
 
+(*  A value is held in the target's format, whatever the host's: REAL and
+    LONGREAL are folded in the host's LONGREAL, each result rounded to the
+    target's format, and a binary128 EXTENDED in software (SoftFloat), so
+    a compiler whose own EXTENDED is binary64 folds AMD64_LINUX's
+    EXTENDED exactly as one whose EXTENDED is binary128.  Every result is
+    rounded to nearest, ties to even. *)
+
+IMPORT Target;
 FROM Target IMPORT Float, Precision, Int;
 
 CONST
-  ZeroR = Float { Precision.Short,    0, 0.0x0 };
-  ZeroL = Float { Precision.Long,     0, 0.0x0 };
-  ZeroX = Float { Precision.Extended, 0, 0.0x0 };
+  ZeroR = Float { Precision.Short,    Target.FloatBits {0, ..} };
+  ZeroL = Float { Precision.Long,     Target.FloatBits {0, ..} };
+  ZeroX = Float { Precision.Extended, Target.FloatBits {0, ..} };
 
 PROCEDURE New (READONLY chars: ARRAY OF CHAR;  pre: Precision;
                                                       VAR f: Float): BOOLEAN;
@@ -67,6 +75,14 @@ PROCEDURE LE (READONLY a, b: Float): BOOLEAN;
 PROCEDURE FloatF (READONLY a: Float;  p: Precision;  VAR f: Float): BOOLEAN;
 (* returns 'FLOAT (a, p)' unless there's an overflow *)
 
+PROCEDURE Negate (READONLY a: Float;  VAR f: Float);
+(* f := a with its sign changed, which is not zero less a: 0.0 - 0.0 is
+   0.0, where -(0.0) is -0.0. *)
+
+PROCEDURE ToLongreal (READONLY a: Float): LONGREAL;
+(* a's value as a host LONGREAL: exact but for a binary128 EXTENDED, which
+   is rounded *)
+
 (* The integers below are target integers, whatever the host's INTEGER: a
    compiler hosted on a 32-bit machine still folds LONGINT exactly.  Each
    returns FALSE if the result is outside LONGINT's range (or a is not a
@@ -89,13 +105,25 @@ PROCEDURE Ceiling (READONLY a: Float;  VAR r: Int): BOOLEAN;
 
 PROCEDURE ToChars (READONLY f: Float;  VAR buf: ARRAY OF CHAR): INTEGER;
 (* converts 'f' to a printable string in 'buf'.  Returns the
-   number of characters in the string.  Returns -1 if 'buf' is too short. *)
+   number of characters in the string.  Returns -1 if 'buf' is too short.
+   The string is Convert.Style.Sci, with 13 digits after the point and
+   exponent 'E' for REAL, 17 and 'D' for LONGREAL, and 36 and 'X' for
+   EXTENDED: what Convert writes for the value on a host that has its
+   format.  Every digit string reads back as 'f'. *)
+
+PROCEDURE ToCharsX (READONLY f: Float;  digits: CARDINAL;
+                    VAR buf: ARRAY OF CHAR): INTEGER;
+(* converts 'f''s value, whatever its precision, to the string that
+   Convert.FromExtended (buf, v, digits, Convert.Style.Sci) writes for it
+   on a host whose EXTENDED holds it exactly, with exponent 'X'.  Returns
+   the number of characters, or -1 if 'buf' is too short. *)
 
 TYPE Byte = [0..255];
 
 PROCEDURE ToBytes (READONLY f: Float;  VAR buf: ARRAY OF Byte): INTEGER;
-(* converts 'f' to an array of bytes in 'buf'.  Returns the
-   number of bytes in 'buf'.  Returns -1 if 'buf' is too short. *)
+(* converts 'f' to an array of bytes in 'buf': its IEEE encoding, least
+   significant byte first.  Returns the number of bytes in 'buf'.  Returns
+   -1 if 'buf' is too short. *)
 
 PROCEDURE FromBytes (READONLY buf: ARRAY OF Byte; p: Precision; VAR f: Float);
 (* converts the array of bytes in 'buf' to a float 'f' with

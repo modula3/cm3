@@ -11,6 +11,7 @@ MODULE Tipe;
 IMPORT M3, M3ID, Value, ValueRep, Scope, OpaqueType, WebInfo, TypeRep;
 IMPORT Token, Type, Decl, Scanner, NamedType, RefType, ObjectType, Module;
 IMPORT MSIR, MSIREmit, MSIRType;
+IMPORT ProcType;
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
 FROM M3 IMPORT QID;
 
@@ -63,6 +64,7 @@ PROCEDURE Parse (att: Decl.Attributes) =
         | Token.T.tEQUAL =>
           GetToken (); (* = *)
           t.value := Type.Parse ();
+          ProcType.NoteName (t.value, id);
           Type.SetLazyAlignment (t.value, t.lazyAligned);
         | Token.T.tSUBTYPE =>
           GetToken (); (* <: *)

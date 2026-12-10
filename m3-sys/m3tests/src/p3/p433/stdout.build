@@ -1,0 +1,13 @@
+"../Main.m3", line 26: warning: EXTERNAL procedure with a record by value used as a procedure value: a call through it from Modula-3 does not use C's convention (meth)
+"../Main.m3", line 29: warning: EXTERNAL procedure with a record by value used as a procedure value: a call through it from Modula-3 does not use C's convention (meth)
+"../Main.m3", line 49: warning: EXTERNAL procedure with a record by value used as a procedure value: a call through it from Modula-3 does not use C's convention (meth)
+"../Main.m3", line 33: warning: EXTERNAL procedure with a record by value used as a procedure value: a call through it from Modula-3 does not use C's convention (sum4)
+"../Main.m3", line 46: warning: EXTERNAL procedure with a record by value used as a procedure value: a call through it from Modula-3 does not use C's convention (sum4)
+"../Main.m3", line 47: warning: EXTERNAL procedure with a record by value used as a procedure value: a call through it from Modula-3 does not use C's convention (sum4)
+"../Main.m3", line 48: warning: EXTERNAL procedure with a record by value used as a procedure value: a call through it from Modula-3 does not use C's convention (sum4)
+"../Main.m3", line 52: warning: EXTERNAL procedure with a record by value used as a procedure value: a call through it from Modula-3 does not use C's convention (sum4)
+"../Main.m3", line 53: warning: EXTERNAL procedure with a record by value used as a procedure value: a call through it from Modula-3 does not use C's convention (mk4)
+"../Main.m3", line 54: warning: EXTERNAL procedure with a record by value used as a procedure value: a call through it from Modula-3 does not use C's convention (sum4)
+"../Main.m3", line 55: warning: EXTERNAL procedure with a record by value used as a procedure value: a call through it from Modula-3 does not use C's convention (sum4)
+"../Main.m3", line 55: warning: EXTERNAL procedure with a record by value used as a procedure value: a call through it from Modula-3 does not use C's convention (sum4)
+12 warnings encountered

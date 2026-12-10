@@ -1,0 +1,47 @@
+ok   EXTENDED: LAST is Extended.MaxFinite
+ok   EXTENDED: FIRST is -Extended.MaxFinite
+ok   EXTENDED: MaxFinite is finite
+ok   EXTENDED: MaxFinite at run time
+ok   EXTENDED: MinPos is not zero
+ok   EXTENDED: MinPos at run time
+ok   EXTENDED: MinPosNormal at run time
+ok   EXTENDED: 1/3
+ok   EXTENDED: 0.1 + 0.2
+ok   EXTENDED: 0.1 * 1/3
+ok   EXTENDED: 0.1 - 1/3
+ok   EXTENDED: 1/3 * 3 - 1
+ok   EXTENDED: MaxFinite / 3
+ok   EXTENDED: MaxFinite - MaxFinite / 2
+ok   EXTENDED: MinPos / 2
+ok   EXTENDED: MinPos / 2 is zero
+ok   EXTENDED: MinPos * 3 / 2
+ok   EXTENDED: MinPos * 3 / 2 is MinPos * 2
+ok   EXTENDED: MinPosNormal / 2
+ok   EXTENDED: MinPosNormal / 2 * 2
+ok   EXTENDED: -0.0
+ok   EXTENDED: FLOAT (LAST (LONGINT))
+ok   EXTENDED: FLOAT (1/3, LONGREAL)
+ok   EXTENDED: FLOAT (1/3, REAL)
+ok   EXTENDED: FLOAT (0.1D0)
+ok   EXTENDED: 7.5 MOD 2.0
+ok   EXTENDED: FLOOR (-2.5)
+ok   EXTENDED: CEILING (2.1)
+ok   EXTENDED: TRUNC (-2.7)
+ok   EXTENDED: ROUND (2.5), ROUND (3.5)
+ok   EXTENDED: ROUND (MaxFinite / MaxFinite * 7.5)
+ok   LONGREAL: 1/3
+ok   LONGREAL: 0.1 + 0.2
+ok   LONGREAL: 1/3 - 0.33333333333333333
+ok   LONGREAL: LAST / 3
+ok   LONGREAL: MinPos * 3 / 2
+ok   LONGREAL: FLOAT (LAST (LONGINT))
+ok   LONGREAL: FLOAT (1/3, REAL)
+ok   LONGREAL: 7.5 MOD 2.0
+ok   REAL: 1/3
+ok   REAL: 0.1 + 0.2
+ok   REAL: 1/3 - 0.33333333
+ok   REAL: LAST / 3
+ok   REAL: MinPos * 3 / 2
+ok   REAL: FLOAT (2^60 + 2^36 + 1), rounded once
+ok   REAL: 7.5 MOD 2.0
+all ok

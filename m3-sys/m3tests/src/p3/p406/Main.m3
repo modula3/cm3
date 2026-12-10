@@ -6,8 +6,8 @@
    a compile-time error (e046); one that is not a constant is checked
    when the program runs.
 
-   The CG walk compiled only the constant starts, and failed an assertion
-   on any other; MSIR refused them all. *)
+   The compiler used to accept only the constant starts, and failed an
+   assertion on any other. *)
 MODULE Main;
 IMPORT IO, Fmt, RuntimeError;
 

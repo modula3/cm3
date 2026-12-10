@@ -62,6 +62,11 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
       ce.args[1] := RTCheckNonNeg (ce.args[1], cs);
       ce.args[2] := RTCheckNonNeg (ce.args[2], cs);
       Expr.NeedsAddress (ce.args[0]);
+      IF OpenArrayType.Is (t) AND ArrayExpr.IsAnon (ce.args[0]) THEN
+        (* A constructor of open array type whose shape is static is laid
+           out with no dope unless told otherwise; PrepLV reads one. *)
+        ArrayExpr.NoteTargetType (ce.args[0], t);
+      END;
       t := ArrayType.OpenCousin (t);
       ce.type := Type.Check (t);
     END;

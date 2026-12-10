@@ -1,10 +1,7 @@
 (* An open array constructor whose elements are fixed arrays
    (ARRAY OF A3 {a, b}), passed READONLY to a formal with more open
-   dimensions (ARRAY OF ARRAY OF INTEGER).  The MSIR walk lays the
-   constructor out flat, with no dope, but this case of the argument
-   passing read a dope from it: the first element as the address of the
-   elements and the second as their number.  (The CG walk cannot compile
-   these calls.) *)
+   dimensions (ARRAY OF ARRAY OF INTEGER), and '..' filling a fixed level
+   of such a constructor. *)
 MODULE Main;
 IMPORT IO, Fmt;
 

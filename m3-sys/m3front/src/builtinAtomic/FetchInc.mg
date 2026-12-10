@@ -30,12 +30,7 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
         Error.Msg ("first argument must be of an ordinal type");
       END;
     ELSIF EnumExpr.Split (ce.args[2], order, t) AND TInt.ToInt (order, z) THEN
-      CASE z OF
-      | ORD(M3CG.MemoryOrder.Sequential) =>
-        (* ok *)
-      ELSE
-        Error.Warn (0, "FetchInc currently only supports Order.Sequential");
-      END;
+      (* every order is allowed *)
     ELSE
       Error.Msg ("order must be an enumeration constant");
     END;

@@ -1,7 +1,7 @@
 (* A program compiled for coverage (-Z): every statement and procedure
    entry counts in the unit's coverage table, which the unit registers with
    the runtime (RTHooks.RegisterCoverage); RTCoverage writes the counts to
-   coverage.out at exit, for analyze_coverage (D38).  Here, that such a
+   coverage.out at exit, for analyze_coverage.  Here, that such a
    program compiles, links and runs as it would without -Z. *)
 
 MODULE Main;

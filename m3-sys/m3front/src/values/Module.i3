@@ -15,6 +15,16 @@ TYPE T <: Value.T;
 PROCEDURE Parse (interfaceOnly: BOOLEAN := FALSE): T;
 
 PROCEDURE NewDefn (name: TEXT;  safe: BOOLEAN;  syms: Scope.T): T;
+(* Create the builtin interface 'name', with 'syms' as its scope, or with a
+   new, empty one if 'syms' is NIL. *)
+
+PROCEDURE BeginDefn (t: T): Value.T;
+PROCEDURE EndDefn (t: T;  saved: Value.T);
+(* A builtin interface's values are created after NewDefn returns.  The ones
+   created between "saved := BeginDefn (t)" and "EndDefn (t, saved)" belong
+   to 't', so that MakeCurrent resets their per-unit state (used, declared,
+   imported, ...) for each unit that imports 't', as for an interface parsed
+   from source. *)
 
 PROCEDURE LookUp (name: M3ID.T;  internal: BOOLEAN): T;
 

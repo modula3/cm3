@@ -1,0 +1,4 @@
+interface ("XL")
+c_source ("XL")
+implementation ("Main")
+include ("../../Test.common")

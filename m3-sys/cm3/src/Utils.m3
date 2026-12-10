@@ -158,6 +158,7 @@ PROCEDURE RemoveTempFiles () =
     name : TEXT;
     void : INTEGER;
   BEGIN
+    (* compile_c's temporary inputs deleted here *)
     WHILE iter.next (name, void) DO  Remove (name);  END;
   END RemoveTempFiles;
 

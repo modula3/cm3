@@ -8,7 +8,7 @@
 
 MODULE M3Buf;
 
-IMPORT Wr, Convert, Text, Text8, Thread, Target, TInt, M3FP;
+IMPORT Wr, Convert, Text, Text8, Thread, Target, TInt, TFloat, M3FP;
 
 CONST
   ChunkSize = 16_FF00; (* approx. 64K *)
@@ -159,12 +159,12 @@ PROCEDURE PutFloat (t: T;  READONLY f: Target.Float) =
      type and however wide the host's EXTENDED is, as SRC Modula-3 wrote
      it.  To 13 digits a host whose EXTENDED has 64 bits and one whose has
      128 write the same text; to more they do not (0.1x0).  The type of the
-     value is in the fingerprint already, written by the caller. *)
-  <*FATAL Convert.Failed*>
+     value is in the fingerprint already, written by the caller.
+     TFloat.ToCharsX writes that text, on any host, for any value. *)
   VAR len: INTEGER;  buf: ARRAY [0..4 * BITSIZE(REAL) + 3] OF CHAR;
   BEGIN
-    <*ASSERT f.exponent = 0*>
-    len := Convert.FromExtended (buf, f.fraction, 13, Convert.Style.Sci);
+    len := TFloat.ToCharsX (f, 13, buf);
+    <*ASSERT len >= 0*>
     PutSub (t, SUBARRAY (buf, 0, len));
   END PutFloat;
 

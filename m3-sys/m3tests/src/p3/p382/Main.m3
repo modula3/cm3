@@ -1,8 +1,8 @@
 (* Stores into an array held at a bit offset in a record: a field
    BITS 24 FOR ARRAY [0..2] OF CHAR after one of four bits.  The array has
-   no address, so the MSIR walk copied it to a temporary to index it, and a
-   store to an element went to the copy and was lost.  At a constant index
-   an element now has a bit location, as a packed field has. *)
+   no byte address of its own, and a store to an element must reach the
+   field itself, not a copy.  At a constant index an element has a bit
+   location, as a packed field has. *)
 MODULE Main;
 IMPORT IO, Fmt;
 
