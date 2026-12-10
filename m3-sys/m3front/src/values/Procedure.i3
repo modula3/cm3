@@ -30,9 +30,9 @@ PROCEDURE DefinePredefined
 PROCEDURE CheckBody (t: T;  VAR cs: Value.CheckState);
 
 PROCEDURE CheckValueUse (t: Value.T);
-(* 't' is used as a procedure value, not called: report an error if it is
-   an EXTERNAL procedure that passes or returns a record by value, which
-   only a direct call does as C does (#1655). *)
+(* 't' is used as a procedure value, not called: warn if it is an
+   EXTERNAL procedure that passes or returns a record by value, which only
+   a direct call does as C does (#1655). *)
 
 PROCEDURE IsEqual    (a, b: Value.T): BOOLEAN;
 PROCEDURE NoteExport (impl, intf: Value.T);

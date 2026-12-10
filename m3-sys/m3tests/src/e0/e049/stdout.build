@@ -1,11 +1,8 @@
 "../Main.m3", line 19: <*C*> procedure type is not supported: its VALUE parameter 'p' is a record, which C passes by value; only a direct call of an EXTERNAL procedure does that (CB1)
 "../Main.m3", line 20: <*CALLBACK*> procedure type is not supported: its result is a record, which C returns by value; only a direct call of an EXTERNAL procedure does that (CB2)
-"../Main.m3", line 21: <*WINAPI*> procedure type is not supported: its VALUE parameter 'a' is an array, which C passes by value; only a direct call of an EXTERNAL procedure does that (CB3)
-"../Main.m3", line 22: <*__cdecl*> procedure type is not supported: its VALUE parameter 's' is a set, which C passes by value; only a direct call of an EXTERNAL procedure does that (CB4)
-"../Main.m3", line 30: <*C*> procedure type is not supported: its VALUE parameter 'p' is a record, which C passes by value; only a direct call of an EXTERNAL procedure does that
-"../Main.m3", line 32: <*CALLBACK*> procedure is not supported: its VALUE parameter 'p' is a record, which C passes by value; only a direct call of an EXTERNAL procedure does that (Cb)
+"../Main.m3", line 27: <*WINAPI*> procedure type is not supported: its VALUE parameter 'p' is a record, which C passes by value; only a direct call of an EXTERNAL procedure does that (CB9)
+"../Main.m3", line 31: <*C*> procedure type is not supported: its VALUE parameter 'p' is a record, which C passes by value; only a direct call of an EXTERNAL procedure does that
+"../Main.m3", line 33: <*CALLBACK*> procedure is not supported: its VALUE parameter 'p' is a record, which C passes by value; only a direct call of an EXTERNAL procedure does that (Cb)
 "../Main.m3", line 20: warning: not used (CB2)
-"../Main.m3", line 21: warning: not used (CB3)
-"../Main.m3", line 22: warning: not used (CB4)
-6 errors and 3 warnings encountered
+5 errors and 1 warning encountered
 Fatal Error: package build failed

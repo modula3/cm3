@@ -1,5 +1,0 @@
-"../Main.m3", line 12: EXTERNAL procedure cannot be used as a value: its VALUE parameter 'p' is a record, which C passes by value; only a direct call does that (meth)
-"../Main.m3", line 15: EXTERNAL procedure cannot be used as a value: its VALUE parameter 'p' is a record, which C passes by value; only a direct call does that (meth)
-"../Main.m3", line 17: EXTERNAL procedure cannot be used as a value: its VALUE parameter 'p' is a record, which C passes by value; only a direct call does that (meth)
-3 errors encountered
-Fatal Error: package build failed

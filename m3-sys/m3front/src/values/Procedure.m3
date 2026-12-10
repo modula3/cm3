@@ -341,8 +341,12 @@ PROCEDURE CheckValueUse (v: Value.T) =
     | NULL =>
     | T(t) =>
         IF t.external AND ProcType.CByValue (t.signature, why) THEN
-          Error.ID (t.name, "EXTERNAL procedure cannot be used as a value: its "
-            & why & "; only a direct call does that");
+          (* Only a warning: the value is legal, and handed back to C (a
+             callback) it is called with C's convention.  A call through
+             it from Modula-3 passes the record by address. *)
+          Error.WarnID (2, t.name, "EXTERNAL procedure with a record by value"
+            & " used as a procedure value: a call through it from Modula-3 does"
+            & " not use C's convention");
         END;
     ELSE
     END;

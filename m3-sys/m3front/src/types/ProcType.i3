@@ -34,12 +34,13 @@ PROCEDURE CallConv  (t: Type.T): CG.CallingConvention;
 PROCEDURE LargeResult (t: Type.T): BOOLEAN;
 
 PROCEDURE CByValue (t: Type.T;  VAR(*OUT*) why: TEXT): BOOLEAN;
-(* TRUE if a VALUE formal or the result of the signature 't' is a record,
-   a fixed array or a set wider than a word (a CG.Type.Struct).  C passes
-   and returns such a value by value, and Modula-3 by address; the back
-   ends pass and return it as C does only in a direct call of an EXTERNAL
-   procedure (#1539, #1218, #1655).  'why' then says which formal, e.g.
-   "VALUE parameter 'p' is a record, which C passes by value". *)
+(* TRUE if a VALUE formal or the result of the signature 't' is a record.
+   C passes and returns a record by value, and Modula-3 by address; the
+   back ends pass and return it as C does only in a direct call of an
+   EXTERNAL procedure (#1539, #1218, #1655).  'why' then says which formal,
+   e.g. "VALUE parameter 'p' is a record, which C passes by value".  A
+   fixed array or a set goes by address to C as well: C takes an array as
+   a pointer to its first element. *)
 
 PROCEDURE IsCompatible (procSig, objectType, methodSig: Type.T): BOOLEAN;
 

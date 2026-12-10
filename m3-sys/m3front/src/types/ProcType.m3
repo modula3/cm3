@@ -516,34 +516,28 @@ PROCEDURE CByValue (t: Type.T;  VAR why: TEXT): BOOLEAN =
     v := Scope.ToList (p.formals);
     WHILE (v # NIL) DO
       Formal.Split (v, formal);
-      IF (formal.mode = Formal.Mode.mVALUE) AND IsStruct (formal.type) THEN
-        why := "VALUE parameter '" & M3ID.ToText (formal.name) & "' is "
-                 & Kind (formal.type) & ", which C passes by value";
+      IF (formal.mode = Formal.Mode.mVALUE) AND IsRecord (formal.type) THEN
+        why := "VALUE parameter '" & M3ID.ToText (formal.name)
+                 & "' is a record, which C passes by value";
         RETURN TRUE;
       END;
       v := v.next;
     END;
-    IF IsStruct (p.result) THEN
-      why := "result is " & Kind (p.result) & ", which C returns by value";
+    IF IsRecord (p.result) THEN
+      why := "result is a record, which C returns by value";
       RETURN TRUE;
     END;
     RETURN FALSE;
   END CByValue;
 
-PROCEDURE IsStruct (t: Type.T): BOOLEAN =
-(* What M3C's ExternalByValue passes by value: a CG.Type.Struct. *)
+PROCEDURE IsRecord (t: Type.T): BOOLEAN =
+(* A record, perhaps packed.  C passes a fixed array as a pointer to its
+   first element, and has no sets, so M3C passes those by address, as
+   Modula-3 does, also to C. *)
   BEGIN
-    RETURN (t # NIL) AND (Type.CGType (t, in_memory := TRUE) = CG.Type.Struct);
-  END IsStruct;
-
-PROCEDURE Kind (t: Type.T): TEXT =
-  BEGIN
-    CASE Type.Base (t).info.class OF
-    | Type.Class.Array => RETURN "an array";
-    | Type.Class.Set   => RETURN "a set";
-    ELSE                  RETURN "a record";
-    END;
-  END Kind;
+    RETURN (t # NIL) AND (Type.CGType (t, in_memory := TRUE) = CG.Type.Struct)
+           AND (Type.Base (t).info.class = Type.Class.Record);
+  END IsRecord;
 
 PROCEDURE NFormals (t: Type.T): INTEGER =
   VAR p := Reduce (t);  v: Value.T;  n: INTEGER;
