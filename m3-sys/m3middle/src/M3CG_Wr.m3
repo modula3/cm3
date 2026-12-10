@@ -925,7 +925,7 @@ PROCEDURE import_procedure (u: U;  n: Name;  n_params: INTEGER;
                             ret_type: Type;  cc: CallingConvention;
                             <*UNUSED*>return_typeid: TypeUID;
                             <*UNUSED*>return_typename: Name;
-                            <*UNUSED*>external: BOOLEAN): Proc =  (* not in the format yet *)
+                            external: BOOLEAN): Proc =
   VAR p := NewProc (u);
   BEGIN
     Cmd   (u, "import_procedure");
@@ -934,6 +934,7 @@ PROCEDURE import_procedure (u: U;  n: Name;  n_params: INTEGER;
     TName (u, ret_type);
     Int   (u, cc.m3cg_id);
     PName (u, p);
+    Bool  (u, external);
     NL    (u);
     (* TODO return_typename but it not used *)
     RETURN p;

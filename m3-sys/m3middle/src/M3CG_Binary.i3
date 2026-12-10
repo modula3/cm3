@@ -22,8 +22,14 @@ INTERFACE M3CG_Binary;
 *) 
 
 CONST
-  Version = 16_120;  (* version 1.20 *)
-  (* Please update Version if you change the codes in this file. *) 
+  Version = 16_121;  (* version 1.21 *)
+  (* Please update Version if you change the codes in this file. *)
+
+  OldVersion = 16_120;
+  (* Readers also accept version 1.20, in which import_procedure lacks its
+     last argument, 'external' (read as FALSE).  A front end older than
+     1.21 then still works with a newer back end, as when a bootstrap
+     compiler drives the gcc backend (cm3cg) just built from the tree. *)
 
 TYPE
   Op = {
@@ -122,4 +128,8 @@ END M3CG_Binary.
 
   Where I(x) is the variable length encoding of the integer value 'x'
   and S(x) are the bytes of the string 'x'.
+
+  Each <method>'s arguments are those of its M3CG_Ops method, in order,
+  less the ones the writer drops (return_typeid and the like).  Since
+  version 1.21, import_procedure ends with <bool:external>.
 *)

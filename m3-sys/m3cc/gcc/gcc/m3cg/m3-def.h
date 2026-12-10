@@ -193,7 +193,10 @@ M3CG (IMPORT_PROCEDURE,
       UNSIGNED_INTEGER (n_params)
       MTYPE (return_type)
       CALLING_CONVENTION (calling_convention)
-      PROC (p))
+      PROC (p)
+      M3CG_EXTRA_FIELDS (
+        bool external; /* <*EXTERNAL*>: since M3CG version 0x121 */
+        virtual void read_extended();))
 M3CG (DECLARE_PROCEDURE,
       STRING (name, name_length)
       UNSIGNED_INTEGER (n_params)

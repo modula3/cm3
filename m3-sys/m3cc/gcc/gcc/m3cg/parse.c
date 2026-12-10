@@ -2186,23 +2186,27 @@ static void EXPR_PUSH (tree x) { STACK_PUSH (expr_stack, x); }
 static void EXPR_POP (void) { STACK_POP (expr_stack); }
 static tree& EXPR_REF (int n) { return STACK_REF (expr_stack, n); }
 
-/* The call stack has triples on it: first the argument chain, then
-   the type chain, then the static chain expression. */
-static void CALL_PUSH (tree args, tree types, tree static_chain)
+/* The call stack has quadruples on it: first the argument chain, then
+   the type chain, then the static chain expression, then whether the
+   call passes and returns records as C does (non-null if so; see
+   m3_c_records_p). */
+static void CALL_PUSH (tree args, tree types, tree static_chain, tree c_records)
 {
   STACK_PUSH (call_stack, args);
   STACK_PUSH (call_stack, types);
   STACK_PUSH (call_stack, static_chain);
+  STACK_PUSH (call_stack, c_records);
 }
 
 static void CALL_POP (void)
 {
-  call_stack.resize(call_stack.size() - 3);
+  call_stack.resize(call_stack.size() - 4);
 }
 
-static tree& CALL_TOP_ARG (void) { return STACK_REF (call_stack, -3); }
-static tree& CALL_TOP_TYPE (void) { return STACK_REF (call_stack, -2); }
-static tree& CALL_TOP_STATIC_CHAIN (void) { return STACK_REF (call_stack, -1); }
+static tree& CALL_TOP_ARG (void) { return STACK_REF (call_stack, -4); }
+static tree& CALL_TOP_TYPE (void) { return STACK_REF (call_stack, -3); }
+static tree& CALL_TOP_STATIC_CHAIN (void) { return STACK_REF (call_stack, -2); }
+static bool CALL_TOP_C_RECORDS (void) { return STACK_REF (call_stack, -1) != NULL_TREE; }
 
 /*=============================================================== PARSING ===*/
 
@@ -2211,6 +2215,7 @@ static size_t input_len;
 static size_t input_cursor;
 static bool input_eof;
 static UINT m3cg_lineno = 1;
+static INT64 m3cg_version = M3CG_Version; /* the input's: or M3CG_OldVersion */
 
 /*-------------------------------------------------------- buffer loading ---*/
 
@@ -2221,7 +2226,7 @@ m3_init_parse (void)
   all_procs.reserve(100);
   all_labels.reserve(100);
   expr_stack.reserve(100);
-  call_stack.reserve(200 * 2);
+  call_stack.reserve(200 * 4);
   exc_stack.reserve(100);
 }
 
@@ -3178,10 +3183,420 @@ proc_addr (tree p)
   return expr;
 }
 
+/*=========================== records passed to and from C (#1539, #1218) ===*/
+
+/* An <*EXTERNAL*> procedure is a C function.  C passes a record (a
+   struct) VALUE parameter by value, and returns a record result as the
+   function's result, where Modula-3 passes the record's address and
+   returns it through a hidden pointer parameter.  How C passes a struct
+   depends on its fields: the SysV x86-64 ABI, for one, passes a struct of
+   up to 16 bytes in integer or SSE registers, chosen by the types of the
+   fields in each eightbyte.  So a record that crosses to C needs a
+   RECORD_TYPE with real fields, not the shell with only a size and an
+   alignment that m3_build_type_id makes for T_struct (which GCC passes in
+   memory on x86-64, as no field gives it a class).
+
+   M3CG declares the types a unit uses, records with their fields, but
+   not always before their first use, and the handlers keep no field types
+   (unless M3_TYPES or m3gdb, and then not as C would see them).
+   m3_parse_file collects the declarations before any handler runs
+   (m3_collect_types), and m3_c_record builds a C struct from them when
+   one is needed: only for the records passed to or returned from C, so
+   that nothing else changes.  The field types matter only to how GCC
+   classifies the struct; the record's own size and field offsets are the
+   front end's, which match C's for a record shared with C. */
+
+static std::map<UINT32, m3cg_op_t*> m3_type_decls; /* by type_id */
+static std::map<UINT32, std::vector<m3cg_DECLARE_FIELD_t*> > m3_record_fields;
+static std::map<UINT32, tree> m3_c_structs;   /* the C structs built so far */
+
 static void
-m3_start_call (void)
+m3_collect_types (std::vector<m3cg_op_t*>& ops)
 {
-  CALL_PUSH (NULL_TREE, NULL_TREE, NULL_TREE);
+  UINT32 record = NO_UID; /* the record whose fields follow, if first declared */
+  UINT64 fields = 0;      /* fields still to come of the last record or object */
+
+  for (size_t i = 0; i < ops.size (); ++i)
+  {
+    m3cg_op_t* op = ops[i];
+    UINT32 id = NO_UID;
+
+    switch (op->op)
+    {
+    case M3CG_DECLARE_FIELD:
+      if (fields > 0)
+      {
+        fields -= 1;
+        if (record != NO_UID)
+          m3_record_fields[record].push_back ((m3cg_DECLARE_FIELD_t*)op);
+      }
+      continue;
+    case M3CG_DECLARE_RECORD:
+      id = ((m3cg_DECLARE_RECORD_t*)op)->my_id;
+      fields = ((m3cg_DECLARE_RECORD_t*)op)->n_fields;
+      record = (m3_type_decls.find (id) == m3_type_decls.end ()) ? id : NO_UID;
+      break;
+    case M3CG_DECLARE_OBJECT:
+      id = ((m3cg_DECLARE_OBJECT_t*)op)->my_id;
+      fields = ((m3cg_DECLARE_OBJECT_t*)op)->n_fields;
+      record = NO_UID;
+      break;
+    case M3CG_DECLARE_ARRAY:      id = ((m3cg_DECLARE_ARRAY_t*)op)->my_id; break;
+    case M3CG_DECLARE_OPEN_ARRAY: id = ((m3cg_DECLARE_OPEN_ARRAY_t*)op)->my_id; break;
+    case M3CG_DECLARE_ENUM:       id = ((m3cg_DECLARE_ENUM_t*)op)->my_id; break;
+    case M3CG_DECLARE_PACKED:     id = ((m3cg_DECLARE_PACKED_t*)op)->my_id; break;
+    case M3CG_DECLARE_SET:        id = ((m3cg_DECLARE_SET_t*)op)->my_id; break;
+    case M3CG_DECLARE_SUBRANGE:   id = ((m3cg_DECLARE_SUBRANGE_t*)op)->my_id; break;
+    case M3CG_DECLARE_POINTER:    id = ((m3cg_DECLARE_POINTER_t*)op)->my_id; break;
+    case M3CG_DECLARE_INDIRECT:   id = ((m3cg_DECLARE_INDIRECT_t*)op)->my_id; break;
+    case M3CG_DECLARE_PROCTYPE:   id = ((m3cg_DECLARE_PROCTYPE_t*)op)->my_id; break;
+    case M3CG_DECLARE_OPAQUE:     id = ((m3cg_DECLARE_OPAQUE_t*)op)->my_id; break;
+    default:
+      continue;
+    }
+    if (id != NO_UID && m3_type_decls.find (id) == m3_type_decls.end ())
+      m3_type_decls[id] = op;
+  }
+}
+
+static m3cg_op_t*
+m3_type_decl (UINT32 id)
+{
+  std::map<UINT32, m3cg_op_t*>::iterator it = m3_type_decls.find (id);
+  return (it == m3_type_decls.end ()) ? 0 : it->second;
+}
+
+static tree
+m3_builtin_type (UINT32 id)
+/* The type of a builtin type_id (INTEGER, LONGREAL, TEXT, ...), or NULL. */
+{
+  for (size_t i = 0; i < COUNT_OF (builtin_uids); ++i)
+    if (builtin_uids[i].type_id == id)
+    {
+      tree t = *builtin_uids[i].t;
+      return (t && !VOID_TYPE_P (t) && TYPE_SIZE (t)) ? t : NULL_TREE;
+    }
+  return NULL_TREE;
+}
+
+static UINT64
+m3_type_bits (UINT32 id)
+/* The size in bits of the type 'id', or 0 if unknown. */
+{
+  tree t = m3_builtin_type (id);
+  m3cg_op_t* op = m3_type_decl (id);
+
+  if (t)
+    return host_integerp (TYPE_SIZE (t), 1) ? TREE_INT_CST_LOW (TYPE_SIZE (t)) : 0;
+  if (!op)
+    return 0;
+  switch (op->op)
+  {
+  case M3CG_DECLARE_RECORD:   return ((m3cg_DECLARE_RECORD_t*)op)->size;
+  case M3CG_DECLARE_ARRAY:    return ((m3cg_DECLARE_ARRAY_t*)op)->size;
+  case M3CG_DECLARE_ENUM:     return ((m3cg_DECLARE_ENUM_t*)op)->size;
+  case M3CG_DECLARE_PACKED:   return ((m3cg_DECLARE_PACKED_t*)op)->size;
+  case M3CG_DECLARE_SET:      return ((m3cg_DECLARE_SET_t*)op)->size;
+  case M3CG_DECLARE_SUBRANGE: return ((m3cg_DECLARE_SUBRANGE_t*)op)->size;
+  case M3CG_DECLARE_POINTER:
+  case M3CG_DECLARE_INDIRECT:
+  case M3CG_DECLARE_PROCTYPE:
+  case M3CG_DECLARE_OPAQUE:
+  case M3CG_DECLARE_OBJECT:   return POINTER_SIZE;
+  default:                    return 0;
+  }
+}
+
+static tree
+m3_c_int (UINT64 bits, bool sign)
+{
+  switch (bits)
+  {
+  case 8:  return sign ? t_int_8  : t_word_8;
+  case 16: return sign ? t_int_16 : t_word_16;
+  case 32: return sign ? t_int_32 : t_word_32;
+  case 64: return sign ? t_int_64 : t_word_64;
+  default: return NULL_TREE;
+  }
+}
+
+static tree
+m3_c_array (tree elt, UINT64 n)
+{
+  if (!elt || n == 0)
+    return NULL_TREE;
+  return build_array_type (elt, build_index_type (size_int (n - 1)));
+}
+
+static tree m3_c_record (UINT32 id, int depth);
+
+static tree
+m3_c_type (UINT32 id, UINT64 bits, int depth)
+/* The C type of a field of type 'id', 'bits' wide, of a record passed to
+   or from C: an integer for an integer, enumeration or subrange type, a
+   pointer for a reference or procedure, float or double for REAL or
+   LONGREAL, an array for an array or a set wider than a word, a struct
+   for a record.  NULL if there is none of that size. */
+{
+  tree t = m3_builtin_type (id);
+  m3cg_op_t* op = m3_type_decl (id);
+
+  if (depth > 32) /* records nest, but never in themselves */
+    return NULL_TREE;
+  if (t)
+  {
+    if (host_integerp (TYPE_SIZE (t), 1) && TREE_INT_CST_LOW (TYPE_SIZE (t)) == bits)
+      return t;
+    /* WIDECHAR, say, whose size widechar_size gives */
+    return INTEGRAL_TYPE_P (t) ? m3_c_int (bits, !TYPE_UNSIGNED (t)) : NULL_TREE;
+  }
+  if (!op)
+    return NULL_TREE;
+  switch (op->op)
+  {
+  case M3CG_DECLARE_SUBRANGE:
+    return m3_c_int (bits, ((m3cg_DECLARE_SUBRANGE_t*)op)->min < 0);
+  case M3CG_DECLARE_ENUM:
+    return m3_c_int (bits, false);
+  case M3CG_DECLARE_PACKED:
+    return m3_c_type (((m3cg_DECLARE_PACKED_t*)op)->target_id, bits, depth + 1);
+  case M3CG_DECLARE_POINTER:
+  case M3CG_DECLARE_INDIRECT:
+  case M3CG_DECLARE_PROCTYPE:
+  case M3CG_DECLARE_OPAQUE:
+  case M3CG_DECLARE_OBJECT:
+    return (bits == POINTER_SIZE) ? t_addr : NULL_TREE;
+  case M3CG_DECLARE_SET:
+    if (bits > BITS_PER_INTEGER && bits % BITS_PER_INTEGER == 0)
+      return m3_c_array (t_word, bits / BITS_PER_INTEGER);
+    return m3_c_int (bits, false);
+  case M3CG_DECLARE_ARRAY:
+    {
+      m3cg_DECLARE_ARRAY_t* a = (m3cg_DECLARE_ARRAY_t*)op;
+      UINT64 elt_bits = m3_type_bits (a->elts_id);
+      if (a->size != bits || elt_bits == 0 || elt_bits % BITS_PER_UNIT != 0
+          || bits % elt_bits != 0)
+        return NULL_TREE; /* e.g. a packed array */
+      return m3_c_array (m3_c_type (a->elts_id, elt_bits, depth + 1), bits / elt_bits);
+    }
+  case M3CG_DECLARE_RECORD:
+    return (((m3cg_DECLARE_RECORD_t*)op)->size == bits) ? m3_c_record (id, depth + 1) : NULL_TREE;
+  default:
+    return NULL_TREE;
+  }
+}
+
+static tree
+m3_c_record (UINT32 id, int depth)
+/* The C struct of the record type 'id': a field for each of the record's,
+   at the record's offset, of m3_c_type's type.  A field with no C type
+   here is an integer, or bytes, of its size, and one not on a byte
+   boundary a bit-field: as C would have it, as far as passing the struct
+   goes.  NULL if 'id' is not a record that M3CG declared. */
+{
+  std::map<UINT32, tree>::iterator done = m3_c_structs.find (id);
+  if (done != m3_c_structs.end ())
+    return done->second;
+
+  m3cg_op_t* op = m3_type_decl (id);
+  if (!op || op->op != M3CG_DECLARE_RECORD || depth > 32)
+    return NULL_TREE;
+  m3cg_DECLARE_RECORD_t* r = (m3cg_DECLARE_RECORD_t*)op;
+  std::vector<m3cg_DECLARE_FIELD_t*>& fields = m3_record_fields[id];
+  if (r->size == 0 || r->size % BITS_PER_UNIT != 0 || fields.size () != r->n_fields)
+    return NULL_TREE;
+
+  tree rec = m3_gc_tree (make_node (RECORD_TYPE));
+  tree list = NULL_TREE;
+  UINT align = BITS_PER_UNIT;
+
+  for (size_t i = 0; i < fields.size (); ++i)
+  {
+    m3cg_DECLARE_FIELD_t* f = fields[i];
+    UINT64 offset = f->offset;
+    UINT64 bits = f->size;
+    bool bytes = (offset % BITS_PER_UNIT == 0 && bits % BITS_PER_UNIT == 0);
+    tree type = { 0 };
+
+    if (bits == 0)
+      continue;
+    if (offset + bits > r->size)
+      return NULL_TREE;
+    if (bytes)
+    {
+      type = m3_c_type (f->my_id, bits, depth);
+      if (!type)
+        type = m3_c_int (bits, false);
+      if (!type)
+        type = m3_c_array (t_word_8, bits / BITS_PER_UNIT);
+    }
+    else
+    {
+      /* a bit-field, in the smallest unsigned integer that holds it */
+      type = (bits <= 8) ? t_word_8 : (bits <= 16) ? t_word_16
+           : (bits <= 32) ? t_word_32 : (bits <= 64) ? t_word_64 : NULL_TREE;
+      if (!type)
+        return NULL_TREE;
+    }
+
+    tree field = build_decl (FIELD_DECL,
+                             f->name ? get_identifier_with_length (f->name, f->name_length)
+                                     : NULL_TREE,
+                             type);
+    DECL_CONTEXT (field) = rec;
+    DECL_FIELD_OFFSET (field) = size_int (offset / BITS_PER_UNIT);
+    DECL_FIELD_BIT_OFFSET (field) = bitsize_int (offset % BITS_PER_UNIT);
+    SET_DECL_OFFSET_ALIGN (field, BITS_PER_UNIT);
+    DECL_SIZE (field) = bitsize_int (bits);
+    if (!bytes)
+    {
+      DECL_BIT_FIELD (field) = true;
+      DECL_NONADDRESSABLE_P (field) = true;
+    }
+    /* the alignment that the offset gives, so that a bit-field stays one */
+    layout_decl (field, offset ? (UINT)(offset & -offset) : BIGGEST_ALIGNMENT);
+    if (bytes)
+      align = MAX (align, DECL_ALIGN (field));
+    TREE_CHAIN (field) = list;
+    list = field;
+  }
+
+  TYPE_FIELDS (rec) = nreverse (list);
+  TYPE_SIZE (rec) = bitsize_int (r->size);
+  TYPE_SIZE_UNIT (rec) = size_int (r->size / BITS_PER_UNIT);
+  TYPE_ALIGN (rec) = align;
+  compute_record_mode (rec);
+  m3_c_structs[id] = rec;
+  return rec;
+}
+
+static bool
+m3_c_records_p (bool external, tree /*calling_convention*/)
+/* Does a procedure or a call pass and return records as C does?  This is
+   the one place that decides.  Today: the procedure is <*EXTERNAL*> (a C
+   function) and the call is direct.  A call through a procedure value
+   keeps Modula-3's convention, as M3C's does: nothing there says the
+   callee is C.  When a calling convention is part of the procedure type,
+   a foreign (C-family) one will say so here, for indirect calls and
+   procedure bodies (callbacks) too. */
+{
+  return external;
+}
+
+static tree
+m3_c_param_type (UINT32 id, UINT64 size)
+/* The type with which a C function takes a structured VALUE parameter of
+   type 'id', 'size' bits: a record's C struct, by value; or t_addr for a
+   fixed array or a set, which C takes by address (an array as a pointer to
+   its first element; C has no sets), as Modula-3 passes them.  NULL if
+   'id' is neither, or unknown: then it goes as between Modula-3
+   procedures. */
+{
+  for (int i = 0; i < 32; ++i) /* through BITS FOR */
+  {
+    m3cg_op_t* op = m3_type_decl (id);
+    if (!op)
+      return NULL_TREE;
+    switch (op->op)
+    {
+    case M3CG_DECLARE_RECORD:
+      {
+        tree rec = m3_c_record (id, 0);
+        if (rec && TREE_INT_CST_LOW (TYPE_SIZE (rec)) == size)
+          return rec;
+        return NULL_TREE;
+      }
+    case M3CG_DECLARE_ARRAY:
+    case M3CG_DECLARE_SET:
+      return t_addr;
+    case M3CG_DECLARE_PACKED:
+      id = ((m3cg_DECLARE_PACKED_t*)op)->target_id;
+      break;
+    default:
+      return NULL_TREE;
+    }
+  }
+  return NULL_TREE;
+}
+
+static tree
+m3_c_result_type (UINT32 id)
+/* m3front returns a structured result through a hidden parameter named
+   "_return", whose type 'id' declare_indirect declares as a reference to
+   the result's type.  If that is a record, the C struct that a C function
+   returns; else NULL (an array or a set stays with the hidden
+   parameter). */
+{
+  m3cg_op_t* op = m3_type_decl (id);
+  UINT32 target = (op && op->op == M3CG_DECLARE_INDIRECT)
+                  ? ((m3cg_DECLARE_INDIRECT_t*)op)->target_id
+                  : ~id; /* CG.Declare_indirect's type_id */
+  op = m3_type_decl (target);
+  if (!op || op->op != M3CG_DECLARE_RECORD)
+    return NULL_TREE;
+  return m3_c_record (target, 0);
+}
+
+static bool
+m3_return_name_p (PCSTR name, long length)
+/* Is this m3front's hidden result parameter?  No Modula-3 identifier
+   begins with '_'. */
+{
+  return length == 7 && memcmp (name, "_return", 7) == 0;
+}
+
+/* The imported procedures that pass and return records as C does: for
+   each, the position of m3front's "_return" parameter, if its record
+   result is the C function's result, and the C struct (else -1). */
+struct m3_c_proc_t
+{
+  int result;
+  tree result_type;
+};
+static std::map<tree, m3_c_proc_t> m3_c_procs;
+
+static m3_c_proc_t*
+m3_c_proc (tree p)
+{
+  std::map<tree, m3_c_proc_t>::iterator it = m3_c_procs.find (p);
+  return (it == m3_c_procs.end ()) ? 0 : &it->second;
+}
+
+static tree
+m3_c_result_dest (tree p)
+/* For a direct call of 'p' that returns a record as C does, take the
+   "_return" argument, the address of the result's temporary, out of the
+   arguments, and return it.  Else NULL. */
+{
+  m3_c_proc_t* c = m3_c_proc (p);
+  if (!c || c->result < 0)
+    return NULL_TREE;
+  tree* link = &CALL_TOP_ARG ();
+  for (int i = 0; *link && i < c->result; ++i)
+    link = &TREE_CHAIN (*link);
+  gcc_assert (*link);
+  tree dest = TREE_VALUE (*link);
+  *link = TREE_CHAIN (*link);
+  return dest;
+}
+
+static void
+m3_c_result_store (tree call, tree dest)
+/* Store the record that 'call' returns where 'dest' points. */
+{
+  tree type = TREE_TYPE (call);
+  TREE_SIDE_EFFECTS (call) = true;
+  add_stmt (build2 (MODIFY_EXPR, type,
+                    m3_build1 (INDIRECT_REF, type,
+                               m3_cast (m3_build_pointer_type (type), dest)),
+                    call));
+}
+
+static void
+m3_start_call (bool c_records = false)
+{
+  CALL_PUSH (NULL_TREE, NULL_TREE, NULL_TREE,
+             c_records ? integer_one_node : NULL_TREE);
 }
 
 static void
@@ -3209,10 +3624,17 @@ m3_convert_function_to_builtin (tree p)
 static void
 m3_call_direct (tree p, tree return_type)
 {
+  tree c_dest = m3_c_result_dest (p); /* a record result, returned as C does */
+  if (c_dest)
+    return_type = m3_c_proc (p)->result_type;
   p = m3_convert_function_to_builtin (p);
   tree call = m3_build3 (CALL_EXPR, return_type, proc_addr (p), CALL_TOP_ARG (),
                          CALL_TOP_STATIC_CHAIN ());
-  if (return_type == t_void)
+  if (c_dest)
+  {
+    m3_c_result_store (call, c_dest);
+  }
+  else if (return_type == t_void)
   {
     add_stmt (call);
   }
@@ -3297,6 +3719,9 @@ build_function_call_expr (location_t loc, tree fndecl, tree arglist)
 static void
 m3_call_direct (tree p, tree return_type)
 {
+  tree c_dest = m3_c_result_dest (p); /* a record result, returned as C does */
+  if (c_dest)
+    return_type = m3_c_proc (p)->result_type;
   p = m3_convert_function_to_builtin (p);
   if (TREE_USED (p) == false)
   {
@@ -3305,7 +3730,11 @@ m3_call_direct (tree p, tree return_type)
   }
   tree call = build_call_list (return_type, proc_addr (p), CALL_TOP_ARG ());
   CALL_EXPR_STATIC_CHAIN (call) = CALL_TOP_STATIC_CHAIN ();
-  if (VOID_TYPE_P (return_type))
+  if (c_dest)
+  {
+    m3_c_result_store (call, c_dest);
+  }
+  else if (VOID_TYPE_P (return_type))
   {
     add_stmt (call);
   }
@@ -4437,10 +4866,29 @@ M3CG_HANDLER (DECLARE_LOCAL)
 }
 
 static int current_param_count; /* <0 => import_procedure, >0 => declare_procedure */
+static int current_param_index; /* of the next declare_param */
 
 M3CG_HANDLER (DECLARE_PARAM)
 {
   tree p = current_function_decl;
+  /* an import whose records go as C passes them */
+  m3_c_proc_t* c = (current_param_count < 0) ? m3_c_proc (p) : 0;
+  int index = current_param_index++;
+  tree c_type = { 0 };
+  bool c_result = false; /* m3front's "_return": the C function's result */
+
+  if (c && type == T_struct)
+    c_type = m3_c_param_type (type_id, size);
+  else if (c && type == T_addr && m3_return_name_p (name, name_length))
+  {
+    tree result = m3_c_result_type (type_id);
+    if (result)
+    {
+      c->result = index;
+      c->result_type = result;
+      c_result = true;
+    }
+  }
 
   DECL_NAME (var) = fix_name (name, name_length, type_id);
 
@@ -4470,12 +4918,12 @@ M3CG_HANDLER (DECLARE_PARAM)
 
   gcc_assert (align >= !!size);
 
-  TREE_TYPE (var) = m3_build_type_id (type, size, align, type_id);
+  TREE_TYPE (var) = c_type ? c_type : m3_build_type_id (type, size, align, type_id);
   DECL_NONLOCAL (var) = up_level || in_memory;
   TREE_ADDRESSABLE (var) = in_memory;
   DECL_ARG_TYPE (var) = TREE_TYPE (var);
   DECL_CONTEXT (var) = p;
-  layout_decl (var, align);
+  layout_decl (var, c_type ? TYPE_ALIGN (c_type) : align);
 
   if (option_trace_all)
   {
@@ -4490,8 +4938,11 @@ M3CG_HANDLER (DECLARE_PARAM)
       DECL_MODE (var) = Pmode;
   }
 
-  TREE_CHAIN (var) = DECL_ARGUMENTS (p);
-  DECL_ARGUMENTS (p) = var;
+  if (!c_result) /* else not a parameter of the C function */
+  {
+    TREE_CHAIN (var) = DECL_ARGUMENTS (p);
+    DECL_ARGUMENTS (p) = var;
+  }
 
   if (current_param_count == 0)
   {
@@ -4499,7 +4950,9 @@ M3CG_HANDLER (DECLARE_PARAM)
     tree args = void_list_node;
     for (tree parm = DECL_ARGUMENTS (p); parm; parm = TREE_CHAIN (parm))
       args = tree_cons (NULL_TREE, TREE_TYPE (parm), args);
-    args = build_function_type (TREE_TYPE (TREE_TYPE (p)), args);
+    args = build_function_type ((c && c->result_type) ? c->result_type
+                                                      : TREE_TYPE (TREE_TYPE (p)),
+                                args);
     decl_attributes (&args, TYPE_ATTRIBUTES (TREE_TYPE (p)), 0);
     TREE_TYPE (p) = args;
     DECL_ARGUMENTS (p) = nreverse (DECL_ARGUMENTS (p));
@@ -4659,6 +5112,11 @@ M3CG_HANDLER (INIT_FLOAT)
   TREE_VALUE (v) = val;
 }
 
+void m3cg_IMPORT_PROCEDURE_t::read_extended ()
+{
+  external = (m3cg_version != M3CG_OldVersion) && scan_boolean ();
+}
+
 M3CG_HANDLER (IMPORT_PROCEDURE)
 {
   DECL_NAME (p) = get_identifier_with_length (name, name_length);
@@ -4673,6 +5131,16 @@ M3CG_HANDLER (IMPORT_PROCEDURE)
   TREE_CHAIN (p) = global_decls;
   global_decls = p;
 
+  if (option_trace_all && external)
+    fprintf (stderr, " external");
+  if (m3_c_records_p (external, calling_convention))
+  {
+    /* declare_param gives it C's parameter types, and its result */
+    m3_c_proc_t c = { -1, NULL_TREE };
+    m3_c_procs[p] = c;
+  }
+
+  current_param_index = 0;
   current_param_count = -n_params;
   if (current_param_count)
   {
@@ -4748,6 +5216,7 @@ M3CG_HANDLER (DECLARE_PROCEDURE)
   global_decls = p;
 
   current_function_decl = p;
+  current_param_index = 0;
   current_param_count = n_params;
 
   if (n_params < 1)
@@ -5990,7 +6459,8 @@ M3CG_HANDLER (INDEX_ADDRESS)
 
 M3CG_HANDLER (START_CALL_DIRECT)
 {
-  m3_start_call ();
+  /* m3_c_records_p decided at import_procedure */
+  m3_start_call (m3_c_proc (p) != 0);
 }
 
 M3CG_HANDLER (CALL_DIRECT)
@@ -6095,7 +6565,7 @@ void m3cg_LANDING_PAD_t::read_extended ()
 
 M3CG_HANDLER (START_CALL_INDIRECT)
 {
-  m3_start_call ();
+  m3_start_call (m3_c_records_p (false, calling_convention));
 }
 
 M3CG_HANDLER (CALL_INDIRECT)
@@ -6110,7 +6580,17 @@ M3CG_HANDLER (POP_PARAM)
 
 M3CG_HANDLER (POP_STRUCT)
 {
-  tree type = m3_build_type_id (T_struct, size, align, my_id);
+  /* To C: a record by value, as the C struct; an array or a set by address */
+  tree type = CALL_TOP_C_RECORDS () ? m3_c_param_type (my_id, size) : NULL_TREE;
+
+  if (type == t_addr)
+  {
+    EXPR_REF (-1) = m3_cast (t_addr, EXPR_REF (-1));
+    m3_pop_param (t_addr);
+    return;
+  }
+  if (!type)
+    type = m3_build_type_id (T_struct, size, align, my_id);
 
   if (option_trace_all)
     fprintf (stderr, " type:%p", type);
@@ -6401,13 +6881,16 @@ m3_parse_file (int)
   m3_indent_op[M3CG_DECLARE_RECORD] = 2;
   m3_indent_op[M3CG_DECLARE_ENUM] = 2;
 
-  /* check the version stamp */
+  /* check the version stamp: M3CG_OldVersion, without import_procedure's
+     'external', is what an older front end writes, such as the bootstrap
+     compiler that first drives this backend in an upgrade */
   INT64 i = get_int ();
-  if (i != M3CG_Version)
+  if (i != M3CG_Version && i != M3CG_OldVersion)
   {
     fatal_error (" *** bad M3CG version stamp (0x%x), expected 0x%x",
                  (UINT)i, M3CG_Version);
   }
+  m3cg_version = i;
 
   M3CG_opcode op = LAST_OPCODE;  
   while (op != M3CG_END_UNIT)
@@ -6445,6 +6928,9 @@ m3_parse_file (int)
         break;
     }
   }
+
+  /* and collect the type declarations, for the records passed to C */
+  m3_collect_types (ops);
 
   m3cg_lineno = 1;
   for (it = ops.begin(); it != e; ++it)
