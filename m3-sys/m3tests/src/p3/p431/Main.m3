@@ -1,9 +1,9 @@
 (* Record layout against C (p431).  A record whose fields all have C
    counterparts (Ctypes integers, REAL, LONGREAL, addresses, procedures,
-   and records or fixed arrays of these) has the size, alignment and
+   BOOLEAN, CHAR, and records or fixed arrays of these) has the size, alignment and
    field offsets of the corresponding C struct on every target
    (docs/help/cm3/pragmas.html, "Records shared with C").  XL.c reports
-   the C compiler's layout of sixteen structs; this compares Modula-3's.
+   the C compiler's layout of seventeen structs; this compares Modula-3's.
    The output does not depend on the target: one "ok" line per struct,
    or the two layouts where they differ. *)
 
@@ -31,6 +31,7 @@ TYPE
                d: unsigned_int END;
   S15 = RECORD pts: ARRAY [0..1] OF S8;  c: char END;
   S16 = RECORD s: short;  c: char END;
+  S17 = RECORD c: char;  b: BOOLEAN;  x: CHAR;  i: int;  e: BOOLEAN END;  (* bool, unsigned char *)
 
 VAR failures := 0;
 
@@ -65,7 +66,7 @@ PROCEDURE Layout (size, align: INTEGER;  READONLY off: ARRAY OF INTEGER): TEXT =
 VAR
   r1: S1;  r2: S2;  r3: S3;  r4: S4;  r5: S5;  r6: S6;  r7: S7;  r8: S8;
   r9: S9;  r10: S10;  r11: S11;  r12: S12;  r13: S13;  r14: S14;  r15: S15;
-  r16: S16;
+  r16: S16;  r17: S17;
   (* A type's alignment is the offset of a field of that type after a char,
      as XL.c's ALIGN measures it. *)
   a1: RECORD c: char;  t: S1 END;    a2: RECORD c: char;  t: S2 END;
@@ -76,6 +77,7 @@ VAR
   a11: RECORD c: char;  t: S11 END;  a12: RECORD c: char;  t: S12 END;
   a13: RECORD c: char;  t: S13 END;  a14: RECORD c: char;  t: S14 END;
   a15: RECORD c: char;  t: S15 END;  a16: RECORD c: char;  t: S16 END;
+  a17: RECORD c: char;  t: S17 END;
 
 BEGIN
   Check (1, BYTESIZE (S1), ADR (a1.t) - ADR (a1),
@@ -115,5 +117,9 @@ BEGIN
          ARRAY OF INTEGER {ADR (r15.pts) - ADR (r15), ADR (r15.c) - ADR (r15)});
   Check (16, BYTESIZE (S16), ADR (a16.t) - ADR (a16),
          ARRAY OF INTEGER {ADR (r16.s) - ADR (r16), ADR (r16.c) - ADR (r16)});
-  IF failures = 0 THEN IO.Put ("all 16 match\n") END;
+  Check (17, BYTESIZE (S17), ADR (a17.t) - ADR (a17),
+         ARRAY OF INTEGER {ADR (r17.c) - ADR (r17), ADR (r17.b) - ADR (r17),
+                           ADR (r17.x) - ADR (r17), ADR (r17.i) - ADR (r17),
+                           ADR (r17.e) - ADR (r17)});
+  IF failures = 0 THEN IO.Put ("all 17 match\n") END;
 END Main.

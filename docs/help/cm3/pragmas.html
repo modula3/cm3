@@ -68,6 +68,10 @@ this for a record whose fields all have C counterparts:
 <TT>INTEGER</TT>, <TT>LONGINT</TT> and <TT>CARDINAL</TT>;
 <LI><TT>REAL</TT> and <TT>LONGREAL</TT> (C's <TT>float</TT> and
 <TT>double</TT>);
+<LI><TT>BOOLEAN</TT> (C's <TT>bool</TT>, one byte; not Win32's
+<TT>BOOL</TT>, which is an <TT>int</TT>: use <TT>WinDef.BOOL</TT> for that)
+and <TT>CHAR</TT> (C's <TT>unsigned char</TT>, which has the layout of
+<TT>char</TT>);
 <LI><TT>ADDRESS</TT>, <TT>UNTRACED REF</TT> types and procedure types
 (C's pointers and function pointers);
 <LI>records and fixed-size arrays of these.
@@ -85,8 +89,9 @@ struct with bit-fields cannot be described portably.  Declare the word
 that holds them and extract the bits explicitly;
 <LI><TT>EXTENDED</TT>, which has no portable C counterpart;
 <LI>empty records, which C does not allow;
-<LI>open arrays, sets, <TT>BOOLEAN</TT>, <TT>CHAR</TT>, <TT>WIDECHAR</TT>,
-enumerations, subranges other than the <TT>Ctypes</TT> types, and traced
+<LI><TT>WIDECHAR</TT>, whose size need not match C's <TT>wchar_t</TT>
+(2 bytes on Windows, 4 on Unix);
+<LI>open arrays, sets, enumerations other than <TT>BOOLEAN</TT>, subranges other than the <TT>Ctypes</TT> types, and traced
 references and objects.  Use the <TT>Ctypes</TT> types in records shared
 with C.
 </UL>

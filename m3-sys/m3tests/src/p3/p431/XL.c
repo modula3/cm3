@@ -1,6 +1,9 @@
 /* C side of the record layout test (p431): the size, alignment and field
    offsets of C structs, as this target's C compiler lays them out. */
 #include <stddef.h>
+#ifndef __cplusplus
+#include <stdbool.h>
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -23,13 +26,14 @@ typedef struct { char c; float f; } S13;
 typedef struct { unsigned char a; unsigned long long b; unsigned short c; unsigned int d; } S14;
 typedef struct { S8 pts[2]; char c; } S15;
 typedef struct { short s; char c; } S16;
+typedef struct { char c; bool b; unsigned char x; int i; bool e; } S17;
 
 /* A type's alignment is the offset of a field of that type after a char.
    The helper structs are declared here, as C++ (which may compile this
    file) does not allow a struct to be defined inside offsetof. */
 #define AL(T) typedef struct { char c; T t; } A_##T;
 AL(S1) AL(S2) AL(S3) AL(S4) AL(S5) AL(S6) AL(S7) AL(S8)
-AL(S9) AL(S10) AL(S11) AL(S12) AL(S13) AL(S14) AL(S15) AL(S16)
+AL(S9) AL(S10) AL(S11) AL(S12) AL(S13) AL(S14) AL(S15) AL(S16) AL(S17)
 #define HEAD(T, k) out->size = (int) sizeof (T); \
                    out->align = (int) offsetof (A_##T, t); out->n = k
 #define OFF(T, i, f) out->off[i] = (int) offsetof (T, f)
@@ -53,6 +57,7 @@ void XL_info (int which, Info *out)
   case 14: HEAD (S14, 4); OFF (S14, 0, a); OFF (S14, 1, b); OFF (S14, 2, c); OFF (S14, 3, d); break;
   case 15: HEAD (S15, 2); OFF (S15, 0, pts); OFF (S15, 1, c); break;
   case 16: HEAD (S16, 2); OFF (S16, 0, s); OFF (S16, 1, c); break;
+  case 17: HEAD (S17, 5); OFF (S17, 0, c); OFF (S17, 1, b); OFF (S17, 2, x); OFF (S17, 3, i); OFF (S17, 4, e); break;
   default: out->size = 0; out->align = 0; out->n = 0; break;
   }
 }
