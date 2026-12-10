@@ -1,0 +1,4 @@
+interface ("XP")
+c_source ("XP")
+implementation ("Main")
+include ("../../Test.common")
