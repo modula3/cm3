@@ -1,2 +1,3 @@
 # I386_LINUX through MSIRToM3CG: no known failures.
 # (Kept, listing none, as a place for any; a missing file means the same.)
+p426  # records with padding to and from C by value: i386 C aligns a double in a struct to 4, M3C to 8 (#1647; fixed on master by #1662, here at the next master merge)
