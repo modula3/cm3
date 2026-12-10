@@ -39,6 +39,18 @@ Call_t = RECORD
   param_size := 0;
   static_link: x86Var := NIL;
   next: REF Call_t := NIL;
+  proc: x86Proc := NIL;       (* a direct call: the procedure called *)
+  c_records := FALSE;         (* the call follows C's rules for records (CRecordRules) *)
+  n_params := 0;              (* the parameters popped so far (pop_param, pop_struct) *)
+  result_ptr: x86Var := NIL;  (* proc.c_result # 0: the result's hidden pointer, not passed *)
+END;
+
+(* A record, fixed array or set declared in this unit, for C's rules
+   (CRecordRules).  declare_set declares only a set; pop_struct sees only
+   sets wider than a word. *)
+StructInfo = REF RECORD
+  is_record: BOOLEAN;  (* else a fixed array or a set *)
+  size: BitSize;
 END;
 
 REVEAL
@@ -51,6 +63,7 @@ REVEAL
         debug           := FALSE;
         Err             : ErrorHandler := NIL;
         runtime         : IntRefTbl.T := NIL;  (* Name -> RuntimeHook *)
+        structs         : IntRefTbl.T := NIL;  (* TypeUID -> StructInfo *)
         textsym         := 0;
         init_varstore   : x86Var := NIL;
         init_count      := 0;
@@ -334,6 +347,8 @@ PROCEDURE begin_unit (u: U;  optimize : INTEGER) =
     u.reportlabel := u.cg.reserve_labels(1);
     u.usedfault := FALSE;
 
+    u.structs := NEW (IntRefTbl.Default).init (64);
+
     FOR b := FIRST (u.builtins) TO LAST (u.builtins) DO
       u.builtins [b] := NIL;
     END;
@@ -422,6 +437,17 @@ PROCEDURE set_source_line (u: U; line: INTEGER) =
 
 (*------------------------------------------- debugging type declarations ---*)
 
+PROCEDURE NoteStruct (u: U;  type: TypeUID;  is_record: BOOLEAN;  s: BitSize) =
+  (* Remember a record, fixed array or set for C's rules (CRecordRules):
+     the front end declares the type of a parameter or result before the
+     procedure or the call that uses it. *)
+  BEGIN
+    IF type # 0 AND type # -1 THEN
+      EVAL u.structs.put (type, NEW (StructInfo, is_record := is_record,
+                                     size := s));
+    END;
+  END NoteStruct;
+
 PROCEDURE declare_typename (u: U;  type: TypeUID;  n: Name) =
   BEGIN
     IF u.debug THEN
@@ -434,6 +460,7 @@ PROCEDURE declare_typename (u: U;  type: TypeUID;  n: Name) =
 
 PROCEDURE declare_array (u: U;  type, index, elt: TypeUID;  s: BitSize; <*UNUSED*>element_typename: Name) =
   BEGIN
+    NoteStruct (u, type, FALSE, s);
     IF u.debug THEN
       u.wr.Cmd  ("declare_array");
       u.wr.Tipe (type);
@@ -488,6 +515,7 @@ PROCEDURE declare_packed  (u: U;  type: TypeUID;  s: BitSize;  base: TypeUID; <*
 
 PROCEDURE declare_record (u: U; type: TypeUID;  s: BitSize; n_fields: INTEGER) =
   BEGIN
+    NoteStruct (u, type, TRUE, s);
     IF u.debug THEN
       u.wr.Cmd  ("declare_record");
       u.wr.Tipe (type);
@@ -511,6 +539,7 @@ PROCEDURE declare_field (u: U; n: Name; o: BitOffset; s: BitSize; type: TypeUID;
 
 PROCEDURE declare_set (u: U;  type, domain: TypeUID;  s: BitSize; <*UNUSED*>domain_typename: Name) =
   BEGIN
+    NoteStruct (u, type, FALSE, s);
     IF u.debug THEN
       u.wr.Cmd  ("declare_set");
       u.wr.Tipe (type);
@@ -894,6 +923,21 @@ PROCEDURE declare_param (u: U;  n: Name;  s: ByteSize;  a: Alignment;
     v.loc := VLoc.temp;
 
     v.parent := u.param_proc;
+
+    IF u.param_proc.c_records THEN
+      (* An imported C function: count the bytes its caller pushes, for
+         __stdcall's "@n".  The record result's hidden pointer, which the
+         front end declares first (results_on_left), is not pushed when the
+         result comes back in registers; a fixed array or a set goes by
+         address (pop_param, pop_struct). *)
+      <* ASSERT u.param_proc.import *>
+      IF u.param_proc.c_result # 0 AND u.n_params = u.param_proc.n_params THEN
+        <* ASSERT type = Type.Addr *>
+        s := 0;
+      ELSIF type = Type.Struct AND ByAddressInC (u, m3t) THEN
+        s := 4;
+      END;
+    END;
 
     INC(u.param_proc.paramsize, s);
 
@@ -1286,12 +1330,16 @@ END IsAlloca;
 
 PROCEDURE import_procedure (u: U;  n: Name;  n_params: INTEGER;
                             ret_type: Type;  cc: CallingConvention;
-                            <*UNUSED*>return_typeid: TypeUID := 0;
+                            return_typeid: TypeUID := 0;
                             <*UNUSED*>return_typename := M3ID.NoID;
-                            <*UNUSED*>external := FALSE): Proc =
+                            external := FALSE): Proc =
   VAR p := NewProc (u, n, n_params, ret_type, cc);
   BEGIN
     p.import := TRUE;
+    p.c_records := CRecordRules (external, cc);
+    IF p.c_records AND ret_type = Type.Struct THEN
+      p.c_result := CRegisterResult (u, return_typeid);
+    END;
 
     u.n_params := n_params;
 
@@ -3880,6 +3928,61 @@ PROCEDURE index_address (u: U;  type: IType;  size: INTEGER) =
 
 (*------------------------------------------------------- procedure calls ---*)
 
+(* C's rules for records.  A call of a C function passes and returns
+   records as C does on i386 Windows, MSVC's rules, which the gcc of MinGW
+   follows:
+
+   - A record passed by VALUE is copied onto the stack, in 4-byte slots.
+     So is one passed to a Modula-3 procedure (pop_struct), and since the
+     size of a record is a multiple of its alignment, an 8-aligned record
+     needs no padding either.
+   - A fixed array or a set passed by VALUE goes by address: C takes an
+     array as a pointer to its first element, and has no sets (#1657).
+   - A record result of 1, 2, 4 or 8 bytes, whatever its fields, comes back
+     in AL, AX, EAX or EDX:EAX.  Any other record result goes through a
+     hidden pointer, passed first, as for a Modula-3 procedure; under
+     __cdecl the caller pops it with the rest, as Modula-3 does.
+
+   The front end passes the record result's hidden pointer whatever the
+   size; for a result in registers it is not passed but kept (pop_param),
+   and call_direct stores EAX (and EDX) through it after the call. *)
+
+PROCEDURE CRecordRules (external: BOOLEAN;
+                        <*UNUSED*> cc: CallingConvention): BOOLEAN =
+  (* Does a call of a procedure follow C's rules for records, rather than
+     Modula-3's?  For now, as in the C back end (#1551): a direct call of
+     an <*EXTERNAL*> procedure.  An indirect call follows Modula-3's rules;
+     the procedure type's calling convention, cc, is to decide that. *)
+  BEGIN
+    RETURN external;
+  END CRecordRules;
+
+PROCEDURE CRegisterResult (u: U;  typeid: TypeUID): INTEGER =
+  (* C's rules: the bytes of a record result of type typeid that comes back
+     in registers, else 0. *)
+  VAR ref: REFANY;
+  BEGIN
+    IF u.structs.get (typeid, ref) THEN
+      WITH info = NARROW (ref, StructInfo) DO
+        IF info.is_record AND info.size MOD 8 = 0 THEN
+          CASE info.size DIV 8 OF
+          | 1, 2, 4, 8 => RETURN info.size DIV 8;
+          ELSE
+          END;
+        END;
+      END;
+    END;
+    RETURN 0;
+  END CRegisterResult;
+
+PROCEDURE ByAddressInC (u: U;  typeid: TypeUID): BOOLEAN =
+  (* C's rules: is a VALUE parameter of type typeid, a fixed array or a
+     set, passed by address? *)
+  VAR ref: REFANY;
+  BEGIN
+    RETURN u.structs.get (typeid, ref) AND NOT NARROW (ref, StructInfo).is_record;
+  END ByAddressInC;
+
 PROCEDURE PushCall(u: U) =
 BEGIN
   u.call := NEW(REF Call_t, next := u.call);
@@ -3930,6 +4033,8 @@ PROCEDURE start_call_direct (u: U;  p: Proc;  lev: INTEGER;  type: Type) =
     END;
 
     PushCall(u);
+    u.call.proc := proc;
+    u.call.c_records := proc.c_records;
     <* ASSERT u.calling_alloca = FALSE *>
     u.calling_alloca := proc.is_alloca;
   END start_call_direct;
@@ -3945,6 +4050,7 @@ PROCEDURE start_call_indirect (u: U;  type: Type;  cc: CallingConvention) =
     END;
 
     PushCall(u);
+    u.call.c_records := CRecordRules (FALSE, cc);
     <* ASSERT u.calling_alloca = FALSE *>
     u.calling_alloca := FALSE;
   END start_call_indirect;
@@ -3958,9 +4064,22 @@ PROCEDURE pop_param (u: U;  type: MType) =
       u.wr.NL    ();
     END;*)
 
-    load_stack_param(u, type, 0);
-    u.vstack.discard(1);
-
+    WITH call = u.call DO
+      IF call.proc # NIL AND call.proc.c_result # 0
+        AND call.n_params = call.proc.n_params - 1 THEN
+        (* The hidden pointer to a record result that the C function
+           returns in registers, popped last (results_on_left, and the
+           arguments right to left): keep it for call_direct. *)
+        <* ASSERT type = Type.Addr *>
+        call.result_ptr := declare_temp(u, 4, 4, Type.Addr, FALSE);
+        u.vstack.pop(MVar {var := call.result_ptr,
+                           mvar_offset := 0, mvar_type := Type.Addr} );
+      ELSE
+        load_stack_param(u, type, 0);
+        u.vstack.discard(1);
+      END;
+      INC(call.n_params);
+    END;
   END pop_param;
 
 PROCEDURE load_stack_param (u: U; type: MType; depth: INTEGER) =
@@ -4036,6 +4155,12 @@ PROCEDURE pop_struct (u: U;  type: TypeUID;  s: ByteSize;  a: Alignment) =
 
     <* ASSERT u.call # NIL *>
 
+    IF u.call.c_records AND ByAddressInC(u, type) THEN
+      (* C's rules: a fixed array or a set, by address *)
+      pop_param(u, Type.Addr);
+      RETURN;
+    END;
+
     (* round struct size up to multiple of 4 or 8 *)
 
     <* ASSERT a <= 4 OR a = 8 *>
@@ -4088,6 +4213,7 @@ PROCEDURE pop_struct (u: U;  type: TypeUID;  s: ByteSize;  a: Alignment) =
     u.vstack.discard(1);
 
     INC(u.call.param_size, s);
+    INC(u.call.n_params);
   END pop_struct;
 
 PROCEDURE pop_static_link (u: U) =
@@ -4243,7 +4369,10 @@ PROCEDURE call_direct (u: U; p: Proc;  type: Type) =
         u.cg.immOp(Op.oADD, u.cg.reg[ESP], call_param_size);
     END;
 
-    IF type = Type.Struct THEN
+    IF u.call.result_ptr # NIL THEN
+      StoreCResult(u);
+      type := Type.Void;  (* pushed *)
+    ELSIF type = Type.Struct THEN
       type := Type.Addr;
     END;
 
@@ -4270,6 +4399,32 @@ PROCEDURE call_direct (u: U; p: Proc;  type: Type) =
     PopCall(u);
     u.calling_alloca := FALSE;
   END call_direct;
+
+PROCEDURE StoreCResult (u: U) =
+  (* After a call of a C function that returns its record result in
+     registers (CRecordRules): store AL, AX, EAX or EDX:EAX through the
+     hidden pointer the front end passed, which pop_param kept, and push
+     that pointer as the call's result, as for a Modula-3 procedure. *)
+  VAR ptr := MVar {var := u.call.result_ptr, mvar_offset := 0,
+                   mvar_type := Type.Addr};
+  BEGIN
+    u.vstack.push(ptr);
+    CASE u.call.proc.c_result OF
+    | 8 => u.vstack.pushnew(Type.Word64, Force.regset, RegSet { EAX, EDX });
+           store_indirect(u, 0, Type.Word64, Type.Word64);
+    | 4 => u.vstack.pushnew(Type.Word32, Force.regset, RegSet { EAX });
+           store_indirect(u, 0, Type.Word32, Type.Word32);
+    | 2 => u.vstack.pushnew(Type.Word32, Force.regset, RegSet { EAX });
+           store_indirect(u, 0, Type.Word32, Type.Word16);
+    | 1 => u.vstack.pushnew(Type.Word32, Force.regset, RegSet { EAX });
+           store_indirect(u, 0, Type.Word32, Type.Word8);
+    ELSE <* ASSERT FALSE *>
+    END;
+    u.vstack.push(ptr);
+    u.vstack.find(u.vstack.pos(0, "StoreCResult"), Force.anyreg);
+    free_temp(u, u.call.result_ptr);
+    u.call.result_ptr := NIL;
+  END StoreCResult;
 
 PROCEDURE call_indirect (u: U; type: Type;  cc: CallingConvention) =
   (* call the procedure whose address is in s0.A and pop s0.  The

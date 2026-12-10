@@ -78,6 +78,9 @@ TYPE
     usage: ProcList := NIL;
     fenceVar: x86Var := NIL;
     is_alloca := FALSE;
+    c_records := FALSE; (* calls follow C's rules for records (CRecordRules) *)
+    c_result := 0;      (* c_records: the bytes of the record result that
+                           the callee returns in EAX or EDX:EAX, else 0 *)
   END;
 
 TYPE
