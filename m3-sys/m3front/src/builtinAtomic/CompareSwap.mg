@@ -49,19 +49,14 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     expPtr    := Expr.LValueMSIR (ce.args[1]);
     desired   := Expr.CompileMSIR (ce.args[2]);
     b         := MSIRBuilder.CurrentBlock ();
-    elemT     := MSIRType.Translate (Rep.T);
-    atomT     := elemT;
+    elemT     := MSIRType.TranslateResult (Rep.T);
+    atomT     := MSIRBuilder.AtomicWordType (elemT, arith := FALSE);
     order     : Target.Int;  t: Type.T;  succZ, failZ: INTEGER;
     succOrd, failOrd: MSIR.MemOrder;
     desVal    : MSIR.Value;
   BEGIN
     IF varPtr = NIL OR expPtr = NIL OR desired = NIL THEN RETURN NIL END;
-    IF MSIR.BitWidth(elemT) > 0 AND MSIR.BitWidth(elemT) < 8 THEN
-      atomT := MSIR.TI(8);
-      desVal := MSIR.BuildZExt(b, "", desired, atomT);
-    ELSE
-      desVal := desired;
-    END;
+    desVal := MSIRBuilder.AtomicWord (b, desired, atomT);
     IF EnumExpr.Split(ce.args[3], order, t) AND TInt.ToInt(order, succZ)
       THEN succOrd := VAL(succZ, MSIR.MemOrder);
       ELSE succOrd := MSIR.MemOrder.SeqCst;

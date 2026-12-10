@@ -33,6 +33,11 @@ CONST AllocHook = ARRAY MSIR.AllocKind OF MSIR.RtHook {
   MSIR.RtHook.NewTracedObj, MSIR.RtHook.NewUntracedObj,
   MSIR.RtHook.NewTracedArray, MSIR.RtHook.NewUntracedArray };
 
+(* The operand count of an atomic op that names a traced container. *)
+CONST AtomicBarrieredOps = ARRAY [Op.AtomicLoad .. Op.AtomicCmpXchg] OF INTEGER {
+  -1 (* AtomicLoad *), 3 (* AtomicStore *), 3 (* AtomicRMW *),
+  4 (* AtomicCmpXchg *) };
+
 PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
   VAR
     s := SET OF MSIR.RtHook {};
@@ -81,6 +86,17 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
               END;
           | Op.GcLoadBlock =>
               s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckLoadTracedBlock};
+          | Op.AtomicLoad, Op.AtomicStore, Op.AtomicRMW, Op.AtomicCmpXchg =>
+              (* a traced reference read gets the read barrier; a store
+                 into a traced container (its last operand) the write
+                 barrier *)
+              IF op # Op.AtomicStore
+                 AND MSIR.Kind (MSIR.InsnTargetType (i)) = MSIR.TypeKind.GcRef THEN
+                s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckLoadTracedRef};
+              END;
+              IF MSIR.InsnOperandCount (i) = AtomicBarrieredOps[op] THEN
+                s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckStoreTraced};
+              END;
           | Op.Typecase =>
               s := s + SET OF MSIR.RtHook {MSIR.RtHook.ScanTypecase};
           ELSE
@@ -89,9 +105,15 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
       END;
       (* The EH lowerings (MSIREH, MSIRToM3CG) re-raise through
          ResumeRaiseEx only in a procedure that may re-raise; ex_frame
-         targets need the frame hooks for any EH scope or RAISES check. *)
+         targets need the frame hooks for any EH scope or RAISES check;
+         ex_stack targets check a RAISES clause in a landing pad around the
+         body, with CheckRaises, and resume the exception it lets through. *)
       IF MSIR.ProcMayReraise (p) THEN
         s := s + SET OF MSIR.RtHook {MSIR.RtHook.ResumeRaiseEx};
+      END;
+      IF MSIR.ProcChecksRaises (p) AND Target.Has_stack_walker THEN
+        s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckRaises,
+                                     MSIR.RtHook.ResumeRaiseEx};
       END;
       IF (MSIR.ProcScopeCount (p) > 1 OR MSIR.ProcChecksRaises (p))
          AND NOT Target.Has_stack_walker THEN
@@ -111,7 +133,7 @@ CONST HookName = ARRAY MSIR.RtHook OF TEXT {
   "NewTracedRef", "NewUntracedRef", "NewTracedObj", "NewUntracedObj",
   "NewTracedArray", "NewUntracedArray",
   "CheckLoadTracedRef", "CheckStoreTraced", "CheckLoadTracedBlock",
-  "ScanTypecase", "ResumeRaiseEx", "PushEFrame", "PopEFrame",
+  "ScanTypecase", "ResumeRaiseEx", "PushEFrame", "PopEFrame", "CheckRaises",
   "TextLitInfo", "TextLitGetChar", "TextLitGetWideChar",
   "TextLitGetChars", "TextLitGetWideChars", "RegisterCoverage" };
 

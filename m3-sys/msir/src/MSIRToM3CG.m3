@@ -539,7 +539,9 @@ CONST
     Op.Convert, Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc,
     Op.ZExt, Op.SExt, Op.INarrow,
     Op.PtrAdd, Op.PtrAddDyn, Op.ArrayElemAddr,
-    Op.OpenArraySize, Op.OpenArrayElemAddr, Op.AllocaDyn };
+    Op.OpenArraySize, Op.OpenArrayElemAddr, Op.AllocaDyn,
+    Op.AtomicFence, Op.AtomicLoad, Op.AtomicStore, Op.AtomicRMW,
+    Op.AtomicCmpXchg };
 
 PROCEDURE CheckSigType (w: Why;  what: TEXT;  t: MSIR.T) =
   BEGIN
@@ -1097,37 +1099,38 @@ PROCEDURE Setup (m: MSIR.Module) =
     exFrame := NOT Target.Has_stack_walker;
     allocaProc := NIL;  setjmpProc := NIL;  jmpbufSize := NIL;
     handlesLists := NEW (RefSeq.T).init ();
-    IF exFrame THEN
-      FOR pi := 0 TO nProcs - 1 DO
-        VAR p := MSIR.ModuleProc (m, pi);  sc: MSIR.Scope;  n: INTEGER;
-            it: HandlesItem;  hasElse: BOOLEAN;
-        BEGIN
-          n := MSIR.ProcRaisesCount (p);
-          IF MSIR.ProcChecksRaises (p) AND n > 0 THEN
-            it := NEW (HandlesItem, p := p,
-                       uids := NEW (REF ARRAY OF INTEGER, n));
-            FOR j := 0 TO n - 1 DO
-              it.uids[j] := MSIR.ExcDescUID (MSIR.ProcRaises (p, j));
-            END;
-            EVAL Alloc (cseg, (n + 1) * Target.Integer.bytes, ptr, it, "*exception list*");
-            handlesLists.addhi (it);
+    (* A RAISES clause's list: the RAISES frame's (ex_frame) or
+       CheckRaises's (ex_stack); an Except scope's, for ex_frame. *)
+    FOR pi := 0 TO nProcs - 1 DO
+      VAR p := MSIR.ModuleProc (m, pi);  sc: MSIR.Scope;  n: INTEGER;
+          it: HandlesItem;  hasElse: BOOLEAN;
+      BEGIN
+        n := MSIR.ProcRaisesCount (p);
+        IF MSIR.ProcChecksRaises (p) AND n > 0 THEN
+          it := NEW (HandlesItem, p := p,
+                     uids := NEW (REF ARRAY OF INTEGER, n));
+          FOR j := 0 TO n - 1 DO
+            it.uids[j] := MSIR.ExcDescUID (MSIR.ProcRaises (p, j));
           END;
-          FOR k := 0 TO MSIR.ProcScopeCount (p) - 1 DO
-            sc := MSIR.ProcScopeAt (p, k);
-            IF MSIR.ScopeKindOf (sc) = MSIR.ScopeKind.Except THEN
-              n := MSIR.ScopeHandlerCount (sc);  hasElse := FALSE;
+          EVAL Alloc (cseg, (n + 1) * Target.Integer.bytes, ptr, it, "*exception list*");
+          handlesLists.addhi (it);
+        END;
+        FOR k := 0 TO MSIR.ProcScopeCount (p) - 1 DO
+          IF NOT exFrame THEN EXIT END;  (* RAISES lists only *)
+          sc := MSIR.ProcScopeAt (p, k);
+          IF MSIR.ScopeKindOf (sc) = MSIR.ScopeKind.Except THEN
+            n := MSIR.ScopeHandlerCount (sc);  hasElse := FALSE;
+            FOR j := 0 TO n - 1 DO
+              IF MSIR.ScopeHandler (sc, j).exc = NIL THEN hasElse := TRUE END;
+            END;
+            IF NOT hasElse THEN
+              it := NEW (HandlesItem, s := sc,
+                         uids := NEW (REF ARRAY OF INTEGER, n));
               FOR j := 0 TO n - 1 DO
-                IF MSIR.ScopeHandler (sc, j).exc = NIL THEN hasElse := TRUE END;
+                it.uids[j] := MSIR.ExcDescUID (MSIR.ScopeHandler (sc, j).exc);
               END;
-              IF NOT hasElse THEN
-                it := NEW (HandlesItem, s := sc,
-                           uids := NEW (REF ARRAY OF INTEGER, n));
-                FOR j := 0 TO n - 1 DO
-                  it.uids[j] := MSIR.ExcDescUID (MSIR.ScopeHandler (sc, j).exc);
-                END;
-                EVAL Alloc (cseg, (n + 1) * Target.Integer.bytes, ptr, it, "*exception list*");
-                handlesLists.addhi (it);
-              END;
+              EVAL Alloc (cseg, (n + 1) * Target.Integer.bytes, ptr, it, "*exception list*");
+              handlesLists.addhi (it);
             END;
           END;
         END;
@@ -2126,6 +2129,10 @@ PROCEDURE ImportCallees (p: MSIR.Proc) =
     IF MSIR.ProcMayReraise (p) THEN
       EVAL ProcFor (MSIR.ModuleRtHook(mod, MSIR.RtHook.ResumeRaiseEx));
     END;
+    IF NOT exFrame AND MSIR.ProcChecksRaises (p) THEN
+      EVAL ProcFor (MSIR.ModuleRtHook(mod, MSIR.RtHook.CheckRaises));
+      EVAL ProcFor (MSIR.ModuleRtHook(mod, MSIR.RtHook.ResumeRaiseEx));
+    END;
     IF exFrame
        AND (MSIR.ProcScopeCount (p) > 1 OR MSIR.ProcChecksRaises (p)) THEN
       EVAL ProcFor (MSIR.ModuleRtHook(mod, MSIR.RtHook.PushEFrame));
@@ -2754,6 +2761,8 @@ VAR
   jmpbufSize: M3CG.Var := NIL;
   handlesLists: RefSeq.T := NIL;  (* HandlesItem, per Except scope or RAISES *)
   raisesFrame: M3CG.Var := NIL;   (* ex_frame: the procedure's RAISES frame *)
+  raisesPad  := M3CG.No_label;    (* ex_stack: the RAISES check's pad *)
+  raisesAct  : M3CG.Var := NIL;   (* ex_stack: its activation *)
 
 VAR
   eh        : REF ARRAY OF EHScope := NIL;  (* per scope; NIL: no scopes *)
@@ -2781,7 +2790,7 @@ PROCEDURE PadOf (s: MSIR.Scope): M3CG.Label =
       IF IsProtected (s) THEN RETURN EHOf (s).pad END;
       s := MSIR.ScopeParent (s);
     END;
-    RETURN M3CG.No_label;
+    RETURN raisesPad;
   END PadOf;
 
 (* The Except scope whose handler code s is in. *)
@@ -2882,7 +2891,7 @@ PROCEDURE SetupScopes (p: MSIR.Proc): BOOLEAN =
   VAR n := MSIR.ProcScopeCount (p);  s: MSIR.Scope;  e: EHScope;
       rt := MSIR.ProcResultType (p);  returns := FALSE;
   BEGIN
-    eh := NIL;  retSlot := NIL;  curPad := M3CG.No_label;
+    eh := NIL;  retSlot := NIL;  curPad := raisesPad;
     IF n <= 1 THEN RETURN FALSE END;
     eh := NEW (REF ARRAY OF EHScope, n);
     FOR k := 0 TO n - 1 DO
@@ -3165,6 +3174,48 @@ PROCEDURE PopRaisesFrame () =
     cg.pop_param (Addr);
     cg.call_direct (q, M3CG.Type.Void);
   END PopRaisesFrame;
+
+(* ex_stack: p's body is a try region whose landing pad checks an
+   exception leaving p against its RAISES clause, as the front end's CG
+   walk did (#1633).  Every call in the body not otherwise protected is an
+   invoke naming the pad (PadOf), and so is a re-raise from a handler or
+   FINALLY code that leaves the body.  CheckRaises returns if the clause
+   lets the exception through, and it is then resumed; otherwise it
+   invokes the backstop. *)
+PROCEDURE StartRaises () =
+  BEGIN
+    raisesPad := cg.next_label ();
+    raisesAct := cg.declare_local (M3ID.NoID, Target.Address.bytes,
+                                   Target.Address.bytes, Addr, 0, TRUE,
+                                   FALSE, M3CG.Never);
+    cg.start_try ();
+  END StartRaises;
+
+PROCEDURE EndRaises (p: MSIR.Proc) =
+  VAR catches := ARRAY [0..0] OF M3CG.TypeUID {0};
+      q := ProcFor (MSIR.ModuleRtHook (mod, MSIR.RtHook.CheckRaises));
+  BEGIN
+    cg.end_try ();
+    curPad := M3CG.No_label;
+    cg.set_label (raisesPad, barrier := TRUE);
+    cg.landing_pad (Addr, raisesPad, catches);
+    cg.store (raisesAct, 0, Addr, Addr);
+    cg.start_call_direct (q, 0, M3CG.Type.Void);
+    cg.load (raisesAct, 0, Addr, Addr);
+    cg.pop_param (Addr);
+    IF MSIR.ProcRaisesCount (p) = 0 THEN
+      cg.load_nil ();
+    ELSE
+      cg.load_address (cseg.var, RaisesOff (p));
+    END;
+    cg.pop_param (Addr);
+    cg.call_direct (q, M3CG.Type.Void);
+    q := ProcFor (MSIR.ModuleRtHook (mod, MSIR.RtHook.ResumeRaiseEx));
+    cg.start_call_direct (q, 0, M3CG.Type.Void);
+    cg.load (raisesAct, 0, Addr, Addr);
+    cg.pop_param (Addr);
+    cg.call_direct (q, M3CG.Type.Void);
+  END EndRaises;
 
 (* The landing pad of a Finally scope: save the activation, select Sel_Exc,
    run the FINALLY code. *)
@@ -3578,7 +3629,8 @@ PROCEDURE CallTree (i: MSIR.Insn): BOOLEAN =
   END CallTree;
 
 (* Are b's calls made as invokes, with a label after each?  The label may
-   not come between a value left on the stack and its user. *)
+   not come between a value left on the stack and its user.  Under a RAISES
+   check (StartRaises) every call is. *)
 PROCEDURE Invokes (b: MSIR.Block): BOOLEAN =
   VAR s := MSIR.BlockScope (b);
   BEGIN
@@ -3587,7 +3639,7 @@ PROCEDURE Invokes (b: MSIR.Block): BOOLEAN =
       IF IsProtected (s) THEN RETURN TRUE END;
       s := MSIR.ScopeParent (s);
     END;
-    RETURN FALSE;
+    RETURN MSIR.ProcChecksRaises (curProc);
   END Invokes;
 
 TYPE Use = REF RECORD n := 0;  blk: MSIR.Block := NIL;  idx, k := -1 END;
@@ -4924,7 +4976,9 @@ PROCEDURE GenProc (p: MSIR.Proc) =
       END;
     END;
     IF freeAfter # NIL THEN DeclareCrossBlock (p) END;
-    IF exFrame AND MSIR.ProcChecksRaises (p) THEN PushRaisesFrame (p) END;
+    IF MSIR.ProcChecksRaises (p) THEN
+      IF exFrame THEN PushRaisesFrame (p) ELSE StartRaises () END;
+    END;
     IF SetupScopes (p) THEN
       <* ASSERT MSIR.BlockScope (MSIR.ProcBlock (p, 0)) = MSIR.ProcScope (p) *>
       IF exFrame THEN AllocJmpbufs () END;
@@ -4938,11 +4992,13 @@ PROCEDURE GenProc (p: MSIR.Proc) =
         END;
       END;
     END;
+    IF raisesPad # M3CG.No_label THEN EndRaises (p) END;
     cg.end_procedure (q);
     vals := NIL;  blockTemp := NIL;  freeAfter := NIL;
     deferred := NIL;
     blocks := NIL;
     eh := NIL;  placedBlk := NIL;  retSlot := NIL;  raisesFrame := NIL;
+    raisesPad := M3CG.No_label;  raisesAct := NIL;
     curScope := NIL;  curPad := M3CG.No_label;  curProc := NIL;
   END GenProc;
 
@@ -5562,6 +5618,73 @@ PROCEDURE GenRet (v: MSIR.Value) =
     cg.exit_proc (SigType (t));
   END GenRet;
 
+(*-------------------------------------------------------------- atomics *)
+
+(* MSIR's memory orders and read-modify-write operations are M3CG's, in
+   the same order; Xchg is M3CG's exchange, not a fetch_and_op. *)
+PROCEDURE MemOrd (o: MSIR.MemOrder): M3CG.MemoryOrder =
+  BEGIN
+    RETURN VAL (ORD (o), M3CG.MemoryOrder);
+  END MemOrd;
+
+CONST
+  AtomOp = ARRAY MSIR.AtomicRMWOp OF M3CG.AtomicOp {
+    M3CG.AtomicOp.Add (* Xchg: exchange *), M3CG.AtomicOp.Add,
+    M3CG.AtomicOp.Sub, M3CG.AtomicOp.And, M3CG.AtomicOp.Or,
+    M3CG.AtomicOp.Xor };
+
+PROCEDURE GenAtomic (i: MSIR.Insn) =
+  (* The atomic operations, as M3CG's: an operation's operands are pushed
+     in the order M3CG_Ops gives, and a traced store's object (the last
+     operand, when there is one) gets the write barrier first, as GcStore. *)
+  VAR op := MSIR.InsnOp (i);  nOps := MSIR.InsnOperandCount (i);
+      res := MSIR.InsnResult (i);  rt: MSIR.T := NIL;
+      ord := MemOrd (MSIR.InsnMemOrder (i));
+  BEGIN
+    IF res # NIL THEN rt := MSIR.ValueType (res) END;
+    CASE op OF
+    | Op.AtomicFence =>
+        cg.fence (ord);
+    | Op.AtomicLoad =>
+        Push (MSIR.InsnOperand (i, 0));
+        cg.load_ordered (MType (rt), ZType (rt), ord);
+        Def (res);
+        IF MSIR.Kind (rt) = TypeKind.GcRef THEN ReadBarrier (res) END;
+    | Op.AtomicStore =>
+        VAR val := MSIR.InsnOperand (i, 0);  vt := MSIR.ValueType (val);
+        BEGIN
+          IF nOps = 3 THEN WriteBarrier (MSIR.InsnOperand (i, 2)) END;
+          Push (MSIR.InsnOperand (i, 1));
+          Push (val);
+          cg.store_ordered (ZType (vt), MType (vt), ord);
+        END;
+    | Op.AtomicRMW =>
+        IF nOps = 3 THEN WriteBarrier (MSIR.InsnOperand (i, 2)) END;
+        Push (MSIR.InsnOperand (i, 0));
+        Push (MSIR.InsnOperand (i, 1));
+        IF MSIR.InsnAtomicOp (i) = MSIR.AtomicRMWOp.Xchg THEN
+          cg.exchange (MType (rt), ZType (rt), ord);
+        ELSE
+          cg.fetch_and_op (AtomOp[MSIR.InsnAtomicOp (i)], MType (rt),
+                           ZType (rt), ord);
+        END;
+        Def (res);
+        IF MSIR.Kind (rt) = TypeKind.GcRef THEN ReadBarrier (res) END;
+    | Op.AtomicCmpXchg =>
+        VAR et := MSIR.InsnTargetType (i);
+        BEGIN
+          IF nOps = 4 THEN WriteBarrier (MSIR.InsnOperand (i, 3)) END;
+          Push (MSIR.InsnOperand (i, 0));  (* the variable's address *)
+          Push (MSIR.InsnOperand (i, 1));  (* the expected value's *)
+          Push (MSIR.InsnOperand (i, 2));  (* the desired value *)
+          cg.compare_exchange (MType (et), ZType (et), StackZ (rt), ord,
+                               MemOrd (MSIR.InsnMemOrder2 (i)));
+          Def (res);
+        END;
+    ELSE <* ASSERT FALSE *>
+    END;
+  END GenAtomic;
+
 PROCEDURE GenInsn (i: MSIR.Insn) =
   VAR op := MSIR.InsnOp (i);  res := MSIR.InsnResult (i);
       nOps := MSIR.InsnOperandCount (i);  rt: MSIR.T;  a: INTEGER;
@@ -5646,6 +5769,9 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
             CopyAgg (vt);
           END;
         END;
+    | Op.AtomicFence, Op.AtomicLoad, Op.AtomicStore, Op.AtomicRMW,
+      Op.AtomicCmpXchg =>
+        GenAtomic (i);
     | Op.GcDirty =>
         WriteBarrier (MSIR.InsnOperand (i, 0));
     | Op.GcLoadBlock =>

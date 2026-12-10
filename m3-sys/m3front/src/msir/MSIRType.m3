@@ -115,9 +115,10 @@ PROCEDURE Translate(t: Type.T): MSIR.T =
     IF base = Bool.T  THEN RETURN MSIR.TI1() END;  (* BOOLEAN: I1, not W1 — no W1 kind exists *)
     IF base = Charr.T THEN RETURN MSIR.TW(Target.Char.size) END; (* CHAR unsigned *)
     IF base = WCharr.T THEN
-      (* WIDECHAR size from CheckInfo since Target has no WChar constant *)
+      (* WIDECHAR unsigned, as CHAR (CG's Word16 or Word32); size from
+         CheckInfo since Target has no WChar constant *)
       EVAL Type.CheckInfo(base, info);
-      RETURN MSIR.TI(info.size);
+      RETURN MSIR.TW(info.size);
     END;
 
     (* Floating-point builtins *)

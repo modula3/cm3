@@ -128,6 +128,7 @@ CONST RtHookOf = ARRAY MSIR.RtHook OF RunTyme.Hook {
   RunTyme.Hook.CheckLoadTracedRef, RunTyme.Hook.CheckStoreTraced,
   RunTyme.Hook.CheckLoadTracedBlock, RunTyme.Hook.ScanTypecase,
   RunTyme.Hook.ResumeRaiseEx, RunTyme.Hook.PushEFrame, RunTyme.Hook.PopEFrame,
+  RunTyme.Hook.CheckRaisesEx,
   RunTyme.Hook.TextLitInfo, RunTyme.Hook.TextLitGetChar,
   RunTyme.Hook.TextLitGetWideChar, RunTyme.Hook.TextLitGetChars,
   RunTyme.Hook.TextLitGetWideChars, RunTyme.Hook.RegisterCoverage };

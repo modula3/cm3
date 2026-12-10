@@ -613,4 +613,20 @@ PROCEDURE NoteModuleSrcFile();
    after setting Scanner.offset := t.origin.  No-op outside a proc. *)
 PROCEDURE GenLocation();
 
+(* An atomic operation on a variable of type elemT (Rep.T of an Atomic
+   instance) operates on a value of the type AtomicWordType gives: a byte
+   for an element under a byte (BOOLEAN), and for arithmetic (FetchInc,
+   FetchDec, FetchOr, FetchXor, FetchAnd) a word for an address or a
+   reference, as the CG walk and M3C do (LLVM's atomicrmw takes a pointer
+   only for xchg); elemT otherwise.  AtomicWord converts an operand, of
+   elemT or a computation type, to that type, and AtomicUnword the value
+   the operation returns to what a call returning repT (Rep.T) gives: an
+   ordinal widened to its computation type (WidenCallResult), an address
+   as itself. *)
+PROCEDURE AtomicWordType (elemT: MSIR.T;  arith: BOOLEAN): MSIR.T;
+(* elemT is MSIRType.TranslateResult (Rep.T): an ordinal at its natural
+   width and signedness, as a procedure's result. *)
+PROCEDURE AtomicWord (b: MSIR.Block;  v: MSIR.Value;  wordT: MSIR.T): MSIR.Value;
+PROCEDURE AtomicUnword (b: MSIR.Block;  old: MSIR.Value;  repT: Type.T): MSIR.Value;
+
 END MSIRBuilder.

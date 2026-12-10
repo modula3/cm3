@@ -536,7 +536,8 @@ PROCEDURE ModuleDataLayout(m: Module): TEXT;
 (* Every runtime (RTHooks) procedure the lowered module calls, bound per
    module (D34): the check fault (ReportFault, D32), type tests (D33), RAISE
    (D35), the allocators (D34), the GC barriers (D30), TYPECASE, the EH
-   lowerings' re-raise and ex_frame hooks, and the TEXT literal methods.
+   lowerings' re-raise, ex_frame and ex_stack RAISES hooks, and the TEXT
+   literal methods.
    MSIRRuntime.Hooks says which a module needs; the front end binds each to
    its RTHooks procedure, so the names come from the compiler's view of
    RTHooks.  A NIL hook is one the module does not use. *)
@@ -544,7 +545,7 @@ TYPE RtHook = {ReportFault, CheckIsType, RaiseEx,
                NewTracedRef, NewUntracedRef, NewTracedObj, NewUntracedObj,
                NewTracedArray, NewUntracedArray,
                CheckLoadTracedRef, CheckStoreTraced, CheckLoadTracedBlock,
-               ScanTypecase, ResumeRaiseEx, PushEFrame, PopEFrame,
+               ScanTypecase, ResumeRaiseEx, PushEFrame, PopEFrame, CheckRaises,
                TextLitInfo, TextLitGetChar, TextLitGetWideChar,
                TextLitGetChars, TextLitGetWideChars, RegisterCoverage};
 PROCEDURE SetModuleRtHook(m: Module;  h: RtHook;  p: Proc);

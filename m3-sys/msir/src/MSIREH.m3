@@ -41,6 +41,8 @@ VAR
   stubModule : MSIR.Module := NIL;   (* the module the stubs were made for *)
   argSlots   : RefSeq.T;             (* ArgSlot, per handler entry *)
   allocaBlk  : MSIR.Block;           (* the entry, where slots go *)
+  raisesPad  : MSIR.Block := NIL;    (* the RAISES check's landing pad *)
+  raisesSeq  := 0;                   (* names its exception lists *)
 
 (*---------------------------------------------------------------- helpers *)
 
@@ -71,14 +73,15 @@ PROCEDURE IsProtected (s: MSIR.Scope): BOOLEAN =
                                                      ScopeKind.Finally};
   END IsProtected;
 
-(* The landing pad an exception raised in scope s goes to, or NIL. *)
+(* The landing pad an exception raised in scope s goes to, or NIL: the
+   innermost protected scope's, or the RAISES check's. *)
 PROCEDURE Unwind (s: MSIR.Scope): MSIR.Block =
   BEGIN
     WHILE s # NIL DO
       IF IsProtected (s) THEN RETURN Info (s).lpad END;
       s := MSIR.ScopeParent (s);
     END;
-    RETURN NIL;
+    RETURN raisesPad;
   END Unwind;
 
 (* The Except scope whose handler code s is in, for handler.activation. *)
@@ -133,6 +136,40 @@ PROCEDURE Reraise (b: MSIR.Block;  act: MSIR.Value;  u: MSIR.Block) =
       MSIR.BuildUnreachable (b);
     END;
   END Reraise;
+
+(* The RAISES check (#1633): the landing pad of the whole body, so of every
+   exception leaving the procedure, including one a handler or FINALLY code
+   re-raises.  RTHooks.CheckRaises returns if the clause lets the exception
+   through, and it is then re-raised; otherwise it invokes the backstop.
+   The clause is a zero-terminated list of exception uids, NIL for
+   RAISES {}. *)
+PROCEDURE RaisesPad (b: MSIR.Block) =
+  VAR lp, hdr, obj, act, list: MSIR.Value;  n := MSIR.ProcRaisesCount (proc);
+      hook := MSIR.ModuleRtHook (mod, MSIR.RtHook.CheckRaises);
+      intT := MSIR.TI (Target.Integer.size);
+      uids: REF ARRAY OF MSIR.Value;  ca: MSIR.ConstArray;
+  BEGIN
+    <* ASSERT hook # NIL *>
+    lp  := MSIR.BuildLandingPad (b, "", isCleanup := FALSE);
+    hdr := MSIR.BuildExtractValue (b, "", lp, 0);
+    obj := MSIR.BuildCall (b, "", getPtr, ARRAY OF MSIR.Value {hdr});
+    act := MSIR.BuildLoad (b, "", ptrT, obj);
+    IF n = 0 THEN
+      list := MSIR.ConstNil (ptrT);
+    ELSE
+      uids := NEW (REF ARRAY OF MSIR.Value, n + 1);
+      FOR k := 0 TO n - 1 DO
+        uids[k] := MSIR.ConstInt (intT, MSIR.ExcDescUID (MSIR.ProcRaises (proc, k)));
+      END;
+      uids[n] := MSIR.ConstInt (intT, 0);
+      ca := MSIR.NewConstArray ("raises_" & Fmt.Int (raisesSeq), intT, uids^);
+      INC (raisesSeq);
+      MSIR.ModuleAddConstArray (mod, ca);
+      list := MSIR.ConstArrayValue (ca);
+    END;
+    EVAL MSIR.BuildCall (b, "", hook, ARRAY OF MSIR.Value {act, list});
+    Reraise (b, act, NIL);
+  END RaisesPad;
 
 (*----------------------------------------------------------- leaving scopes *)
 
@@ -328,7 +365,9 @@ PROCEDURE LowerProc (m: MSIR.Module;  p: MSIR.Proc) =
     resultT := MSIR.ProcResultType (p);
     s       : MSIR.Scope;
   BEGIN
-    IF nBlocks = 0 OR nScopes = 1 THEN RETURN END;
+    IF nBlocks = 0 OR (nScopes = 1 AND NOT MSIR.ProcChecksRaises (p)) THEN
+      RETURN;
+    END;
     Stubs (m);
     mod := m;  proc := p;  seq := 0;
     FOR k := 0 TO nBlocks - 1 DO orig[k] := MSIR.ProcBlock (p, k) END;
@@ -336,6 +375,12 @@ PROCEDURE LowerProc (m: MSIR.Module;  p: MSIR.Proc) =
     entryInsns := MSIR.BlockTakeInsns (entry);
     allocaBlk := entry;
     argSlots := NEW (RefSeq.T).init ();
+
+    raisesPad := NIL;
+    IF MSIR.ProcChecksRaises (p) THEN
+      raisesPad := NewBlk ("raises");
+      RaisesPad (raisesPad);
+    END;
 
     (* Scope data; FINALLY state lives in allocas at the head of the entry. *)
     info := NEW (REF ARRAY OF ScopeInfo, nScopes);
@@ -434,7 +479,7 @@ PROCEDURE LowerProc (m: MSIR.Module;  p: MSIR.Proc) =
     END;
 
     MSIR.ProcClearScopes (p);
-    info := NIL;  proc := NIL;  mod := NIL;
+    info := NIL;  proc := NIL;  mod := NIL;  raisesPad := NIL;
   END LowerProc;
 
 PROCEDURE LowerModule (m: MSIR.Module) =

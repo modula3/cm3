@@ -5944,10 +5944,22 @@ PROCEDURE ProcHasGcOp(p: MSIR.Proc): BOOLEAN =
         ni := MSIR.BlockInsnCount(b);
       BEGIN
         FOR ii := 0 TO ni - 1 DO
-          VAR op := MSIR.InsnOp(MSIR.BlockInsn(b, ii));
+          VAR i := MSIR.BlockInsn(b, ii);  op := MSIR.InsnOp(i);
           BEGIN
             IF op = MSIR.Op.GcLoad OR op = MSIR.Op.GcStore
                OR op = MSIR.Op.GcDirty OR op = MSIR.Op.GcLoadBlock THEN
+              RETURN TRUE;
+            END;
+            (* an atomic op on a traced reference, or into a traced
+               container, has the barriers too *)
+            IF op IN SET OF MSIR.Op {MSIR.Op.AtomicLoad, MSIR.Op.AtomicRMW,
+                                     MSIR.Op.AtomicCmpXchg}
+               AND MSIR.Kind(MSIR.InsnTargetType(i)) = MSIR.TypeKind.GcRef THEN
+              RETURN TRUE;
+            END;
+            IF (op = MSIR.Op.AtomicStore OR op = MSIR.Op.AtomicRMW)
+                 AND MSIR.InsnOperandCount(i) = 3
+               OR op = MSIR.Op.AtomicCmpXchg AND MSIR.InsnOperandCount(i) = 4 THEN
               RETURN TRUE;
             END;
           END;

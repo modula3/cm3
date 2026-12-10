@@ -3840,5 +3840,56 @@ PROCEDURE GenLocation() =
     IF l > 0 THEN MSIR.SetCurrentSrcLine(l) END;
   END GenLocation;
 
+
+(*------------------------------------------------- atomic operands *)
+
+PROCEDURE AtomicWordType (elemT: MSIR.T;  arith: BOOLEAN): MSIR.T =
+  BEGIN
+    CASE MSIR.Kind (elemT) OF
+    | MSIR.TypeKind.Ptr, MSIR.TypeKind.GcRef, MSIR.TypeKind.GcSlot =>
+        IF NOT arith THEN RETURN elemT END;
+        RETURN MSIR.TI (Target.Address.size);
+    ELSE
+      IF MSIR.BitWidth (elemT) > 0 AND MSIR.BitWidth (elemT) < 8 THEN
+        RETURN MSIR.TW (8);
+      END;
+      RETURN elemT;
+    END;
+  END AtomicWordType;
+
+PROCEDURE AtomicWord (b: MSIR.Block;  v: MSIR.Value;  wordT: MSIR.T): MSIR.Value =
+  VAR vt := MSIR.ValueType (v);
+  BEGIN
+    IF MSIR.Equal (vt, wordT) THEN RETURN v END;
+    IF IsAddressKind (vt) AND IsAddressKind (wordT) THEN
+      RETURN MSIR.RetypeValue (v, wordT);  (* NIL, or a reference *)
+    ELSIF IsAddressKind (vt) OR IsAddressKind (wordT) THEN
+      RETURN MSIR.BuildConvert (b, "", v, wordT);
+    ELSIF MSIR.BitWidth (vt) > MSIR.BitWidth (wordT) THEN
+      RETURN MSIR.BuildINarrow (b, "", v, wordT);
+    ELSE
+      RETURN MSIR.BuildZExt (b, "", v, wordT);
+    END;
+  END AtomicWord;
+
+PROCEDURE AtomicUnword (b: MSIR.Block;  old: MSIR.Value;  repT: Type.T): MSIR.Value =
+  VAR elemT := MSIRType.TranslateResult (repT);
+  BEGIN
+    IF IsAddressKind (elemT) THEN
+      IF MSIR.Equal (MSIR.ValueType (old), elemT) THEN RETURN old END;
+      IF IsAddressKind (MSIR.ValueType (old)) THEN
+        RETURN MSIR.RetypeValue (old, elemT);
+      END;
+      RETURN MSIR.BuildConvert (b, "", old, elemT);
+    END;
+    RETURN CoerceToMSIR (b, old, MSIRType.ComputeType (repT));
+  END AtomicUnword;
+
+PROCEDURE IsAddressKind (t: MSIR.T): BOOLEAN =
+  BEGIN
+    RETURN MSIR.Kind (t) IN SET OF MSIR.TypeKind {
+             MSIR.TypeKind.Ptr, MSIR.TypeKind.GcRef, MSIR.TypeKind.GcSlot };
+  END IsAddressKind;
+
 BEGIN
 END MSIRBuilder.

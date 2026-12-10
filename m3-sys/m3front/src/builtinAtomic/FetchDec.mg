@@ -40,33 +40,21 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
   VAR
     ptr   := Expr.LValueMSIR (ce.args[0]);
-    decr  := Expr.CompileMSIR (ce.args[1]);
+    val   := Expr.CompileMSIR (ce.args[1]);
     b     := MSIRBuilder.CurrentBlock ();
-    elemT := MSIRType.Translate (Rep.T);
-    atomT := elemT;
-    decrT : MSIR.T;
+    elemT := MSIRType.TranslateResult (Rep.T);
+    wordT := MSIRBuilder.AtomicWordType (elemT, arith := TRUE);
     order : Target.Int;  t: Type.T;  z: INTEGER;  ord: MSIR.MemOrder;
-    old   : MSIR.Value;
   BEGIN
-    IF ptr = NIL OR decr = NIL THEN RETURN NIL END;
-    IF MSIR.BitWidth(elemT) > 0 AND MSIR.BitWidth(elemT) < 8 THEN atomT := MSIR.TI(8) END;
-    decrT := MSIR.ValueType(decr);
-    IF NOT MSIR.Equal(decrT, atomT) THEN
-      IF MSIR.BitWidth(decrT) > MSIR.BitWidth(atomT) THEN
-        decr := MSIR.BuildINarrow(b, "", decr, atomT);
-      ELSE
-        decr := MSIR.BuildZExt(b, "", decr, atomT);
-      END;
-    END;
-    IF EnumExpr.Split(ce.args[2], order, t) AND TInt.ToInt(order, z)
-      THEN ord := VAL(z, MSIR.MemOrder);
+    IF ptr = NIL OR val = NIL THEN RETURN NIL END;
+    IF EnumExpr.Split (ce.args[2], order, t) AND TInt.ToInt (order, z)
+      THEN ord := VAL (z, MSIR.MemOrder);
       ELSE ord := MSIR.MemOrder.SeqCst;
     END;
-    old := MSIR.BuildAtomicRMW(b, "", MSIR.AtomicRMWOp.Sub, ptr, decr, ord);
-    IF atomT # elemT THEN
-      RETURN MSIR.BuildINarrow(b, "", old, elemT);
-    END;
-    RETURN old;
+    RETURN MSIRBuilder.AtomicUnword (b,
+             MSIR.BuildAtomicRMW (b, "", MSIR.AtomicRMWOp.Sub, ptr,
+                                  MSIRBuilder.AtomicWord (b, val, wordT), ord),
+             Rep.T);
   END CompileMSIR;
 
 PROCEDURE Initialize () =

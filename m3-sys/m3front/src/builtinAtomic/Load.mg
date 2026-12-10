@@ -36,22 +36,18 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
   VAR
     ptr    := Expr.LValueMSIR (ce.args[0]);
     b      := MSIRBuilder.CurrentBlock ();
-    elemT  := MSIRType.Translate (Rep.T);
-    atomT  := elemT;
+    elemT  := MSIRType.TranslateResult (Rep.T);
+    atomT  := MSIRBuilder.AtomicWordType (elemT, arith := FALSE);
     order  : Target.Int;  t: Type.T;  z: INTEGER;  ord: MSIR.MemOrder;
     loaded : MSIR.Value;
   BEGIN
     IF ptr = NIL THEN RETURN NIL END;
-    IF MSIR.BitWidth(elemT) > 0 AND MSIR.BitWidth(elemT) < 8 THEN atomT := MSIR.TI(8) END;
     IF EnumExpr.Split(ce.args[1], order, t) AND TInt.ToInt(order, z)
       THEN ord := VAL(z, MSIR.MemOrder);
       ELSE ord := MSIR.MemOrder.SeqCst;
     END;
     loaded := MSIR.BuildAtomicLoad(b, "", atomT, ptr, ord);
-    IF atomT # elemT THEN
-      RETURN MSIR.BuildINarrow(b, "", loaded, elemT);
-    END;
-    RETURN loaded;
+    RETURN MSIRBuilder.AtomicUnword (b, loaded, Rep.T);
   END CompileMSIR;
 
 PROCEDURE Initialize () =
