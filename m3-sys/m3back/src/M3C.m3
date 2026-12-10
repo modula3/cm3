@@ -5836,10 +5836,30 @@ END Param_Type;
 
 PROCEDURE ExternalByValue (var: Var_t): BOOLEAN =
 (* A record VALUE parameter of an <*EXTERNAL*> procedure, a C function,
-   is passed by value, as C passes it (#1539). *)
+   is passed by value, as C passes it (#1539).  A fixed array or a set
+   wider than a word, also a Struct, is not: C takes an array as a pointer
+   to its first element, and has no sets. *)
 BEGIN
-    RETURN var.cgtype = CGType.Struct AND var.proc # NIL AND var.proc.external;
+    RETURN var.cgtype = CGType.Struct AND var.proc # NIL AND var.proc.external
+           AND NOT IsArrayTypeid (var.self, var.typeid);
 END ExternalByValue;
+
+PROCEDURE IsArrayTypeid (self: T; typeid: TypeUID): BOOLEAN =
+(* Is 'typeid' a fixed array, perhaps packed?  declare_set declares a set
+   wider than a word as an array of words. *)
+VAR type: Type_t;
+BEGIN
+    FOR i := 1 TO 10 DO  (* a packed type's base; no cycles, but bounded *)
+        type := NIL;
+        IF NOT ResolveType (self, typeid, type) THEN RETURN FALSE END;
+        TYPECASE type OF
+        | Array_t => RETURN TRUE;
+        | Packed_t (packed) => typeid := packed.base_typeid;
+        ELSE RETURN FALSE;
+        END;
+    END;
+    RETURN FALSE;
+END IsArrayTypeid;
 
 PROCEDURE Param_Name(var: Var_t): TEXT =
 VAR struct := "";
@@ -8481,8 +8501,9 @@ BEGIN
 
     <* ASSERT NOT PassStructsByValue *> (* needs work *)
     IF PassStructsByValue
-      OR NOT self.in_call_indirect AND self.proc_being_called.external THEN
-        s0 := Deref(s0);  (* by value: to a C function (#1539) *)
+      OR NOT self.in_call_indirect AND self.proc_being_called.external
+         AND NOT IsArrayTypeid (self, typeid) THEN
+        s0 := Deref(s0);  (* a record by value: to a C function (#1539) *)
     ELSE
       s0.cgtype := CGType.Addr; (* set type for indirect call function pointer cast *)
     END;
@@ -8564,6 +8585,16 @@ BEGIN
             t1 := " (";
             (* TODO type.text *)
             t2 := " " & param.type_text;
+            t3 := " )(";
+            t4 := " )";
+          ELSIF self.proc_being_called.external AND NOT PassStructsByValue
+            AND NOT ExternalByValue (param) AND param.type_text # NIL THEN
+            (* An array passed by address to a C function.  Another
+               EXTERNAL procedure for the same C function, which shares this
+               one's prototype, may pass a plain address: READONLY a: A,
+               where this one has VALUE a: A. *)
+            t1 := " (";
+            t2 := " " & param.type_text & "*";
             t3 := " )(";
             t4 := " )";
           END;

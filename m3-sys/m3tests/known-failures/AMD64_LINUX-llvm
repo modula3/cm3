@@ -1,6 +1,7 @@
 # AMD64_LINUX, llvm backend (StAloneLlvmObj).  Until #1425 this job ran its
 # m3tests with the gcc backend; these are the llvm backend's own failures.
 p411  # records to and from C by value (EXTERNAL): this backend still passes them by address (#1539)
+p432  # a record holding an array, to C by value (EXTERNAL): this backend still passes records by address (#1539)
 p418  # the Atomic interfaces: m3core builds them only for the C back end (#39)
 p377  # ADDRESS arithmetic that wraps: this backend takes hi + 32 < hi to be FALSE, as gcc does a C pointer sum
 p387  # a closure of N built two levels below N's parent is not equal to N built in the parent ("deep N")
