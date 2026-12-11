@@ -1227,6 +1227,7 @@ class ConciergeCommand(WithPackageActions):
             "-verbose",    # list internal steps as they are performed
             "-why",        # explain why code is being recompiled
             "-g0",         # turn off debug generation in backends
+            "-O2",         # optimise in backends, as m3back_optimize's default
             "-O3"          # turn on full optimisation in backends
         ]
         flags   = [arg for arg in args if arg in cm3flags]
