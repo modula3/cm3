@@ -2444,12 +2444,15 @@ END;
 PROCEDURE find_flit (<*UNUSED*> t: T;  READONLY flarr: FloatBytes;
                      size: INTEGER;
                      used: FLiteral; VAR loc: ByteOffset): BOOLEAN =
+  (* A literal is shared only with one of the same size: a REAL's slot
+     holds 4 bytes, and a LONGREAL read from it takes the next literal's
+     bytes as its upper half. *)
   VAR i: CARDINAL;
   BEGIN
     WHILE used # NIL DO
       i := 0;
       WHILE (i < size) AND (flarr[i] = used.arr[i]) DO INC (i); END;
-      IF (i = size) THEN
+      IF (i = size) AND (used.flit_size = size) THEN
         loc := used.loc;
         RETURN TRUE;
       END;
