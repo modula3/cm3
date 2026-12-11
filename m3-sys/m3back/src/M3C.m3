@@ -1397,92 +1397,96 @@ BEGIN
 
     FOR j := 0 TO field_count - 1 DO
         field := NARROW(record.fields.get(j), Field_t);
-        name := NameT(field.name);
-        IF field.bit_offset < bit_offset THEN
-            Err(x, "fields not in offset order bit_offset:" & IntToDec(bit_offset) & " field.bit_offset:" &
-                IntToDec(field.bit_offset) & " name:" & name);
-        END;
-        bit_pad := field.bit_offset - bit_offset;
-        (* Padding that C inserts anyway, before a field at the next offset
-           its alignment allows, is not written: as a member it would be
-           data, which changes how the ABI passes the struct (SysV x86-64
-           classes {double; float; char[4]} INTEGER in its second
-           eightbyte, where {double; float} is SSE).  Not after a bit
-           field, whose packing C chooses. *)
-        IF natural AND (field.bit_size MOD 8) = 0 AND (bit_offset MOD 8) = 0 THEN
-            align := CAlign(field.type);
-            IF field.bit_offset DIV 8 = RoundUpBytes(bit_offset DIV 8, align) THEN
-                IF bit_pad > 0 THEN
-                    checks := checks & "typedef char " & record.base_text & "_"
-                        & name & "_offset[M3_OFFSETOF(struct " & record.base_text
-                        & "," & name & ")==" & IntToDec(field.bit_offset DIV 8)
-                        & "?1:-1];";
+        (* A field of no size (an empty array, set or record) has no member.
+           C++ gives an empty type a byte, which would put the fields after
+           it past their Modula-3 offsets.  It holds nothing, and M3C reaches
+           fields by their offsets, never by name. *)
+        IF field.bit_size > 0 THEN
+            name := NameT(field.name);
+            IF field.bit_offset < bit_offset THEN
+                Err(x, "fields not in offset order bit_offset:" & IntToDec(bit_offset) & " field.bit_offset:" &
+                    IntToDec(field.bit_offset) & " name:" & name);
+            END;
+            bit_pad := field.bit_offset - bit_offset;
+            (* Padding that C inserts anyway, before a field at the next offset
+               its alignment allows, is not written: as a member it would be
+               data, which changes how the ABI passes the struct (SysV x86-64
+               classes {double; float; char[4]} INTEGER in its second
+               eightbyte, where {double; float} is SSE).  Not after a bit
+               field, whose packing C chooses. *)
+            IF natural AND (field.bit_size MOD 8) = 0 AND (bit_offset MOD 8) = 0 THEN
+                align := CAlign(field.type);
+                IF field.bit_offset DIV 8 = RoundUpBytes(bit_offset DIV 8, align) THEN
+                    IF bit_pad > 0 THEN
+                        checks := checks & "typedef char " & record.base_text & "_"
+                            & name & "_offset[M3_OFFSETOF(struct " & record.base_text
+                            & "," & name & ")==" & IntToDec(field.bit_offset DIV 8)
+                            & "?1:-1];";
+                    END;
+                    bit_offset := field.bit_offset;
+                    bit_pad := 0;
                 END;
-                bit_offset := field.bit_offset;
-                bit_pad := 0;
             END;
-        END;
-        (* padding: array of bytes followed by bitfield *)
-        IF bit_pad > 0 THEN
-
-            (* Eat up bits, to the next byte boundary or up to the next field, whichever is earlier. *)
-            IF (bit_offset MOD 8) # 0 THEN
-                i := MIN(bit_pad, 8 - (bit_pad MOD 8));
-                print(x, "UINT8 " & GenerateNameLocalText(x) & ":" & IntToDec(i) & ";\n");
-                INC(bit_offset, i);
-                DEC(bit_pad, i);
-            END;
-
-            (* Eat up bytes to the field. *)
-            IF bit_pad >= 8 THEN
-                i := bit_pad DIV 8;
-                print(x, "UINT8 " & GenerateNameLocalText(x) & "[" & IntToDec(i) & "];\n");
-                i := i * 8;
-                INC(bit_offset, i);
-                DEC(bit_pad, i);
-            END;
-
-            (* Eat up bits to the field. *)
-            Assert(self, bit_pad < 8, "bit_pad < 8");
+            (* padding: array of bytes followed by bitfield *)
             IF bit_pad > 0 THEN
-                i := bit_pad;
-                print(x, "UINT8 " & GenerateNameLocalText(x) & ":" & IntToDec(i) & ";\n");
-                INC(bit_offset, i);
-                DEC(bit_pad, i);
-            END;
-        END;
 
-        (* Handle bitfields specially. *)
-        IF (field.bit_size MOD 8) # 0 THEN
-            IF NOT field.type.isPacked() THEN
-                Err(x, "bitfield is not packed?");
+                (* Eat up bits, to the next byte boundary or up to the next field, whichever is earlier. *)
+                IF (bit_offset MOD 8) # 0 THEN
+                    i := MIN(bit_pad, 8 - (bit_pad MOD 8));
+                    print(x, "UINT8 " & GenerateNameLocalText(x) & ":" & IntToDec(i) & ";\n");
+                    INC(bit_offset, i);
+                    DEC(bit_pad, i);
+                END;
+
+                (* Eat up bytes to the field. *)
+                IF bit_pad >= 8 THEN
+                    i := bit_pad DIV 8;
+                    print(x, "UINT8 " & GenerateNameLocalText(x) & "[" & IntToDec(i) & "];\n");
+                    i := i * 8;
+                    INC(bit_offset, i);
+                    DEC(bit_pad, i);
+                END;
+
+                (* Eat up bits to the field. *)
+                Assert(self, bit_pad < 8, "bit_pad < 8");
+                IF bit_pad > 0 THEN
+                    i := bit_pad;
+                    print(x, "UINT8 " & GenerateNameLocalText(x) & ":" & IntToDec(i) & ";\n");
+                    INC(bit_offset, i);
+                    DEC(bit_pad, i);
+                END;
             END;
-            IF field.bit_size > 64 THEN
-                Err(x, "bitfield larger than 64 bits");
-            ELSIF field.bit_size > 32 THEN
-                int_type := 64;
-            ELSIF field.bit_size > 16 THEN
-                int_type := 32;
-            ELSIF field.bit_size > 8 THEN
-                int_type := 16;
+
+            (* Handle bitfields specially. *)
+            IF (field.bit_size MOD 8) # 0 THEN
+                IF NOT field.type.isPacked() THEN
+                    Err(x, "bitfield is not packed?");
+                END;
+                IF field.bit_size > 64 THEN
+                    Err(x, "bitfield larger than 64 bits");
+                ELSIF field.bit_size > 32 THEN
+                    int_type := 64;
+                ELSIF field.bit_size > 16 THEN
+                    int_type := 32;
+                ELSIF field.bit_size > 8 THEN
+                    int_type := 16;
+                ELSE
+                    int_type := 8;
+                END;
+                print(x, BitsToUInt[int_type] & " " & name & ":" & IntToDec(field.bit_size) & ";\n");
+                natural := FALSE;
+            ELSIF field.bit_size > 0 AND CBitSize(field.type) # field.bit_size THEN
+                (* A field of a packed type whose C type is not the field's
+                   size: BITS 24 FOR CHAR is a UCHAR, there being no C integer
+                   of three bytes.  As that the struct would be smaller than
+                   the record.  The field is its bytes. *)
+                print(x, "UINT8 " & name & "[" & IntToDec(field.bit_size DIV 8) & "];\n");
             ELSE
-                int_type := 8;
+                print(x, field.type.text & " " & name & ";\n");
+                max_align := MAX(max_align, CAlign(field.type));
             END;
-            print(x, BitsToUInt[int_type] & " " & name & ":" & IntToDec(field.bit_size) & ";\n");
-            natural := FALSE;
-        ELSIF field.bit_size > 0 AND CBitSize(field.type) # field.bit_size THEN
-            (* A field of a packed type whose C type is not the field's
-               size: BITS 24 FOR CHAR is a UCHAR, there being no C integer
-               of three bytes.  As that the struct would be smaller than
-               the record.  The field is its bytes.  (Not a field of no
-               size, such as an empty record: it stays a member of its
-               type, there being no array of no bytes.) *)
-            print(x, "UINT8 " & name & "[" & IntToDec(field.bit_size DIV 8) & "];\n");
-        ELSE
-            print(x, field.type.text & " " & name & ";\n");
-            max_align := MAX(max_align, CAlign(field.type));
+            INC(bit_offset, field.bit_size);
         END;
-        INC(bit_offset, field.bit_size);
     END;
 
     (* pad out end of record *)
@@ -1522,8 +1526,8 @@ BEGIN
     (* The C compiler checks that its padding is the record's: the offset
        of each field whose padding it inserts, and with SizeCheck the tail.
        (Leaving tail padding to C can only make the struct smaller, never
-       larger.  It may be larger than the record already, by a member of
-       an empty record, which C gives a byte.) *)
+       larger.  It is larger than an empty record, to which C gives a
+       byte.) *)
     print(x, checks);
     endif(x);
 END record_define;
