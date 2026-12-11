@@ -619,6 +619,17 @@ PROCEDURE ZWidth(t: Type.T): INTEGER =
     RETURN Target.Integer.size;
   END ZWidth;
 
+PROCEDURE FieldType(t: Type.T): MSIR.T =
+  VAR ft := Translate(t);  info: Type.Info;
+  BEGIN
+    EVAL Type.CheckInfo(t, info);
+    IF ft # NIL AND info.size > 0 AND MSIR.BitWidth(ft) > 0
+                AND info.size # MSIR.BitWidth(ft) THEN
+      ft := MSIR.TI(info.size);
+    END;
+    RETURN ft;
+  END FieldType;
+
 PROCEDURE TranslateResult(t: Type.T): MSIR.T =
   BEGIN
     IF t = NIL THEN RETURN MSIR.TVoid() END;

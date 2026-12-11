@@ -12,7 +12,7 @@ MODULE RecordType;
 IMPORT M3, M3ID, M3CG, Type, TypeRep, Scope, Expr, Value, Token;
 IMPORT Error, Field, Ident, PackedType, Target, TipeDesc;
 IMPORT Word, M3Buf;
-IMPORT MSIR, MSIRBuilder;
+IMPORT MSIR, MSIRBuilder, MSIRType;
 IMPORT WebInfo;
 FROM Scanner IMPORT Match, GetToken, cur;
 
@@ -401,27 +401,77 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
 PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                        zeroed: BOOLEAN) =
   BEGIN
-    InitFieldsMSIR (p.fields, base, bitOff, zeroed);
+    InitFieldsMSIR (p.fields, p, MSIR.FieldIn.Record, base, bitOff, zeroed);
   END GenInitMSIR;
 
 (* EXPORTED *)
-PROCEDURE InitFieldsMSIR (fields: Scope.T;  base: MSIR.Value;  bitOff: INTEGER;
-                          zeroed: BOOLEAN) =
-  VAR field: Field.Info;  v := Scope.ToList (fields);
+PROCEDURE InitFieldsMSIR (fields: Scope.T;  container: Type.T;
+                          in: MSIR.FieldIn;  base: MSIR.Value;
+                          bitOff: INTEGER;  zeroed: BOOLEAN) =
+  VAR
+    field: Field.Info;  v := Scope.ToList (fields);
+    rec: MSIR.Value := NIL;  (* the record's own address, made when needed *)
+    fptr: MSIR.Value;
   BEGIN
+    IF base = NIL THEN RETURN END;
     WHILE (v # NIL) DO
       Field.Split (v, field);
       IF (field.dfault = NIL) THEN
         IF (Type.InitCost (field.type, zeroed) > 0) THEN
-          Type.InitValueMSIR (field.type, base, bitOff + field.offset, zeroed);
+          fptr := FieldAddrMSIR (field, container, in, base, bitOff, rec);
+          IF fptr # NIL THEN
+            Type.InitValueMSIR (field.type, fptr, 0, zeroed);
+          ELSE
+            Type.InitValueMSIR (field.type, base, bitOff + field.offset,
+                                zeroed);
+          END;
         END;
       ELSIF (NOT zeroed) OR (NOT Expr.IsZeroes (field.dfault)) THEN
-        StoreDefaultMSIR (field.type, field.dfault, base,
-                          bitOff + field.offset);
+        fptr := FieldAddrMSIR (field, container, in, base, bitOff, rec);
+        IF fptr # NIL THEN
+          StoreDefaultMSIR (field.type, field.dfault, fptr, 0);
+        ELSE
+          StoreDefaultMSIR (field.type, field.dfault, base,
+                            bitOff + field.offset);
+        END;
       END;
       v := v.next;
     END;
   END InitFieldsMSIR;
+
+PROCEDURE FieldAddrMSIR (READONLY field: Field.Info;  container: Type.T;
+                         in: MSIR.FieldIn;  base: MSIR.Value;  bitOff: INTEGER;
+                         VAR rec: MSIR.Value): MSIR.Value =
+(* The address of field, by a field.addr that names it, or NIL if it has
+   none: a field of no size, of bits that are not whole bytes, or not at a
+   byte offset.  A Record's field.addr is from the record's own address,
+   rec, which is base advanced by bitOff and made once, when first needed;
+   an Object's is from the object, as QualifyExpr has it. *)
+  VAR info: Type.Info;  b: MSIR.Block;  off := bitOff + field.offset;
+  BEGIN
+    EVAL Type.CheckInfo (field.type, info);
+    IF off MOD Target.Byte # 0 OR info.size <= 0
+       OR info.size MOD Target.Byte # 0 THEN
+      RETURN NIL;
+    END;
+    b := MSIRBuilder.CurrentBlock ();
+    IF b = NIL THEN RETURN NIL END;
+    IF in = MSIR.FieldIn.Record THEN
+      IF rec = NIL THEN
+        IF bitOff = 0
+          THEN rec := base;
+          ELSE rec := MSIRBuilder.BuildPtrByteOff (b, "", base,
+                                                   bitOff DIV Target.Byte);
+        END;
+      END;
+      RETURN MSIRBuilder.BuildFieldAddr (b, rec, field.offset DIV Target.Byte,
+               in, container, field.name, field.index,
+               MSIRType.FieldType (field.type));
+    END;
+    RETURN MSIRBuilder.BuildFieldAddr (b, base, off DIV Target.Byte, in,
+             container, field.name, field.index,
+             MSIRType.FieldType (field.type));
+  END FieldAddrMSIR;
 
 PROCEDURE StoreDefaultMSIR (t: Type.T;  dfault: Expr.T;  base: MSIR.Value;
                             bitOff: INTEGER) =
@@ -438,9 +488,8 @@ PROCEDURE StoreDefaultMSIR (t: Type.T;  dfault: Expr.T;  base: MSIR.Value;
         IF lv # NIL THEN
           b := MSIRBuilder.CurrentBlock ();
           IF b = NIL THEN RETURN END;
-          MSIRBuilder.EmitMemcpy (
-            MSIRBuilder.BuildPtrByteOff (b, "", base, bitOff DIV Target.Byte),
-            lv, info.size DIV Target.Byte);
+          MSIRBuilder.EmitMemcpy (Type.ByteAddrMSIR (b, base, bitOff),
+                                  lv, info.size DIV Target.Byte);
           RETURN;
         END;
       END;

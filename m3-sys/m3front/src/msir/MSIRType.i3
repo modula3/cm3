@@ -20,6 +20,12 @@ PROCEDURE TranslateVar(t: Type.T): MSIR.T;
    is Translate of that type.  For a structure it is Translate (t).  (A
    field or an element of a packed type keeps its bits: Translate.) *)
 
+PROCEDURE FieldType(t: Type.T): MSIR.T;
+(* The type a field of type t is stored as, for its field.addr: Translate,
+   or the integer of the field's own size where that differs from the
+   translation's width ([0..255] in a byte, which Translate gives as the
+   word it is computed at). *)
+
 PROCEDURE TranslateResult(t: Type.T): MSIR.T;
 (* Like Translate, but maps NIL (no result) to MSIR.TVoid(). *)
 

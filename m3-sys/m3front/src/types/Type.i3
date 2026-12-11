@@ -176,6 +176,12 @@ PROCEDURE StoreScalarMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
    Sub-byte storage is written with a read-modify-write.  A value of a type
    not stored as one scalar (a wide set, an aggregate) is stored as it is. *)
 
+PROCEDURE ByteAddrMSIR (b: MSIR.Block;  base: MSIR.Value;
+                        bitOff: INTEGER): MSIR.Value;
+(* The address bitOff bits (a whole number of bytes) past base: base itself
+   when bitOff is 0, so that a field's own address (a field.addr, O25)
+   stays the address its value is stored through. *)
+
 PROCEDURE InitCost (t: T;  ifZeroed: BOOLEAN): INTEGER;
 (* the cost of initializing a 't'.  (0 IFF no init required) *)
 

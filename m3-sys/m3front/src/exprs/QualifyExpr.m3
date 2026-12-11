@@ -621,18 +621,10 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
         byteOff := fieldInfo.offset DIV 8;
         VAR
           b      := MSIRBuilder.CurrentBlock ();
-          ft     := MSIRType.Translate (fieldInfo.type);
-          fti    : Type.Info;
+          (* the real field width ([0..255] in an i8, not Translate's i64) *)
+          ft     := MSIRType.FieldType (fieldInfo.type);
           slot   : MSIR.Value;
         BEGIN
-          EVAL Type.CheckInfo (fieldInfo.type, fti);
-          (* When actual storage width differs from natural MSIR type (e.g.
-             [0..255] stored as i8 but Translate gives i64), use TI(size) so
-             the pointer element type matches the real field width. *)
-          IF ft # NIL AND fti.size > 0 AND MSIR.BitWidth (ft) > 0
-                      AND fti.size # MSIR.BitWidth (ft) THEN
-            ft := MSIR.TI (fti.size);
-          END;
           slot := MSIRBuilder.BuildFieldAddr (b, baseAddr, byteOff,
                     MSIR.FieldIn.Record, p.holder, fieldInfo.name,
                     fieldInfo.index, ft);
@@ -671,16 +663,8 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
         (* the object is the container, for the write barrier *)
         container := baseAddr;
         VAR slotAddr: MSIR.Value;
-            ft  := MSIRType.Translate(fieldInfo.type);
-            fti : Type.Info;
+            ft  := MSIRType.FieldType(fieldInfo.type);
         BEGIN
-          (* The storage type TI(size) when it differs from the natural MSIR
-             type. *)
-          EVAL Type.CheckInfo(fieldInfo.type, fti);
-          IF ft # NIL AND fti.size > 0 AND MSIR.BitWidth(ft) > 0
-                      AND fti.size # MSIR.BitWidth(ft) THEN
-            ft := MSIR.TI(fti.size);
-          END;
           IF objOff >= 0 THEN
             IF (objOff + fieldInfo.offset) MOD Target.Byte # 0 THEN
               MSIRBuilder.Abandon ("sub-byte object field offset not supported in MSIR");

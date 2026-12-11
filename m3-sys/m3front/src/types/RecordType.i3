@@ -10,11 +10,18 @@ INTERFACE RecordType;
 
 IMPORT M3ID, Type, Scope, Value, MSIR;
 
-PROCEDURE InitFieldsMSIR (fields: Scope.T;  base: MSIR.Value;  bitOff: INTEGER;
-                          zeroed: BOOLEAN);
-(* Initialize the fields of a record or object whose field region starts
-   bitOff bits past base: each field gets its declared default, or its type's
-   initial value (Type.InitValueMSIR). *)
+PROCEDURE InitFieldsMSIR (fields: Scope.T;  container: Type.T;
+                          in: MSIR.FieldIn;  base: MSIR.Value;
+                          bitOff: INTEGER;  zeroed: BOOLEAN);
+(* Initialize fields, the fields that container (a record or object type)
+   declares: each gets its declared default, or its type's initial value
+   (Type.InitValueMSIR).  Where they are depends on in, as for
+   MSIR.BuildFieldAddr: for Record, the record is bitOff bits past base;
+   for Object, base is the object and the fields container declares start
+   bitOff bits into it; for ObjectData, base is where those fields start
+   and bitOff is 0.  A field of whole bytes at a byte offset is reached by
+   a field.addr that names it (O25), and its value is initialized from
+   there; any other field, by its bit offset from base. *)
 
 PROCEDURE Parse (): Type.T;
 PROCEDURE ParseFieldList ();

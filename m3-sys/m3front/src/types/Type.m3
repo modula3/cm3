@@ -933,7 +933,7 @@ PROCEDURE ZeroMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER) =
     END;
     b := MSIRBuilder.CurrentBlock ();
     IF b = NIL THEN RETURN END;
-    ptr := MSIRBuilder.BuildPtrByteOff (b, "", base, bitOff DIV Target.Byte);
+    ptr := ByteAddrMSIR (b, base, bitOff);
     st := ScalarStorageMSIR (t);
     IF st # NIL THEN
       z := MSIR.ConstZero (st);
@@ -979,10 +979,16 @@ PROCEDURE StoreScalarMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
       END;
     END;
     MSIR.BuildStore (b, v,
-      MSIR.RetypeValue (
-        MSIRBuilder.BuildPtrByteOff (b, "", base, bitOff DIV Target.Byte),
-        MSIR.TPtr (st)));
+      MSIR.RetypeValue (ByteAddrMSIR (b, base, bitOff), MSIR.TPtr (st)));
   END StoreScalarMSIR;
+
+(*EXPORTED*)
+PROCEDURE ByteAddrMSIR (b: MSIR.Block;  base: MSIR.Value;
+                        bitOff: INTEGER): MSIR.Value =
+  BEGIN
+    IF bitOff = 0 THEN RETURN base END;
+    RETURN MSIRBuilder.BuildPtrByteOff (b, "", base, bitOff DIV Target.Byte);
+  END ByteAddrMSIR;
 
 (************************** default methods *******************************)
 

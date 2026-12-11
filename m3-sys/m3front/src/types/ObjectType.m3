@@ -796,14 +796,15 @@ PROCEDURE GenInitProcMSIR (p: P;  desc: MSIR.TypeDesc) =
       MSIRBuilder.BeginHelperProc (proc, entry);
       objParam := MSIR.ProcParam (proc, 0);
 
-      (* The field region: at a constant offset, or, below an opaque
-         supertype, at the OTC_dataOffset RTLinker stores in the typecell.
-         TypeLinkValueForObject (not a bare TypeCellRef) also registers the
-         tl_obj_<uid> TypeLink so its global is emitted. *)
+      (* The fields p declares: at a constant offset in the object, named
+         from the object as QualifyExpr names them; or, below an opaque
+         supertype, from the OTC_dataOffset RTLinker stores in the
+         typecell.  TypeLinkValueForObject (not a bare TypeCellRef) also
+         registers the tl_obj_<uid> TypeLink so its global is emitted. *)
       b := MSIRBuilder.CurrentBlock ();
       IF p.fieldOffset >= 0 THEN
-        fieldBase := MSIRBuilder.BuildPtrByteOff (b, "", objParam,
-                       p.fieldOffset DIV Target.Byte);
+        RecordType.InitFieldsMSIR (p.fields, p, MSIR.FieldIn.Object,
+                                   objParam, p.fieldOffset, zeroed := TRUE);
       ELSE
         VAR tcPtr := MSIRBuilder.TypeLinkValueForObject (p);
             off   : MSIR.Value;
@@ -814,9 +815,9 @@ PROCEDURE GenInitProcMSIR (p: P;  desc: MSIR.TypeDesc) =
                      M3RT.OTC_dataOffset DIV Target.Char.size));
           fieldBase := MSIR.BuildPtrAddDyn (b, "", objParam, off);
         END;
+        RecordType.InitFieldsMSIR (p.fields, p, MSIR.FieldIn.ObjectData,
+                                   fieldBase, 0, zeroed := TRUE);
       END;
-
-      RecordType.InitFieldsMSIR (p.fields, fieldBase, 0, zeroed := TRUE);
 
       MSIR.BuildRet (MSIRBuilder.CurrentBlock (), NIL);
       MSIRBuilder.EndHelperProc ();
