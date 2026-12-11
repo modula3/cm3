@@ -1,0 +1,189 @@
+<HTML>
+<HEAD>
+<TITLE>Modula-3: Method result refinement (proposal)</TITLE>
+<LINK HREF="/cm3/normal.css" REL="stylesheet" TYPE="text/css"></head>
+<body>
+
+<P>
+<A HREF="../reference/m3.html">[reference]</A>
+<A HREF="method-result-refinement-notes.md">[rationale]</A>
+<P>
+
+<H1>Method result refinement</H1>
+<H3>A proposed change to the language definition</H3>
+<P>
+
+<EM>Draft, December 2026.  This document is not part of the language
+definition.  It states a proposed change in the style of the
+<A HREF="../reference/m3.html">reference</A>, section by section.  Each
+section says which section of the reference it adds to or amends.  The
+reasons for the choices, the alternatives considered, and the
+implementation are discussed separately in the
+<A HREF="method-result-refinement-notes.md">rationale</A>.  It builds
+on <A HREF="proc-type-variance.html">Variance of procedure types</A>.</EM>
+<P>
+
+Today a method keeps the signature of its declaration in every subtype,
+so a subtype's <TT>copy</TT> method still returns the supertype, and
+every caller that knows it has the subtype must <TT>NARROW</TT> the
+result.  This proposal lets an override state a narrower result type.
+A call of the method through a value whose static type is the subtype
+then has the narrower type.  Only results that are traced references or
+objects may be refined.  Nothing changes at run time except one check
+when the program starts.
+<P>
+
+<HR>
+<H2><A NAME=overrides>1. Overrides</A></H2>
+<P>
+
+<EM>Amends <A HREF="../reference/objects.html">Object types</A>.
+Replaces the paragraph that begins "A method override has the
+form":</EM>
+<P>
+
+A <EM>method override</EM> has one of the forms:
+<PRE>
+    m := proc
+    m: R := proc
+</PRE>
+where <TT>m</TT> is the name of a method of the supertype
+<TT>ST</TT>, <TT>proc</TT> is a top-level procedure constant, and
+<TT>R</TT> is a type.  It specifies that the <TT>m</TT> method for
+<TT>T</TT> is <TT>proc</TT>, rather than <TT>ST.m</TT>.
+<P>
+
+In the first form, the signature of <TT>T</TT>'s <TT>m</TT> method is
+the signature of <TT>ST</TT>'s <TT>m</TT> method.
+<P>
+
+In the second form, the override <EM>refines</EM> the method's result:
+the signature of <TT>T</TT>'s <TT>m</TT> method is that of
+<TT>ST</TT>'s <TT>m</TT> method with its result type replaced by
+<TT>R</TT>.  <TT>ST</TT>'s <TT>m</TT> method must have a result type;
+<TT>R</TT> must be a subtype of it and must be a traced reference type
+or an object type.  The parameters, their names, modes and defaults,
+and the raises set are those of <TT>ST</TT>'s <TT>m</TT> method.
+<P>
+
+In either form, if <TT>proc</TT> is non-nil, its first parameter must
+have mode <TT>VALUE</TT> and type some supertype of <TT>T</TT>, and
+dropping its first parameter must result in a signature that is
+covered by the signature of <TT>T</TT>'s <TT>m</TT> method.
+<P>
+
+<EM>Add after the paragraph on overrides:</EM>
+<P>
+
+The <EM>signature of a method</EM> <TT>m</TT> of an object type
+<TT>T</TT> is determined by the nearest declaration of <TT>m</TT> in
+<TT>T</TT> or its supertypes that is a method declaration or a refining
+override.  Where <TT>T</TT> or one of its supertypes is opaque, only the
+declarations that are known in the scope count; so a scope that knows
+less about <TT>T</TT> may see a less refined signature, never a more
+refined one.
+<P>
+
+It is a checked runtime error, detected before the program's modules
+are initialised, if some object type <TT>U</TT> refines a method
+<TT>m</TT> to the result type <TT>R</TT>, and a subtype of <TT>U</TT>
+overrides <TT>m</TT> with a procedure that was checked, where the
+subtype was declared, against a result type that is not a subtype of
+<TT>R</TT>.  This can happen only if <TT>U</TT>'s refinement was not
+known where the subtype was declared.
+<P>
+
+<HR>
+<H2><A NAME=calls>2. Method calls and method constants</A></H2>
+<P>
+
+<EM>Amends <A HREF="../reference/designators.html">Operation
+syntax: designators</A> and <A HREF="../reference/calls.html">Procedure
+calls</A>.</EM>
+<P>
+
+The type of a call <TT>o.m(...)</TT> is the result type of the
+signature of the <TT>m</TT> method of the static type of <TT>o</TT>, and
+its bindings are interpreted with that signature.  Likewise, in
+<TT>T.m</TT> the remaining arguments and the result are determined by
+the signature of <TT>T</TT>'s <TT>m</TT> method.
+<P>
+
+<HR>
+<H2><A NAME=new>3. NEW</A></H2>
+<P>
+
+<EM>Amends <A HREF="../reference/new.html">NEW</A>.</EM>
+<P>
+
+A method binding in <TT>NEW</TT> has the first form of an override; it
+cannot refine, since the result of <TT>NEW</TT> has the named type and
+the refinement could never be seen.
+<P>
+
+<HR>
+<H2><A NAME=syntax>4. Syntax</A></H2>
+<P>
+
+<EM>Amends <A HREF="../reference/syntax.html">Syntax</A>.  Changed
+production:</EM>
+<PRE>
+    Override  = Id [ ":" Type ] ":=" ConstExpr .
+</PRE>
+<P>
+
+<HR>
+<H2><A NAME=examples>5. Examples</A></H2>
+<P>
+
+<PRE>
+TYPE
+  Shape  = OBJECT METHODS copy (): Shape;  sides (): INTEGER;  draw () END;
+  Circle = Shape OBJECT r: REAL OVERRIDES copy: Circle := CopyCircle END;
+  Ring   = Circle OBJECT inner: REAL OVERRIDES copy := CopyRing END;
+
+PROCEDURE CopyCircle (c: Circle): Circle = ...
+PROCEDURE CopyRing (r: Ring): Ring = ...      (* legal: Ring &lt;: Circle *)
+
+VAR c: Circle := ...;  s: Shape := c;
+  ... c.copy().r ...                         (* c.copy() has type Circle *)
+  ... NARROW (s.copy(), Circle).r ...        (* s.copy() has type Shape *)
+</PRE>
+<P>
+
+The override in <TT>Ring</TT> does not refine, so <TT>Ring</TT>'s
+<TT>copy</TT> keeps <TT>Circle</TT>'s signature; <TT>CopyRing</TT> may
+nonetheless return a <TT>Ring</TT>, by
+<A HREF="proc-type-variance.html">variance of procedure types</A>.
+Each of the following is a static error:
+<PRE>
+  Bad1 = Circle OBJECT OVERRIDES copy: Shape := CopyCircle END;
+                       (* Shape is not a subtype of Circle *)
+  Bad2 = Circle OBJECT OVERRIDES copy := CopyShape END;
+                       (* CopyShape returns a Shape *)
+  Bad3 = Shape OBJECT OVERRIDES sides: [0..10] := Sides END;
+                       (* INTEGER result: not a reference or object *)
+  Bad4 = Shape OBJECT OVERRIDES draw: Circle := DrawShape END;
+                       (* draw has no result to refine *)
+  Bad5 = Shape OBJECT OVERRIDES copy (): Circle := CopyCircle END;
+                       (* an override cannot give a signature *)
+</PRE>
+<P>
+
+<HR>
+<H2>Summary of changes</H2>
+<OL>
+<LI>New: an override <TT>m: R := proc</TT> refines the method's result
+    to <TT>R</TT>, a traced reference or object subtype; the rest of the
+    signature is unchanged.
+<LI>The signature of a method in a type is that of its nearest
+    declaration or refining override, among those known in the scope.
+<LI>Calls and method constants take their type from that signature.
+<LI>New checked runtime error, detected at start-up: an override
+    declared without knowledge of a refinement that it does not
+    satisfy.
+<LI>Grammar: <TT>Override</TT> takes an optional "<TT>: Type</TT>".
+</OL>
+
+</body>
+</html>
