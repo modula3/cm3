@@ -1,0 +1,370 @@
+<HTML>
+<HEAD>
+<TITLE>Modula-3: Parameterised types (proposal)</TITLE>
+<LINK HREF="/cm3/normal.css" REL="stylesheet" TYPE="text/css"></head>
+<body>
+
+<P>
+<A HREF="../reference/m3.html">[reference]</A>
+<A HREF="param-types-notes.md">[rationale]</A>
+<P>
+
+<H1>Parameterised types</H1>
+<H3>A proposed change to the language definition</H3>
+<P>
+
+<EM>Draft, November 2026.  This document is not part of the language
+definition.  It states a proposed change in the style of the
+<A HREF="../reference/m3.html">reference</A>, section by section.  Each
+section says which section of the reference it adds to or amends.  The
+reasons for the choices, the alternatives considered, and the
+implementation are discussed separately in the
+<A HREF="param-types-notes.md">rationale</A>.</EM>
+<P>
+
+The proposal lets a reference type or a procedure take types as
+parameters.  The parameters are restricted to traced reference types,
+so that one compiled copy of a parameterised type or procedure serves
+for all its instances.  Each instance is nonetheless a distinct type at
+run time, with its own typecode.
+<P>
+
+<HR>
+<H2><A NAME=types>1. Parameterised types</A></H2>
+<P>
+
+<EM>New section in <A HREF="../reference/types.html">Types</A>, following
+<A HREF="../reference/opaques.html">Opaque types</A>.</EM>
+<P>
+
+A <EM>parameterised type declaration</EM> has the form:
+<PRE>
+    TYPE C(T_1 &lt;: B_1; ...; T_n &lt;: B_n) = U
+</PRE>
+where <TT>C</TT> and the <TT>T</TT>'s are identifiers, each <TT>B_i</TT>
+is a type expression denoting a traced reference type, and <TT>U</TT> is
+a type expression denoting a reference type.  The <TT>T</TT>'s are the
+<EM>formal types</EM> of <TT>C</TT>, and <TT>B_i</TT> is the
+<EM>bound</EM> of <TT>T_i</TT>.  A formal <TT>T_i</TT> without
+"<TT>&lt;: B_i</TT>" has the bound <TT>REFANY</TT>, and
+"<TT>T_1, T_2 &lt;: B</TT>" is shorthand for
+"<TT>T_1 &lt;: B; T_2 &lt;: B</TT>".  The formal types must be distinct,
+and the bounds must not depend on them.
+<P>
+
+The declaration introduces <TT>C</TT> as a <EM>type constructor</EM>.  A
+type constructor is not a type; it may be used only in an instance.
+<P>
+
+Within <TT>U</TT>, each <TT>T_i</TT> is treated as an opaque type whose
+only revealed supertype is <TT>B_i</TT>.  The declaration is legal if
+<TT>U</TT> is legal under that assumption.  Thus <TT>U</TT> may use a
+formal type exactly as it could use any opaque subtype of its bound, and
+in no other way.
+<P>
+
+An <EM>instance</EM> of <TT>C</TT> has the form:
+<PRE>
+    C(A_1, ..., A_n)
+</PRE>
+where the <TT>A</TT>'s are types, called the <EM>actual types</EM>, and
+<TT>A_i &lt;: B_i</TT> for each <TT>i</TT>.  The instance denotes the
+type obtained from <TT>U</TT> by replacing each <TT>T_i</TT> with
+<TT>A_i</TT>.  An instance may appear anywhere a type may appear.
+<P>
+
+The rule for type equality is unchanged: instances are expanded like any
+other type expression.  It follows that two instances of <TT>C</TT> with
+the same actual types are the same type.  Instances with different
+actual types are usually different types, but not always: if
+<TT>U</TT> is unbranded and does not depend on some <TT>T_i</TT>, every
+value of that actual gives the same type.
+<P>
+
+Similarly, the subtyping rules are unchanged.  An instance is a subtype
+of exactly the types of which its expansion is a subtype.  In
+particular, <TT>A &lt;: A'</TT> does not imply
+<TT>C(A) &lt;: C(A')</TT>.
+<P>
+
+If <TT>U</TT> contains a brand, explicit or supplied by the
+implementation, the brand of each instance is that brand combined with
+the instance's actual types.  Instances with the same actual types have
+the same brand, and instances with different actual types have different
+brands, just as two declarations <TT>BRANDED X</TT> have different
+brands.  (See the amendment to <A HREF="#brands">Reference types</A>
+below.)
+<P>
+
+Examples:
+<PRE>
+    TYPE
+      Box(T) = OBJECT val: T METHODS get(): T := GetBox&lt;T&gt; END;
+      Cell(T) = BRANDED REF RECORD val: T; next: Cell(T) END;
+      Pair(K, V &lt;: ROOT) = REF RECORD key: K; val: V END;
+      Labelled(T) = Box(T) OBJECT label: TEXT END;
+      Handle(T) = BRANDED "Handle" REF INTEGER;
+      Token(T) = BRANDED REF INTEGER;
+</PRE>
+<TT>Box(TEXT)</TT> and <TT>Box(Thread.T)</TT> are different types, and
+neither is a subtype of the other.  <TT>Labelled(TEXT)</TT> is a subtype
+of <TT>Box(TEXT)</TT>.  <TT>Pair(REFANY, TEXT)</TT> is illegal, because
+<TT>TEXT</TT> is not a subtype of <TT>ROOT</TT>.
+<TT>Handle</TT> and <TT>Token</TT> do not use their formals, but
+<TT>Handle(TEXT)</TT> and <TT>Handle(Thread.T)</TT> are different types
+because their brands differ, and likewise for <TT>Token</TT>.  An
+unbranded constructor that ignored its formal would give the same type
+for every actual.  <TT>GetBox</TT> is a parameterised procedure (see
+<A HREF="#procs">section 3</A>).
+<P>
+
+Within the declaration of <TT>Box</TT>, the following are legal because
+they are legal for an opaque subtype of <TT>REFANY</TT>:
+<PRE>
+    b.val := NIL;   b.val = x;   NARROW(r, T);   ISTYPE(r, T);
+    TYPECASE r OF T(t) =&gt; ... END
+</PRE>
+and the following is illegal, because the concrete type of <TT>T</TT> is
+not known:
+<PRE>
+    NEW(T)
+</PRE>
+whereas <TT>NEW(Box(T))</TT> is legal, because <TT>Box(T)</TT> is a
+known object type.
+<P>
+
+<HR>
+<H2>2. Type declarations</H2>
+<P>
+
+<EM>Amends <A HREF="../reference/type-decl.html">Type declarations</A>.
+Add after the existing text:</EM>
+<P>
+
+A type declaration may also have the form
+<PRE>
+    TYPE C(T_1 &lt;: B_1; ...; T_n &lt;: B_n) = U
+</PRE>
+which declares <TT>C</TT> to be a parameterised type, as described in
+<A HREF="#types">Parameterised types</A>.  A parameterised type may not
+be declared opaque: the form
+"<TT>TYPE C(T_1 &lt;: B_1; ...) &lt;: U</TT>" is not allowed.
+<P>
+
+<HR>
+<H2><A NAME=procs>3. Parameterised procedures</A></H2>
+<P>
+
+<EM>Amends <A HREF="../reference/procedures.html">Procedures</A>
+(procedure declarations).  Add after the existing text:</EM>
+<P>
+
+A procedure declaration may take formal types:
+<PRE>
+    PROCEDURE P&lt;T_1 &lt;: B_1; ...; T_n &lt;: B_n&gt; sig = B id
+    PROCEDURE P&lt;T_1 &lt;: B_1; ...; T_n &lt;: B_n&gt; sig
+</PRE>
+where the formal types and bounds are as for a parameterised type
+declaration.  The declaration introduces <TT>P</TT> as a
+<EM>parameterised procedure</EM>.  A parameterised procedure is not a
+procedure; it may be used only in an instance or a call.  Within
+<TT>sig</TT> and <TT>B</TT>, each <TT>T_i</TT> is treated as an opaque
+type whose only revealed supertype is <TT>B_i</TT>.
+<P>
+
+An <EM>instance</EM> of <TT>P</TT> has the form
+<TT>P&lt;A_1, ..., A_n&gt;</TT>, where <TT>A_i &lt;: B_i</TT> for each
+<TT>i</TT>.  It is a procedure constant whose signature and body are
+obtained from <TT>sig</TT> and <TT>B</TT> by replacing each <TT>T_i</TT>
+with <TT>A_i</TT>.  An instance may be used wherever a procedure constant
+may be used: it may be called, assigned to a procedure variable, passed
+as an argument, or named as a method default or override.
+<P>
+
+A call of the form <TT>P(actuals)</TT>, in which the actual types are
+omitted, is shorthand for <TT>P&lt;A_1, ..., A_n&gt;(actuals)</TT>.  Here each
+<TT>A_i</TT> is determined by matching the type of each formal parameter
+of <TT>sig</TT> against the type of the corresponding actual parameter
+of the call: wherever <TT>T_i</TT> occurs in the formal's type, the type
+in the same position of the actual's type is taken for <TT>A_i</TT>.  It
+is a static error if this does not determine every <TT>A_i</TT>, or
+determines two different types for one of them.
+<P>
+
+If a parameterised procedure is declared in an interface, the
+declaration in the exporting module must have the same formal types,
+with the same bounds, in the same order.
+<P>
+
+Example:
+<PRE>
+    PROCEDURE GetBox&lt;T&gt;(b: Box(T)): T =
+      BEGIN RETURN b.val END GetBox;
+
+    PROCEDURE Map&lt;A, B&gt;(b: Box(A); f: PROCEDURE (x: A): B): Box(B) =
+      BEGIN RETURN NEW(Box(B), val := f(b.val)) END Map;
+
+    VAR t: Box(TEXT);  n: Box(Name);
+    ...
+    n := Map(t, Lookup);           (* A = TEXT, B = Name *)
+    n := Map&lt;TEXT, Name&gt;(t, Lookup);
+</PRE>
+where <TT>Lookup</TT> is a procedure of type
+<TT>PROCEDURE (x: TEXT): Name</TT>.
+<P>
+
+<HR>
+<H2><A NAME=recursion>4. Recursive declarations</A></H2>
+<P>
+
+<EM>Amends <A HREF="../reference/recursion.html">Recursive
+declarations</A>.  Add after the existing text:</EM>
+<P>
+
+For the purpose of the rules above, an instance <TT>C(A_1, ...,
+A_n)</TT> in a partial expansion is an occurrence of <TT>C</TT>, and an
+instance <TT>P&lt;A_1, ..., A_n&gt;</TT> is an occurrence of <TT>P</TT>.
+<P>
+
+In addition, two parameterised declarations are <EM>mutually
+recursive</EM> if each depends on the other, directly or through other
+declarations.  (A declaration may be mutually recursive with itself.)
+Within a parameterised declaration of <TT>N</TT>, the actual types of
+any instance of a declaration mutually recursive with <TT>N</TT> must be
+formal types of <TT>N</TT>.  This ensures that every type has an
+expansion involving finitely many distinct instances.
+<P>
+
+Examples of legal recursive parameterised declarations:
+<PRE>
+    TYPE
+      List(T) = REF RECORD head: T; tail: List(T) END;
+      Swap(A, B) = REF RECORD x: A; rest: Swap(B, A) END;
+    PROCEDURE Len&lt;T&gt;(l: List(T)): INTEGER =
+      BEGIN
+        IF l = NIL THEN RETURN 0 ELSE RETURN 1 + Len(l.tail) END
+      END Len;
+</PRE>
+Examples of illegal recursive parameterised declarations:
+<PRE>
+    TYPE Nest(T) = REF RECORD val: T; deeper: Nest(Box(T)) END;
+    PROCEDURE Deep&lt;T&gt;(x: T; n: INTEGER) =
+      BEGIN IF n &gt; 0 THEN Deep&lt;Box(T)&gt;(NEW(Box(T), val := x), n-1) END
+      END Deep;
+</PRE>
+<P>
+
+<HR>
+<H2><A NAME=brands>5. Reference types</A></H2>
+<P>
+
+<EM>Amends <A HREF="../reference/refs.html">Reference types</A>.  After
+"All brands in a program must be distinct", add:</EM>
+<P>
+
+If <TT>BRANDED b</TT> occurs in the definition of a parameterised type,
+where <TT>b</TT> is explicit or supplied by the implementation, the
+brand of each instance of that type is the pair consisting of
+<TT>b</TT> and the instance's actual types (see
+<A HREF="#types">Parameterised types</A>).  Two such brands are the same
+only if they have the same <TT>b</TT> and the same actual types.  The
+requirement that brands be distinct applies to these pairs, so it holds
+without exception: each brand identifies exactly one type.
+<P>
+
+<HR>
+<H2>6. Syntax</H2>
+<P>
+
+<EM>Amends <A HREF="../reference/syntax.html">Syntax</A>.  Changed
+productions are marked</EM> <TT>(*)</TT><EM>, and new ones</EM>
+<TT>(+)</TT><EM>.</EM>
+<PRE>
+TypeDecl      = Id ("=" | "&lt;:") Type
+              | Id TypeFormals "=" Type.                       (*)
+ProcedureHead = PROCEDURE Id [ProcFormals] Signature.          (*)
+TypeFormals   = "(" TypeFormal {";" TypeFormal} [";"] ")".     (+)
+ProcFormals   = "&lt;" TypeFormal {";" TypeFormal} [";"] "&gt;".     (+)
+TypeFormal    = IdList ["&lt;:" Type].                           (+)
+
+TypeName      = QualId [TypeActuals] | ROOT | UNTRACED ROOT.   (*)
+TypeActuals   = "(" Type {"," Type} ")".                       (+)
+
+Selector      = "^"  |  "." Id  |  "[" Expr {"," Expr} "]"
+              | "(" [ Actual {"," Actual} ] ")"
+              | ProcActuals.                                   (*)
+ProcActuals   = "&lt;" Type {"," Type} "&gt;".                       (+)
+</PRE>
+<P>
+
+Parameterised types and parameterised procedures are bracketed
+differently.  An instance of a parameterised type in an expression,
+such as <TT>NEW(Box(T))</TT>, is parsed as a call, whose
+<TT>Actual</TT>s may already be types, and needs no new expression
+production.  An instance of a parameterised procedure uses angle
+brackets, as in <TT>Map&lt;TEXT, Name&gt;(t, Lookup)</TT>.
+<P>
+
+The <TT>ProcActuals</TT> selector is ambiguous with the relational
+operators: <TT>a &lt; b &gt; (c)</TT> is a legal expression today when
+<TT>a</TT> and <TT>b</TT> are integers and <TT>c</TT> is a boolean.  The
+ambiguity is resolved by the meaning of the expression to the left of
+"<TT>&lt;</TT>": if it denotes a parameterised procedure, the
+"<TT>&lt;</TT>" begins <TT>ProcActuals</TT>; otherwise it is a
+relational operator.  Thus no legal program changes meaning.  Within
+<TT>ProcFormals</TT> and <TT>ProcActuals</TT>, a constant expression
+that contains "<TT>&gt;</TT>" outside parentheses or brackets, as in a
+brand, must be parenthesised.
+<P>
+
+<HR>
+<H2>7. Points not settled</H2>
+<P>
+
+The following are deliberately left out of this proposal; the
+<A HREF="param-types-notes.md">rationale</A> discusses each.
+<OL>
+<LI>Opaque parameterised types and their revelations
+    (<TT>TYPE C(T) &lt;: REFANY</TT> in an interface).
+<LI>Covariant instances, which would require read-only fields.
+<LI>Variance of procedure types: contravariant <TT>VALUE</TT>
+    parameters and covariant results, restricted to
+    pointer types so that no procedure needs a different calling
+    sequence.  This is a change independent of parameterised types,
+    proposed separately in
+    <A HREF="proc-type-variance.html">Variance of procedure types</A>,
+    but it would require inference of actual types (<A HREF="#procs">section
+    3</A>) to solve subtype constraints rather than match types exactly.
+<LI>Bounds that depend on formal types.
+<LI>Polymorphic recursion (excluded by <A HREF="#recursion">section 4</A>).
+<LI>Whether the ambiguity of <TT>ProcActuals</TT> should instead be
+    resolved syntactically, without reference to the meaning of the
+    expression to its left; this would change the meaning of chained
+    relations such as <TT>a &lt; b &gt; (c)</TT>.
+</OL>
+<P>
+
+<HR>
+<H2>Summary of changes</H2>
+<OL>
+<LI>New: parameterised type declarations, type constructors and their
+    instances.
+<LI>New: parameterised procedure declarations, their instances, and
+    calls with inferred actual types.
+<LI>Formal types are opaque within their declaration, with a traced
+    reference bound.
+<LI>Instances are expanded; type equality and subtyping are unchanged,
+    so instances are invariant in their actual types.
+<LI>A brand in a parameterised type, explicit or supplied, is combined
+    with the actual types, so each instance has its own brand.
+<LI>Recursive parameterised declarations may instantiate one another
+    only at their own formal types.
+<LI>Grammar: <TT>TypeDecl</TT>, <TT>ProcedureHead</TT>,
+    <TT>TypeName</TT> and <TT>Selector</TT> are extended;
+    <TT>TypeFormals</TT>, <TT>ProcFormals</TT>, <TT>TypeFormal</TT>,
+    <TT>TypeActuals</TT> and <TT>ProcActuals</TT> are new.  Types take
+    their actuals in parentheses, and procedures in angle brackets.
+</OL>
+
+</body>
+</html>
