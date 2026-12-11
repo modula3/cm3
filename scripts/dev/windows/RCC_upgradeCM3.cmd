@@ -14,6 +14,7 @@ REM v1.7, 11/28/2010, R.Coleburn, add "-skip m3cc" to all build stages because t
 rem v1.8, 02/06/2013, R.Coleburn, Add error exit codes.  Fix bug of attempting cm3.exe install after build error.
 rem v1.9, 09/08/2013, R.Coleburn, Don't skip mklib during phase 1.
 rem v2.0, 01/13/2014, R.Coleburn, Adjust to conform to full pathnames for packages to be skipped.  Also skip caltech-parser test package.
+rem v2.1, 12/2026, cm3 project, Build for any Windows target (-target, else CM3_TARGET, else the processor's), not only NT386.  Add -keepGoing and -min.
 rem ---------------------------------------------------------------------------
 rem EXIT CODES:
 rem ----------
@@ -49,6 +50,11 @@ set _cm3_Repeat=1
 set _cm3_DO=
 set _z_ctrlArgs=
 set _z_Stage3=min
+set _cm3_Target=
+set _cm3_Arch=
+set _cm3_KeepGoing=FALSE
+set _cm3_StageFailed=
+set _cm3_SavedTarget=%CM3_TARGET%
 
 
 
@@ -70,6 +76,9 @@ if /I "%1"=="-PAUSE" set _cm3_NoPause=FALSE& goto NextArg
 if /I "%1"=="-VERBOSE" set _cm3_Verbose=TRUE& goto NextArg
 if /I "%1"=="-P" goto Arg_P
 if /I "%1"=="-ALL" set _z_Stage3=all& goto NextArg
+if /I "%1"=="-MIN" set _z_Stage3=min& goto NextArg
+if /I "%1"=="-KEEPGOING" set _cm3_KeepGoing=TRUE& goto NextArg
+if /I "%1"=="-TARGET" goto Arg_Target
 echo.
 echo ERROR:  Unknown or unsupported argument:  %1 
 goto Usage
@@ -81,7 +90,23 @@ if "%1"=="" echo ERROR:  Missing path after -P argument.  & goto Usage
 set _cm3_PkgInfo=%1
 goto NextArg
 
+:Arg_Target
+rem we've seen -target, now get the target name
+shift
+if "%1"=="" echo ERROR:  Missing target after -target argument.  & goto Usage
+set _cm3_Target=%1
+goto NextArg
+
 :ArgEnd
+rem The target to build: -target, else CM3_TARGET, else the processor's, as cm3.cfg would choose.
+if "%_cm3_Target%"=="" set _cm3_Target=%CM3_TARGET%
+if not "%_cm3_Target%"=="" goto HaveTarget
+set _cm3_Arch=%PROCESSOR_ARCHITECTURE%
+if not "%PROCESSOR_ARCHITEW6432%"=="" set _cm3_Arch=%PROCESSOR_ARCHITEW6432%
+if /I "%_cm3_Arch%"=="x86" (set _cm3_Target=I386_NT) else (set _cm3_Target=%_cm3_Arch%_NT)
+:HaveTarget
+rem cm3.cfg takes the target from CM3_TARGET, so every stage builds for this one.
+set CM3_TARGET=%_cm3_Target%
 rem no more parameters, so make sure we've got the minimum required
 
 
@@ -91,11 +116,13 @@ rem no more parameters, so make sure we've got the minimum required
 REM Identify this script.
 echo.
 echo =============== ---------------------------------
-echo  RCC_upgradeCM3, v2.0, 01/13/2014, Randy Coleburn
+echo  RCC_upgradeCM3, v2.1, 12/2026 (v2.0 by Randy Coleburn)
 echo =============== ---------------------------------
 echo.
-if /I "%_z_NoPause%"=="TRUE" echo "NoPause" Option in Effect.
-if /I "%_z_Verbose%"=="TRUE" echo "Verbose" Option in Effect.
+if /I "%_cm3_NoPause%"=="TRUE" echo "NoPause" Option in Effect.
+if /I "%_cm3_Verbose%"=="TRUE" echo "Verbose" Option in Effect.
+if /I "%_cm3_KeepGoing%"=="TRUE" echo "KeepGoing" Option in Effect.
+echo Target=%_cm3_Target%
 if /I "%_z_Stage3%"=="MIN" (echo Stage3=produce minimal distribution.) ELSE (echo Stage3=produce complete distribution, i.e., all packages.)
 echo.
 
@@ -230,6 +257,7 @@ if "%_cm3_Verbose%"=="TRUE" set _z_ctrlArgs=%_z_ctrlArgs% -verbose
 if "%_cm3_NoPause%"=="TRUE" set _z_ctrlArgs=%_z_ctrlArgs% -nopause
 if /I not "%_cm3_CfgDone%"=="TRUE" call :FN_UpdateConfig
 echo Creating config ...
+if not exist "%_cm3_PkgTree%m3-sys\cminstall\src\config\%_cm3_Target%" echo ERROR:  No config for target "%_cm3_Target%" in "%_cm3_PkgTree%m3-sys\cminstall\src\config". & (set _cm3_ExitCode=2) & goto END
 if not exist "%CM3_ROOT%\bin\config" mkdir %CM3_ROOT%\bin\config
 if not exist "%CM3_ROOT%\bin\config" echo ERROR:  Unable to create folder "%CM3_ROOT%\bin\config" & (set _cm3_ExitCode=5) & goto END
 copy /y %_cm3_PkgTree%m3-sys\cminstall\src\config\* %CM3_ROOT%\bin\config
@@ -237,7 +265,7 @@ if errorlevel 1 echo ERROR:  Problem copying files. & (set _cm3_ExitCode=5) & g
 echo Creating "%CM3_ROOT%\bin\cm3.cfg" ...
 if exist "%CM3_ROOT%\bin\cm3.cfg" del /f %CM3_ROOT%\bin\cm3.cfg
 REM OLD: echo INSTALL_ROOT = path() ^& "/..">%CM3_ROOT%\bin\cm3.cfg
-REM OLD: echo include(path() ^& "/config/NT386")>>%CM3_ROOT%\bin\cm3.cfg
+REM OLD: echo include(path() ^& "/config/" ^& TARGET)>>%CM3_ROOT%\bin\cm3.cfg
 copy /y %_cm3_PkgTree%m3-sys\cminstall\src\config\cm3.cfg %CM3_ROOT%\bin\cm3.cfg
 if errorlevel 1 echo ERROR:  Problem copying files. & (set _cm3_ExitCode=5) & goto END
 if not exist "%CM3_ROOT%\bin\cm3.cfg" echo ERROR:  Problem copying files. & (set _cm3_ExitCode=5) & goto END
@@ -286,19 +314,22 @@ goto END
 
 :FN_FinishStage
 :--------------
+rem With -keepGoing, a stage with errors is noted and the next stage still runs.
+if /I "%_cm3_KeepGoing%"=="TRUE" if "%_cm3_CM3Failure%"=="TRUE" (set _cm3_StageFailed=TRUE) & (set _cm3_CM3Failure=) & echo WARNING: This stage had errors; going on with the next stage, as -keepGoing asks...
 if "%_cm3_CM3Failure%"=="TRUE" echo ...skipping installation of cm3.exe due to errors... & goto :EOF
-if not exist "%_cm3_PkgTree%m3-sys\cm3\NT386\cm3.exe" goto StageFailure
+if not exist "%_cm3_PkgTree%m3-sys\cm3\%_cm3_Target%\cm3.exe" goto StageFailure
 echo ...installing new cm3.exe as "%CM3_ROOT%\bin\cm3.exe" ...
 if exist "%CM3_ROOT%\bin\cm3.exe" del /f "%CM3_ROOT%\bin\cm3.exe"
 if exist "%CM3_ROOT%\bin\cm3.pdb" del /f "%CM3_ROOT%\bin\cm3.pdb"
-copy "%_cm3_PkgTree%m3-sys\cm3\NT386\cm3.exe" "%CM3_ROOT%\bin\cm3.exe"
-if exist "%_cm3_PkgTree%m3-sys\cm3\NT386\cm3.pdb" copy "%_cm3_PkgTree%m3-sys\cm3\NT386\cm3.pdb" "%CM3_ROOT%\bin\cm3.pdb"
+copy "%_cm3_PkgTree%m3-sys\cm3\%_cm3_Target%\cm3.exe" "%CM3_ROOT%\bin\cm3.exe"
+if exist "%_cm3_PkgTree%m3-sys\cm3\%_cm3_Target%\cm3.pdb" copy "%_cm3_PkgTree%m3-sys\cm3\%_cm3_Target%\cm3.pdb" "%CM3_ROOT%\bin\cm3.pdb"
 if not exist "%CM3_ROOT%\bin\cm3.exe" goto StageFailure
 goto :EOF
 
 :StageFailure
+set _cm3_StageFailed=TRUE
+if /I "%_cm3_KeepGoing%"=="TRUE" echo WARNING: Stage Failure--cm3.exe was not created successfully!  Keeping the previous cm3.exe and going on, as -keepGoing asks... & goto :EOF
 set _cm3_CM3Failure=TRUE
-set _z_ExitCode=5
 echo ERROR: Stage Failure--cm3.exe was not created successfully!  Aborting...
 goto :EOF
 
@@ -381,7 +412,7 @@ echo =====   -------------------------------------------------------------------
 :U2
 echo.
 echo -----  ------------------------------------------------------------------------
-echo Usage: RCC_upgradeCM3 {-help -pause -verbose -all} {-p path}
+echo Usage: RCC_upgradeCM3 {-help -pause -verbose -all -min -keepGoing} {-target T} {-p path}
 echo -----  ------------------------------------------------------------------------
 echo.
 echo     -help  = display help, then exit.
@@ -397,6 +428,17 @@ echo.
 echo       -all = build all packages (a complete distribution) in stage 3.
 echo              If not specified, the default is to build a MINimal distribution.
 echo.
+echo       -min = build a minimal distribution in stage 3 (the default).
+echo.
+echo  -keepGoing = if a stage has errors, go on with the next stage instead of
+echo              stopping, installing the stage's cm3.exe if it made one and
+echo              keeping the previous one if not.  The exit code is still 5
+echo              if any stage failed.
+echo.
+echo  -target T = build for target T, e.g. AMD64_NT, I386_NT, ARM64_NT.
+echo              If not specified, CM3_TARGET is used if set, otherwise the
+echo              processor's: AMD64_NT, I386_NT or ARM64_NT.
+echo.
 echo    -p path = specify location of "PkgInfo.txt" file.
 echo              (if not specified, searchs in path=(".\"; "..\"; "..\..")
 echo.
@@ -407,6 +449,8 @@ echo.
 :---
 REM Remove environment variables and temporary files, then exit.
 if "%_cm3_CM3Failure%"=="TRUE" if "%_cm3_ExitCode%"=="0" set _cm3_ExitCode=5
+if "%_cm3_StageFailed%"=="TRUE" if "%_cm3_ExitCode%"=="0" set _cm3_ExitCode=5
+set CM3_TARGET=%_cm3_SavedTarget%
 if not "%_cm3_ExitCode%"=="0" if /I "%_cm3_Verbose%"=="TRUE" set _cm3_
 
 rem echo _cm3_Answ=%_cm3_Answ%
@@ -465,6 +509,12 @@ set _cm3_Verbose=
 
 rem echo _z_ctrlArgs=%_z_ctrlArgs%
 set _z_ctrlArgs=
+
+set _cm3_Target=
+set _cm3_Arch=
+set _cm3_KeepGoing=
+set _cm3_StageFailed=
+set _cm3_SavedTarget=
 
 echo ===END RCC_upgradeCM3===
 echo on
