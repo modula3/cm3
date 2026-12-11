@@ -219,12 +219,14 @@ end % if not defined("llvm_opt")
 % they can be stated exactly (alias information from Modula-3's own types,
 % wrapping arithmetic) instead of switched off here.
 if not defined ("m3back_c_semantics")
-  m3back_c_semantics = [ "-fno-strict-aliasing", "-fno-strict-overflow", "-fwrapv" ]
+  m3back_c_semantics = [ "-fno-strict-aliasing", "-fwrapv", "-fno-strict-overflow" ]
 end
 
-% Keep only the flags this C compiler takes without complaint: some clang
-% versions accept -fno-strict-overflow but warn that it does nothing, and
-% Darwin compiles with -Werror.  Checked once, against SYSTEM_CC.
+% Keep only the flags this C compiler takes without complaint, each checked
+% together with those already kept, once, against SYSTEM_CC.  Clang before
+% 20 reads -fno-strict-overflow only when -fwrapv is absent (it is a synonym
+% there), so with both it warns that the argument is unused, and Darwin
+% compiles with -Werror.
 m3back_c_semantics_checked = FALSE
 proc check_c_semantics() is
   if m3back_c_semantics_checked
@@ -233,7 +235,7 @@ proc check_c_semantics() is
   m3back_c_semantics_checked = TRUE
   local ok = [ ]
   foreach a in m3back_c_semantics
-    if equal(try_exec("@" & SYSTEM_CC & " -Werror " & a & " -c -x c /dev/null -o /dev/null >/dev/null 2>&1"), 0)
+    if equal(try_exec("@" & SYSTEM_CC, "-Werror", ok, a, "-c -x c /dev/null -o /dev/null >/dev/null 2>&1"), 0)
       ok += a
     end
   end
