@@ -538,7 +538,7 @@ CONST
     Op.Call, Op.CallIndirect,
     Op.Convert, Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc,
     Op.ZExt, Op.SExt, Op.INarrow,
-    Op.PtrAdd, Op.PtrAddDyn, Op.ArrayElemAddr,
+    Op.PtrAdd, Op.FieldAddr, Op.PtrAddDyn, Op.ArrayElemAddr,
     Op.OpenArraySize, Op.OpenArrayElemAddr, Op.AllocaDyn,
     Op.AtomicFence, Op.AtomicLoad, Op.AtomicStore, Op.AtomicRMW,
     Op.AtomicCmpXchg };
@@ -3456,7 +3456,8 @@ PROCEDURE CallIndirect (t: M3CG.Type;  cc: Target.CallingConvention) =
 
 CONST
   DeferrableOps = SET OF Op {
-    Op.Load, Op.PtrAdd, Op.PtrAddDyn, Op.ArrayElemAddr, Op.OpenArraySize,
+    Op.Load, Op.PtrAdd, Op.FieldAddr, Op.PtrAddDyn, Op.ArrayElemAddr,
+    Op.OpenArraySize,
     Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IUMod,
     Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr, Op.IRotL, Op.IRotR,
     Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.FNeg, Op.FPAbs,
@@ -3474,7 +3475,7 @@ CONST
     Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.ICmp, Op.FCmp, Op.SetMember };
   (* users whose lowering pushes operand 0 once *)
   UnaryUsers = SET OF Op {
-    Op.PtrAdd, Op.OpenArraySize, Op.FNeg, Op.FPAbs,
+    Op.PtrAdd, Op.FieldAddr, Op.OpenArraySize, Op.FNeg, Op.FPAbs,
     Op.FPFloor, Op.FPCeil, Op.FPRound, Op.SIToFP, Op.FPToSI,
     Op.FPExt, Op.FPTrunc, Op.ZExt, Op.SExt, Op.INarrow, Op.Convert,
     Op.CondBr, Op.Select };
@@ -3573,7 +3574,7 @@ PROCEDURE FirstPushed (u: MSIR.Insn;  raises: BOOLEAN): INTEGER =
     | Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IUMod,
       Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr,
       Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.FNeg, Op.FPAbs, Op.ICmp,
-      Op.PtrAddDyn, Op.ArrayElemAddr, Op.PtrAdd, Op.OpenArraySize,
+      Op.PtrAddDyn, Op.ArrayElemAddr, Op.PtrAdd, Op.FieldAddr, Op.OpenArraySize,
       Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc, Op.ZExt, Op.SExt,
       Op.INarrow, Op.Convert, Op.CondBr, Op.Select, Op.GcLoad =>
         RETURN 0;
@@ -5811,7 +5812,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
           IndexAddress (Size (MSIR.OpenArrayElt (t), a));
           Def (res);
         END;
-    | Op.PtrAdd =>
+    | Op.PtrAdd, Op.FieldAddr =>
         Push (MSIR.InsnOperand (i, 0));
         IF MSIR.InsnExtractIdx (i) # 0 THEN
           AddOffset (MSIR.InsnExtractIdx (i));

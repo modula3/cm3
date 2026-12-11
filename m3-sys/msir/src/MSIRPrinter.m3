@@ -4,6 +4,8 @@ IMPORT MSIR, Wr, Fmt, Thread, Text, TInt;
 
 <*FATAL Thread.Alerted, Wr.Failure*>
 
+CONST FieldInName = ARRAY MSIR.FieldIn OF TEXT {"record", "object", "objdata"};
+
 PROCEDURE Type(wr: Wr.T;  t: MSIR.T) =
   BEGIN
     IF t = NIL THEN Wr.PutText(wr, "<nil-type>"); RETURN END;
@@ -258,6 +260,7 @@ PROCEDURE OpText(op: MSIR.Op): TEXT =
     | MSIR.Op.SetRange           => RETURN "set_range";
     | MSIR.Op.OpenArrayNew       => RETURN "openarray.new";
     | MSIR.Op.ArrayElemAddr      => RETURN "array.elem_addr";
+    | MSIR.Op.FieldAddr          => RETURN "field.addr";
     | MSIR.Op.PtrAdd             => RETURN "ptr.add";
     | MSIR.Op.PtrAddDyn            => RETURN "ptr.add_dyn";
     | MSIR.Op.CallIndirect       => RETURN "call.indirect";
@@ -625,6 +628,17 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, ", " & Fmt.Int(MSIR.InsnExtractIdx(i)));
+    | MSIR.Op.FieldAddr =>
+        (* field.addr %base, off, record|object|objdata uid.name#index *)
+        Wr.PutText(wr, " ");
+        NameRef(wr, MSIR.InsnOperand(i, 0));
+        Wr.PutText(wr, ", " & Fmt.Int(MSIR.InsnExtractIdx(i)) & ", "
+                       & FieldInName[MSIR.InsnFieldIn(i)]
+                       & " 0x" & Fmt.Unsigned(MSIR.InsnTypeUid(i)) & ".");
+        IF MSIR.InsnFieldName(i) # NIL THEN
+          Wr.PutText(wr, MSIR.InsnFieldName(i));
+        END;
+        Wr.PutText(wr, "#" & Fmt.Int(MSIR.InsnFieldIndex(i)));
     | MSIR.Op.PtrAddDyn =>
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));

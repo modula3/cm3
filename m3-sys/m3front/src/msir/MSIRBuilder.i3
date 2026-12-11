@@ -34,6 +34,7 @@
 INTERFACE MSIRBuilder;
 
 IMPORT MSIR, MSIRBitLoc, Type, Value, Scope, Variable, RunTyme, CaptureAnalysis, Target;
+IMPORT M3ID;
 
 (* BeginProc: create a fresh MSIR.Proc with the given name and signature.
    formals is the head of the formal-list returned by ProcType.Formals.
@@ -546,6 +547,14 @@ PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
 (* Front-end INTEGER helpers — avoid LONGINT in m3front source files. *)
 PROCEDURE ConstInt       (t: MSIR.T;  READONLY v: Target.Int): MSIR.Value;
 PROCEDURE BuildPtrByteOff(b: MSIR.Block;  name: TEXT;  base: MSIR.Value;  off: INTEGER): MSIR.Value;
+
+PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
+                          in: MSIR.FieldIn;  container: Type.T;
+                          name: M3ID.T;  index: INTEGER;
+                          fieldT: MSIR.T): MSIR.Value;
+(* The address of field index (named name) of the record or object type
+   container, off bytes from base: MSIR.BuildFieldAddr, with container's
+   GlobalUID.  (O25: a field access names its field.) *)
 
 PROCEDURE BuildAddrAdd (b: MSIR.Block;  a, n: MSIR.Value): MSIR.Value;
 (* ADDRESS + n as Modula-3 defines it: the address's bits plus n, modulo

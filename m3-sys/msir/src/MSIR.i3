@@ -899,6 +899,8 @@ TYPE Op = {
   OpenArrayNew,
   (* fixed arrays *)
   ArrayElemAddr,
+  (* records and objects (O25) *)
+  FieldAddr,    (* the address of a named field: base plus its offset *)
   (* runtime checks *)
   SubscriptCheck, NilCheck, RangeCheck,
   Fault,        (* a runtime error known to be inevitable (terminator) *)
@@ -1121,6 +1123,26 @@ PROCEDURE BuildGcStore(b: Block;  slot: Value;  value: Value;
    Result: ptr (element type). *)
 PROCEDURE BuildArrayElemAddr(b: Block;  name: TEXT;
                              arr: Value;  idx: Value): Value;
+
+(* `field.addr base, +off, uid.name#index` (O25) is the address of a field
+   of a record or object: the field index (counting from 0 in its type's
+   own fields) named fieldName of the record or object type whose GlobalUID
+   is uid, off bytes from base.  in says what base is: the record, the
+   object, or (ObjectData) the region of the fields an object type adds to
+   an opaque supertype, whose place in the object is known only at run time
+   (the object plus its typecell's dataOffset).  fieldT is the field's MSIR
+   type, or NIL if it has none.  The lowerings compute base + off, as for
+   ptr.add; the field's identity is there for alias information and for
+   C's member access.  The instruction's result is a ptr, as ptr.add's is;
+   the value returned is typed ptr (fieldT) when fieldT is not NIL. *)
+TYPE FieldIn = {Record, Object, ObjectData};
+PROCEDURE BuildFieldAddr(b: Block;  name: TEXT;  base: Value;  off: INTEGER;
+                         in: FieldIn;  uid, index: INTEGER;  fieldName: TEXT;
+                         fieldT: T): Value;
+PROCEDURE InsnFieldIn(i: Insn): FieldIn;
+PROCEDURE InsnFieldIndex(i: Insn): INTEGER;
+PROCEDURE InsnFieldName(i: Insn): TEXT;
+(* and InsnTypeUid (uid), InsnExtractIdx (off), InsnTargetType (fieldT) *)
 
 (* Allocation (D34).  `new cell` allocates a reference or object of the
    type whose typecell is cell, by kind; the result has type t.  The

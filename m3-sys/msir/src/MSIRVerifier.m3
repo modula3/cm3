@@ -391,7 +391,7 @@ PROCEDURE InCopy(addr: MSIR.Value): BOOLEAN =
       IF i = NIL THEN RETURN FALSE END;
       CASE MSIR.InsnOp(i) OF
       | MSIR.Op.Alloca => RETURN derived AND MSIR.InsnIsCopy(i);
-      | MSIR.Op.PtrAdd, MSIR.Op.PtrAddDyn, MSIR.Op.ArrayElemAddr,
+      | MSIR.Op.PtrAdd, MSIR.Op.FieldAddr, MSIR.Op.PtrAddDyn, MSIR.Op.ArrayElemAddr,
         MSIR.Op.Convert =>
           IF MSIR.InsnOperandCount(i) < 1 THEN RETURN FALSE END;
           v := MSIR.InsnOperand(i, 0);
@@ -990,7 +990,7 @@ PROCEDURE LocalProvenance(v: MSIR.Value): BOOLEAN =
             CASE MSIR.InsnOp(d) OF
             | MSIR.Op.Alloca, MSIR.Op.AllocaDyn =>
                 RETURN TRUE;
-            | MSIR.Op.PtrAdd, MSIR.Op.PtrAddDyn,
+            | MSIR.Op.PtrAdd, MSIR.Op.FieldAddr, MSIR.Op.PtrAddDyn,
               MSIR.Op.ArrayElemAddr, MSIR.Op.Convert =>
                 v := MSIR.InsnOperand(d, 0);
             ELSE

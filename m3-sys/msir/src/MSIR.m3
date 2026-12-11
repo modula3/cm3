@@ -556,6 +556,8 @@ REVEAL Insn = BRANDED "MSIR.Insn" REF RECORD
   allocKind:   AllocKind := AllocKind.TracedRef; (* new, openarray.new *)
   blockMap:    GcMapBytes := NIL; (* GcLoadBlock: element gc map *)
   blockStride: INTEGER := 0;      (* GcLoadBlock: element stride, bytes *)
+  fieldIn:   FieldIn := FieldIn.Record;     (* field.addr *)
+  fieldIndex: INTEGER := 0;                  (* field.addr *)
   exc:       ExcDesc     := NIL;               (* Raise *)
 END;
 
@@ -2597,6 +2599,32 @@ PROCEDURE BuildPtrAdd(b: Block;  name: TEXT;  base: Value;  idx: INTEGER): Value
     addInsn(b, i);
     RETURN i.result;
   END BuildPtrAdd;
+
+PROCEDURE BuildFieldAddr(b: Block;  name: TEXT;  base: Value;  off: INTEGER;
+                         in: FieldIn;  uid, index: INTEGER;  fieldName: TEXT;
+                         fieldT: T): Value =
+  VAR i := NEW(Insn);
+  BEGIN
+    i.op          := Op.FieldAddr;
+    i.operands    := NEW(REF ARRAY OF Value, 1);
+    i.operands[0] := base;
+    i.extractIdx  := off;
+    i.fieldIn     := in;
+    i.typeUid     := uid;
+    i.fieldIndex  := index;
+    i.selector    := fieldName;
+    i.targetType  := fieldT;
+    (* a ptr, as ptr.add's: the lowerings treat the two alike *)
+    i.result      := makeResult(b, TPtr(TVoid()), name, i);
+    addInsn(b, i);
+    IF fieldT = NIL THEN RETURN i.result END;
+    RETURN RetypeValue(i.result, TPtr(fieldT));
+  END BuildFieldAddr;
+
+PROCEDURE InsnFieldIn(i: Insn): FieldIn = BEGIN RETURN i.fieldIn END InsnFieldIn;
+PROCEDURE InsnFieldIndex(i: Insn): INTEGER =
+  BEGIN RETURN i.fieldIndex END InsnFieldIndex;
+PROCEDURE InsnFieldName(i: Insn): TEXT = BEGIN RETURN i.selector END InsnFieldName;
 
 PROCEDURE BuildPtrAddDyn(b: Block;  name: TEXT;  base, offset: Value): Value =
   VAR i := NEW(Insn);

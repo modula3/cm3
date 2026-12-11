@@ -2565,6 +2565,17 @@ PROCEDURE ConstInt(t: MSIR.T;  READONLY v: Target.Int): MSIR.Value =
 PROCEDURE BuildPtrByteOff(b: MSIR.Block;  name: TEXT;  base: MSIR.Value;  off: INTEGER): MSIR.Value =
   BEGIN RETURN MSIR.BuildPtrAdd(b, name, base, off) END BuildPtrByteOff;
 
+PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
+                          in: MSIR.FieldIn;  container: Type.T;
+                          name: M3ID.T;  index: INTEGER;
+                          fieldT: MSIR.T): MSIR.Value =
+  VAR uid := 0;  nm: TEXT := NIL;
+  BEGIN
+    IF container # NIL THEN uid := Type.GlobalUID (Type.Base (container)) END;
+    IF name # M3ID.NoID THEN nm := M3ID.ToText (name) END;
+    RETURN MSIR.BuildFieldAddr (b, "", base, off, in, uid, index, nm, fieldT);
+  END BuildFieldAddr;
+
 PROCEDURE BuildAddrAdd (b: MSIR.Block;  a, n: MSIR.Value): MSIR.Value =
   VAR intT := MSIR.TI (Target.Integer.size);
       bits := MSIR.BuildConvert (b, "", a, intT);

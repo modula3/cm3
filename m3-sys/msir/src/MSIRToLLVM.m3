@@ -1693,8 +1693,10 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           END;
         END;
 
-    | MSIR.Op.PtrAdd =>
-        (* getelementptr i8, ptr %base, i{AP} N — advances base by N bytes *)
+    | MSIR.Op.PtrAdd, MSIR.Op.FieldAddr =>
+        (* getelementptr i8, ptr %base, i{AP} N — advances base by N bytes.
+           field.addr too, until its field's identity gives alias
+           information (O25 step 2). *)
         VAR
           baseV := MSIR.InsnOperand(i, 0);
           idx   := MSIR.InsnExtractIdx(i);

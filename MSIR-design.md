@@ -2243,6 +2243,39 @@ order:
    in MSIRToLLVM, and to member access in MSIRToC.  Packed (bit) fields
    keep their word-and-shift access; the operation names the containing
    field.
+
+   *Done (2026-12-11):* `field.addr base, +off, in uid.name#index`
+   (`MSIR.BuildFieldAddr`; m3front's `MSIRBuilder.BuildFieldAddr` gives
+   the container type's GlobalUID).  The field is named by its type's
+   GlobalUID and its index among that type's own fields; `in` says
+   whether base is the record, the object, or (`ObjectData`) the region
+   of the fields an object type adds below an opaque supertype, whose
+   place in the object is known only at run time.  For that case base is
+   still the object plus the typecell's dataOffset (`ptr.add_dyn`),
+   computed once and shared by the fields addressed from it (an object's
+   init procedure), so the operation carries no dynamic operand.  Both
+   lowerings treat it as `ptr.add`: m3core and libm3 compile to
+   byte-identical C and LLVM IR, and m3front differs only where it
+   prints `MSIR.Op`, which has one more member.  Converted: field
+   designators (`QualifyExpr`: record and object fields, loads and
+   stores), record constructors (`RecordExpr`) and `NEW`'s field
+   bindings; 26,303 field addresses in m3core, libm3 and m3front, against
+   14,098 `ptr.add` left.  Still by byte offset:
+   - field defaults (`RecordType.InitFieldsMSIR` through
+     `Type.InitValueMSIR`, `ZeroMSIR`, `StoreScalarMSIR` and
+     `RecordType.StoreDefaultMSIR`), which take a base and a bit offset
+     and recurse into nested records and arrays: naming the field there
+     means passing it through those per-type helpers, and nested fields
+     would then be addressed a level at a time rather than at a summed
+     offset, so the output changes;
+   - fields under a byte (`BitLocMSIR`: base plus a bit offset);
+   - runtime layouts, not Modula-3 fields: open-array dope (`M3RT.OA_*`),
+     typecells and method suites (`M3RT.OTC_*`), closures, nested
+     procedures' environments, exception activations;
+   - whole-record byte operations: equality by chunks, zero fill, packed
+     records held as bytes, bit-field word access;
+   - ADDRESS arithmetic (`+`, `-`, `INC`, `DEC`), which is untyped by
+     definition.
 2. **Modula-3 alias information in MSIRToLLVM.**  TBAA metadata from
    Modula-3's types:
    - in a safe module a `REF T` and a `REF U` can't alias, which is a
