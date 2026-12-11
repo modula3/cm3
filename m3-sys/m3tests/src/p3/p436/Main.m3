@@ -3,7 +3,8 @@
    and M3C's C struct has no member for it: C++ gives an empty type a
    byte, which would put the later fields past their Modula-3 offsets
    (and #1668's offset checks then stopped the C compiler).  Equality of
-   such records compares their other fields. *)
+   such records compares their other fields.  A local of no size bound by
+   WITH is p437. *)
 
 MODULE Main;
 IMPORT IO, Fmt;
@@ -42,8 +43,6 @@ PROCEDURE T9 () =
   BEGIN TRY RAISE XS (gs) EXCEPT XS (s) => P ("T9", ORD (s = gs)) END END T9;
 PROCEDURE T10 () = VAR r: RE;  BEGIN r.n := 4;  P ("T10", r.n + NUMBER (r.e)) END T10;
 PROCEDURE T11 () = BEGIN go.s := gs;  ge := go.e;  P ("T11", go.n) END T11;
-PROCEDURE T12 () =
-  VAR z: ARRAY [1..0] OF INTEGER;  BEGIN WITH w = z DO P ("T12", NUMBER (w)) END END T12;
 
 PROCEDURE B (v: BOOLEAN) = BEGIN IO.Put (Fmt.Bool (v) & "\n") END B;
 PROCEDURE P2 (READONLY p, q: R): BOOLEAN = BEGIN RETURN p = q END P2;
@@ -61,6 +60,6 @@ PROCEDURE Equality () =
 
 BEGIN
   T1 ();  T2 ();  T3 ();  T4 ();  T5 ();  T6 ();  T7 ();  T8 ();  T9 ();  T10 ();
-  T11 ();  T12 ();
+  T11 ();
   Equality ();
 END Main.
