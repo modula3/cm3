@@ -1,0 +1,232 @@
+<HTML>
+<HEAD>
+<TITLE>Modula-3: Variance of procedure types (proposal)</TITLE>
+<LINK HREF="/cm3/normal.css" REL="stylesheet" TYPE="text/css"></head>
+<body>
+
+<P>
+<A HREF="../reference/m3.html">[reference]</A>
+<A HREF="proc-type-variance-notes.md">[rationale]</A>
+<P>
+
+<H1>Variance of procedure types</H1>
+<H3>A proposed change to the language definition</H3>
+<P>
+
+<EM>Draft, December 2026.  This document is not part of the language
+definition.  It states a proposed change in the style of the
+<A HREF="../reference/m3.html">reference</A>, section by section.  Each
+section says which section of the reference it adds to or amends.  The
+reasons for the choices, the alternatives considered, and the
+implementation are discussed separately in the
+<A HREF="proc-type-variance-notes.md">rationale</A>.</EM>
+<P>
+
+Today a procedure type is a subtype of another only if the two have the
+same parameter types and the same result type; only the raises set may
+differ.  This proposal relaxes that rule for parameters and results
+whose values are single pointers: a subtype may have a result that is a
+subtype, and <TT>VALUE</TT> parameters that are supertypes.
+<TT>VAR</TT> and <TT>READONLY</TT> parameters, and parameters and
+results of any other type, keep exactly the rule they have now.  No procedure is
+compiled or called differently, and every legal program keeps its
+meaning.
+<P>
+
+The language already allows this for one parameter: a procedure that
+implements a method may take as its first parameter any supertype of
+the object type
+(<A HREF="../reference/objects.html">Object types</A>).  The proposal
+extends the same freedom to the other parameters and to the result,
+for pointer types only.
+<P>
+
+<A HREF="method-result-refinement.html">Method result refinement</A>
+builds on this proposal.
+<P>
+
+<HR>
+<H2><A NAME=pointers>1. Pointer types</A></H2>
+<P>
+
+<EM>New paragraph in <A HREF="../reference/procs.html">Procedure
+types</A>, before the definition of "covers":</EM>
+<P>
+
+A type is a <EM>pointer type</EM> if it is not packed and it is a
+reference type or a procedure type.  That is, the pointer types are
+<TT>NULL</TT>, <TT>REFANY</TT>, <TT>ADDRESS</TT>, the traced and
+untraced reference types, the object types, the opaque types, and the
+procedure types.  A value of a pointer type is either <TT>NIL</TT> or a
+single reference to something, and a subtype of a pointer type is a
+pointer type.
+<P>
+
+<HR>
+<H2><A NAME=covers>2. Covering</A></H2>
+<P>
+
+<EM>Amends <A HREF="../reference/procs.html">Procedure types</A>.
+Replaces the definition of "covers":</EM>
+<P>
+
+<TT>signature_1</TT> <EM>covers</EM> <TT>signature_2</TT> if:
+<UL>
+<LI>They have the same number of parameters, and corresponding
+    parameters have the same mode.  Corresponding parameters have the
+    same type, or else their mode is <TT>VALUE</TT>, both types are
+    pointer types, and the type in
+    <TT>signature_1</TT> is a subtype of the type in
+    <TT>signature_2</TT>.
+<LI>They have the same result type, or neither has a result type, or
+    both result types are pointer types and the result type of
+    <TT>signature_2</TT> is a subtype of the result type of
+    <TT>signature_1</TT>.
+<LI>The raises set of <TT>signature_1</TT> contains the raises
+    set of <TT>signature_2</TT>.
+</UL>
+<P>
+
+Thus if <TT>signature_1</TT> covers <TT>signature_2</TT>, a procedure
+with <TT>signature_2</TT> may be called wherever one with
+<TT>signature_1</TT> is expected: it accepts every argument such a call
+can pass, and it returns only results, and raises only exceptions, that
+the call can receive.  <TT>VAR</TT> and <TT>READONLY</TT> parameters
+must have the same type, since they may be bound to the caller's
+variable: the procedure may assign to a <TT>VAR</TT> parameter, and
+would see the caller's variable through a different type.  A
+<TT>VALUE</TT> parameter is the procedure's own copy.
+<P>
+
+<EM>The rest of the section is unchanged.  In particular, parameter
+names and defaults remain part of a procedure's type but not of the
+"covers" relation, and the interpretation of defaulted parameters is
+still determined by the type through which a procedure is called.</EM>
+<P>
+
+<HR>
+<H2><A NAME=subtypes>3. Subtyping rules</A></H2>
+<P>
+
+<EM>Amends <A HREF="../reference/subtypes.html">Subtyping rules</A>.
+The rule</EM>
+<PRE>
+    PROCEDURE(A): Q RAISES E  &lt;:  PROCEDURE(B): R RAISES F
+    if signature "(B): R RAISES F" covers signature "(A): Q RAISES E".
+</PRE>
+<EM>is unchanged, since "covers" now carries the variance.  The
+sentence that follows it is replaced by:</EM>
+<P>
+
+That is, for procedure types, <TT>T &lt;: U</TT> if they are the same
+except for parameter names, defaults, the raises set, the types of
+<TT>VALUE</TT> parameters of pointer type, and a result of pointer
+type; the raises set for <TT>T</TT> is contained in
+the raises set for <TT>U</TT>; each such parameter type of <TT>U</TT>
+is a subtype of the corresponding parameter type of <TT>T</TT>; and
+the result type of <TT>T</TT> is a subtype of the result type of
+<TT>U</TT>.
+<P>
+
+<EM>Since the parameter and result types of a procedure type may
+themselves be procedure types, the rule applies recursively; for a
+procedure-typed parameter the direction is reversed again, as the
+example in <A HREF="#examples">section 5</A> shows.  The subtype
+relation is still reflexive and transitive.</EM>
+<P>
+
+<HR>
+<H2><A NAME=consequences>4. Consequences elsewhere</A></H2>
+<P>
+
+<EM>No other section of the reference changes.  The following rules
+are defined in terms of "covers" or of subtyping, and so admit the new
+cases without change to their text:</EM>
+<UL>
+<LI><A HREF="../reference/procs.html">Procedure types</A>: a procedure
+    value is a member of a procedure type if its signature is covered
+    by the type's.  Assignment, parameter passing and procedure
+    constants follow.
+<LI><A HREF="../reference/objects.html">Object types</A>: a method
+    default or override may be a procedure whose remaining parameters
+    are supertypes and whose result is a subtype, as the first
+    parameter already may be.  The method's signature, and so the type
+    of every call of the method, is unchanged.
+<LI><A HREF="../reference/modules.html">Modules</A>: a procedure
+    redeclared in a module that exports it must have a signature
+    covered by the interface's; it may now take broader pointer types
+    and return a narrower one.  Within the module its own signature is
+    used, and the interface's everywhere else, as now.
+<LI><A HREF="../reference/new.html">NEW</A>: method bindings in
+    <TT>NEW</TT> are checked as overrides.
+</UL>
+<P>
+
+<HR>
+<H2><A NAME=examples>5. Examples</A></H2>
+<P>
+
+<PRE>
+TYPE
+  A = OBJECT METHODS copy (): A END;
+  B = A OBJECT END;
+  Lookup  = PROCEDURE (key: TEXT): REFANY;
+  Visit   = PROCEDURE (x: B);
+  Visitor = PROCEDURE (v: Visit);
+
+PROCEDURE Find (key: REFANY): TEXT = ...           (* any key; finds a TEXT *)
+PROCEDURE ShowA (x: A) = ...
+PROCEDURE PeekA (READONLY x: A) = ...
+PROCEDURE Walk (v: PROCEDURE (x: A)) = ...
+PROCEDURE Fill (VAR x: A) = ...
+
+VAR
+  l: Lookup  := Find;     (* legal: REFANY param, TEXT result *)
+  v: Visit   := ShowA;    (* legal: VALUE B to VALUE A *)
+  r: PROCEDURE (READONLY x: B) := PeekA;   (* illegal: READONLY *)
+  w: Visitor := Walk;     (* illegal: see below *)
+</PRE>
+<P>
+
+<TT>l := Find</TT> is legal: every call <TT>l(k)</TT> passes a
+<TT>TEXT</TT>, which <TT>Find</TT> accepts as a <TT>REFANY</TT>, and
+<TT>Find</TT> returns a <TT>TEXT</TT>, which is a <TT>REFANY</TT>.
+<P>
+
+<TT>w := Walk</TT> is illegal.  A call <TT>w(p)</TT> may pass any
+<TT>p</TT> of type <TT>Visit</TT>, a procedure that requires a
+<TT>B</TT>; <TT>Walk</TT> may call it with an <TT>A</TT>.  Formally,
+<TT>Visitor</TT>'s parameter type <TT>Visit</TT> would have to be a
+subtype of <TT>Walk</TT>'s parameter type
+<TT>PROCEDURE (x: A)</TT>, which requires <TT>A &lt;: B</TT>.
+The converse is legal: a procedure
+<TT>WalkB (v: Visit)</TT> may be assigned to a variable of type
+<TT>PROCEDURE (v: PROCEDURE (x: A))</TT>.  Its callers pass a
+procedure that accepts any <TT>A</TT>, and <TT>WalkB</TT> calls it only
+with <TT>B</TT>'s.  Inside a procedure-typed parameter, the direction
+of a parameter is reversed twice, so it is covariant.
+<P>
+
+<TT>r := PeekA</TT> is illegal: <TT>READONLY</TT> parameters, like
+<TT>VAR</TT> parameters, must have the same type.  A procedure
+<TT>PROCEDURE (VAR x: B)</TT> cannot be satisfied by <TT>Fill</TT>,
+which could store an <TT>A</TT> that is not a <TT>B</TT> in the
+caller's variable.
+<P>
+
+<HR>
+<H2>Summary of changes</H2>
+<OL>
+<LI>New: the term "pointer type".
+<LI>"Covers" allows <TT>VALUE</TT> parameters of pointer type to be
+    contravariant, and a result of pointer type to be covariant.
+    <TT>VAR</TT> and <TT>READONLY</TT> parameters, and parameters and
+    results of other types, are unchanged.
+<LI>The subtyping rule for procedure types is restated to match; its
+    formal statement is unchanged.
+<LI>Method satisfaction, procedure redeclaration in modules, and
+    assignment of procedures change only through "covers".
+</OL>
+
+</body>
+</html>
