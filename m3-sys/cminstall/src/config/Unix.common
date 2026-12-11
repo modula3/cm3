@@ -204,6 +204,44 @@ end % if not defined("llvm_opt")
 % code, the system distributed by Critical Mass did not, but
 % the current system does a fair amount for much easier porting.
 
+% A stopgap for the C back end until MSIR carries the types through.
+% Modula-3 is strongly typed, and the front end knows the type of every
+% load and store, but M3CG does not pass that on: it addresses memory by
+% offset and machine type.  So M3C writes *(ADDRESS*)(base+8) for a field
+% it declared as T*, and C's type-based aliasing rules then let the C
+% compiler drop a store that the read depends on (p322: gcc -O2 deletes a
+% record copy and reads the uninitialised local).  Likewise M3CG's integer
+% and address arithmetic carries no statement of its overflow behaviour,
+% and C's operators make signed and pointer overflow undefined (p377).
+% The gcc back end turns the same C assumptions off in m3cc (parse.c:
+% flag_strict_aliasing, flag_strict_overflow, flag_wrapv).  MSIR, a typed
+% IR, gives each back end the types and the operations' semantics, so
+% they can be stated exactly (alias information from Modula-3's own types,
+% wrapping arithmetic) instead of switched off here.
+if not defined ("m3back_c_semantics")
+  m3back_c_semantics = [ "-fno-strict-aliasing", "-fwrapv", "-fno-strict-overflow" ]
+end
+
+% Keep only the flags this C compiler takes without complaint, each checked
+% together with those already kept, once, against SYSTEM_CC.  Clang before
+% 20 reads -fno-strict-overflow only when -fwrapv is absent (it is a synonym
+% there), so with both it warns that the argument is unused, and Darwin
+% compiles with -Werror.
+m3back_c_semantics_checked = FALSE
+proc check_c_semantics() is
+  if m3back_c_semantics_checked
+    return
+  end
+  m3back_c_semantics_checked = TRUE
+  local ok = [ ]
+  foreach a in m3back_c_semantics
+    if equal(try_exec("@" & SYSTEM_CC, "-Werror", ok, a, "-c -x c /dev/null -o /dev/null >/dev/null 2>&1"), 0)
+      ok += a
+    end
+  end
+  m3back_c_semantics = ok
+end
+
 if not defined ("compile_c")
 
 proc compile_c(source, object, options, optimize, debug) is
@@ -218,8 +256,10 @@ proc compile_c(source, object, options, optimize, debug) is
     end
 
     configure_c_compiler()
+    check_c_semantics()
 
     local args = options
+    args += m3back_c_semantics
     if M3_PROFILING args += "-pg" end
 
     % Debugger information only when asked for (m3_debug, which -g0 turns
