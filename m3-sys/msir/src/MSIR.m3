@@ -558,6 +558,8 @@ REVEAL Insn = BRANDED "MSIR.Insn" REF RECORD
   blockStride: INTEGER := 0;      (* GcLoadBlock: element stride, bytes *)
   fieldIn:   FieldIn := FieldIn.Record;     (* field.addr *)
   fieldIndex: INTEGER := 0;                  (* field.addr *)
+  slotKind:  SlotKind := SlotKind.None;      (* field.addr, *.elem_addr *)
+  slotUid:   INTEGER := 0;                   (* field.addr, *.elem_addr *)
   exc:       ExcDesc     := NIL;               (* Raise *)
 END;
 
@@ -1162,6 +1164,9 @@ PROCEDURE ProcSrcLine(p: Proc): INTEGER =
 REVEAL Module = BRANDED "MSIR.Module" REF RECORD
   name:        TEXT;
   isInterface: BOOLEAN := FALSE;
+  typedMemory: BOOLEAN := FALSE;                   (* O25 *)
+  punned:      REF ARRAY OF INTEGER := NIL;        (* sorted GlobalUIDs *)
+  nPunned:     INTEGER := 0;
   triple:      TEXT := NIL;
   datalayout:  TEXT := NIL;
   srcFile:     TEXT := NIL;  (* source file, for RT0.ModuleInfo.file *)
@@ -1841,6 +1846,49 @@ PROCEDURE ModuleSetIsInterface(m: Module;  isInterface: BOOLEAN) =
   BEGIN m.isInterface := isInterface END ModuleSetIsInterface;
 PROCEDURE ModuleIsInterface(m: Module): BOOLEAN =
   BEGIN RETURN m.isInterface END ModuleIsInterface;
+
+PROCEDURE ModuleSetTypedMemory(m: Module;  typed: BOOLEAN) =
+  BEGIN m.typedMemory := typed END ModuleSetTypedMemory;
+PROCEDURE ModuleTypedMemory(m: Module): BOOLEAN =
+  BEGIN RETURN m.typedMemory END ModuleTypedMemory;
+
+(* where uid is in m.punned[0 .. nPunned-1], or would go *)
+PROCEDURE PunnedPlace(m: Module;  uid: INTEGER): INTEGER =
+  VAR lo := 0;  hi := m.nPunned;  mid: INTEGER;
+  BEGIN
+    WHILE lo < hi DO
+      mid := (lo + hi) DIV 2;
+      IF m.punned[mid] < uid THEN lo := mid + 1 ELSE hi := mid END;
+    END;
+    RETURN lo;
+  END PunnedPlace;
+
+PROCEDURE ModuleAddPunned(m: Module;  uid: INTEGER) =
+  VAR k := PunnedPlace(m, uid);  bigger: REF ARRAY OF INTEGER;
+  BEGIN
+    IF k < m.nPunned AND m.punned[k] = uid THEN RETURN END;
+    IF m.punned = NIL THEN
+      m.punned := NEW(REF ARRAY OF INTEGER, 16);
+    ELSIF m.nPunned = NUMBER(m.punned^) THEN
+      bigger := NEW(REF ARRAY OF INTEGER, 2 * m.nPunned);
+      SUBARRAY(bigger^, 0, m.nPunned) := m.punned^;
+      m.punned := bigger;
+    END;
+    FOR j := m.nPunned - 1 TO k BY -1 DO m.punned[j + 1] := m.punned[j] END;
+    m.punned[k] := uid;
+    INC(m.nPunned);
+  END ModuleAddPunned;
+
+PROCEDURE ModuleIsPunned(m: Module;  uid: INTEGER): BOOLEAN =
+  VAR k := PunnedPlace(m, uid);
+  BEGIN
+    RETURN k < m.nPunned AND m.punned[k] = uid;
+  END ModuleIsPunned;
+
+PROCEDURE ModulePunnedCount(m: Module): INTEGER =
+  BEGIN RETURN m.nPunned END ModulePunnedCount;
+PROCEDURE ModulePunned(m: Module;  i: INTEGER): INTEGER =
+  BEGIN RETURN m.punned[i] END ModulePunned;
 
 PROCEDURE SetModuleTarget(m: Module;  triple, datalayout: TEXT) =
   BEGIN m.triple := triple;  m.datalayout := datalayout END SetModuleTarget;
@@ -2620,6 +2668,22 @@ PROCEDURE BuildFieldAddr(b: Block;  name: TEXT;  base: Value;  off: INTEGER;
     IF fieldT = NIL THEN RETURN i.result END;
     RETURN RetypeValue(i.result, TPtr(fieldT));
   END BuildFieldAddr;
+
+PROCEDURE SetAddrSlot(addr: Value;  kind: SlotKind;  uid: INTEGER) =
+  VAR i: Insn;
+  BEGIN
+    IF addr = NIL THEN RETURN END;
+    i := ValueDefInsn(addr);
+    IF i = NIL OR NOT i.op IN SET OF Op {Op.FieldAddr, Op.ArrayElemAddr,
+                                         Op.OpenArrayElemAddr} THEN
+      RETURN;
+    END;
+    i.slotKind := kind;
+    IF kind = SlotKind.Ref THEN i.slotUid := uid ELSE i.slotUid := 0 END;
+  END SetAddrSlot;
+
+PROCEDURE InsnSlotKind(i: Insn): SlotKind = BEGIN RETURN i.slotKind END InsnSlotKind;
+PROCEDURE InsnSlotUid(i: Insn): INTEGER = BEGIN RETURN i.slotUid END InsnSlotUid;
 
 PROCEDURE InsnFieldIn(i: Insn): FieldIn = BEGIN RETURN i.fieldIn END InsnFieldIn;
 PROCEDURE InsnFieldIndex(i: Insn): INTEGER =

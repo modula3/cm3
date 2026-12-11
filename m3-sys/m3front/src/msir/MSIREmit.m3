@@ -45,6 +45,26 @@ PROCEDURE LowersM3CG(): BOOLEAN =
        AND NOT (Target.BackendMode IN Target.BackendLlvmSet);
   END LowersM3CG;
 
+(* The unit's memory is typed (O25) unless @M3m3front-msir-untyped says
+   otherwise: on its own, for every unit; as -untyped=A,B, for the units
+   named A and B.  A fallback for a module that breaks the rule O25 sets
+   unsafe modules, not a mode to run in. *)
+PROCEDURE TypedMemory(unit: TEXT): BOOLEAN =
+  VAR v: TEXT;  start, k: INTEGER;
+  BEGIN
+    IF NOT RTParams.IsPresent("m3front-msir-untyped") THEN RETURN TRUE END;
+    v := RTParams.Value("m3front-msir-untyped");
+    IF v = NIL OR Text.Empty(v) THEN RETURN FALSE END;
+    start := 0;
+    LOOP
+      k := Text.FindChar(v, ',', start);
+      IF k < 0 THEN k := Text.Length(v) END;
+      IF Text.Equal(Text.Sub(v, start, k - start), unit) THEN RETURN FALSE END;
+      IF k >= Text.Length(v) THEN RETURN TRUE END;
+      start := k + 1;
+    END;
+  END TypedMemory;
+
 PROCEDURE BeginUnit(name: M3ID.T;  isInterface: BOOLEAN := FALSE) =
   VAR txt, triple, datalayout: TEXT;
   BEGIN
@@ -54,6 +74,7 @@ PROCEDURE BeginUnit(name: M3ID.T;  isInterface: BOOLEAN := FALSE) =
     curModule := MSIR.NewModule(txt);
     lastModule := NIL;
     MSIR.ModuleSetIsInterface(curModule, isInterface);
+    MSIR.ModuleSetTypedMemory(curModule, TypedMemory(txt));
     (* RT0.ModuleInfo.gc_flags, as Module.m3 sets it for the C payload. *)
     MSIR.SetModuleGcFlags(curModule,
       ORD(Host.doGenGC) * 1 + ORD(Host.doIncGC) * 2);

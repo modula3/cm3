@@ -2260,14 +2260,18 @@ order:
    designators (`QualifyExpr`: record and object fields, loads and
    stores), record constructors (`RecordExpr`) and `NEW`'s field
    bindings; 26,303 field addresses in m3core, libm3 and m3front, against
-   14,098 `ptr.add` left.  Still by byte offset:
-   - field defaults (`RecordType.InitFieldsMSIR` through
-     `Type.InitValueMSIR`, `ZeroMSIR`, `StoreScalarMSIR` and
-     `RecordType.StoreDefaultMSIR`), which take a base and a bit offset
-     and recurse into nested records and arrays: naming the field there
-     means passing it through those per-type helpers, and nested fields
-     would then be addressed a level at a time rather than at a summed
-     offset, so the output changes;
+   14,098 `ptr.add` left.
+
+   *Done (2026-12-12), field defaults:* `RecordType.InitFieldsMSIR`
+   names each byte-addressable field with `field.addr` (record, object,
+   and object data below an opaque supertype), a level at a time, and
+   passes the field's address on to `Type.InitValueMSIR`, `ZeroMSIR`,
+   `StoreScalarMSIR` and `RecordType.StoreDefaultMSIR` at bit offset 0;
+   those take a byte address through `Type.ByteAddrMSIR`.  The output
+   changes only in its addressing: after `opt -O2` the LLVM IR of m3core,
+   libm3 and m3front (409 differing files) is the same but for value and
+   block names, and 5 generic instances that print the install's path.
+   Still by byte offset:
    - fields under a byte (`BitLocMSIR`: base plus a bit offset);
    - runtime layouts, not Modula-3 fields: open-array dope (`M3RT.OA_*`),
      typecells and method suites (`M3RT.OTC_*`), closures, nested
@@ -2276,12 +2280,131 @@ order:
      records held as bytes, bit-field word access;
    - ADDRESS arithmetic (`+`, `-`, `INC`, `DEC`), which is untyped by
      definition.
-2. **Modula-3 alias information in MSIRToLLVM.**  TBAA metadata from
-   Modula-3's types:
-   - in a safe module a `REF T` and a `REF U` can't alias, which is a
-     stronger guarantee than C's;
-   - traced and untraced memory already differ (addrspace(1), D12);
-   - UNSAFE modules (LOOPHOLE, ADR, untraced arithmetic) get no TBAA.
+2. **Modula-3 alias information in MSIRToLLVM.**  *Decided (Tony,
+   2026-12-12):* MSIR does no alias analysis; LLVM does.  MSIR carries
+   back-end-neutral facts, which each back end encodes in its own way:
+   MSIRToLLVM as TBAA, MSIRToC (O24) later, and MSIRToM3CG not at all.
+   The facts are the field each access names (`field.addr`, step 1) and,
+   per module, the set of types the module puns.
+
+   **The rule** (decided, Tony, 2026-12-12): *an unsafe module must not
+   hand other modules one piece of memory under two different types.*
+   Within an unsafe module, memory may be seen as two types only where
+   that module's own LOOPHOLE, ADR or ADDRESS conversion makes it so, and
+   its accesses to those types then promise nothing.  Safe modules'
+   alias information, and unsafe modules' outside their puns, rest on
+   this rule.
+
+   **No byte-type exception** (decided, Tony, 2026-12-12): CHAR and the
+   other byte types get no "may alias anything" exception of the kind C
+   gives `char`; they are typed like everything else, and punned only
+   where a module's own LOOPHOLE or ADR makes them so.  C's exception
+   forces a reload around every byte store, which is what text loops do
+   most.
+
+   **Reference types, two levels** (decided, Tony, 2026-12-12): "any
+   reference" is a scalar type node directly under the Modula-3 root, and
+   each reference type (traced or untraced reference, object, opaque,
+   REFANY, ADDRESS, procedure type) has its own node directly beneath it.
+   The children are flat and do not mirror subtyping: partial
+   revelations would make a subtype tree differ between modules, and
+   procedure types don't form a tree.  Code compiled for one type tags a
+   reference-valued slot with its declared type's node; code compiled
+   once for a type parameter (homogeneous generics, not in MSIR yet) must
+   tag a slot of the parameter's type with "any reference", the parent,
+   which may alias every child.  Nothing uses the parent yet.
+   Soundness: in safe code two accesses of different reference types
+   never reach the same slot.  VAR needs identical types; a READONLY
+   actual of another type is copied to a temporary; fields can't be
+   redeclared; array subtyping needs identical elements; and the drafted
+   procedure-type variance proposal is contravariance of VALUE parameters
+   only, which copies the reference.  Generic code's cross-view accesses
+   (a `VAR x: TEXT` formal bound to `Box(TEXT).val` and read by Box's
+   shared code, or a generic `VAR x: T` bound to a client's TEXT
+   variable) are parent against child, so they may alias.  Unsafe puns
+   stay under the rule above: a punned slot gets no tag.  (An earlier
+   decision the same day gave every reference one tag, against a
+   proposal then allowing contravariant READONLY parameters; it is
+   superseded.)
+
+   *Done (2026-12-12):*
+   - **Punned types.**  A type is punned in a module if it is the source
+     or target of a LOOPHOLE, the type of an ADR argument, or the target
+     of a conversion from ADDRESS to a reference type there; the
+     referents of punned reference types are punned; the set is closed
+     downwards over containment (record and object fields, supertypes,
+     array elements, opaque types through their revelations); and a
+     record, object or array that holds a punned one inline is punned
+     too.  A punned type is punned two ways: its slots (a reference
+     type's: variables, fields and elements holding its values) and, for
+     a container or a reference type's referent, its memory.  MSIR has no
+     LOOPHOLE or ADR operation by the time it is built (both are retypes
+     and conversions of machine values), so the front end computes the
+     set: `Module.NotePun` records the seeds during checking
+     (`LoopholeExpr`, `Adr`, `Type.IsAssignable`), and `MSIRPuns` closes
+     them when the module is compiled.  `MSIRBuilder.BuildFieldAddr`
+     records each punned container's GlobalUID in the module header
+     (`MSIR.ModuleAddPunned`), printed `typed memory, punned 0x...`; a
+     punned reference type's slots (from a punned reference type itself,
+     or held in a punned container) get no reference class.  Safe
+     modules pun nothing.
+   - **TBAA.**  MSIRToLLVM builds a tree of scalar type nodes under one
+     root, `!{!"Modula-3 TBAA"}`: `"any reference"` below it, a node
+     `"ref 0x<uid>"` for each reference type below that, and a node
+     `"0x<uid>.<index>"` for each field (container GlobalUID, field
+     index), whose parent is its type's: the reference type's node,
+     "any reference", or the root for a field that holds no reference.
+     LLVM takes two accesses to alias when one's node is the other's or
+     an ancestor of it, so different fields don't alias, slots of
+     different reference types don't, and a field holding a `REF T` may
+     alias a `REF T` element.  A load or store is tagged when its address
+     is a `field.addr` of a scalar field, of its whole width, in a
+     container the module does not pun; or an element address
+     (`array.elem_addr`, `openarray.elem_addr`) whose slot holds a
+     reference whose slots the module does not pun.  The front end says
+     which with `MSIR.SetAddrSlot` (`SlotKind`: `None`, `AnyRef`, `Ref`
+     and the type's GlobalUID), printed `, ref 0x...` or `, any ref`.  A
+     reference type's class depends on the type alone: an opaque type,
+     or a branded one (which a full revelation can make the same type as
+     an opaque one, under another GlobalUID), is `AnyRef`; every other
+     reference type is `Ref`.  So every module builds the same nodes
+     under the same names, and link-time optimization merges them.  All
+     other accesses are untagged and may alias anything: elements that
+     hold no reference, runtime layouts, whole-record copies, sub-byte
+     fields, dereferences (`p^`), variables and formals, ADDRESS
+     arithmetic, and anything the module puns.  Soundness, fields: memory
+     reached through two fields' names is one piece of memory seen as
+     two record or object types (a field is named by its declaring type,
+     so a subtype's access to an inherited field names the same field),
+     which only a LOOPHOLE, ADR or ADDRESS conversion can produce; the
+     module that does it has both types punned, and by the rule no other
+     module is handed both.  Elements: as for reference types above.
+     With elements that hold no reference untagged, the byte-type
+     decision holds trivially for now.
+   - **Fresh memory.**  The allocators (`MSIR.RtHook.NewTracedRef` to
+     `NewUntracedArray`, which are RTHooks' `Allocate` procedures) are
+     declared `noalias` in MSIRToLLVM, as malloc is: NEW's result is
+     memory nothing else reaches.
+   - **Fallback.**  `@M3m3front-msir-untyped` turns the alias
+     information off for every unit (`typed memory` is then absent from
+     the header); `@M3m3front-msir-untyped=A,B` for the units named.
+   - **Tests.**  `m3-sys/msir/test/tbaa/run-tbaa-test.sh` builds a safe
+     and an unsafe module at -O and reads the optimized IR: the safe
+     module's store to one object type's field no longer forces a reload
+     of another's, nor a store to a `PA` element a reload of a `PB`
+     element; the unsafe module's punned records and elements are
+     reloaded; and the fallback brings the safe module's reloads back.
+
+   *Open (Tony):* invariant loads.  An open array's sizes in a heap
+   object never change, but its data pointer moves with the collector,
+   and a stack dope (an open-array parameter's, or a SUBARRAY
+   temporary's) shares a slot that is reused; LLVM's `!invariant.load`
+   says the location never changes while it is dereferenceable, which a
+   dope reached through a VAR parameter can't promise.  Typecells and
+   method suites are written once, by RTLinker and RTType at start-up,
+   before any module body runs; an object's method-suite word is written
+   at allocation and never again, but the collector reuses the memory
+   when the object dies.  None is marked yet.
 3. **MSIRToC (O24)** emitting C that is correct under C's rules:
    - fields by member name;
    - deliberate puns (LOOPHOLE, RECORD-as-bytes) through `memcpy` or

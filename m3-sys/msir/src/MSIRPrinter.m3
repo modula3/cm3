@@ -1,10 +1,25 @@
 MODULE MSIRPrinter;
 
-IMPORT MSIR, Wr, Fmt, Thread, Text, TInt;
+IMPORT MSIR, Wr, Fmt, Thread, Text, TInt, Word;
 
 <*FATAL Thread.Alerted, Wr.Failure*>
 
 CONST FieldInName = ARRAY MSIR.FieldIn OF TEXT {"record", "object", "objdata"};
+
+(* A type's GlobalUID, which is 32 bits, in hex. *)
+PROCEDURE UidText (uid: INTEGER): TEXT =
+  BEGIN RETURN Fmt.Unsigned (Word.And (uid, 16_FFFFFFFF)) END UidText;
+
+(* the slot an address reaches, if said (O25): ", any ref" or ", ref 0x..." *)
+PROCEDURE PutSlot (wr: Wr.T;  i: MSIR.Insn) =
+  BEGIN
+    CASE MSIR.InsnSlotKind(i) OF
+    | MSIR.SlotKind.None => (* nothing said *)
+    | MSIR.SlotKind.AnyRef => Wr.PutText(wr, ", any ref");
+    | MSIR.SlotKind.Ref =>
+        Wr.PutText(wr, ", ref 0x" & UidText(MSIR.InsnSlotUid(i)));
+    END;
+  END PutSlot;
 
 PROCEDURE Type(wr: Wr.T;  t: MSIR.T) =
   BEGIN
@@ -429,6 +444,7 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
         NameRef(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, ", ");
         NameRef(wr, MSIR.InsnOperand(i, 1));
+        PutSlot(wr, i);
     | MSIR.Op.New, MSIR.Op.OpenArrayNew =>
         Wr.PutText(wr, " ");
         FOR k := 0 TO nOps - 1 DO
@@ -557,6 +573,7 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, ", ");
           NameRef(wr, MSIR.InsnOperand(i, k));
         END;
+        PutSlot(wr, i);
     | MSIR.Op.SubscriptCheck, MSIR.Op.ShapeCheck =>
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
@@ -634,11 +651,12 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
         NameRef(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, ", " & Fmt.Int(MSIR.InsnExtractIdx(i)) & ", "
                        & FieldInName[MSIR.InsnFieldIn(i)]
-                       & " 0x" & Fmt.Unsigned(MSIR.InsnTypeUid(i)) & ".");
+                       & " 0x" & UidText(MSIR.InsnTypeUid(i)) & ".");
         IF MSIR.InsnFieldName(i) # NIL THEN
           Wr.PutText(wr, MSIR.InsnFieldName(i));
         END;
         Wr.PutText(wr, "#" & Fmt.Int(MSIR.InsnFieldIndex(i)));
+        PutSlot(wr, i);
     | MSIR.Op.PtrAddDyn =>
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
@@ -884,6 +902,15 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module) =
     Wr.PutText(wr, "module ");
     Wr.PutText(wr, MSIR.ModuleName(m));
     Wr.PutText(wr, "\n");
+    IF MSIR.ModuleTypedMemory(m) THEN
+      (* O25: the field.addrs of these types' fields promise nothing *)
+      Wr.PutText(wr, "typed memory");
+      FOR k := 0 TO MSIR.ModulePunnedCount(m) - 1 DO
+        IF k = 0 THEN Wr.PutText(wr, ", punned ") ELSE Wr.PutText(wr, " ") END;
+        Wr.PutText(wr, "0x" & UidText(MSIR.ModulePunned(m, k)));
+      END;
+      Wr.PutText(wr, "\n");
+    END;
     Wr.PutText(wr, "\n");
     FOR i := 0 TO nGlobal - 1 DO
       VAR g := MSIR.ModuleGlobal(m, i);

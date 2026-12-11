@@ -556,6 +556,10 @@ PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
    container, off bytes from base: MSIR.BuildFieldAddr, with container's
    GlobalUID.  (O25: a field access names its field.) *)
 
+PROCEDURE NoteSlot (addr: MSIR.Value;  t: Type.T);
+(* addr, an array element's address, reaches a slot of type t: record its
+   reference class (MSIR.SetAddrSlot, O25), unless the module puns t. *)
+
 PROCEDURE BuildAddrAdd (b: MSIR.Block;  a, n: MSIR.Value): MSIR.Value;
 (* ADDRESS + n as Modula-3 defines it: the address's bits plus n, modulo
    the word.  Not a pointer sum (PtrAddDyn): C and LLVM take a pointer sum

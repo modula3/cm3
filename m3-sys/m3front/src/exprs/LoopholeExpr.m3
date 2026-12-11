@@ -10,7 +10,7 @@ MODULE LoopholeExpr;
 
 IMPORT M3Buf, Expr, ExprRep, Type, Error, OpenArrayType;
 IMPORT M3, M3RT, Target, TInt, Fmt;
-IMPORT CaptureAnalysis;
+IMPORT CaptureAnalysis, Module;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType;
 
 TYPE
@@ -80,6 +80,9 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
 
     src        := Type.CheckInfo (Expr.TypeOf (p.expr), src_info);
     dest       := p.tipe;
+    (* the module now sees a value of src as a dest (O25) *)
+    Module.NotePun (src);
+    Module.NotePun (dest);
     desig_in   := Expr.IsDesignator (p.expr);
     struct_in  := Type.IsStructured (src);
     struct_out := Type.IsStructured (dest);

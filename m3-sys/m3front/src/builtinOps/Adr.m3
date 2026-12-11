@@ -35,6 +35,8 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
       ce.hasError := TRUE;
     ELSE
       Expr.NeedsAddress (e);
+      (* its memory can now be reached as any type (O25) *)
+      Module.NotePun (Expr.TypeOf (e));
       IF Expr.Alignment (e) MOD Target.Byte # 0 THEN
         Error.Msg
           ("CM3 restriction: non-byte-aligned value cannot be passed to ADR"

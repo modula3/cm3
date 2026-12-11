@@ -572,6 +572,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
       VAR slot := MSIR.BuildOpenArrayElemAddr (blk, "", oa,
                                                ARRAY OF MSIR.Value{idxVal});
       BEGIN
+        MSIRBuilder.NoteSlot (slot, Expr.TypeOf (p));
         IF heapBase THEN
           VAR elemT := MSIRType.Translate (p.type);
           BEGIN
@@ -652,6 +653,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
     blk := MSIRBuilder.CurrentBlock ();
     VAR slot := MSIR.BuildArrayElemAddr (blk, "", arrAddr, idxVal);
     BEGIN
+      MSIRBuilder.NoteSlot (slot, Expr.TypeOf (p));
       IF heapBase THEN
         VAR elemT := MSIRType.Translate (p.type);
         BEGIN

@@ -12,7 +12,7 @@ IMPORT M3, M3ID, M3CG, Value, ValueRep, Scope, Stmt, Error, ESet, External;
 IMPORT Variable, Type, Procedure, Ident, M3Buf, BlockStmt;
 IMPORT Host, Token, Revelation, Coverage, Decl, Scanner, WebInfo;
 IMPORT ProcBody, Target, M3RT, File, Tracer;
-IMPORT MSIR, MSIREmit, MSIRBuilder, Text, Constant;
+IMPORT MSIR, MSIREmit, MSIRBuilder, MSIRPuns, Text, Constant;
 
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
 
@@ -43,6 +43,7 @@ REVEAL
         value_info  : Value.T;
         lazyAligned : BOOLEAN;
         containsLazyAlignments: BOOLEAN;
+        puns        : PunList := NIL;
       OVERRIDES
         typeCheck   := TypeCheckMethod;
         set_globals := ValueRep.NoInit;
@@ -748,6 +749,19 @@ PROCEDURE IsSafe (): BOOLEAN =
     RETURN (curModule = NIL) OR (curModule.safe);
   END IsSafe;
 
+PROCEDURE NotePun (t: Type.T) =
+  BEGIN
+    IF (t # NIL) AND (curModule # NIL) AND (NOT curModule.safe) THEN
+      curModule.puns := NEW (PunList, type := t, next := curModule.puns);
+    END;
+  END NotePun;
+
+PROCEDURE Puns (t: T): PunList =
+  BEGIN
+    IF t = NIL THEN RETURN NIL END;
+    RETURN t.puns;
+  END Puns;
+
 PROCEDURE IsInterface (): BOOLEAN =
   BEGIN
     RETURN (curModule = NIL) OR (curModule.interface);
@@ -792,6 +806,7 @@ PROCEDURE Compile (t: T) =
     zz := Scope.Push (t.localScope);
       WebInfo.Reset ();
       MSIREmit.BeginUnit (t.name, t.interface);
+      MSIRPuns.Begin (t.puns);
       Host.env.note_unit (t.name, t.interface);
       Type.CompileAll ();
       IF (t.interface)

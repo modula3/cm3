@@ -146,6 +146,159 @@ VAR
   pendingTC:     RefSeq.T    := NIL;   (* TCEntry list, built during EmitInsn *)
   pendingBlockMaps: RefSeq.T := NIL;   (* gc.load_block maps (GcMapBytes),
                                           @__m3_blockmap.<index> *)
+  tbaaNodes:     RefSeq.T    := NIL;   (* TbaaNode: the nodes used so far *)
+  tbaaUsed:      BOOLEAN     := FALSE; (* any access tagged *)
+
+(*------------------------------------------------ alias information (O25) *)
+
+(* MSIR's typing of memory (MSIR.ModuleTypedMemory) as LLVM TBAA, a tree
+   of scalar type nodes under one root for Modula-3:
+
+     "Modula-3 TBAA"
+       "any reference"           every reference-valued slot's class
+         "ref 0x<uid>"           a reference type's slots (MSIR.SlotKind.Ref)
+           "0x<uid>.<index>"     a field of that reference type
+         "0x<uid>.<index>"       a field of an AnyRef type
+       "0x<uid>.<index>"         a field that holds no reference
+
+   LLVM takes two accesses to alias when one's node is the other's or an
+   ancestor of it.  So accesses to different fields don't alias, nor do
+   slots of different reference types; a field holding a REF T may alias a
+   REF T element; and "any reference", which no access uses yet (it is for
+   code compiled once for every instance of a generic, O25), would alias
+   every reference.  The reference types under "any reference" are flat,
+   not a subtype tree: safe code never reaches one slot as two reference
+   types.  A field is named by its declaring type's GlobalUID and its
+   index there, a reference type by its GlobalUID, and a field's parent
+   depends on its type alone, so every module builds the same nodes.
+
+   A load or store is tagged when its address is a field.addr of a field
+   that is scalar (a record or array field holds other fields and
+   elements, reached through addresses of their own), which the access
+   covers exactly, in a container the module does not pun; or an element
+   address whose slot holds a reference (MSIR.SetAddrSlot, which leaves a
+   punned slot unsaid).  Every other access has no tag, and so may alias
+   anything, as do all accesses in a module whose memory is not typed.
+   The nodes are numbered from TbaaBase, past any debug metadata. *)
+
+CONST
+  TbaaBase   = 1073741824;      (* the root *)
+  TbaaAny    = TbaaBase + 1;    (* "any reference" *)
+  TbaaAnyTag = TbaaBase + 2;    (* its tag; node k's node and tag follow *)
+
+(* A node below the root: a reference type's (isField FALSE: uid) or a
+   field's (uid, index; parent its parent node's number). *)
+TYPE TbaaNode = REF RECORD isField: BOOLEAN;  uid, index, parent: INTEGER END;
+
+PROCEDURE IsPtrKind(k: MSIR.TypeKind): BOOLEAN =
+  BEGIN
+    RETURN k IN SET OF MSIR.TypeKind {MSIR.TypeKind.Ptr, MSIR.TypeKind.GcRef,
+                                      MSIR.TypeKind.GcSlot, MSIR.TypeKind.Object};
+  END IsPtrKind;
+
+(* The number of the node described (parent is ignored for a reference
+   type's), made if new. *)
+PROCEDURE TbaaNodeNo(isField: BOOLEAN;  uid, index, parent: INTEGER): INTEGER =
+  VAR n: TbaaNode;
+  BEGIN
+    IF tbaaNodes = NIL THEN tbaaNodes := NEW(RefSeq.T).init() END;
+    FOR k := 0 TO tbaaNodes.size() - 1 DO
+      n := tbaaNodes.get(k);
+      IF n.isField = isField AND n.uid = uid
+         AND (NOT isField OR n.index = index) THEN
+        RETURN TbaaAnyTag + 2 * k + 1;
+      END;
+    END;
+    IF NOT isField THEN parent := TbaaAny END;
+    tbaaNodes.addhi(NEW(TbaaNode, isField := isField, uid := uid,
+                        index := index, parent := parent));
+    RETURN TbaaAnyTag + 2 * (tbaaNodes.size() - 1) + 1;
+  END TbaaNodeNo;
+
+(* The node for slots of i's class (MSIR.InsnSlotKind), or the root. *)
+PROCEDURE TbaaSlotNode(i: MSIR.Insn): INTEGER =
+  BEGIN
+    CASE MSIR.InsnSlotKind(i) OF
+    | MSIR.SlotKind.None   => RETURN TbaaBase;
+    | MSIR.SlotKind.AnyRef => RETURN TbaaAny;
+    | MSIR.SlotKind.Ref    => RETURN TbaaNodeNo(FALSE, MSIR.InsnSlotUid(i), 0, 0);
+    END;
+  END TbaaSlotNode;
+
+(* The TBAA tag of an access of type accessT through addr, or -1 for none. *)
+PROCEDURE TbaaTag(addr: MSIR.Value;  accessT: MSIR.T): INTEGER =
+  VAR di: MSIR.Insn;  ft: MSIR.T;  uid, node: INTEGER;
+      fk, ak: MSIR.TypeKind;
+  BEGIN
+    IF curEmitModule = NIL OR NOT MSIR.ModuleTypedMemory(curEmitModule)
+       OR addr = NIL OR accessT = NIL THEN
+      RETURN -1;
+    END;
+    di := MSIR.ValueDefInsn(addr);
+    IF di = NIL THEN RETURN -1 END;
+    ak := MSIR.Kind(accessT);
+    CASE MSIR.InsnOp(di) OF
+    | MSIR.Op.FieldAddr =>
+        uid := MSIR.InsnTypeUid(di);
+        IF uid = 0 OR MSIR.ModuleIsPunned(curEmitModule, uid) THEN RETURN -1 END;
+        ft := MSIR.InsnTargetType(di);
+        IF ft = NIL THEN RETURN -1 END;
+        fk := MSIR.Kind(ft);
+        IF IsPtrKind(fk) OR IsPtrKind(ak) THEN
+          IF NOT (IsPtrKind(fk) AND IsPtrKind(ak)) THEN RETURN -1 END;
+        ELSIF MSIR.BitWidth(ft) <= 0
+              OR MSIR.BitWidth(ft) # MSIR.BitWidth(accessT) THEN
+          RETURN -1;  (* not a scalar field, or not all of it *)
+        END;
+        node := TbaaNodeNo(TRUE, uid, MSIR.InsnFieldIndex(di), TbaaSlotNode(di));
+    | MSIR.Op.ArrayElemAddr, MSIR.Op.OpenArrayElemAddr =>
+        IF NOT IsPtrKind(ak) THEN RETURN -1 END;
+        CASE MSIR.InsnSlotKind(di) OF
+        | MSIR.SlotKind.None   => RETURN -1;
+        | MSIR.SlotKind.AnyRef => RETURN TbaaAnyTag;
+        | MSIR.SlotKind.Ref    => node := TbaaSlotNode(di);
+        END;
+    ELSE
+        RETURN -1;
+    END;
+    tbaaUsed := TRUE;
+    RETURN node + 1;
+  END TbaaTag;
+
+PROCEDURE PutTbaa(wr: Wr.T;  addr: MSIR.Value;  accessT: MSIR.T) =
+  VAR tag := TbaaTag(addr, accessT);
+  BEGIN
+    IF tag >= 0 THEN tbaaUsed := TRUE;  Wr.PutText(wr, ", !tbaa !" & Fmt.Int(tag)) END;
+  END PutTbaa;
+
+PROCEDURE EmitTbaaMetadata(wr: Wr.T) =
+  VAR n: TbaaNode;  name: TEXT;  no: INTEGER;
+  BEGIN
+    IF NOT tbaaUsed THEN tbaaNodes := NIL;  RETURN END;
+    Wr.PutText(wr, "\n; Modula-3 alias information (O25)\n");
+    Wr.PutText(wr, "!" & Fmt.Int(TbaaBase) & " = !{!\"Modula-3 TBAA\"}\n");
+    Wr.PutText(wr, "!" & Fmt.Int(TbaaAny) & " = !{!\"any reference\", !"
+                   & Fmt.Int(TbaaBase) & ", i64 0}\n");
+    Wr.PutText(wr, "!" & Fmt.Int(TbaaAnyTag) & " = !{!" & Fmt.Int(TbaaAny)
+                   & ", !" & Fmt.Int(TbaaAny) & ", i64 0}\n");
+    IF tbaaNodes # NIL THEN
+      FOR k := 0 TO tbaaNodes.size() - 1 DO
+        n := tbaaNodes.get(k);
+        no := TbaaAnyTag + 2 * k + 1;
+        IF n.isField THEN
+          name := "0x" & Fmt.Unsigned(Word.And(n.uid, 16_FFFFFFFF)) & "."
+                  & Fmt.Int(n.index);
+        ELSE
+          name := "ref 0x" & Fmt.Unsigned(Word.And(n.uid, 16_FFFFFFFF));
+        END;
+        Wr.PutText(wr, "!" & Fmt.Int(no) & " = !{!\"" & name & "\", !"
+                       & Fmt.Int(n.parent) & ", i64 0}\n");
+        Wr.PutText(wr, "!" & Fmt.Int(no + 1) & " = !{!" & Fmt.Int(no) & ", !"
+                       & Fmt.Int(no) & ", i64 0}\n");
+      END;
+    END;
+    tbaaNodes := NIL;  tbaaUsed := FALSE;
+  END EmitTbaaMetadata;
 
 (*------------------------------------------------------ auxiliary naming *)
 
@@ -1299,6 +1452,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         Wr.PutText(wr, ", ptr ");
         LLOpVal(wr, MSIR.InsnOperand(i, 0));
         LLAlign(wr, MSIR.ValueType(res));
+        PutTbaa(wr, MSIR.InsnOperand(i, 0), MSIR.ValueType(res));
         Wr.PutText(wr, "\n");
 
     | MSIR.Op.GcLoad =>
@@ -1309,6 +1463,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
            any gray object before the mutator uses it. *)
         Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = load ptr, ptr ");
         LLOpVal(wr, MSIR.InsnOperand(i, 0));
+        PutTbaa(wr, MSIR.InsnOperand(i, 0), MSIR.ValueType(res));
         Wr.PutText(wr, "\n");
         EmitGcReadBarrier(wr, MSIR.ValueName(res), locIdx);
 
@@ -1318,6 +1473,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         Wr.PutText(wr, ", ptr ");
         LLOpVal(wr, MSIR.InsnOperand(i, 1));
         LLAlign(wr, MSIR.ValueType(MSIR.InsnOperand(i, 0)));
+        PutTbaa(wr, MSIR.InsnOperand(i, 1), MSIR.ValueType(MSIR.InsnOperand(i, 0)));
         Wr.PutText(wr, "\n");
 
     | MSIR.Op.GcDirty =>
@@ -1362,6 +1518,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         LLTypedVal(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, ", ptr ");
         LLOpVal(wr, MSIR.InsnOperand(i, 1));
+        PutTbaa(wr, MSIR.InsnOperand(i, 1), MSIR.ValueType(MSIR.InsnOperand(i, 0)));
         Wr.PutText(wr, "\n");
 
     | MSIR.Op.IAdd  => EmitBinop(wr, "add",  res, MSIR.InsnOperand(i,0), MSIR.InsnOperand(i,1));
@@ -2883,7 +3040,8 @@ PROCEDURE EmitInsnDbg(wr: Wr.T;  i: MSIR.Insn) =
         IF Text.Equal(line, "  ]") THEN suffix := loc;  inSwitch := FALSE END;
       ELSIF Text.Length(line) > 2 AND Text.Equal(Text.Sub(line, 0, 2), "  ")
             AND Text.GetChar(line, 2) # ' ' AND Text.GetChar(line, 2) # ';'
-            AND Text.FindChar(line, '!') < 0
+            AND (Text.FindChar(line, '!') < 0
+                 OR (HasText(line, ", !tbaa !") AND NOT HasText(line, "!dbg")))
             AND NOT HasText(line, " = phi ") THEN
         IF Text.GetChar(line, Text.Length(line) - 1) = '[' THEN
           inSwitch := TRUE;
@@ -4262,6 +4420,7 @@ PROCEDURE EmitProc(wr: Wr.T;  p: MSIR.Proc) =
         IF sig # NIL THEN EmitCDeclare(wr, p, sig);  RETURN END;
       END;
       Wr.PutText(wr, "declare ");
+      IF ReturnsFresh(p) THEN Wr.PutText(wr, "noalias ") END;
       LLType(wr, rtype);
       Wr.PutText(wr, " @");
       Wr.PutText(wr, LLSymbol(p));
@@ -4398,12 +4557,28 @@ PROCEDURE EmitGlobal(wr: Wr.T;  g: MSIR.Global;  m: MSIR.Module) =
 
 (*------------------------------------------------------- declare emit *)
 
+(* p is one of the module's allocators (MSIR.RtHook NewTracedRef to
+   NewUntracedArray), whose result is
+   memory nothing else reaches (O25): LLVM's noalias, as for malloc. *)
+PROCEDURE ReturnsFresh(p: MSIR.Proc): BOOLEAN =
+  BEGIN
+    IF curEmitModule = NIL OR p = NIL THEN RETURN FALSE END;
+    FOR h := MSIR.RtHook.NewTracedRef TO MSIR.RtHook.NewUntracedArray DO
+      IF MSIR.ModuleRtHook(curEmitModule, h) = p THEN
+        RETURN MSIR.ProcResultType(p) # NIL
+           AND IsPtrKind(MSIR.Kind(MSIR.ProcResultType(p)));
+      END;
+    END;
+    RETURN FALSE;
+  END ReturnsFresh;
+
 PROCEDURE EmitDeclare(wr: Wr.T;  p: MSIR.Proc) =
   VAR rtype := MSIR.ProcResultType(p);
       sig   := CSigOf(p);
   BEGIN
     IF sig # NIL THEN EmitCDeclare(wr, p, sig);  RETURN END;
     Wr.PutText(wr, "declare ");
+    IF ReturnsFresh(p) THEN Wr.PutText(wr, "noalias ") END;
     LLType(wr, rtype);
     Wr.PutText(wr, " @");
     Wr.PutText(wr, LLSymbol(p));
@@ -6024,6 +6199,7 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
     caseN           := 0;
     pendingTC     := NIL;
     pendingBlockMaps := NIL;
+    tbaaNodes     := NIL;  tbaaUsed := FALSE;
     needsEH       := ModuleHasEH(m);
     needsGC       := ModuleHasGcOps(m);
     Wr.PutText(wr, "; ModuleID = '" & MSIR.ModuleName(m) & "'\n");
@@ -6292,6 +6468,8 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
         pendingBlockMaps := NIL;
       END;
     END;
+
+    EmitTbaaMetadata(wr);
 
     (* DWARF debug metadata section — emitted last so all forward !dbg
        refs in define lines are satisfied by the time the assembler sees them. *)

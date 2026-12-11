@@ -3,5 +3,6 @@
 
 Interface ("MSIRBitLoc")
 Module ("MSIRType")
+Module ("MSIRPuns")
 Module ("MSIRBuilder")
 Module ("MSIREmit")

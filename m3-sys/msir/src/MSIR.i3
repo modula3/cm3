@@ -530,6 +530,28 @@ PROCEDURE ModuleSetSrcFile(m: Module;  f: TEXT);      (* records once (first non
 PROCEDURE ModuleSetIsInterface(m: Module;  isInterface: BOOLEAN);
 PROCEDURE ModuleIsInterface(m: Module): BOOLEAN;
 PROCEDURE SetModuleTarget(m: Module;  triple, datalayout: TEXT);
+
+(* Modula-3's typing of memory (O25), for a back end's alias information.
+   In a module whose memory is typed, a field reached through a field.addr
+   is reached through no field.addr of another field, in any module, unless
+   the field's container type is punned: the module views memory of that
+   type as another type too (LOOPHOLE, ADR, an ADDRESS converted to a
+   reference, or a record or object holding one).  So two accesses through
+   field.addrs of different fields, neither of a punned container, touch
+   different memory.  Accesses through a punned container's field.addr, and
+   every other access, promise nothing.  A safe module's memory is typed
+   and it puns nothing; the guarantee also rests on every unsafe module
+   handing other modules no memory under two types (O25).  A module's
+   memory is untyped (the default) when the front end does not vouch for
+   it. *)
+PROCEDURE ModuleSetTypedMemory(m: Module;  typed: BOOLEAN);
+PROCEDURE ModuleTypedMemory(m: Module): BOOLEAN;
+PROCEDURE ModuleAddPunned(m: Module;  uid: INTEGER);
+(* the type whose GlobalUID is uid is punned in m *)
+PROCEDURE ModuleIsPunned(m: Module;  uid: INTEGER): BOOLEAN;
+PROCEDURE ModulePunnedCount(m: Module): INTEGER;
+PROCEDURE ModulePunned(m: Module;  i: INTEGER): INTEGER;
+(* the punned types' GlobalUIDs, in increasing order *)
 PROCEDURE ModuleTriple(m: Module): TEXT;
 PROCEDURE ModuleDataLayout(m: Module): TEXT;
 
@@ -541,6 +563,8 @@ PROCEDURE ModuleDataLayout(m: Module): TEXT;
    MSIRRuntime.Hooks says which a module needs; the front end binds each to
    its RTHooks procedure, so the names come from the compiler's view of
    RTHooks.  A NIL hook is one the module does not use. *)
+(* The allocators, NewTracedRef to NewUntracedArray, return memory that
+   nothing else reaches (O25), and the back ends may take it so. *)
 TYPE RtHook = {ReportFault, CheckIsType, RaiseEx,
                NewTracedRef, NewUntracedRef, NewTracedObj, NewUntracedObj,
                NewTracedArray, NewUntracedArray,
@@ -1143,6 +1167,22 @@ PROCEDURE InsnFieldIn(i: Insn): FieldIn;
 PROCEDURE InsnFieldIndex(i: Insn): INTEGER;
 PROCEDURE InsnFieldName(i: Insn): TEXT;
 (* and InsnTypeUid (uid), InsnExtractIdx (off), InsnTargetType (fieldT) *)
+
+(* The slot an address reaches (O25): what kind of value it holds, for the
+   back ends' alias information.  Set on a field.addr, array.elem_addr or
+   openarray.elem_addr's result; None (the default) says nothing.  AnyRef:
+   a reference, of a type that names no class of its own; Ref: a
+   reference of the type whose GlobalUID is uid.  Slots of different
+   reference types never hold the same memory, and a reference type's
+   class depends on the type alone, the same in every module.  A slot of
+   a type parameter's type, in code compiled once for every instance (not
+   yet in MSIR), would be AnyRef.  For a field.addr the class is the
+   field's type's whatever the module puns; the container's pun decides
+   whether the field promises anything (ModuleIsPunned). *)
+TYPE SlotKind = {None, AnyRef, Ref};
+PROCEDURE SetAddrSlot(addr: Value;  kind: SlotKind;  uid: INTEGER);
+PROCEDURE InsnSlotKind(i: Insn): SlotKind;
+PROCEDURE InsnSlotUid(i: Insn): INTEGER;
 
 (* Allocation (D34).  `new cell` allocates a reference or object of the
    type whose typecell is cell, by kind; the result has type t.  The

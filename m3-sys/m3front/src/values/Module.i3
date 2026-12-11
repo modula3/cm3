@@ -35,6 +35,17 @@ PROCEDURE TypeCheck (t: T;  main: BOOLEAN;  VAR cs: Value.CheckState);
 PROCEDURE Compile (t: T);
 
 PROCEDURE IsSafe (): BOOLEAN;
+
+TYPE PunList = REF RECORD type: Type.T;  next: PunList END;
+
+PROCEDURE NotePun (t: Type.T);
+(* In an unsafe module, note that the module views memory of type t as
+   another type (O25): t is the source or the target of a LOOPHOLE, the
+   type of an ADR's argument, or the reference type an ADDRESS is
+   converted to.  Nothing in a safe module, which can do none of these. *)
+
+PROCEDURE Puns (t: T): PunList;
+(* The types noted by NotePun while t was the current module. *)
 PROCEDURE IsInterface (): BOOLEAN;
 PROCEDURE IsExternal (): BOOLEAN;
 PROCEDURE LazyAlignmentOn (): BOOLEAN;

@@ -11,13 +11,14 @@
 
 MODULE MSIRBuilder;
 
-IMPORT MSIR, MSIRType, MSIREmit, MSIRBitLoc;
+IMPORT MSIR, MSIRType, MSIREmit, MSIRBitLoc, MSIRPuns;
 IMPORT M3ID, Type, Value, Formal, Variable, Scope, ProcType, Fmt, Target, Text, Word;
 IMPORT Error;
 IMPORT RunTyme, Procedure, M3FP, CaptureAnalysis, M3RT;
 IMPORT TInt;
 IMPORT Scanner;
 IMPORT RefType, Exceptionz, Host, M3CG, Expr, TipeMap, OpenArrayType;
+IMPORT RecordType, ObjectType, Field;
 
 CONST InitVarMap   = 64;   (* initial varMap size; it grows (B55) *)
 (* Initial sizes of the module-wide maps, which grow on demand: a module has
@@ -2569,12 +2570,50 @@ PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
                           in: MSIR.FieldIn;  container: Type.T;
                           name: M3ID.T;  index: INTEGER;
                           fieldT: MSIR.T): MSIR.Value =
-  VAR uid := 0;  nm: TEXT := NIL;
+  VAR uid := 0;  nm: TEXT := NIL;  res: MSIR.Value;  kind: MSIR.SlotKind;
+      suid: INTEGER;
   BEGIN
-    IF container # NIL THEN uid := Type.GlobalUID (Type.Base (container)) END;
+    IF container # NIL THEN
+      uid := Type.GlobalUID (Type.Base (container));
+      (* its field.addrs promise nothing if the module puns it (O25) *)
+      IF MSIRPuns.IsPunned (container) AND MSIREmit.CurrentModule () # NIL THEN
+        MSIR.ModuleAddPunned (MSIREmit.CurrentModule (), uid);
+      END;
+    END;
     IF name # M3ID.NoID THEN nm := M3ID.ToText (name) END;
-    RETURN MSIR.BuildFieldAddr (b, "", base, off, in, uid, index, nm, fieldT);
+    res := MSIR.BuildFieldAddr (b, "", base, off, in, uid, index, nm, fieldT);
+    (* the reference class of the field's slot, by its type alone (O25) *)
+    IF container # NIL AND name # M3ID.NoID THEN
+      kind := MSIRPuns.RefKey (FieldTypeOf (container, name), suid);
+      IF kind # MSIR.SlotKind.None THEN MSIR.SetAddrSlot (res, kind, suid) END;
+    END;
+    RETURN res;
   END BuildFieldAddr;
+
+(* The type of the field name that container declares, or NIL. *)
+PROCEDURE FieldTypeOf (container: Type.T;  name: M3ID.T): Type.T =
+  VAR info: Type.Info;  u := Type.CheckInfo (Type.Base (container), info);
+      v: Value.T := NIL;  vis: Type.T;  f: Field.Info;
+  BEGIN
+    CASE info.class OF
+    | Type.Class.Record => IF NOT RecordType.LookUp (u, name, v) THEN v := NIL END;
+    | Type.Class.Object => IF NOT ObjectType.LookUp (u, name, v, vis) THEN v := NIL END;
+    ELSE
+    END;
+    IF v = NIL OR NOT Field.Is (v) THEN RETURN NIL END;
+    Field.Split (v, f);
+    RETURN f.type;
+  END FieldTypeOf;
+
+(* addr reaches a slot of type t (an array element): say which reference
+   class it holds, unless the module puns t's slots (O25). *)
+PROCEDURE NoteSlot (addr: MSIR.Value;  t: Type.T) =
+  VAR uid: INTEGER;  kind: MSIR.SlotKind;
+  BEGIN
+    IF addr = NIL OR t = NIL OR MSIRPuns.IsSlotPunned (t) THEN RETURN END;
+    kind := MSIRPuns.RefKey (t, uid);
+    IF kind # MSIR.SlotKind.None THEN MSIR.SetAddrSlot (addr, kind, uid) END;
+  END NoteSlot;
 
 PROCEDURE BuildAddrAdd (b: MSIR.Block;  a, n: MSIR.Value): MSIR.Value =
   VAR intT := MSIR.TI (Target.Integer.size);

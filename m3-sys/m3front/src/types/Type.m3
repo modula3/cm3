@@ -628,10 +628,17 @@ PROCEDURE IsAssignable (a, b: T): BOOLEAN =
       END;
     ELSIF IsSubtype (a, b) THEN
       (* may be ok, but must narrow rhs before doing the assignment *)
-      RETURN IsSubtype (b, Reff.T)
-          OR ArrayType.Split (b, i, e)
-          OR (IsSubtype (b, Addr.T)
-              AND (NOT Module.IsSafe() OR NOT IsEqual (b, Addr.T, NIL)));
+      IF IsSubtype (b, Reff.T) OR ArrayType.Split (b, i, e) THEN
+        RETURN TRUE;
+      ELSIF IsSubtype (b, Addr.T)
+            AND (NOT Module.IsSafe() OR NOT IsEqual (b, Addr.T, NIL)) THEN
+        (* An ADDRESS converted to the untraced reference a, in an unsafe
+           module: its referent can now be any memory (O25). *)
+        IF IsEqual (b, Addr.T, NIL) THEN Module.NotePun (a) END;
+        RETURN TRUE;
+      ELSE
+        RETURN FALSE;
+      END;
     ELSE
       RETURN FALSE;
     END;
