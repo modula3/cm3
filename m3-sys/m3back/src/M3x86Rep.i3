@@ -78,6 +78,10 @@ TYPE
     usage: ProcList := NIL;
     fenceVar: x86Var := NIL;
     is_alloca := FALSE;
+    realign := FALSE;   (* a local or temporary is aligned beyond 4 bytes:
+                           the frame is realigned (M3x86.RealignFrame) *)
+    entry_frame := 0;   (* realign: the frame offset of the saved frame
+                           pointer the procedure was entered with *)
     c_records := FALSE; (* calls follow C's rules for records (CRecordRules) *)
     c_result := 0;      (* c_records: the bytes of the record result that
                            the callee returns in EAX or EDX:EAX, else 0 *)

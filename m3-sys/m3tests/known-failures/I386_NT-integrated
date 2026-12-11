@@ -5,4 +5,3 @@
 # and gcc backends use SSE2 on I386 (#1537) and pass them.
 p172 p185
 p418  # the Atomic interfaces: m3core builds them only for the C back end (#39)
-?p335  # since #1662 an 8-aligned local (LONGREAL, LONGINT) is 8-aligned only if ESP happens to be: this backend's frames are 4-aligned; until it realigns them
