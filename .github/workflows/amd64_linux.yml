@@ -19,6 +19,7 @@ on:
 
 jobs:
   build-and-test:
+    name: build-and-test (${{ matrix.backend }}${{ matrix.optimize && format(' {0}', matrix.optimize) || '' }})
     runs-on: ${{ inputs.os }}
     timeout-minutes: 45
 
@@ -26,6 +27,13 @@ jobs:
       fail-fast: false
       matrix:
         backend: [c, gcc, llvm]
+        optimize: ['']
+        # The C backend again, with the tree and the tests compiled at -O2,
+        # as a release could be (#1659): the C compiler then optimises the
+        # generated code.
+        include:
+        - backend: c
+          optimize: -O2
 
     env:
       CM3_TARGET: AMD64_LINUX
@@ -57,26 +65,26 @@ jobs:
 
     - name: Build everything
       run: |
-        scripts/concierge.py full-upgrade --backend "${{ matrix.backend }}" -g0 all -caltech-other -caltech-parser -m3-scheme
+        scripts/concierge.py full-upgrade --backend "${{ matrix.backend }}" -g0 ${{ matrix.optimize }} all -caltech-other -caltech-parser -m3-scheme
 
     # A type's UID is a 32-bit fold of its fingerprint.  Two different types
     # with one UID stop any program that has both, but only when one is run,
     # and no job here runs every program.
     - name: Check that no two types share a type UID
-      if: ${{ matrix.backend == 'c' }}
+      if: ${{ matrix.backend == 'c' && matrix.optimize == '' }}
       run: |
         python3 scripts/check-type-uids.py "${CM3_INSTALL}"
 
     - name: Run compiler validation suite
       continue-on-error: true
       run: |
-        cm3 -DHTML
+        cm3 -DHTML ${{ matrix.optimize && format('-DM3TESTS_OPT={0}', matrix.optimize) || '' }}
       working-directory: m3-sys/m3tests
 
     - name: Generate test report
       uses: dorny/test-reporter@v3
       with:
-        name: ${{ format('m3tests ({0}, {1})', env.CM3_TARGET, matrix.backend) }}
+        name: ${{ format('m3tests ({0}, {1}{2})', env.CM3_TARGET, matrix.backend, matrix.optimize && format(' {0}', matrix.optimize) || '') }}
         fail-on-error: false
         max-annotations: 49
         path: m3-sys/m3tests/m3tests-results.xml
@@ -85,4 +93,4 @@ jobs:
     - name: Check m3tests against known failures
       if: ${{ !cancelled() }}
       run: |
-        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${CM3_TARGET}-${{ matrix.backend }}"
+        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${CM3_TARGET}-${{ matrix.backend }}${{ matrix.optimize }}"

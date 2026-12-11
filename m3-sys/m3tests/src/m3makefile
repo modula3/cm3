@@ -439,6 +439,13 @@ end
 
 cm3opts = ""
 runopts = ""
+% cm3 -DHTML -DM3TESTS_OPT=-O2 compiles every test with that option, as
+% CI's optimised job does (#1659): the C compiler then optimises the
+% generated code, which is where M3C's C has to be right (p322, p377).
+if defined ("M3TESTS_OPT")
+  cm3opts = cm3opts & M3TESTS_OPT & " "
+  write ("m3tests: every test is compiled with ", M3TESTS_OPT, CR)
+end
 if IsBackendLlvm()
 % turn off llvm debug mode if required 
 %  cm3opts = cm3opts & "-g0 "
