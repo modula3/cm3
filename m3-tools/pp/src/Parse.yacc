@@ -189,23 +189,27 @@ int yyparse (void *YYPARSE_PARAM);
 int yyparse (void);
 #endif
 int yylex(void);
-#ifdef __cplusplus
-typedef void (*PROC)(...);
-typedef double (*FPROC)(...);
-#else
-typedef void (*PROC)();
-typedef double (*FPROC)();
-#endif
-#if 0 /* stronger types would be nice */
-typedef double (*CharWidth_t)(Formatter_t*, char*, char);
-typedef void (*Flush_t)(void);
-typedef void (*SetFont_t)(Formatter_t*, char*);
-typedef void (*PutChar_t)(Formatter_t*, char);
-typedef void (*Break_t)(Formatter_t*, double, int, int);
-typedef void (*Newline_t)(Formatter_t*);
-#else
+/* The Modula-3 procedures the parser calls (Parse.initParser), with the
+   C types M3C gives their parameters: Formatter.T and FBE.Font are
+   references, CHAR and Formatter.BreakType one byte, INTEGER and CARDINAL
+   a word, LONGREAL a double.  Calling them through an unprototyped or
+   variadic (...) pointer is undefined, and on Apple arm64 a variadic call
+   passes its arguments on the stack, where the callee does not look
+   (#1650: m3pp crashed in Parse.CharWidth). */
 typedef char Formatter_t;
-#endif
+typedef double (*CharWidthProc)(Formatter_t*, char* /*font*/, unsigned char);
+typedef void (*FormatterProc)(Formatter_t*);  /* Flush, Group, NoAlign, End */
+typedef void (*SetFontProc)(Formatter_t*, const char* /*font*/);
+typedef void (*PutCharProc)(Formatter_t*, unsigned char);
+typedef void (*BreakProc)(Formatter_t*, double /*offset*/,
+                          unsigned char /*type*/, ptrdiff_t /*freshLine*/);
+typedef void (*NewLineProc)(Formatter_t*, double /*offset*/,
+                            ptrdiff_t /*freshLine*/);  /* and UnitedBreak */
+typedef void (*BeginProc)(Formatter_t*, double /*offset*/, double /*width*/);
+typedef void (*AlignProc)(Formatter_t*, ptrdiff_t /*columns*/,
+                          ptrdiff_t /*tryOneLine*/, ptrdiff_t /*tryAlign*/);
+typedef void (*ColProc)(Formatter_t*, double /*column*/,
+                        ptrdiff_t /*relative*/, double /*space*/);
 static int yyinput (void);
 void BufferLexeme (int addLength);
 void CapBufferLexeme (int addLength);
@@ -245,19 +249,19 @@ initParser (
     long breaktype,
     long follow,
     long callsp,
-    FPROC charWidth,
-    PROC flush,
-    PROC setFont,
-    PROC putChar,
-    PROC breakF,
-    PROC newLine,
-    PROC unitedBreak,
-    PROC group,
-    PROC begin,
-    PROC align,
-    PROC noAlign,
-    PROC col,
-    PROC end);
+    CharWidthProc charWidth,
+    FormatterProc flush,
+    SetFontProc setFont,
+    PutCharProc putChar,
+    BreakProc breakF,
+    NewLineProc newLine,
+    NewLineProc unitedBreak,
+    FormatterProc group,
+    BeginProc begin,
+    AlignProc align,
+    FormatterProc noAlign,
+    ColProc col,
+    FormatterProc end);
 void yyerror(const char*);
 void PrintOnePragma(void);
 void PrintNPS(int);
@@ -1727,18 +1731,18 @@ static int alignDepth = 0;	/* how many Formatter.Aligns are active? */
 typedef void (*PROC)();
 typedef double (*FPROC)();
 #endif
-static PROC Formatter__Flush;
-static PROC Formatter__SetFont;
-static PROC Formatter__PutChar;
-static PROC Formatter__Break;
-static PROC Formatter__NewLine;
-static PROC Formatter__UnitedBreak;
-static PROC Formatter__Group;
-static PROC Formatter__Begin;
-static PROC Formatter__Align;
-static PROC Formatter__NoAlign;
-static PROC Formatter__Col;
-static PROC Formatter__End;
+static FormatterProc Formatter__Flush;
+static SetFontProc Formatter__SetFont;
+static PutCharProc Formatter__PutChar;
+static BreakProc Formatter__Break;
+static NewLineProc Formatter__NewLine;
+static NewLineProc Formatter__UnitedBreak;
+static FormatterProc Formatter__Group;
+static BeginProc Formatter__Begin;
+static AlignProc Formatter__Align;
+static FormatterProc Formatter__NoAlign;
+static ColProc Formatter__Col;
+static FormatterProc Formatter__End;
 
 #include <string.h>
 
@@ -2049,19 +2053,19 @@ initParser (
     long breaktype,
     long follow,
     long callsp,
-    FPROC charWidth,
-    PROC flush,
-    PROC setFont,
-    PROC putChar,
-    PROC breakF,
-    PROC newLine,
-    PROC unitedBreak,
-    PROC group,
-    PROC begin,
-    PROC align,
-    PROC noAlign,
-    PROC col,
-    PROC end)
+    CharWidthProc charWidth,
+    FormatterProc flush,
+    SetFontProc setFont,
+    PutCharProc putChar,
+    BreakProc breakF,
+    NewLineProc newLine,
+    NewLineProc unitedBreak,
+    FormatterProc group,
+    BeginProc begin,
+    AlignProc align,
+    FormatterProc noAlign,
+    ColProc col,
+    FormatterProc end)
 #else
 initParser (infile, outfile, emacs, caps, fontInfo,
 	    offs, ccol, sty, ad, breaktype, follow, callsp,
