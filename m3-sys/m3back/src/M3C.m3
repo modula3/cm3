@@ -2780,6 +2780,17 @@ CONST Prefix = ARRAY OF TEXT {
 "template<class T, class U> inline T m3_loophole(U u) { return *(T*)&u; }",
 "#endif",
 
+(* m3_vload reads a volatile automatic (Var_Volatile) through a call.  Each
+ * read of a volatile object is a side effect, and two unsequenced side
+ * effects on one object are undefined (C11 6.5p2; C++ [intro.execution]),
+ * so an expression that names such a variable twice is undefined, and a
+ * recent clang says so (-Wunsequenced-volatile, #1683).  A called
+ * function's body is indeterminately sequenced with the rest of the
+ * expression, not unsequenced, so reads through m3_vload are defined.  It
+ * inlines to the same single load.
+ *)
+"template<class T> inline T m3_vload(const volatile T* p) { return *p; }",
+
 "#ifdef _MSC_VER",
 "#define _CRT_SECURE_NO_DEPRECATE 1",
 "#define _CRT_NONSTDC_NO_DEPRECATE 1",
@@ -7321,6 +7332,16 @@ BEGIN
     RETURN static_link;
 END follow_static_link;
 
+PROCEDURE VLoad(address: Expr_t; mtype: MType): Expr_t =
+(* The value at address, a pointer to a volatile automatic, read once
+   through m3_vload (#1683).  Struct values are not read this way: a
+   volatile struct can't be copied by value in C++. *)
+VAR expr := CTextToExpr("m3_vload(" & address.CText() & ")");
+BEGIN
+    expr.cgtype := mtype;
+    RETURN expr;
+END VLoad;
+
 PROCEDURE load(self: T; v: M3CG.Var; offset: ByteOffset; in_mtype: MType; out_ztype: ZType) =
 (* push; s0.ztype := Mem [ ADR(var) + offset ].mtype; The only allowed (mtype->ztype) conversions
    are {Int,Word}{8,16} -> {Int,Word}{32,64} and {Int,Word}32 -> {Int,Word}64.
@@ -7328,6 +7349,7 @@ PROCEDURE load(self: T; v: M3CG.Var; offset: ByteOffset; in_mtype: MType; out_zt
    zero-extended. *)
 VAR var := NARROW(v, Var_t);
     expr := Variable(self, var);
+    volatile: BOOLEAN;
 BEGIN
     IF debug_verbose THEN
       self.comment("load var:", Var_Name(var),
@@ -7345,6 +7367,7 @@ BEGIN
             <* ASSERT in_mtype = var.cgtype *>
         END;
     END;
+    volatile := Text.Length(Var_Volatile(var)) > 0 AND in_mtype # CGType.Struct;
     IF offset # 0 OR var.cgtype # in_mtype THEN
         expr := AddressOf(expr);
         IF offset # 0 THEN
@@ -7353,7 +7376,13 @@ BEGIN
         expr := paren(NEW(Expr_t, right := expr, left := IntToExpr(self, offset), c_binop_text := "+"));
         END;
         expr := cast(expr, type := CGType.Addr, type_text := Var_Volatile(var) & cgtypeToText[in_mtype] & "*");
-        expr := Deref(expr);
+        IF volatile THEN
+            expr := VLoad(expr, in_mtype);
+        ELSE
+            expr := Deref(expr);
+        END;
+    ELSIF volatile THEN
+        expr := VLoad(AddressOf(expr), in_mtype);
     END;
     IF in_mtype # out_ztype THEN
         expr := cast(expr, out_ztype);
