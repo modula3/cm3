@@ -983,8 +983,8 @@ through this same field.
 **Why:** Typecells are immutable globals; they do not move; barrier on
 header reads would be pure overhead.
 
-**Consequence:** Header reads are plain LLVM `load` with
-`!invariant.load`, not `gc.load`. Method-table slot loads inherit this.
+**Consequence:** Header reads are plain LLVM `load` (the
+`!invariant.load` once planned here is not used; see O25), not `gc.load`. Method-table slot loads inherit this.
 
 ### D3. Subclass layout is prefix-extension.
 
@@ -1098,7 +1098,7 @@ checks without rewriting the address computation.
 **Consequence:** Multi-dim is row-major with explicit per-dim sizes in
 the dope. `openarray.deref` of a `REF ARRAY OF T` carries the heap's
 `addrspace(1)` through to the data pointer. Size loads of `REF ARRAY
-OF T` carry `!invariant.load`.
+OF T` were to carry `!invariant.load`; not used for now (O25).
 
 ### D20. Structure lives in ops, not in control flow.
 
@@ -1167,7 +1167,8 @@ declared exception); does not enter `raises {…}`. TYPECASE clause
 order is first-match-wins, preserved as authored. Value-binding
 clauses (`Dog(d)`) are parameterized blocks — the binding is a retype,
 not a memory operation. Typecell pointer loads and super-chain link
-loads carry `!invariant.load` so LLVM can CSE across calls and loops.
+loads were to carry `!invariant.load` so LLVM could CSE across calls and
+loops; not used for now (O25).
 
 ### D17. SUBARRAY is a single MSIR op; ABI uniform in addrspace(0).
 
@@ -2395,16 +2396,21 @@ order:
      element; the unsafe module's punned records and elements are
      reloaded; and the fallback brings the safe module's reloads back.
 
-   *Open (Tony):* invariant loads.  An open array's sizes in a heap
-   object never change, but its data pointer moves with the collector,
-   and a stack dope (an open-array parameter's, or a SUBARRAY
-   temporary's) shares a slot that is reused; LLVM's `!invariant.load`
-   says the location never changes while it is dereferenceable, which a
-   dope reached through a VAR parameter can't promise.  Typecells and
-   method suites are written once, by RTLinker and RTType at start-up,
-   before any module body runs; an object's method-suite word is written
-   at allocation and never again, but the collector reuses the memory
-   when the object dies.  None is marked yet.
+   *Decided (Tony, 2026-12-12): no invariant loads for now.*  An open
+   array's sizes in a heap object never change, but its data pointer
+   moves with the collector, and a stack dope (an open-array
+   parameter's, or a SUBARRAY temporary's) shares a slot that is reused;
+   LLVM's `!invariant.load` says the location never changes while it is
+   dereferenceable, which a dope reached through a VAR parameter can't
+   promise.  Typecells and method suites are written once, by RTLinker
+   and RTType at start-up, before any module body runs, but the
+   collector reuses an object's memory when it dies.  So nothing is
+   marked.  A later step, with benchmarks, may give an object's
+   method-suite word `!invariant.group` (as clang does for C++ vtable
+   pointers), which only promises the value while that object lives.
+   The `!invariant.load` uses sketched in D2 and in the open-array and
+   TYPECASE sections are design intent, not implemented, and fall under
+   this decision.
 3. **MSIRToC (O24)** emitting C that is correct under C's rules:
    - fields by member name;
    - deliberate puns (LOOPHOLE, RECORD-as-bytes) through `memcpy` or
