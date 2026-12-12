@@ -439,6 +439,13 @@ end
 
 cm3opts = ""
 runopts = ""
+% cm3 -DHTML -DM3TESTS_OPT=-O2 compiles every test with that option, as
+% CI's optimised job does (#1659): the C compiler then optimises the
+% generated code, which is where M3C's C has to be right (p322, p377).
+if defined ("M3TESTS_OPT")
+  cm3opts = cm3opts & M3TESTS_OPT & " "
+  write ("m3tests: every test is compiled with ", M3TESTS_OPT, CR)
+end
 if IsBackendLlvm()
 % turn off llvm debug mode if required 
 %  cm3opts = cm3opts & "-g0 "
@@ -690,6 +697,8 @@ p_test ("p3", "p430", "EXTERNAL procedures and procedure types that #1655's erro
 p_test ("p3", "p433", "a warning where an EXTERNAL procedure that passes or returns a record by value is used as a procedure value")
 p_test ("p3", "p434", "records of every small size returned from C, and records, arrays and sets passed to it, with __cdecl and __stdcall")
 p_test ("p3", "p435", "a LONGREAL literal whose low bytes are a REAL literal's gets its own slot")
+p_test ("p3", "p436", "fields of no size: no C member, and the later fields at their offsets")
+p_test ("p3", "p437", "a local of no size bound by WITH (#1677)")
 p_test ("p3", "p428", "records with padding passed to and returned from C by value through EXTERNAL procedures")
 p_test ("p3", "p418", "the Atomic interfaces: every operation, order and instance, and threads counting at once")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")

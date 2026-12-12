@@ -1,4 +1,5 @@
-Tests known to fail, one file per CI job: <TARGET>-<backend>.  A job
+Tests known to fail, one file per CI job: <TARGET>-<backend>, with the
+optimisation level appended for an optimised job (AMD64_LINUX-c-O2).  A job
 with no file is expected to pass every test.  CI runs
 ../check-results.py after m3tests and fails the job if a test fails
 that is not listed, or if a listed test passes.  When you fix a test,

@@ -56,9 +56,11 @@ PROCEDURE ReadUnits (input    : File.T;
                   method size 'ms' from unit #n
      Z  --- WIDECHAR is Unicode sized. (* Not emitted, silently ignored. *)  
      z  --- WIDECHAR is 16-bit.        (* Not emitted, silently ignored. *)
+     H m      --- the units were compiled for exception-handling model 'm'
+                  ("ex_frame" or "ex_stack"); see Mx.EHModel.
 
          ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz
-  USED:  *****   **  *** ** * * * *     * * *    ***** *  ** *
+  USED:  *****  ***  *** ** * * * *     * * *    ***** *  ** *
 *)
 
 END MxIn.

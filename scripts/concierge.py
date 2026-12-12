@@ -1227,6 +1227,7 @@ class ConciergeCommand(WithPackageActions):
             "-verbose",    # list internal steps as they are performed
             "-why",        # explain why code is being recompiled
             "-g0",         # turn off debug generation in backends
+            "-O2",         # optimise in backends, as m3back_optimize's default
             "-O3"          # turn on full optimisation in backends
         ]
         flags   = [arg for arg in args if arg in cm3flags]
@@ -1777,6 +1778,8 @@ class InstallCommand(ConciergeCommand):
             setup = setup + ["-A", "x64"]
         elif self.config() == "I386_NT":
             setup = setup + ["-A", "Win32"]
+        elif self.config() == "ARM64_NT":
+            setup = setup + ["-A", "ARM64"]
 
         self.rmdir(self.prefix())
 

@@ -1522,18 +1522,20 @@ PROCEDURE build_modrm (t: T; READONLY mem, reg: Operand;  VAR ins: Instruction) 
       INC(offset, mem.mvar.var.offset);
       fully_known := TRUE;
     END;
+    (* r/m 101 is [disp32] with mod 00 (a global, relocated by the linker),
+       and [EBP+disp] with mod 01 or 10 (a temp).  There is no [EBP] form
+       without a displacement, so a temp at offset 0, such as a local of
+       no size, still needs a disp8 of 0 (#1677). *)
     ins.modrm := reg.reg[0] * 8 + EBP;
-    IF (NOT fully_known) OR (offset # 0) THEN
-      ins.disp := offset;
-      IF (NOT fully_known) OR (offset > 16_7F) OR (offset < -16_80) THEN
-        ins.dsize := 4;
-        IF fully_known THEN
-          INC (ins.modrm, 16_80);
-        END;
-      ELSE
-        ins.dsize := 1;
-        INC (ins.modrm, 16_40);
-      END
+    ins.disp := offset;
+    IF (NOT fully_known) OR (offset > 16_7F) OR (offset < -16_80) THEN
+      ins.dsize := 4;
+      IF fully_known THEN
+        INC (ins.modrm, 16_80);
+      END;
+    ELSE
+      ins.dsize := 1;
+      INC (ins.modrm, 16_40);
     END;
   END build_modrm;
 

@@ -1,10 +1,8 @@
 ---
 name: ARM64_NT
-# As amd64_nt.yml, natively on ARM64 Windows.  make-release does not
-# build ARM64_NT, so its bootstrap (cm3-boot-ARM64_NT) is added to each
-# release by hand, made from the release tag with the release's own
-# ARM64_DARWIN cm3:
-#   scripts/concierge.py make-dist --target ARM64_NT
+# As amd64_nt.yml, natively on ARM64 Windows, from the bootstrap
+# (cm3-boot-ARM64_NT) that make-release builds with the other Windows
+# targets.  d5.12.2's and d5.12.3's were added to their releases by hand.
 
 on:
   workflow_call:
