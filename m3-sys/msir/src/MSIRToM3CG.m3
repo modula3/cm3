@@ -15,7 +15,9 @@ IMPORT RTParams, Stdio, MSIR, MSIRPrinter, MSIRRuntime, M3CG, M3CG_Ops, M3ID, Re
        Text, Word, Wr, Thread, FileWr, OSError, TextSeq, TextArraySort, TextWr;
 
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
-IMPORT MSIRLayout;
+IMPORT MSIRLayout, MSIREHPlan;
+FROM MSIREHPlan IMPORT Sel_Exc, Sel_Return, FirstTarget, IsProtected,
+     HandlerOwner, FirstFinally;
 FROM MSIRLayout IMPORT Seg, Item, Loc, Backing, CharsItem, BytesItem,
      ProcInfoItem, ModuleInfoItem, GlobalsItem, SpaceItem, ImportsItem,
      TypecellItem, BrandItem, MethodsItem, TypeLinkItem, RevItem, ExcItem,
@@ -2214,19 +2216,13 @@ PROCEDURE LabelOf (b: MSIR.Block): M3CG.Label =
    needs code only for a Finally scope: record the outcome in its selector
    and run its FINALLY code, whose end_finally continues the outcome. *)
 
-CONST
-  Sel_Exc     = 1;
-  Sel_Return  = 2;
-  FirstTarget = 3;              (* + k: the k-th distinct unwind_to target *)
-
 TYPE
   EHScope = REF RECORD
     s       : MSIR.Scope;
     pad     : M3CG.Label := M3CG.No_label;  (* protected scopes *)
     act     : M3CG.Var := NIL;              (* protected: the activation *)
     sel     : M3CG.Var := NIL;              (* Finally: the outcome *)
-    targets : RefSeq.T := NIL;              (* Finally: MSIR.Block per code *)
-    returns := FALSE;                       (* Finally: a RETURN passes it *)
+    x       : MSIREHPlan.Exits;             (* its outcomes *)
     placed  := FALSE;                       (* its blocks have been emitted *)
     frame   : M3CG.Var := NIL;              (* ex_frame: its EF1 frame *)
     jbuf    : M3CG.Var := NIL;              (* ex_frame: its jmp_buf's address *)
@@ -2263,12 +2259,6 @@ PROCEDURE EHOf (s: MSIR.Scope): EHScope =
     RETURN eh[MSIR.ScopeIndex (s)];
   END EHOf;
 
-PROCEDURE IsProtected (s: MSIR.Scope): BOOLEAN =
-  BEGIN
-    RETURN MSIR.ScopeKindOf (s) IN SET OF MSIR.ScopeKind {
-             MSIR.ScopeKind.Except, MSIR.ScopeKind.Finally };
-  END IsProtected;
-
 (* The landing pad an exception raised in scope s goes to, or No_label. *)
 PROCEDURE PadOf (s: MSIR.Scope): M3CG.Label =
   BEGIN
@@ -2280,110 +2270,19 @@ PROCEDURE PadOf (s: MSIR.Scope): M3CG.Label =
     RETURN raisesPad;
   END PadOf;
 
-(* The Except scope whose handler code s is in. *)
-PROCEDURE HandlerOwner (s: MSIR.Scope): MSIR.Scope =
-  BEGIN
-    WHILE s # NIL DO
-      IF MSIR.ScopeKindOf (s) = MSIR.ScopeKind.Handler THEN
-        RETURN MSIR.ScopeOwner (s);
-      END;
-      s := MSIR.ScopeParent (s);
-    END;
-    RETURN NIL;
-  END HandlerOwner;
-
-PROCEDURE Depth (s: MSIR.Scope): INTEGER =
-  VAR d := 0;
-  BEGIN
-    WHILE s # NIL DO INC (d);  s := MSIR.ScopeParent (s) END;
-    RETURN d;
-  END Depth;
-
-(* The Finally scope that leaving 'from' for target (or returning) enters
-   first, or NIL if the exit leaves no Finally scope. *)
-PROCEDURE FirstFinally (from: MSIR.Scope;  target: MSIR.Block;
-                        isReturn: BOOLEAN): MSIR.Scope =
-  VAR s := from;
-  BEGIN
-    LOOP
-      IF s = NIL THEN RETURN NIL END;
-      IF NOT isReturn AND s = MSIR.BlockScope (target) THEN RETURN NIL END;
-      IF MSIR.ScopeKindOf (s) = MSIR.ScopeKind.Finally THEN RETURN s END;
-      s := MSIR.ScopeParent (s);
-    END;
-  END FirstFinally;
-
-PROCEDURE TargetCode (f: EHScope;  target: MSIR.Block): INTEGER =
-  BEGIN
-    FOR k := 0 TO f.targets.size () - 1 DO
-      IF f.targets.get (k) = target THEN RETURN FirstTarget + k END;
-    END;
-    f.targets.addhi (target);
-    RETURN FirstTarget + f.targets.size () - 1;
-  END TargetCode;
-
-PROCEDURE NoteExit (from: MSIR.Scope;  target: MSIR.Block;  isReturn: BOOLEAN) =
-  VAR s := FirstFinally (from, target, isReturn);
-  BEGIN
-    IF s = NIL THEN RETURN END;
-    IF isReturn THEN EHOf (s).returns := TRUE
-    ELSE EVAL TargetCode (EHOf (s), target)
-    END;
-  END NoteExit;
-
-(* Before emitting anything: every outcome each Finally scope's end_finally
-   must continue, inner FINALLYs first, since continuing an outcome from an
-   inner one can add outcomes to an outer one. *)
-PROCEDURE PlanExits (p: MSIR.Proc) =
-  VAR b: MSIR.Block;  i: MSIR.Insn;  codes := NEW (RefSeq.T).init ();
-  BEGIN
-    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
-      b := MSIR.ProcBlock (p, bi);
-      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
-        i := MSIR.BlockInsn (b, ii);
-        CASE MSIR.InsnOp (i) OF
-        | Op.UnwindTo =>
-            NoteExit (MSIR.BlockScope (b), MSIR.InsnBrTarget (i, 0), FALSE);
-        | Op.RetThroughEnvelope => NoteExit (MSIR.BlockScope (b), NIL, TRUE);
-        | Op.EndFinally => codes.addhi (MSIR.BlockScope (b));
-        ELSE
-        END;
-      END;
-    END;
-    VAR n := codes.size ();  a := NEW (REF ARRAY OF MSIR.Scope, n);
-        t: MSIR.Scope;  f: EHScope;  out: MSIR.Scope;
-    BEGIN
-      FOR k := 0 TO n - 1 DO a[k] := codes.get (k) END;
-      FOR k := 1 TO n - 1 DO
-        t := a[k];
-        VAR j := k;
-        BEGIN
-          WHILE j > 0 AND Depth (a[j-1]) < Depth (t) DO a[j] := a[j-1];  DEC (j) END;
-          a[j] := t;
-        END;
-      END;
-      FOR k := 0 TO n - 1 DO
-        f := EHOf (MSIR.ScopeOwner (a[k]));
-        out := MSIR.ScopeParent (f.s);
-        FOR j := 0 TO f.targets.size () - 1 DO
-          NoteExit (out, f.targets.get (j), FALSE);
-        END;
-        IF f.returns THEN NoteExit (out, NIL, TRUE) END;
-      END;
-    END;
-  END PlanExits;
-
 (* Set up the scopes of p for GenProc; FALSE if it has none. *)
 PROCEDURE SetupScopes (p: MSIR.Proc): BOOLEAN =
   VAR n := MSIR.ProcScopeCount (p);  s: MSIR.Scope;  e: EHScope;
+      plan: MSIREHPlan.T;
       rt := MSIR.ProcResultType (p);  returns := FALSE;
   BEGIN
     eh := NIL;  retSlot := NIL;  curPad := raisesPad;
     IF n <= 1 THEN RETURN FALSE END;
     eh := NEW (REF ARRAY OF EHScope, n);
+    plan := MSIREHPlan.Plan (p);
     FOR k := 0 TO n - 1 DO
       s := MSIR.ProcScopeAt (p, k);
-      e := NEW (EHScope, s := s);
+      e := NEW (EHScope, s := s, x := plan[k]);
       eh[k] := e;
       IF IsProtected (s) THEN
         e.pad := cg.next_label ();
@@ -2404,11 +2303,9 @@ PROCEDURE SetupScopes (p: MSIR.Proc): BOOLEAN =
         e.sel := cg.declare_local (M3ID.NoID, Target.Integer.bytes,
                                    Target.Integer.bytes, Int, 0, TRUE,
                                    FALSE, M3CG.Never);
-        e.targets := NEW (RefSeq.T).init ();
       END;
     END;
-    PlanExits (p);
-    FOR k := 0 TO n - 1 DO returns := returns OR eh[k].returns END;
+    FOR k := 0 TO n - 1 DO returns := returns OR eh[k].x.returns END;
     IF returns AND rt # NIL AND MSIR.Kind (rt) # TypeKind.Void
        AND NOT IsAgg (rt) THEN
       retSlot := TempFor (rt, FALSE);
@@ -2564,24 +2461,18 @@ PROCEDURE AllocJmpbufs () =
 (* Entering protected scope e: link its frame and capture the machine state;
    a raise comes back from setjmp to e's pad. *)
 PROCEDURE LinkFrame (e: EHScope) =
-  VAR class: M3RT.HandlerClass;  hasElse := FALSE;
+  VAR class: M3RT.HandlerClass;
       q := ProcFor (MSIR.ModuleRtHook(mod, MSIR.RtHook.PushEFrame));
   BEGIN
-    IF MSIR.ScopeKindOf (e.s) = MSIR.ScopeKind.Finally THEN
-      class := M3RT.HandlerClass.Finally;
-      cg.load_nil ();
-      cg.store (e.frame, B (M3RT.EF1_info) + B (M3RT.EA_exception), Addr, Addr);
-    ELSE
-      FOR k := 0 TO MSIR.ScopeHandlerCount (e.s) - 1 DO
-        IF MSIR.ScopeHandler (e.s, k).exc = NIL THEN hasElse := TRUE END;
-      END;
-      IF hasElse THEN
-        class := M3RT.HandlerClass.ExceptElse;
-      ELSE
-        class := M3RT.HandlerClass.Except;
+    class := MSIREHPlan.FrameClass (e.s);
+    CASE class OF
+    | M3RT.HandlerClass.Finally =>
+        cg.load_nil ();
+        cg.store (e.frame, B (M3RT.EF1_info) + B (M3RT.EA_exception), Addr, Addr);
+    | M3RT.HandlerClass.Except =>
         cg.load_address (SegVar (lay.cseg), MSIRLayout.HandlesOff (lay, e.s));
         cg.store (e.frame, B (M3RT.EF1_handles), Addr, Addr);
-      END;
+    ELSE
     END;
     PushInt (ORD (class));
     cg.store (e.frame, B (M3RT.EF_class), Int, Int);
@@ -2832,7 +2723,7 @@ PROCEDURE Leave (from: MSIR.Scope;  target: MSIR.Block;  i: MSIR.Insn;
       SetSel (f, Sel_Return);
     ELSE
       <* ASSERT i = NIL OR MSIR.InsnBrArgCount (i, 0) = 0 *>
-      SetSel (f, TargetCode (f, target));
+      SetSel (f, MSIREHPlan.TargetCode (f.x, target));
     END;
     cg.jump (LabelOf (MSIR.ScopeFinally (s)));
   END Leave;
@@ -2870,13 +2761,13 @@ PROCEDURE EndFinally (code: MSIR.Scope) =
     TestSel (f, Sel_Exc, next);
     Reraise (f);
     cg.set_label (next);
-    FOR k := 0 TO f.targets.size () - 1 DO
+    FOR k := 0 TO f.x.targets.size () - 1 DO
       next := cg.next_label ();
       TestSel (f, FirstTarget + k, next);
-      Leave (out, f.targets.get (k), NIL, FALSE, NIL);
+      Leave (out, f.x.targets.get (k), NIL, FALSE, NIL);
       cg.set_label (next);
     END;
-    IF f.returns
+    IF f.x.returns
       THEN Leave (out, NIL, NIL, TRUE, NIL);
       ELSE cg.abort (M3CG.RuntimeError.UnhandledException);
     END;
