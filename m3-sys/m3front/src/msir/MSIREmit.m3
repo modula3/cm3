@@ -156,6 +156,12 @@ CONST RtHookOf = ARRAY MSIR.RtHook OF RunTyme.Hook {
 
 PROCEDURE EndUnit() =
   VAR wr: Wr.T;  path: TEXT;  errs: REF ARRAY OF TEXT;
+      (* The <unit>.msir dump: in the MSIR modes, with @M3m3front-msir, or
+         on request (@M3msirdump); not by default, where MSIR only feeds
+         M3CG. *)
+      dump := (Target.BackendMode IN Target.BackendMSIRSet)
+              OR RTParams.IsPresent("m3front-msir")
+              OR RTParams.IsPresent("msirdump");
   BEGIN
     IF curModule = NIL THEN RETURN END;
     (* Register hook procs now — RTHooks is available after full compilation
@@ -174,14 +180,13 @@ PROCEDURE EndUnit() =
     END;
 
     (* The type table (O24): the record, object and array types the
-       unit's MSIR names, now that its code is built. *)
-    MSIRBuilder.DescribeTypes();
+       unit's MSIR names, now that its code is built; where the unit's
+       MSIR is dumped, the only reader for now (and MSIRToC's, later).
+       Not by default, where MSIR only feeds M3CG: describing and checking
+       it cost the front end some 5%. *)
+    IF dump THEN MSIRBuilder.DescribeTypes() END;
 
-    (* The <unit>.msir dump: in the MSIR modes, with @M3m3front-msir, or on
-       request (@M3msirdump); not by default, where MSIR only feeds M3CG. *)
-    IF (Target.BackendMode IN Target.BackendMSIRSet)
-       OR RTParams.IsPresent("m3front-msir")
-       OR RTParams.IsPresent("msirdump") THEN
+    IF dump THEN
       path := MSIR.ModuleName(curModule) & ".msir";
       TRY
         wr := FileWr.Open(path);
@@ -206,7 +211,7 @@ PROCEDURE EndUnit() =
         END;
       END;
     END;
-    errs := MSIRVerifier.VerifyModule(curModule);
+    errs := MSIRVerifier.VerifyModule(curModule, typeTable := dump);
     IF errs # NIL THEN
       FOR i := 0 TO LAST(errs^) DO
         Wr.PutText(Stdio.stderr, "msir-verify: " & errs[i] & "\n");

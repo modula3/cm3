@@ -16,8 +16,11 @@ IMPORT MSIR;
    messages on failure. Each message is prefixed with a location such as
    "@ProcName: block label: insn N".  'lowered': m has been through EH
    lowering (MSIREH), so invoke, landingpad, extractvalue and resume may
-   appear; otherwise they are errors (D26). *)
-PROCEDURE VerifyModule(m: MSIR.Module;  lowered := FALSE): REF ARRAY OF TEXT;
+   appear; otherwise they are errors (D26).  'typeTable': m has its type
+   table (O24), to be checked with its uses; FALSE where the front end did
+   not build it. *)
+PROCEDURE VerifyModule(m: MSIR.Module;  lowered := FALSE;
+                       typeTable := TRUE): REF ARRAY OF TEXT;
 (* Read-barrier consistency audit: every traced load from non-local storage
    is gc.load or carries the front end's no-barrier decision (D30); returns
    violation descriptions, NIL if none.  Gated by the caller (MSIREmit runs

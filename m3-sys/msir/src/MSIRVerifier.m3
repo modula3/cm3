@@ -951,7 +951,8 @@ PROCEDURE ResultArray(errs: RefSeq.T): REF ARRAY OF TEXT =
     RETURN r;
   END ResultArray;
 
-PROCEDURE VerifyModule(m: MSIR.Module;  lowered := FALSE): REF ARRAY OF TEXT =
+PROCEDURE VerifyModule(m: MSIR.Module;  lowered := FALSE;
+                       typeTable := TRUE): REF ARRAY OF TEXT =
   VAR
     all := NEW(RefSeq.T).init();
   BEGIN
@@ -963,8 +964,10 @@ PROCEDURE VerifyModule(m: MSIR.Module;  lowered := FALSE): REF ARRAY OF TEXT =
         END;
       END;
     END;
-    CheckTypeTable(m, all);
-    CheckTypeUses(m, all);
+    IF typeTable THEN
+      CheckTypeTable(m, all);
+      CheckTypeUses(m, all);
+    END;
     RETURN ResultArray(all);
   END VerifyModule;
 
