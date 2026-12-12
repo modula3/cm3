@@ -140,12 +140,9 @@ void RTStack__CurFrame (Frame *f)
   unw_getcontext(uc);
   unw_init_local(cursor, uc);
 
-  /* Step out of this frame so cursor remains valid.
-  * TODO: Do this for all systems.
-  */
-#ifdef _WIN64
+  /* Step out of this frame so cursor remains valid. */
   unw_step(cursor);
-#endif
+
   unw_get_reg(cursor, UNW_REG_IP, &ip);
   unw_get_reg(cursor, UNW_REG_SP, &sp);
 
