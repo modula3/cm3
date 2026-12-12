@@ -264,6 +264,44 @@ PROCEDURE SetupNamingConventions (mach : Quake.Machine) =
     SetupNamingConventionsInternal (s, mach);
   END SetupNamingConventions;
 
+PROCEDURE SetupEHModel (mach : Quake.Machine) =
+  (* The one place the exception-handling model is decided.  ex_stack (C++
+     zero-cost EH) when the configuration asks for the stack walker and the
+     back end emits C++ EH, which only the C back end does; ex_frame
+     (setjmp/longjmp) when it doesn't ask.  Asking with any other back end
+     is an error: its code would be ex_frame while the front end compiled
+     for ex_stack.  The model goes to quake as M3_EH_MODEL, for m3core's
+     choice of runtime, and to Mx.EHModel, for the link files. *)
+  VAR
+    s := NEW (State);
+    walker: BOOLEAN;
+    value: QValue.Binding;
+    mode: Target.M3BackendMode_t;
+  BEGIN
+    s.machine := mach;
+    s.config_file := MxConfig.FindFile ();
+    walker := GetConfigBool (s, "M3_USE_STACK_WALKER", FALSE);
+    value := GetDefn (s, "M3_BACKEND_MODE");
+    IF value = NIL THEN value := GetDefn (s, "BACKEND_MODE"); END;
+    IF value = NIL THEN RETURN END;  (* CompileUnits reports it *)
+    mode := ConvertBackendModeStringToEnum (s, value);
+    IF walker AND NOT mode IN Target.BackendCSet THEN
+      ConfigErr (s, "M3_USE_STACK_WALKER",
+        "the stack walker (ex_stack, C++ exception handling) needs the C "
+        & "back end, but M3_BACKEND_MODE is " & Target.BackendModeStrings[mode]
+        & "; leave M3_USE_STACK_WALKER unset for this back end (ex_frame)");
+    END;
+    IF walker
+      THEN Mx.EHModel := Mx.EHModelStack;
+      ELSE Mx.EHModel := Mx.EHModelFrame;
+    END;
+    TRY
+      Quake.Define (mach, "M3_EH_MODEL", Mx.EHModel);
+    EXCEPT Quake.Error (msg) =>
+      ConfigErr (s, "M3_EH_MODEL", msg);
+    END;
+  END SetupEHModel;
+
 PROCEDURE CompileUnits (main     : TEXT;
                READONLY units    : M3Unit.Set;
                         sys_libs : Arg.List;
@@ -319,6 +357,10 @@ PROCEDURE CompileUnits (main     : TEXT;
 
     Target.Has_stack_walker := GetConfigBool(s, "M3_USE_STACK_WALKER",
                                              Target.Has_stack_walker);
+    (* SetupEHModel decided the model from the same setting. *)
+    <*ASSERT (Mx.EHModel = NIL)
+          OR (Target.Has_stack_walker = Text.Equal (Mx.EHModel,
+                                                    Mx.EHModelStack)) *>
 
     s.info_name   := M3Path.Join (NIL, nm.base, info_kind);
     s.m3backend   := GetConfigProc (s, "m3_backend", 4);

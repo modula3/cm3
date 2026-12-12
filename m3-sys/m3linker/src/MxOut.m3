@@ -43,6 +43,9 @@ PROCEDURE WriteUnits (units: Mx.UnitList;  output: Wr.T) =
     THEN MxIO.PutTxt (s.buf,  Mx.LinkerMagicWCUni, Wr.EOL);
     ELSE MxIO.PutTxt (s.buf,  Mx.LinkerMagicWC16, Wr.EOL);
     END; 
+    IF Mx.EHModel # NIL THEN
+      MxIO.PutTxt (s.buf, "H ", Mx.EHModel, Wr.EOL);
+    END;
     WHILE (units # NIL) DO
       WriteUnit (s, units.unit);
       units := units.next;

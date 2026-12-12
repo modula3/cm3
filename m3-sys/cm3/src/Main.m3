@@ -89,6 +89,7 @@ VAR defs: TextTextTbl.T;
         *)
 
         Builder.SetupNamingConventions (mach);
+        Builder.SetupEHModel (mach);
 
         (* figure out where we are and get where we want to be *)
         build_dir := Quake.LookUp (mach, "BUILD_DIR");

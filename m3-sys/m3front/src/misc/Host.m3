@@ -22,7 +22,6 @@ PROCEDURE Initialize (READONLY options: ARRAY OF TEXT): BOOLEAN =
     init_floats          := FALSE;
     vs_debug             := FALSE;
     load_map             := TRUE;
-    stack_walker         := TRUE;
     nested_calls         := FALSE;
     nested_procs_first   := FALSE;
     inline_nested_procs  := TRUE;
@@ -122,8 +121,6 @@ PROCEDURE ProcessArg (t: TEXT): BOOLEAN =
       load_map := TRUE;
     ELSIF (Text.Equal (t, "-No_load_map")) THEN
       load_map := FALSE;
-    ELSIF (Text.Equal (t, "-No_stack_walker")) THEN
-      stack_walker := FALSE;
     ELSIF (Text.Equal (t, "-nested_calls")) THEN
       nested_calls  := TRUE;
     ELSIF (Text.Equal (t, "-no_nested_calls")) THEN

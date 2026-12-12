@@ -26,7 +26,6 @@ VAR (* misc. options *)
   init_floats   : BOOLEAN := FALSE; (* initialize all floats to zero *)
   vs_debug      : BOOLEAN := FALSE; (* print version stamp debugging *)
   load_map      : BOOLEAN := TRUE;  (* print unit's load map as a comment *)
-  stack_walker  : BOOLEAN := TRUE;  (* use the Target specified stack walker *)
 
   nested_calls : BOOLEAN := FALSE;
   (* can calls to procedures be nested? *)
