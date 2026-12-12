@@ -75,12 +75,18 @@ TYPE TypeKind = {
   Enum                                (* enumeration type: integer storage + label names for DWARF *)
 };
 
-TYPE Field  = RECORD name: TEXT;  type: T;  offset: INTEGER := 0  END;
+TYPE Field  = RECORD name: TEXT;  type: T;  offset: INTEGER := 0;
+                      bitSize: INTEGER := -1  END;
                                              (* offset: bit offset of the field
                                                 within its containing struct,
                                                 as computed by M3 record layout.
                                                 Used by MSIRToLLVM for DWARF
-                                                DW_AT_data_member_location. *)
+                                                DW_AT_data_member_location.
+                                                bitSize: the bits the field
+                                                occupies there, as M3 lays it
+                                                out (-1: not stated).  A field
+                                                is packed when its offset or
+                                                bitSize is not whole bytes. *)
 
 PROCEDURE TVoid(): T;
 PROCEDURE TI1(): T;
@@ -144,6 +150,14 @@ PROCEDURE ObjectName(t: T): TEXT;
 PROCEDURE ObjectSuper(t: T): T;       (* NIL if root *)
 PROCEDURE ObjectFieldCount(t: T): INTEGER;
 PROCEDURE ObjectField(t: T;  i: INTEGER): Field;
+PROCEDURE SetObjectDataOffset(t: T;  bits: INTEGER);
+PROCEDURE ObjectDataOffset(t: T): INTEGER;
+(* Bits from the start of an object of type t to the fields t declares;
+   -1 if unknown, below an opaque supertype, where only the typecell knows
+   (OTC_dataOffset).  An object type's field offsets are from the start of
+   the object, or, where its data offset is unknown, from its data.  An
+   object type with no supertype and an unknown data offset is opaque: the
+   table knows only its name and GlobalUID. *)
 
 PROCEDURE OpenArrayRank(t: T): INTEGER;
 PROCEDURE OpenArrayElt(t: T): T;
@@ -153,6 +167,11 @@ PROCEDURE FixedArrayLen(t: T): INTEGER;
 PROCEDURE FixedArrayElt(t: T): T;
 PROCEDURE FixedArrayLo(t: T): INTEGER;       (* lower bound of index type; 0 if zero-based *)
 PROCEDURE SetFixedArrayLo(t: T; lo: INTEGER);
+PROCEDURE SetArrayStride(t: T;  bits: INTEGER);
+PROCEDURE ArrayStride(t: T): INTEGER;
+(* Bits from one element of a FixedArray or OpenArray to the next, where
+   MSIR's element type does not say it (elements packed under a byte, or
+   off a byte); 0 if it does: the element type's size. *)
 
 
 
@@ -552,6 +571,35 @@ PROCEDURE ModuleIsPunned(m: Module;  uid: INTEGER): BOOLEAN;
 PROCEDURE ModulePunnedCount(m: Module): INTEGER;
 PROCEDURE ModulePunned(m: Module;  i: INTEGER): INTEGER;
 (* the punned types' GlobalUIDs, in increasing order *)
+
+(* The module's type table (O24, MSIRToC step 1): an index from GlobalUID
+   to the MSIR types of the Modula-3 record, object, array and open array
+   types the module names, as the front end built them (TStruct, TObject,
+   TFixedArray, TOpenArray, each with its TypeUID).  It holds every
+   container a field.addr names, every such type an MSIR type in the
+   module carries the GlobalUID of, and, closed over containment, the types
+   those hold inline and the supertypes of its object types.  A back end
+   that names fields (MSIRToC's member access) finds a field.addr's
+   container here by its uid, and the field by its index: an object type's
+   own field of that index, or a struct's field of that index among its
+   named fields (a field named "" is padding).  The other lowerings do not
+   read it, and it changes no code.
+
+   Where a type's code is not its own MSIR type (a packed record or array,
+   which MSIR types as bytes; an object type below an opaque supertype,
+   which MSIR types as a reference to void) the front end builds one for
+   the table, used by no code: a struct whose fields may be off a byte
+   (bitSize), an array of a stride under a byte (ArrayStride), an object
+   whose data offset is unknown (ObjectDataOffset). *)
+PROCEDURE ModuleAddType(m: Module;  t: T);
+(* Index t, of kind Struct, Object, FixedArray or OpenArray, by its TypeUID
+   (not 0), unless m indexes a type of that uid already. *)
+PROCEDURE ModuleType(m: Module;  uid: INTEGER): T;
+(* The type indexed by uid, or NIL. *)
+PROCEDURE ModuleTypeCount(m: Module): INTEGER;
+PROCEDURE ModuleTypeAt(m: Module;  i: INTEGER): T;
+(* in increasing GlobalUID *)
+
 PROCEDURE ModuleTriple(m: Module): TEXT;
 PROCEDURE ModuleDataLayout(m: Module): TEXT;
 

@@ -1,6 +1,6 @@
 MODULE MSIRPrinter;
 
-IMPORT MSIR, Wr, Fmt, Thread, Text, TInt, Word;
+IMPORT MSIR, MSIRLayout, Wr, Fmt, Thread, Text, TInt, Word;
 
 <*FATAL Thread.Alerted, Wr.Failure*>
 
@@ -894,6 +894,112 @@ PROCEDURE Proc(wr: Wr.T;  p: MSIR.Proc) =
     Wr.PutText(wr, "\n");
   END Proc;
 
+(* The type table (O24), by GlobalUID:
+     type 0x<uid> record <name>, <bits> bits, align <align>
+       #<index> <name> @<offset> :<bits> <type> [packed] [0x<uid>]
+       pad @<offset> :<bits>
+     type 0x<uid> object <name>, super 0x<uid>|-, data @<offset>|@dyn
+     type 0x<uid> object <name>, opaque
+     type 0x<uid> array <len> x <type>, stride <bits> [packed], align <align>
+     type 0x<uid> openarray rank <rank> of <type>, stride <bits> [packed]
+   in bits; a field's 0x<uid> is that of a type it holds inline. *)
+PROCEDURE Types(wr: Wr.T;  m: MSIR.Module) =
+  VAR n := MSIR.ModuleTypeCount(m);  t: MSIR.T;  k: INTEGER;
+  PROCEDURE Held(ft: MSIR.T) =
+    BEGIN
+      IF ft # NIL AND MSIR.TypeUID(ft) # 0
+         AND MSIR.Kind(ft) IN SET OF MSIR.TypeKind {MSIR.TypeKind.Struct,
+                                                    MSIR.TypeKind.FixedArray,
+                                                    MSIR.TypeKind.OpenArray} THEN
+        Wr.PutText(wr, " 0x" & UidText(MSIR.TypeUID(ft)));
+      END;
+    END Held;
+  PROCEDURE Fields(READONLY f: MSIR.Field) =
+    BEGIN
+      IF f.name = NIL OR Text.Length(f.name) = 0 THEN
+        Wr.PutText(wr, "  pad @" & Fmt.Int(f.offset) & " :"
+                       & Fmt.Int(f.bitSize) & "\n");
+        RETURN;
+      END;
+      Wr.PutText(wr, "  #" & Fmt.Int(k) & " " & f.name & " @"
+                     & Fmt.Int(f.offset) & " :" & Fmt.Int(f.bitSize) & " ");
+      Type(wr, f.type);
+      IF f.offset MOD 8 # 0 OR f.bitSize MOD 8 # 0 THEN
+        Wr.PutText(wr, " packed");
+      END;
+      Held(f.type);
+      Wr.PutText(wr, "\n");
+      INC(k);
+    END Fields;
+  PROCEDURE Stride(elt: MSIR.T) =
+    VAR bits := MSIR.ArrayStride(t);  a: INTEGER;
+    BEGIN
+      IF bits = 0 THEN bits := MSIRLayout.Size(elt, a) * 8 END;
+      Wr.PutText(wr, ", stride " & Fmt.Int(bits));
+      IF MSIR.ArrayStride(t) # 0 THEN Wr.PutText(wr, " packed") END;
+    END Stride;
+  BEGIN
+    FOR i := 0 TO n - 1 DO
+      t := MSIR.ModuleTypeAt(m, i);
+      Wr.PutText(wr, "type 0x" & UidText(MSIR.TypeUID(t)) & " ");
+      CASE MSIR.Kind(t) OF
+      | MSIR.TypeKind.Struct =>
+          Wr.PutText(wr, "record");
+          IF MSIR.StructName(t) # NIL AND Text.Length(MSIR.StructName(t)) > 0 THEN
+            Wr.PutText(wr, " " & MSIR.StructName(t));
+          END;
+          VAR end := 0;
+          BEGIN
+            FOR j := 0 TO MSIR.StructFieldCount(t) - 1 DO
+              WITH f = MSIR.StructField(t, j) DO
+                end := MAX(end, f.offset + f.bitSize);
+              END;
+            END;
+            Wr.PutText(wr, ", " & Fmt.Int(end) & " bits, align "
+                           & Fmt.Int(MSIR.TypeAlign(t)) & "\n");
+          END;
+          k := 0;
+          FOR j := 0 TO MSIR.StructFieldCount(t) - 1 DO
+            Fields(MSIR.StructField(t, j));
+          END;
+      | MSIR.TypeKind.Object =>
+          Wr.PutText(wr, "object " & MSIR.ObjectName(t));
+          IF MSIR.ObjectSuper(t) = NIL AND MSIR.ObjectDataOffset(t) < 0 THEN
+            Wr.PutText(wr, ", opaque\n");
+          ELSE
+            Wr.PutText(wr, ", super");
+            IF MSIR.ObjectSuper(t) = NIL
+              THEN Wr.PutText(wr, " -");
+              ELSE Wr.PutText(wr, " 0x" & UidText(MSIR.TypeUID(MSIR.ObjectSuper(t))));
+            END;
+            IF MSIR.ObjectDataOffset(t) < 0
+              THEN Wr.PutText(wr, ", data @dyn\n");
+              ELSE Wr.PutText(wr, ", data @" & Fmt.Int(MSIR.ObjectDataOffset(t)) & "\n");
+            END;
+          END;
+          k := 0;
+          FOR j := 0 TO MSIR.ObjectFieldCount(t) - 1 DO
+            Fields(MSIR.ObjectField(t, j));
+          END;
+      | MSIR.TypeKind.FixedArray =>
+          Wr.PutText(wr, "array " & Fmt.Int(MSIR.FixedArrayLen(t)) & " x ");
+          Type(wr, MSIR.FixedArrayElt(t));
+          Held(MSIR.FixedArrayElt(t));
+          Stride(MSIR.FixedArrayElt(t));
+          Wr.PutText(wr, ", align " & Fmt.Int(MSIR.TypeAlign(t)) & "\n");
+      | MSIR.TypeKind.OpenArray =>
+          Wr.PutText(wr, "openarray rank " & Fmt.Int(MSIR.OpenArrayRank(t)) & " of ");
+          Type(wr, MSIR.OpenArrayElt(t));
+          Held(MSIR.OpenArrayElt(t));
+          Stride(MSIR.OpenArrayElt(t));
+          Wr.PutText(wr, "\n");
+      ELSE
+          Wr.PutText(wr, "?\n");
+      END;
+    END;
+    IF n > 0 THEN Wr.PutText(wr, "\n") END;
+  END Types;
+
 PROCEDURE Module(wr: Wr.T;  m: MSIR.Module) =
   VAR
     nGlobal := MSIR.ModuleGlobalCount(m);
@@ -912,6 +1018,7 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module) =
       Wr.PutText(wr, "\n");
     END;
     Wr.PutText(wr, "\n");
+    Types(wr, m);
     FOR i := 0 TO nGlobal - 1 DO
       VAR g := MSIR.ModuleGlobal(m, i);
       BEGIN

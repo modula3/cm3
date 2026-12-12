@@ -19,6 +19,8 @@ REVEAL T = BRANDED "MSIR.T" REF RECORD
   arrayLo:          INTEGER              := 0;    (* FixedArray: the index's lower bound *)
   typeUID:          INTEGER              := 0;    (* CM3 GlobalUID fingerprint; 0 = unset *)
   align:            INTEGER              := 0;    (* M3's alignment in bits; 0 = unstated *)
+  dataOffset:       INTEGER              := -1;   (* Object: bits to its fields; -1 = unknown *)
+  stride:           INTEGER              := 0;    (* arrays: element stride in bits; 0 = elt's size *)
   labels:           REF ARRAY OF TEXT   := NIL;  (* Enum label names, index = ordinal *)
 END;
 
@@ -286,6 +288,11 @@ PROCEDURE ObjectFieldCount(t: T): INTEGER =
   END ObjectFieldCount;
 PROCEDURE ObjectField(t: T;  i: INTEGER): Field =
   BEGIN RETURN t.fields[i] END ObjectField;
+PROCEDURE SetObjectDataOffset(t: T;  bits: INTEGER) =
+  BEGIN t.dataOffset := bits END SetObjectDataOffset;
+PROCEDURE ObjectDataOffset(t: T): INTEGER = BEGIN RETURN t.dataOffset END ObjectDataOffset;
+PROCEDURE SetArrayStride(t: T;  bits: INTEGER) = BEGIN t.stride := bits END SetArrayStride;
+PROCEDURE ArrayStride(t: T): INTEGER = BEGIN RETURN t.stride END ArrayStride;
 PROCEDURE OpenArrayRank(t: T): INTEGER = BEGIN RETURN t.openArrayRank END OpenArrayRank;
 PROCEDURE OpenArrayElt(t: T): T        = BEGIN RETURN t.elt           END OpenArrayElt;
 PROCEDURE FixedArrayLen(t: T): INTEGER = BEGIN RETURN t.arrayLen      END FixedArrayLen;
@@ -1167,6 +1174,8 @@ REVEAL Module = BRANDED "MSIR.Module" REF RECORD
   typedMemory: BOOLEAN := FALSE;                   (* O25 *)
   punned:      REF ARRAY OF INTEGER := NIL;        (* sorted GlobalUIDs *)
   nPunned:     INTEGER := 0;
+  types:       REF ARRAY OF T := NIL;              (* by increasing TypeUID *)
+  nTypes:      INTEGER := 0;
   triple:      TEXT := NIL;
   datalayout:  TEXT := NIL;
   srcFile:     TEXT := NIL;  (* source file, for RT0.ModuleInfo.file *)
@@ -1889,6 +1898,50 @@ PROCEDURE ModulePunnedCount(m: Module): INTEGER =
   BEGIN RETURN m.nPunned END ModulePunnedCount;
 PROCEDURE ModulePunned(m: Module;  i: INTEGER): INTEGER =
   BEGIN RETURN m.punned[i] END ModulePunned;
+
+(* where the type of uid is in m.types[0 .. nTypes-1], or would go *)
+PROCEDURE TypePlace(m: Module;  uid: INTEGER): INTEGER =
+  VAR lo := 0;  hi := m.nTypes;  mid: INTEGER;
+  BEGIN
+    WHILE lo < hi DO
+      mid := (lo + hi) DIV 2;
+      IF m.types[mid].typeUID < uid THEN lo := mid + 1 ELSE hi := mid END;
+    END;
+    RETURN lo;
+  END TypePlace;
+
+PROCEDURE ModuleAddType(m: Module;  t: T) =
+  VAR k: INTEGER;  bigger: REF ARRAY OF T;
+  BEGIN
+    <* ASSERT t # NIL AND t.typeUID # 0
+              AND t.kind IN SET OF TypeKind {TypeKind.Struct, TypeKind.Object,
+                                             TypeKind.FixedArray,
+                                             TypeKind.OpenArray} *>
+    k := TypePlace(m, t.typeUID);
+    IF k < m.nTypes AND m.types[k].typeUID = t.typeUID THEN RETURN END;
+    IF m.types = NIL THEN
+      m.types := NEW(REF ARRAY OF T, 16);
+    ELSIF m.nTypes = NUMBER(m.types^) THEN
+      bigger := NEW(REF ARRAY OF T, 2 * m.nTypes);
+      SUBARRAY(bigger^, 0, m.nTypes) := m.types^;
+      m.types := bigger;
+    END;
+    FOR j := m.nTypes - 1 TO k BY -1 DO m.types[j + 1] := m.types[j] END;
+    m.types[k] := t;
+    INC(m.nTypes);
+  END ModuleAddType;
+
+PROCEDURE ModuleType(m: Module;  uid: INTEGER): T =
+  VAR k := TypePlace(m, uid);
+  BEGIN
+    IF k < m.nTypes AND m.types[k].typeUID = uid THEN RETURN m.types[k] END;
+    RETURN NIL;
+  END ModuleType;
+
+PROCEDURE ModuleTypeCount(m: Module): INTEGER =
+  BEGIN RETURN m.nTypes END ModuleTypeCount;
+PROCEDURE ModuleTypeAt(m: Module;  i: INTEGER): T =
+  BEGIN RETURN m.types[i] END ModuleTypeAt;
 
 PROCEDURE SetModuleTarget(m: Module;  triple, datalayout: TEXT) =
   BEGIN m.triple := triple;  m.datalayout := datalayout END SetModuleTarget;
