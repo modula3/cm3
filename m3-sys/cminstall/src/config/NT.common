@@ -693,6 +693,14 @@ proc compile_c_ms_internal (options, optimize, debug) is
         args += ["-Z7"]
     end
 
+    % Do not optimize away frame pointers. This is "necessary" for RTStackC.c.
+    % Not really necessary, but to avoid missing frames and pass tests,
+    % and allow fast stack walk to work, again, without missing frames.
+    % See m3_unwind_arm64_fast in m3unwind*
+    if equal (TARGET, "ARM64_NT") or equal (TARGET, "ARM64EC_NT")
+        args += ["-Oy-"]
+    end
+
     %
     % Older compilers output C that is not correct C++.
     % Specifically alloca is declared but not as extern "C" so link fails.

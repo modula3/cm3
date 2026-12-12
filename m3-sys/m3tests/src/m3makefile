@@ -685,6 +685,7 @@ p_test ("p3", "p436", "fields of no size: no C member, and the later fields at t
 p_test ("p3", "p437", "a local of no size bound by WITH (#1677)")
 p_test ("p3", "p428", "records with padding passed to and returned from C by value through EXTERNAL procedures")
 p_test ("p3", "p418", "the Atomic interfaces: every operation, order and instance, and threads counting at once")
+p_test ("p3", "p429", "RTStack/libunwind")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
 p_test ("p3", "p423", "RAISES clauses are checked at run time on every target")
