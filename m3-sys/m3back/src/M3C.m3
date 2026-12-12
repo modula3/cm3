@@ -2780,16 +2780,24 @@ CONST Prefix = ARRAY OF TEXT {
 "template<class T, class U> inline T m3_loophole(U u) { return *(T*)&u; }",
 "#endif",
 
-(* m3_vload reads a volatile automatic (Var_Volatile) through a call.  Each
- * read of a volatile object is a side effect, and two unsequenced side
- * effects on one object are undefined (C11 6.5p2; C++ [intro.execution]),
- * so an expression that names such a variable twice is undefined, and a
- * recent clang says so (-Wunsequenced-volatile, #1683).  A called
- * function's body is indeterminately sequenced with the rest of the
- * expression, not unsequenced, so reads through m3_vload are defined.  It
- * inlines to the same single load.
+(* m3_vload_T reads a volatile automatic (Var_Volatile) of scalar type T
+ * through a call.  Each read of a volatile object is a side effect, and
+ * two unsequenced side effects on one object are undefined (C11 6.5p2;
+ * C++ [intro.execution]), so an expression that names such a variable
+ * twice is undefined, and a recent clang says so (-Wunsequenced-volatile,
+ * #1683).  A called function's body is indeterminately sequenced with the
+ * rest of the expression, not unsequenced, so reads through m3_vload_T
+ * are defined.  It inlines to the same single load.  Plain C, one function
+ * per scalar type, made by M3_VLOAD after EXTENDED's typedef (Prefix_Print).
  *)
-"template<class T> inline T m3_vload(const volatile T* p) { return *p; }",
+(* A unit uses few or none of them, so gcc and clang are told not to warn
+ * of the rest (-Wunused-function, an error under Darwin's -Werror).  MSVC
+ * does not warn of an unused inline function. *)
+"#if defined(__GNUC__) || defined(__clang__)",
+"#define M3_VLOAD(T) __attribute__((unused)) static inline T m3_vload_##T(const volatile T* p) { return *p; }",
+"#else",
+"#define M3_VLOAD(T) static inline T m3_vload_##T(const volatile T* p) { return *p; }",
+"#endif",
 
 "#ifdef _MSC_VER",
 "#define _CRT_SECURE_NO_DEPRECATE 1",
@@ -3477,6 +3485,11 @@ BEGIN
     ELSE
       print(self,"typedef double EXTENDED;\n");
     END;
+    (* m3_vload_T for each scalar type (VLoad), now that EXTENDED is declared *)
+    FOR t := FIRST(CGType) TO CGType.Addr DO
+        print(self, "M3_VLOAD(" & cgtypeToText[t] & ")");
+    END;
+    print(self, "\n");
 END Prefix_Print;
 
 PROCEDURE multipass_end_unit(self: Multipass_t) =
@@ -7332,12 +7345,20 @@ BEGIN
     RETURN static_link;
 END follow_static_link;
 
-PROCEDURE VLoad(address: Expr_t; mtype: MType): Expr_t =
-(* The value at address, a pointer to a volatile automatic, read once
-   through m3_vload (#1683).  Struct values are not read this way: a
-   volatile struct can't be copied by value in C++. *)
-VAR expr := CTextToExpr("m3_vload(" & address.CText() & ")");
+PROCEDURE VLoad(address: Expr_t; mtype: MType; type_text: TEXT := NIL): Expr_t =
+(* The mtype value at address, a volatile automatic or part of one, read
+   once through m3_vload_T (#1683), and cast to type_text if given (the
+   variable's own C type, when the whole variable is read).  Struct values
+   are not read this way: a volatile struct can't be copied by value in
+   C++. *)
+VAR t := cgtypeToText[mtype];
+    c_text := "m3_vload_" & t & "((volatile " & t & "*)" & address.CText() & ")";
+    expr: Expr_t;
 BEGIN
+    IF type_text # NIL THEN
+        c_text := "((" & type_text & ")" & c_text & ")";
+    END;
+    expr := CTextToExpr(c_text);
     expr.cgtype := mtype;
     RETURN expr;
 END VLoad;
@@ -7382,7 +7403,11 @@ BEGIN
             expr := Deref(expr);
         END;
     ELSIF volatile THEN
-        expr := VLoad(AddressOf(expr), in_mtype);
+        IF var.type_text # NIL THEN
+            expr := VLoad(AddressOf(expr), in_mtype, var.type_text);
+        ELSE
+            expr := VLoad(AddressOf(expr), in_mtype);
+        END;
     END;
     IF in_mtype # out_ztype THEN
         expr := cast(expr, out_ztype);
