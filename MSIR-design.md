@@ -2303,6 +2303,26 @@ discipline; nothing below is duplicated between back ends):
 0. *Factor:* the C preamble and target knowledge out of M3C; layout and
    EH planning out of MSIRToM3CG.  Output unchanged (byte-identical C and
    M3CG).
+   *Done (2026-12-12, branch `msirc-step0`):*
+   - `m3middle/CTarget`: M3C's knowledge of C compilers and targets
+     (C reserved words and their `m3_` names, the preamble and suffix,
+     the `EXTENDED` typedef per target, the ABI guard, the `cvt_int`
+     and atomics helpers, float literals, scalar alignment).  In
+     m3middle because m3back and msir both import it and neither
+     imports the other.
+   - `msir/MSIRLayout`: an MSIR unit's data as CG's conventions lay it
+     out (segments, ModuleInfo, imports, procedure info, typecells,
+     type links, revelations, exception descriptors, TEXT literals,
+     constant arrays, TYPECASE tables, handler lists), and MSIR types'
+     sizes; a back end emits the items through `MSIRLayout.Visitor`.
+   - `msir/MSIREHPlan`: back-end-neutral planning of D26 scopes:
+     protected scopes, handler owners, the Finally selector codes and
+     the outcomes each `end_finally` continues, an `ex_frame` frame's
+     class.
+
+   Verified: generated C, M3CG, `.msir` and LLVM IR byte-identical for
+   m3core, libm3 and m3front (4,843 files); m3tests 589/589 in C mode
+   and in MSIRObj mode, as before; the LLVM link test 181/181.
 1. *A type table in MSIR:* every record and object type a `field.addr`
    names, and every element type, described by fields (name, offset,
    size, type), printed in the `.msir`, checked by the verifier.  See
