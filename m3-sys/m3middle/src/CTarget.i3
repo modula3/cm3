@@ -1,0 +1,54 @@
+(* Copyright (C) 2026 The Modula-3 contributors.  See COPYRIGHT. *)
+
+(* CTarget -- what a back end that writes C knows about C compilers and the
+   target: the names a C unit must not declare, the preamble every unit
+   starts with, how EXTENDED is spelled, C's float literals, the helpers
+   whose C depends on the compiler (atomics, conversions of EXTENDED), and
+   the alignment C gives a scalar member.  Shared by M3C (M3CG -> C) and
+   MSIRToC (MSIR -> C, MSIR-design O24); target knowledge only, no code
+   generation. *)
+
+INTERFACE CTarget;
+
+IMPORT M3ID, M3CG, Target;
+
+PROCEDURE ReplaceName (VAR id: M3ID.T);
+(* If id is a name a C unit must not declare (C's keywords and common
+   macros, the compilers' and system headers' names, the preamble's own),
+   replace it with "m3_" & id. *)
+
+PROCEDURE Prefix (): REF ARRAY OF TEXT;
+(* The preamble's lines, without newlines, which every unit starts with,
+   before ExtendedTypedef.  Read-only. *)
+
+PROCEDURE Suffix (): REF ARRAY OF TEXT;
+(* The lines that end every unit.  Read-only. *)
+
+PROCEDURE ExtendedIsFloat128 (): BOOLEAN;
+(* TRUE if EXTENDED is IEEE binary128 (_Float128) on the target, FALSE if
+   it is double. *)
+
+PROCEDURE ExtendedTypedef (): REF ARRAY OF TEXT;
+(* The declarations of EXTENDED, one per element, each ending in a
+   newline.  Read-only. *)
+
+PROCEDURE AbiGuard (): TEXT;
+(* The C that makes an object reference m3_abi_msir_v2, the versioned
+   marker of the calling convention MSIR fixes, ending in a newline. *)
+
+PROCEDURE CvtIntHelper (op: M3CG.ConvertOp): TEXT;
+(* The helper function (m3_round, m3_trunc, m3_floor, m3_ceil) that
+   converts an EXTENDED to INT64 by op, guarded so that it is defined once
+   per unit. *)
+
+PROCEDURE AtomicsHelper (): REF ARRAY OF TEXT;
+(* The lines that define the m3_atomic_* and m3_fence macros.  Read-only. *)
+
+PROCEDURE FloatLiteral (READONLY float: Target.Float): TEXT;
+(* float as a C literal of its C type. *)
+
+PROCEDURE ScalarAlign (bytes: INTEGER): INTEGER;
+(* The alignment C gives a struct member that is a scalar of this many
+   bytes, or a smaller one. *)
+
+END CTarget.
