@@ -193,11 +193,7 @@ PROCEDURE Check (p: P) =
     z0: INTEGER;
   BEGIN
     IF p.info.size > Target.Word.size THEN RETURN TRUE END;
-    IF p.info.lazyAligned THEN
-      z0 := offset DIV Target.Byte * Target.Byte;
-    ELSE
-      z0 := offset DIV Target.Integer.align * Target.Integer.align;
-    END;
+    z0 := offset DIV Target.Integer.align * Target.Integer.align;
     RETURN (offset + p.info.size) <= (z0 + Target.Integer.size);
   END NoStraddle;
 

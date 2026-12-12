@@ -19,7 +19,7 @@ PROCEDURE Split (t: Type.T;  VAR fields: Value.T): BOOLEAN;
 
 PROCEDURE LookUp (t: Type.T;  name: M3ID.T;  VAR field: Value.T): BOOLEAN;
 
-PROCEDURE SizeAndAlignment (fields: Scope.T; lazyAligned: BOOLEAN;
+PROCEDURE SizeAndAlignment (fields: Scope.T;
                             VAR(*OUT*) minSize, recSize, recAlign: INTEGER;
                             VAR(*OUT*) is_solid: BOOLEAN);
 

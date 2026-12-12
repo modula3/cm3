@@ -184,7 +184,6 @@ PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): 
         ARRAY [CGType.Word8..CGType.Addr] OF BOOLEAN { TRUE, .. };
     (* this is overly optimistic... *)
 
-    Allow_packed_byte_aligned := FALSE;
     endian := Endian.Little;
 
     (* This is messy. See CsetjmpC.c. *)
@@ -271,14 +270,6 @@ PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): 
         OR TextUtils.StartsWith(system, "IA64_HPUX")
         OR TextUtils.StartsWith(system, "S390X") THEN
       endian := Endian.Big;
-    END;
-
-    (* x86 and AMD64 allow unaligned loads/stores but converge C *)
-
-    IF backend_mode # M3BackendMode_t.C THEN
-      IF IsX86orAmd64(system) THEN
-        Allow_packed_byte_aligned := TRUE;
-      END;
     END;
 
     (* NT/x86 is the only system with multiple calling conventions,

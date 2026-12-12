@@ -446,13 +446,6 @@ CONST
    *   BYTESIZE(RECORD BITS 8 FOR a:int; END) == 4
    *)
 
-VAR (*CONST*)
-  Allow_packed_byte_aligned: BOOLEAN;
-  (* Allow the compiler to align scalar types on byte boundaries when packing.
-     The target processor must support byte alignment of scalar store and
-     loads. This does not remove the restriction that bitfields may not cross
-     word boundaries. *)
-
   (* NIL checking *)
   CONST First_readable_addr: CARDINAL = 4096 (* * Char.size *);
   (* Read or write references to addresses in the range [0..First_readable-1]

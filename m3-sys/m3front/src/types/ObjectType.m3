@@ -1145,7 +1145,7 @@ PROCEDURE GetSizes (p: P) =
     ELSE
       (* compute the field sizes and alignments *)
       RecordType.SizeAndAlignment
-        ( p.fields, p.info.lazyAligned, (*OUT*) min_size, (*OUT*) p.fieldSize,
+        ( p.fields, (*OUT*) min_size, (*OUT*) p.fieldSize,
           (*OUT*) p.fieldAlign, (*OUT*) solid
         );
       p.info.addr_align := MAX (p.info.addr_align, p.fieldAlign);

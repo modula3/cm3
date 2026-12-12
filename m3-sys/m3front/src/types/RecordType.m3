@@ -141,7 +141,7 @@ PROCEDURE Check (p: P) =
     Scope.TypeCheck (p.fields, cs);
 
     (* assign the final offsets to each field *)
-    SizeAndAlignment (p.fields, p.info.lazyAligned,
+    SizeAndAlignment (p.fields,
                       (*OUT*) min_size, (*OUT*) p.recSize, (*OUT*) p.align,
                       (*OUT*) is_solid
                      );
@@ -173,7 +173,7 @@ PROCEDURE Check (p: P) =
   END Check;
 
 (* EXPORTED: *)
-PROCEDURE SizeAndAlignment (fields: Scope.T; lazyAligned: BOOLEAN; 
+PROCEDURE SizeAndAlignment (fields: Scope.T;
                             VAR(*OUT*) minSize, recSize, recAlign: INTEGER;
                             VAR(*OUT*) is_solid: BOOLEAN) =
   (* Lay out the fields, assuming the record starts at the largest
@@ -235,7 +235,7 @@ PROCEDURE SizeAndAlignment (fields: Scope.T; lazyAligned: BOOLEAN;
 
     IF anyPacked AND NOT straddlesWord THEN
       (* Look for a smaller alignment that also avoids word straddling. *) 
-      RecAlignWithPackedElements ((*IN OUT*) recAlign, fields, lazyAligned)
+      RecAlignWithPackedElements ((*IN OUT*) recAlign, fields)
     END;
 
     minSize := recSize;
@@ -265,7 +265,7 @@ PROCEDURE SizeAndAlignment (fields: Scope.T; lazyAligned: BOOLEAN;
   END SizeAndAlignment;
 
 PROCEDURE RecAlignWithPackedElements
-  (VAR (*IN OUT*) recAlign: INTEGER; fields: Scope.T; lazyAligned: BOOLEAN) =
+  (VAR (*IN OUT*) recAlign: INTEGER; fields: Scope.T) =
   (* Assume no straddles if aligned initial value of recAlign.
      Look for the smallest alignment that also is straddle-free. *) 
   VAR trialAlign, offset: INTEGER;
@@ -283,7 +283,7 @@ PROCEDURE RecAlignWithPackedElements
         offset := Target.Word.size;
         LOOP (* Backwards through multiples of trialAlign within a word. *)
           DEC (offset, trialAlign);
-          IF NOT OffsetIsStraddleFree (offset, fields, lazyAligned)
+          IF NOT OffsetIsStraddleFree (offset, fields)
           THEN (* trialAlign won't work. *) 
             EXIT
           ELSIF offset <= 0 THEN (* trialAlign works. *) 
@@ -296,25 +296,20 @@ PROCEDURE RecAlignWithPackedElements
   END RecAlignWithPackedElements;
 
 PROCEDURE OffsetIsStraddleFree
-  (recOffset: INTEGER; fields: Scope.T; lazyAligned: BOOLEAN)
+  (recOffset: INTEGER; fields: Scope.T)
 : BOOLEAN =
   VAR fieldValue : Value.T;
       fieldInfo  : Field.Info;
-      origLazyAligned: BOOLEAN;
   BEGIN
     fieldValue := Scope.ToList (fields);
     WHILE (fieldValue # NIL) DO
 
       Field.Split (fieldValue, fieldInfo);
-      origLazyAligned := Type.IsLazyAligned (fieldInfo.type);
-      Type.SetLazyAlignment (fieldInfo.type, lazyAligned);
       IF NOT Type.StraddleFreeScalars
                (fieldInfo.type, recOffset + fieldInfo.offset, IsEltOrField := TRUE)
       THEN
-        Type.SetLazyAlignment (fieldInfo.type, origLazyAligned);
         RETURN FALSE;
       END;
-      Type.SetLazyAlignment (fieldInfo.type, origLazyAligned);
       fieldValue := fieldValue.next; 
     END (* WHILE *); 
     RETURN TRUE;     
@@ -323,7 +318,7 @@ PROCEDURE OffsetIsStraddleFree
 PROCEDURE NoStraddle (p: P;  offset: INTEGER; <*UNUSED*> IsEltOrField: BOOLEAN)
 : BOOLEAN =
   BEGIN
-    RETURN OffsetIsStraddleFree ( offset, p.fields, p.info.lazyAligned); 
+    RETURN OffsetIsStraddleFree ( offset, p.fields); 
   END NoStraddle;
 
 (* EXPORTED: *)
