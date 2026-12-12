@@ -3113,23 +3113,16 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        directly, as master binds `LangInit`/`UserInit`.  One exception,
        by decision: the lvalue family keeps `LValue` where master says
        `LV` (Tony, 2026-12-07).  The sweep missed the global-declaration
-       family (2026-12-13), whose names need choosing before the rename,
-       so that master's own names keep their meaning (Tony: keep master's
-       names, so the move surprises no one):
-       - `Constant.DeclareGlobalMSIR` (emits a structured constant's
-         image) has no CG twin by that name: master emits the image
-         through the `Declarer` method `Value.Declare` dispatches to.
-         Dropping the suffix would collide with master's
-         `Constant.DeclareGlobal`, which declares a constant in the
-         module's export scope (Rodney, `8098c080e5`, for anonymous
-         array constructors used across units) and emits nothing.  It
-         keeps master's name; the MSIR procedure needs another.
-       - `Variable.DeclareGlobalMSIR` would land on no master name and
-         read as a twin of `Constant.DeclareGlobal`; it too stands for
-         part of master's `Declarer` and needs a name that says so.
-       - `Module.DeclareGlobalsMSIR` is, by its own comment, the MSIR
-         form of master's `DeclareGlobalData` plus the scope walk; it
-         lands on `DeclareGlobalData`.
+       family (2026-12-13): `Constant.DeclareGlobalMSIR`,
+       `Variable.DeclareGlobalMSIR` and `Module.DeclareGlobalsMSIR`, whose
+       suffixless names would have collided with or misread as master's
+       (`Constant.DeclareGlobal`, `DeclareGlobalData`).  **Done
+       (2026-12-13, #69):** the three are gone.  MSIR declarations go
+       through the `declare` methods, as master's do (D23's status,
+       step 1); what each method has to emit is an object of its own
+       module's (`Variable.EmitGlobal` and the others, private), so no
+       exported name stands for part of master's `Declarer`, and master's
+       names keep their meaning.
     8. *Post-excise alignment review* (Tony, 2026-11-29).  The point is to
        minimize the shock to maintainers who know the front end through
        `Compile`, `Prep` and CG: the move should read as a translation, not
@@ -4433,6 +4426,69 @@ fallback** (Tony chose full lowering over a hybrid that kept CG's data).
   MSIRBuilder no longer imports Expr, ArrayExpr, ArrayType,
   OpenArrayType or RecordExpr.
 - **D23 not started; queued (Tony, 2026-12-13)** after three steps that apply the same rule to the nodes, each its own commit with byte-identical MSIR: (1) declarations through the `declare` methods (globals by a list emitted after `Revelation.Declare`; formals and locals from `MSIRBuilder.BeginProc`'s scope walk), replacing `Module.DeclareGlobalsMSIR`'s TYPECASE; (2) the `load` method restored, so `NamedExpr` and `QualifyExpr` read values through `Value.Load` as master does; (3) a `capture` method on `Value`, replacing the TYPECASEs on `Variable.T` in the capture walks (no divergence, though master has no capture analysis).  D23 then makes MSIRBuilder what master's `CG.m3` is, importing no node module: values hold their MSIR handles (B11 superseded), capture results move to `Procedure.T` or CaptureAnalysis, and type queries move to callers or MSIRType.
+  - **Step 1 done (2026-12-13, #69): declarations through the `declare`
+    methods** (Tony's option 1, a deferred list, widened to formals and
+    locals).  `Variable.Declare` has master's branches again (external,
+    imported, global, formal, local), `Constant.Declarer` and
+    `Exceptionz.Declarer` theirs, and each hands what it has to emit to a
+    list as an object whose `emit` method is its own module's
+    (`Module.Declaration`; Variable's `EmitGlobal`, `EmitImport`,
+    `EmitExternal`, `EmitFormal`, `EmitLocal`, Constant's `EmitImage`,
+    Exceptionz's `EmitDesc`), so no TYPECASE chooses.  A unit's list is
+    emitted where `DeclareGlobalsMSIR` ran, after `Revelation.Declare`
+    (`Module.DeferDeclaration`; one declared after that point is emitted at
+    once).  A procedure's formals and locals are declared when it is
+    (`Procedure.Declarer`'s `Scope.Enter`, before its body exists), so they
+    wait on the `Procedure.T` (`Procedure.DeferDeclaration`) and are bound
+    in order just after `MSIRBuilder.BeginProc`.  Statement scopes are
+    entered where master enters them (BlockStmt, ForStmt, TryStmt's
+    handler, TypeCaseStmt, WithStmt), and a local declared there is bound
+    at once.  WithStmt is master's shape (evaluate, `Scope.Enter`,
+    initialize); an alias holding a copy of a designator with no address
+    is marked first (`Variable.BindByValue`, replacing `AddLocalMSIR`'s
+    `force`), and an open-array alias gets no slot (`size < 0`, master's
+    test).  Gone: `Module.DeclareGlobalsMSIR` and
+    `ExportedViaImportScope`, `Variable.DeclareGlobalMSIR`,
+    `Constant.DeclareGlobalMSIR`, `MSIRBuilder.AddLocal`, `BeginProc`'s
+    scope walk and its `syms` parameter, and the exports of
+    `AddLocalMSIR` and `BindFormalMSIR`; MSIRBuilder no longer declares
+    anything through Variable (it still reads `Variable.Split` and
+    `StorageType` for captures, for D23 itself).
+    - *Output.*  Not byte-identical; every difference is an order or a
+      dropped unused declaration, none changes code.  Across m3core, libm3
+      and m3front (old and new compilers on the same source), 41 `.msir`
+      differ in C mode and 37 in MSIRObj, out of 656 each, and the C or
+      LLVM of 8 units (9 in MSIRObj) whose `.msir` is the same
+      (exception descriptors and text literals, which the printer does
+      not show in order):
+      (a) a block's locals now get their slots before their
+      initializations (master's `Scope.Enter` then `InitValues`), where
+      the slot used to be made by the first initialization; (b) the unit's
+      declarations follow `Scope.Enter`'s order, the import scope first,
+      so external globals (ThreadPThread, FSPosix, SocketPosix), exception
+      descriptors (TextToFloat, the `*PQ` interfaces), constant images
+      (`constarray_N` renumbered in Fmt, FmtBuf, Type, WebInfo) and text
+      literals (Scanner, Method, RefType, TryFinStmt) are numbered or laid
+      out in another order, and the MSIR type cache, which names a record
+      by the route that first translates it, prints some records without
+      their names (RTAllocator, TimeStamp, Procedure) or with them
+      (PickleStubs); (c) an exported interface variable the module never
+      uses is no longer registered, as `Value.Declare` skips it on master
+      too: Unix loses 200 unused external declarations, MathPosix
+      `signgam`, and DragonInt a type-table entry.  `.m3x` link
+      information is identical.  The four risks in the plan: (1) order, as
+      above, accepted as master's; (2) unused imported values, as (c);
+      (3) no body is compiled twice (no variable got a slot in two
+      procedures, checked with an instrumented compiler); (4) TextExpr's
+      `InProc` is FALSE where the list is emitted, as before.
+    - *Checks.*  m3tests 589/589 in C and MSIRObj modes (as before);
+      `run-llvm-link-test.sh` 181/181; the type-table test passes.
+      `LangInitMSIR`'s lazy `AddLocalMSIR` never made a slot (probed in
+      the package builds and m3tests), so it is now a test that the slot
+      exists.  Front-end time (`cm3 -times`, compiling plus garbage
+      collection, median of three C-mode runs against the step-1
+      compiler) is within noise: m3core +0.1%, libm3 -2.1%, m3front
+      -1.1%.
 - **2b, cell ownership done; B1 fixed** (`cd64dbadc6`).  As in CG, a
   module emits typecells only for REF/OBJECT types whose cells no other
   unit owns: `Type.IsForeignCell` (predefined, or an imported unit's full
