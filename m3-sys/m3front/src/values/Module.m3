@@ -12,7 +12,7 @@ IMPORT M3, M3ID, M3CG, Value, ValueRep, Scope, Stmt, Error, ESet, External;
 IMPORT Variable, Type, Procedure, Ident, M3Buf, BlockStmt;
 IMPORT Host, Token, Revelation, Coverage, Decl, Scanner, WebInfo;
 IMPORT ProcBody, Target, M3RT, File, Tracer;
-IMPORT MSIR, MSIREmit, MSIRBuilder, MSIRPuns, Text, Constant;
+IMPORT MSIR, MSIREmit, MSIRBuilder, MSIRPuns;
 
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
 
@@ -44,6 +44,9 @@ REVEAL
         lazyAligned : BOOLEAN;
         containsLazyAlignments: BOOLEAN;
         puns        : PunList := NIL;
+        decls       : Declaration := NIL;  (* MSIR: DeferDeclaration's list *)
+        lastDecl    : Declaration := NIL;
+        declsDone   : BOOLEAN := FALSE;    (* the list has been emitted *)
       OVERRIDES
         typeCheck   := TypeCheckMethod;
         set_globals := ValueRep.NoInit;
@@ -805,6 +808,7 @@ PROCEDURE Compile (t: T) =
     yy := Revelation.Push (t.revelations);
     zz := Scope.Push (t.localScope);
       WebInfo.Reset ();
+      t.decls := NIL;  t.lastDecl := NIL;  t.declsDone := FALSE;
       MSIREmit.BeginUnit (t.name, t.interface);
       MSIRPuns.Begin (t.puns);
       Host.env.note_unit (t.name, t.interface);
@@ -850,10 +854,10 @@ PROCEDURE CompileInterface (t: T) =
     (* declare any visible revelations *)
     Revelation.Declare (t.revelations);
 
-    (* MSIR: the module's globals and type cells, with the scopes entered;
+    (* MSIR: the declarations the scopes' values made, and the type cells;
        after Revelation.Declare, so their type queries do not add to the
        revelations this unit records, as the C walk's do not *)
-    DeclareGlobalsMSIR (t);
+    EmitDeclarations (t);
     Type.GenCellsMSIR ();
 
     (* generate any internal procedures *)
@@ -879,10 +883,11 @@ PROCEDURE CompileModule (t: T) =
     (* declare any visible revelations *)
     Revelation.Declare (t.revelations);
 
-    (* MSIR: the module's globals and type cells, with the scopes entered;
+    (* MSIR: the declarations the scopes' values made, and the type cells;
        after Revelation.Declare, so their type queries do not add to the
        revelations this unit records, as the C walk's do not *)
-    DeclareGlobalsMSIR (t);
+    EmitDeclarations (t);
+    Revelation.AddInheritedMSIR (t.revelations);
     Type.GenCellsMSIR ();
 
     (* generate the tables for coverage *)
@@ -901,128 +906,27 @@ PROCEDURE CompileModule (t: T) =
 
   END CompileModule;
 
-PROCEDURE ExportedViaImportScope (t: T;  v: Variable.T): BOOLEAN =
-  (* TRUE if v (a localScope variable) is also present in t's importScope as an
-     exportable External wrapper — i.e. it is an interface-exported variable
-     owned by the interface unit, which the importScope walk of DeclareGlobalsMSIR
-     routes through the owner's import chain.  Such a variable must NOT be defined
-     into this module's own info struct by the localScope walk. *)
-  VAR sv := Scope.ToList (t.importScope);
+(* EXPORTED *)
+PROCEDURE DeferDeclaration (d: Declaration) =
+  VAR t := curModule;
   BEGIN
-    WHILE sv # NIL DO
-      IF External.IsExportable (sv) AND Value.Base (sv) = v THEN RETURN TRUE END;
-      sv := sv.next;
+    IF (t = NIL) OR (t.declsDone) THEN d.emit ();  RETURN END;
+    IF (t.lastDecl = NIL)
+      THEN t.decls := d;
+      ELSE t.lastDecl.next := d;
     END;
-    RETURN FALSE;
-  END ExportedViaImportScope;
+    t.lastDecl := d;
+  END DeferDeclaration;
 
-PROCEDURE DeclareGlobalsMSIR (t: T) =
-  (* MSIR analog of DeclareGlobalData + the scope-walk portion of
-     CompileModule/CompileInterface.  Registers module-level variables and
-     exception descriptors with MSIR before any proc bodies are compiled.
-     Parallel to BeginProc registering formals and locals. *)
-  VAR sv: Value.T;  base: Value.T;
+PROCEDURE EmitDeclarations (t: T) =
+  (* The declarations DeferDeclaration has held, in the order the values
+     were declared, including any that emitting one adds. *)
+  VAR d := t.decls;
   BEGIN
-    IF NOT MSIREmit.IsEnabled () THEN RETURN END;
-    sv := Scope.ToList (t.localScope);
-    WHILE sv # NIL DO
-      TYPECASE sv OF
-      | Variable.T (v) =>
-          IF Value.IsExternal (sv) OR Value.IsImported (sv) THEN
-            Variable.RegisterExternMSIR (v);
-          ELSIF ExportedViaImportScope (t, v) THEN
-            (* An exported interface variable (MODULE Z EXPORTS Z) reaches this
-               module's localScope AND appears in importScope as an exportable
-               External wrapper.  It is owned by the interface unit, whose info
-               struct holds its storage at the interface unit's offsets.  Defining
-               a copy here would land it in THIS module's info at those offsets,
-               colliding with this module's own private globals (a separate
-               counter also starting just past the ModuleInfo header) — RTLinker's
-               argc/argv aliased init_done/n_modules and InitRuntime SIGBUSed.
-               Skip it here; the importScope walk below routes it through the
-               owner's import chain. *)
-          ELSE
-            Variable.DeclareGlobalMSIR (v);
-          END;
-      | Constant.T (c) =>
-          IF NOT Value.IsExternal (sv) AND NOT Value.IsImported (sv) THEN
-            Constant.DeclareGlobalMSIR (c);
-          END;
-      ELSE
-          IF Value.ClassOf (sv) = Value.Class.Exception
-            AND NOT Value.IsExternal (sv)
-            AND NOT Value.IsImported (sv) THEN
-            EVAL MSIRBuilder.ExcDescValue (sv);
-          END;
-      END;
-      sv := sv.next;
-    END;
-    (* Exported interface variables appear in importScope as External.T
-       wrappers with exportable=TRUE, not in localScope — the variable is
-       declared in the interface file, not the module body.  These variables
-       ARE owned by this module and must be defined (not declared external)
-       in the MSIR.  Walk the import scope and register them. *)
-    IF NOT t.interface THEN
-      sv := Scope.ToList (t.importScope);
-      WHILE sv # NIL DO
-        IF External.IsExportable (sv) THEN
-          base := Value.Base (sv);
-          TYPECASE base OF
-          | Variable.T (v) =>
-              (* An exported interface variable is owned by the interface unit
-                 that declares it; every module that imports or re-exports the
-                 interface sees it through an External wrapper whose imported
-                 flag is TRUE.  Mirror External.Declare: apply the wrapper's
-                 view to the shared variable so a non-owner routes to the import
-                 chain (RegisterExternMSIR) rather than emitting a duplicate
-                 definition.  The owner (interface) defines it via the localScope
-                 walk above. *)
-              VAR savedImp := v.imported;
-                  savedExp := v.exported;
-                  savedUsed := v.used;
-              BEGIN
-                v.imported := sv.imported;
-                v.exported := sv.exported;
-                v.used     := sv.used;
-                IF v.external THEN
-                  Variable.RegisterExternMSIR (v);
-                ELSE
-                  (* Non-external exported interface variable (D28).  The
-                     interface unit owns its storage, in its own data, at the
-                     offset the front end assigned; like any importer, this
-                     module reaches it through its import of the interface
-                     (the owner's _I3 binder), as the CG path does.  (Earlier
-                     this was referenced as a link-time symbol, an alias the
-                     interface unit emits; RTLinker reaching its own argc
-                     before its imports were filled was the worry, but
-                     InitRuntime runs FixImports on itself first, so the
-                     import pointer is set.)  Never define a copy in this
-                     module's own info struct: for MODULE Z EXPORTS Z that put
-                     the variables at their interface offsets inside
-                     @Z_M3_info, over this module's own globals. *)
-                  v.imported := TRUE;
-                  Variable.RegisterExternMSIR (v);
-                END;
-                v.imported := savedImp;
-                v.exported := savedExp;
-                v.used     := savedUsed;
-              END;
-          ELSE (* procedure, type, exception — skip *)
-          END;
-        END;
-        sv := sv.next;
-      END;
-    END;
-    (* MSIR non-interface: add inherited full revelations to the MSIR module.
-       When a module implements an interface (same name), the module .ll
-       overwrites the interface .ll.  Full revelations declared in the
-       interface (l.local=TRUE for the interface, l.local=FALSE inherited here)
-       must also appear in the module's full_rev for RTLinker.NoteFullRevelation
-       to successfully map the opaque type to its concrete TypeCell. *)
-    IF NOT t.interface THEN
-      Revelation.AddInheritedMSIR (t.revelations);
-    END;
-  END DeclareGlobalsMSIR;
+    WHILE (d # NIL) DO d.emit ();  d := d.next END;
+    t.declsDone := TRUE;
+    t.decls := NIL;  t.lastDecl := NIL;
+  END EmitDeclarations;
 
 PROCEDURE ImportInterface (t: T) =
   BEGIN

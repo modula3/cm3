@@ -168,17 +168,24 @@ PROCEDURE Declarer (t: T): BOOLEAN =
       EVAL Scope.ToUnit (t); (* force the module to be imported *)
     ELSE
       EVAL WebInfo.Indirect (Type.GlobalUID (t.tipe));
+      Module.DeferDeclaration (NEW (ImageDecl, const := t));
     END;
     RETURN TRUE;
   END Declarer;
 
-PROCEDURE DeclareGlobalMSIR (t: T) =
+(* MSIR: what Declarer emits for a structured constant this unit declares:
+   its image, which an array constant's uses share (ArrayExpr.ConstArrayMSIR).
+   The MSIR module is marked incomplete if the constant has none. *)
+TYPE
+  ImageDecl = Module.Declaration OBJECT const: T OVERRIDES emit := EmitImage END;
+
+PROCEDURE EmitImage (d: ImageDecl) =
   VAR save := Scanner.offset;
   BEGIN
-    Scanner.offset := t.origin;  (* for its errors *)
-    DeclareImageMSIR (t);
+    Scanner.offset := d.const.origin;  (* for its errors *)
+    DeclareImageMSIR (d.const);
     Scanner.offset := save;
-  END DeclareGlobalMSIR;
+  END EmitImage;
 
 PROCEDURE DeclareImageMSIR (t: T) =
   VAR m := MSIREmit.CurrentModule ();  image: MSIR.Value := NIL;  mt: MSIR.T;

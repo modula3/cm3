@@ -245,9 +245,8 @@ PROCEDURE CompileMSIR (p: P) =
       alwaysNeg := TInt.LT (step_max, TInt.Zero);
     END;
 
-    (* Register the loop variable; AddLocalMSIR uses a wide alloca (TI64)
-       so the counter can exceed the type's range without wrapping. *)
-    EVAL Variable.AddLocalMSIR (loopVar, MSIRBuilder.CurrentBlock ());
+    (* the loop variable's slot *)
+    Scope.Enter (p.scope);
     varAddr := MSIRBuilder.LookupVarAddr (loopVar);
     IF varAddr = NIL THEN
       MSIRBuilder.Abandon ("FOR variable not mapped in MSIR");
@@ -255,7 +254,7 @@ PROCEDURE CompileMSIR (p: P) =
     END;
     (* The counter is wide (msirType).  The variable's own slot is wide too,
        unless its address is taken (e.g. it is passed to a READONLY formal),
-       when AddLocalMSIR keeps it at the type's storage width: then count in
+       when its declaration keeps it at the type's storage width: then count in
        a separate wide slot and copy the value into the variable at the top
        of each iteration, so the counter neither mismatches the slot nor
        wraps (B39: a FOR over an enumeration whose variable is passed by

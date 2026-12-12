@@ -45,25 +45,24 @@ PROCEDURE InitExpr   (t: T): M3.Expr;  (* t's initializer expression, or NIL.
    so an up-level variable referenced ONLY in a nested proc's local-variable
    initializer (never in a body statement) is still discovered as a capture. *)
 
-(* MSIR declarations — called from DeclareGlobalsMSIR and BeginProc. *)
-PROCEDURE DeclareGlobalMSIR  (t: T;  weak: BOOLEAN := FALSE);
 (* TipeMap bytes for the scope's traced globals (RT0.ModuleInfo gc_map/var_map);
    NIL if none.  Same walk as GenGlobalMap, returned as bytes for the MSIR
    emitter instead of being emitted into the CG global segment. *)
 PROCEDURE GenGlobalMapMSIR (s: Scope.T): MSIR.GcMapBytes;
-(* weak=TRUE marks the emitted global weak — used when a same-name module
-   re-defines an interface-exported variable (the interface unit's strong def
-   wins at link).  Module-private globals use the default (strong). *)
+
 PROCEDURE RegisterExternMSIR (t: T);
-(* force=TRUE turns an indirect-flagged var (e.g. a WITH designator alias in the
-   no-lvalue/bitfield path) into a by-value local: it skips the indirect reject
-   and clears t.indirect so later reads treat the slot as a value. *)
-PROCEDURE AddLocalMSIR       (t: T;  b: MSIR.Block;  force: BOOLEAN := FALSE): BOOLEAN;
-PROCEDURE BindFormalMSIR     (t: T;  p: MSIR.Proc;  b: MSIR.Block);
+(* MSIR: t, an imported or external variable, is reached through the import
+   chain or as an external symbol; as Declare arranges for one it declares. *)
+
+PROCEDURE BindByValue (t: T);
+(* MSIR: t, a WITH alias of a designator that has no address, holds a copy
+   of the designator's value: Declare gives it a slot, as it does a local,
+   where WithStmt stores the value. *)
+
 PROCEDURE ForceInitMSIR      (t: T);
 (* t is about to be read, or its address taken: if its language-defined
-   value was deferred to its initializer (AddLocalMSIR; LangInitMSIR for a
-   global), and that has not stored yet, store the default now.  Master's
+   value was deferred to its initializer (Declare for a local; LangInitMSIR
+   for a global), and that has not stored yet, store the default now.  Master's
    ForceInit, with the test of initPending that master makes in
    Variable.Load and LoadLValue: the MSIR walk loads a variable in
    NamedExpr, which calls this. *)

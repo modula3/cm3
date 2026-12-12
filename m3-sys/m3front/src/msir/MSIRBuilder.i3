@@ -33,19 +33,18 @@
 
 INTERFACE MSIRBuilder;
 
-IMPORT MSIR, MSIRBitLoc, Type, Value, Scope, Variable, RunTyme, CaptureAnalysis, Target;
+IMPORT MSIR, MSIRBitLoc, Type, Value, Variable, RunTyme, CaptureAnalysis, Target;
 IMPORT M3ID;
 
 (* BeginProc: create a fresh MSIR.Proc with the given name and signature.
    formals is the head of the formal-list returned by ProcType.Formals.
-   syms is the procedure's local scope (used to resolve VarExpr
-   references back to MSIR Param values).
+   The procedure's formals and locals are bound by their declarations
+   (Procedure.DeferDeclaration), after it returns.
    Returns FALSE if the signature is outside the supported subset
    (e.g. has an unsupported parameter or result type); the caller should
    then suppress all subsequent MSIR calls for this procedure. *)
 PROCEDURE BeginProc(name: TEXT;
                     formals: Value.T;
-                    syms: Scope.T;
                     result: Type.T;
                     isExternal: BOOLEAN;
                     captures: CaptureAnalysis.T := NIL): BOOLEAN;
@@ -86,12 +85,6 @@ PROCEDURE LoadTracedRef(addr: MSIR.Value;  refT: MSIR.T;
    Returns NIL for formals (cannot store to by-value formal in v0)
    and for unbound variables. *)
 PROCEDURE LookupVarAddr(v: Variable.T): MSIR.Value;
-
-(* Register a local (non-formal) Variable.T in the current proc.
-   Emits an Alloca in the current block and records the ptr in the
-   var map so that LookupVar / LookupVarAddr work.
-   Returns FALSE (and Abandons) if the type is unsupported. *)
-PROCEDURE AddLocal(v: Variable.T): BOOLEAN;
 
 (* Bind a Variable.T to an existing address (no alloca emitted).
    LookupVar(v) will emit a load through addr; LookupVarAddr(v) returns addr.
@@ -522,7 +515,7 @@ PROCEDURE CoerceToMSIR(blk: MSIR.Block;  v: MSIR.Value;  rt: MSIR.T): MSIR.Value
 (* v as a value of slotT, the element type of a variable's slot: an integer
    extended or truncated to slotT's width (by v's own sign), then retyped
    if slotT is an enumeration or BOOLEAN.  Any other v is returned as is.
-   A variable's slot has its declared width (Variable.AddLocalMSIR), which
+   A variable's slot has its declared width (Variable.Declare), which
    for an ordinal may be narrower than the value stored in it. *)
 PROCEDURE FitToSlot(blk: MSIR.Block;  v: MSIR.Value;  slotT: MSIR.T): MSIR.Value;
 

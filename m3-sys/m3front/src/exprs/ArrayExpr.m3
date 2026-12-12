@@ -2705,9 +2705,10 @@ PROCEDURE ConstArrayMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value =
         eltMsir := MSIR.ValueType (elts[0]);
       END;
       (* A multi-word set is one wide integer as a value but [N x i64] words
-         as data (SetExpr.GenLiteralMSIR; Constant.DeclareGlobalMSIR does the
-         same): use the literal's type, which also has M3's stride where the
-         wide integer's alignment would pad it (i192). *)
+         as data (SetExpr.GenLiteralMSIR; a constant's image,
+         Constant.EmitImage, does the same): use the literal's type, which
+         also has M3's stride where the wide integer's alignment would pad
+         it (i192). *)
       IF MSIR.Kind (eltMsir) = MSIR.TypeKind.IWide AND n > 0
          AND MSIR.Kind (MSIR.ValueType (elts[0])) = MSIR.TypeKind.FixedArray THEN
         eltMsir := MSIR.ValueType (elts[0]);

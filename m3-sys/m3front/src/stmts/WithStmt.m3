@@ -111,17 +111,22 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
 PROCEDURE CompileMSIR (p: P) =
   (* Every path that cannot bind the alias abandons the procedure; returning
      quietly would omit the WITH body.  Abandon keeps the first reason, so a
-     callee that already abandoned is the one reported. *)
+     callee that already abandoned is the one reported.  As Compile: the
+     expression is evaluated outside the new scope, then the scope is
+     entered (Scope.Enter declares the variable: a slot, unless the alias is
+     bound to its designator or array) and the variable initialized. *)
   VAR
-    addr:               MSIR.Value;
-    val:                MSIR.Value;
+    addr:               MSIR.Value := NIL;
+    val:                MSIR.Value := NIL;
     mt:                 MSIR.T;
     t:                  Type.T;
     global, indirect,
     lhs:                BOOLEAN;
+    bitField          := FALSE;
     bfLoc:              MSIRBitLoc.T;
     container:          MSIR.Value;   (* heap object holding the designator *)
   BEGIN
+    (* evaluate the expr outside the new scope and capture its value *)
     CASE p.kind OF
     | Kind.designator =>
         (* A designator with no byte address (packed sub-byte field or
@@ -130,10 +135,7 @@ PROCEDURE CompileMSIR (p: P) =
            InsertBitLoc, matching the C backend (writes reach the field).
            Fixes RTCollector.RebuildFreelist's `WITH space = page.desc.space`. *)
         IF Expr.BitLocMSIR (p.expr, bfLoc) THEN
-          (* A nested procedure that uses the alias receives it through a
-             view of its base and index (B50). *)
-          MSIRBuilder.BindVarBitField (p.var, bfLoc,
-                                       captured := Variable.IsUpLevel (p.var));
+          bitField := TRUE;
         ELSIF MSIRBuilder.IsAbandoned () THEN
           RETURN;
         ELSE
@@ -148,43 +150,7 @@ PROCEDURE CompileMSIR (p: P) =
             IF val = NIL THEN
               MSIRBuilder.Abandon ("WITH designator: no value");  RETURN
             END;
-            IF NOT Variable.AddLocalMSIR (p.var, MSIRBuilder.CurrentBlock (),
-                                          force := TRUE) THEN
-              MSIRBuilder.Abandon ("WITH designator: no local slot");  RETURN
-            END;
-            addr := MSIRBuilder.LookupVarAddr (p.var);
-            IF addr = NIL THEN
-              MSIRBuilder.Abandon ("WITH designator: no local slot");  RETURN
-            END;
-            MSIR.BuildStore (MSIRBuilder.CurrentBlock (),
-              MSIRBuilder.FitToSlot (MSIRBuilder.CurrentBlock (), val,
-                                     MSIR.EltType (MSIR.ValueType (addr))),
-              addr);
-          ELSE
-            Variable.Split (p.var, t, global, indirect, lhs);
-            mt := MSIRType.Translate (Variable.StorageType (p.var));
-            IF mt = NIL THEN
-              MSIRBuilder.Abandon ("WITH designator: unsupported type");
-              RETURN;
-            END;
-            MSIRBuilder.BindVarAddr (p.var, addr, mt, container);
-            (* The alias to a debugger: a slot holding the designator's
-               address, described as the variable one dereference further,
-               as the CG walk declares the alias (a pointer local of an
-               indirect type).  The code reads the alias through addr; an
-               optimizer drops the slot and keeps the description. *)
-            VAR blk := MSIRBuilder.CurrentBlock ();
-                slot := MSIR.BuildAlloca (blk, MSIRBuilder.UniqueLocalName (
-                          Value.GlobalName (p.var, dots := FALSE, with_module := FALSE) & ".alias"),
-                          MSIR.TPtr (mt));
-            BEGIN
-              IF slot # NIL THEN
-                MSIR.SetAllocaDbg (slot, MSIRType.DbgType (t),
-                                   line := Variable.DeclLine (p.var),
-                                   indirect := TRUE);
-                MSIR.BuildStore (blk, MSIR.RetypeValue (addr, MSIR.TPtr (mt)), slot);
-              END;
-            END;
+            Variable.BindByValue (p.var);
           END;
         END;
 
@@ -196,12 +162,6 @@ PROCEDURE CompileMSIR (p: P) =
         IF addr = NIL THEN
           MSIRBuilder.Abandon ("WITH open array: no lvalue");  RETURN
         END;
-        Variable.Split (p.var, t, global, indirect, lhs);
-        mt := MSIRType.Translate (Variable.StorageType (p.var));
-        IF mt = NIL THEN
-          MSIRBuilder.Abandon ("WITH open array: unsupported type");  RETURN
-        END;
-        MSIRBuilder.BindVarAddr (p.var, addr, mt, container);
 
     | Kind.other, Kind.structure =>
         (* Rvalue (scalar or aggregate): compile into a fresh alloca and bind
@@ -210,23 +170,80 @@ PROCEDURE CompileMSIR (p: P) =
         IF val = NIL THEN
           MSIRBuilder.Abandon ("WITH value: no value");  RETURN
         END;
-        IF NOT Variable.AddLocalMSIR (p.var, MSIRBuilder.CurrentBlock()) THEN
+    END;
+
+    (* open the new scope *)
+    Scope.Enter (p.scope);
+
+    (* initialize the variable *)
+    CASE p.kind OF
+    | Kind.designator =>
+        IF bitField THEN
+          (* A nested procedure that uses the alias receives it through a
+             view of its base and index (B50). *)
+          MSIRBuilder.BindVarBitField (p.var, bfLoc,
+                                       captured := Variable.IsUpLevel (p.var));
+        ELSIF val # NIL THEN
+          IF NOT StoreValue (p, val) THEN
+            MSIRBuilder.Abandon ("WITH designator: no local slot");  RETURN
+          END;
+        ELSE
+          Variable.Split (p.var, t, global, indirect, lhs);
+          mt := MSIRType.Translate (Variable.StorageType (p.var));
+          IF mt = NIL THEN
+            MSIRBuilder.Abandon ("WITH designator: unsupported type");
+            RETURN;
+          END;
+          MSIRBuilder.BindVarAddr (p.var, addr, mt, container);
+          (* The alias to a debugger: a slot holding the designator's
+             address, described as the variable one dereference further,
+             as the CG walk declares the alias (a pointer local of an
+             indirect type).  The code reads the alias through addr; an
+             optimizer drops the slot and keeps the description. *)
+          VAR blk := MSIRBuilder.CurrentBlock ();
+              slot := MSIR.BuildAlloca (blk, MSIRBuilder.UniqueLocalName (
+                        Value.GlobalName (p.var, dots := FALSE, with_module := FALSE) & ".alias"),
+                        MSIR.TPtr (mt));
+          BEGIN
+            IF slot # NIL THEN
+              MSIR.SetAllocaDbg (slot, MSIRType.DbgType (t),
+                                 line := Variable.DeclLine (p.var),
+                                 indirect := TRUE);
+              MSIR.BuildStore (blk, MSIR.RetypeValue (addr, MSIR.TPtr (mt)), slot);
+            END;
+          END;
+        END;
+
+    | Kind.openarray =>
+        Variable.Split (p.var, t, global, indirect, lhs);
+        mt := MSIRType.Translate (Variable.StorageType (p.var));
+        IF mt = NIL THEN
+          MSIRBuilder.Abandon ("WITH open array: unsupported type");  RETURN
+        END;
+        MSIRBuilder.BindVarAddr (p.var, addr, mt, container);
+
+    | Kind.other, Kind.structure =>
+        IF NOT StoreValue (p, val) THEN
           MSIRBuilder.Abandon ("WITH value: no local slot");  RETURN
         END;
-        addr := MSIRBuilder.LookupVarAddr (p.var);
-        IF addr = NIL THEN
-          MSIRBuilder.Abandon ("WITH value: no local slot");  RETURN
-        END;
-        MSIR.BuildStore (MSIRBuilder.CurrentBlock (),
-            MSIRBuilder.FitToSlot (MSIRBuilder.CurrentBlock (), val,
-                                   MSIR.EltType (MSIR.ValueType (addr))),
-            addr);
 
     END; (* CASE p.kind *)
 
     Variable.ScheduleTrace (p.var);
     Stmt.CompileMSIR (p.body);
   END CompileMSIR;
+
+(* Store val in the slot p.var's declaration made; FALSE if it has none. *)
+PROCEDURE StoreValue (p: P;  val: MSIR.Value): BOOLEAN =
+  VAR addr := MSIRBuilder.LookupVarAddr (p.var);
+  BEGIN
+    IF addr = NIL THEN RETURN FALSE END;
+    MSIR.BuildStore (MSIRBuilder.CurrentBlock (),
+      MSIRBuilder.FitToSlot (MSIRBuilder.CurrentBlock (), val,
+                             MSIR.EltType (MSIR.ValueType (addr))),
+      addr);
+    RETURN TRUE;
+  END StoreValue;
 
 PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
   BEGIN

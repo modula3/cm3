@@ -324,7 +324,7 @@ PROCEDURE CompileMSIR (p: P) =
       MSIRBuilder.GenLocation();
       IF h.scope # NIL THEN
         (* EXCEPT E(v) => ...: bind v, a local of the handler's scope. *)
-        EVAL MSIRBuilder.AddLocal(h.var);
+        Scope.Enter(h.scope);
         VAR varAddr := MSIRBuilder.LookupVarAddr(h.var);
             argVal  : MSIR.Value;
         BEGIN

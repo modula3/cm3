@@ -11,7 +11,7 @@ MODULE Exceptionz;
 IMPORT M3, M3ID, M3FP, Value, ValueRep, Type, Scope;
 IMPORT Error, Token, Decl, Scanner;
 IMPORT Target, RefType, M3Buf;
-IMPORT WebInfo;
+IMPORT WebInfo, Module, MSIRBuilder;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
 TYPE
@@ -142,9 +142,18 @@ PROCEDURE Declarer (t: T): BOOLEAN =
       IF (t.refTipe # NIL) THEN
         EVAL WebInfo.Indirect (Type.GlobalUID (t.tipe));
       END;
+      Module.DeferDeclaration (NEW (DescDecl, exc := t));
     END;
     RETURN TRUE;
   END Declarer;
+
+(* MSIR: what Declarer emits for a local exception: its descriptor *)
+TYPE DescDecl = Module.Declaration OBJECT exc: T OVERRIDES emit := EmitDesc END;
+
+PROCEDURE EmitDesc (d: DescDecl) =
+  BEGIN
+    EVAL MSIRBuilder.ExcDescValue (d.exc);
+  END EmitDesc;
 
 (* EXPORTED: *)
 PROCEDURE AddFPSetTag (tt: Value.T;  VAR x: M3.FPInfo): CARDINAL =

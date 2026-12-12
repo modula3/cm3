@@ -281,14 +281,12 @@ PROCEDURE CompileMSIR (p: P) =
 
     merge := MSIRBuilder.NewBlock ("tc.merge");
 
-    (* Pre-register scoped case variables so LookupVarAddr works in case bodies. *)
-    VAR preBlk := MSIRBuilder.CurrentBlock ();
-    BEGIN
-      c := p.cases;
-      WHILE c # NIL DO
-        IF c.scope # NIL THEN EVAL Variable.AddLocalMSIR (c.var, preBlk) END;
-        c := c.next;
-      END;
+    (* Declare the cases' variables, so that their slots are in the block
+       before the dispatch. *)
+    c := p.cases;
+    WHILE c # NIL DO
+      IF c.scope # NIL THEN Scope.Enter (c.scope) END;
+      c := c.next;
     END;
 
     (* Emit the typecase terminator on the current block. *)

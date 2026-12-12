@@ -12,7 +12,7 @@ MODULE Variable;
 
 IMPORT M3, M3ID, Value, ValueRep, Error;
 IMPORT Scope, AssignStmt, Formal, M3String;
-IMPORT Target, TInt, Token, Ident, Module, CallExpr;
+IMPORT Target, TInt, Token, Ident, Module, CallExpr, Procedure;
 IMPORT Decl, Null, Int, LInt, Fmt, Tracer;
 IMPORT Expr, IntegerExpr, ArrayExpr, TextExpr, NamedExpr;
 IMPORT Type, OpenArrayType, ArrayType, ErrType, TipeMap;
@@ -49,6 +49,7 @@ REVEAL
         align       : AlignVal  := 0;
         indirect    : M3.Flag   := FALSE;
         packed_rep  : M3.Flag   := FALSE; (* repType set by SetRepType, kept packed *)
+        byValue     : M3.Flag   := FALSE; (* MSIR: an alias holding a copy *)
         open_ok     : M3.Flag   := FALSE;
         need_addr   : M3.Flag   := FALSE;
         up_written  : M3.Flag   := FALSE; (* a nested procedure assigns it *)
@@ -271,8 +272,19 @@ PROCEDURE InitExpr (t: T): M3.Expr =
     RETURN t.initExpr;
   END InitExpr;
 
-PROCEDURE DeclareGlobalMSIR (t: T;  weak: BOOLEAN := FALSE) =
-  VAR mt: MSIR.T;  isTraced: BOOLEAN;  eltType: MSIR.T;
+(* MSIR: what Declare emits for a variable, by kind: a global's storage, an
+   import's or an external's reference, a formal's or a local's binding. *)
+TYPE
+  Declaration = Module.Declaration OBJECT var: T END;
+  GlobalDecl  = Declaration OBJECT OVERRIDES emit := EmitGlobal END;
+  ImportDecl  = Declaration OBJECT OVERRIDES emit := EmitImport END;
+  ExternDecl  = Declaration OBJECT OVERRIDES emit := EmitExternal END;
+  FormalDecl  = Declaration OBJECT OVERRIDES emit := EmitFormal END;
+  LocalDecl   = Declaration OBJECT OVERRIDES emit := EmitLocal END;
+
+PROCEDURE EmitGlobal (d: Declaration) =
+  VAR t := d.var;
+      mt: MSIR.T;  isTraced: BOOLEAN;  eltType: MSIR.T;
       m : MSIR.Module;  g: MSIR.Global;
       byteSize, byteAlign, byteOff: INTEGER;
       infoName: TEXT;
@@ -280,8 +292,9 @@ PROCEDURE DeclareGlobalMSIR (t: T;  weak: BOOLEAN := FALSE) =
     IF NOT MSIREmit.IsEnabled () THEN RETURN END;
     IF NOT t.global THEN RETURN END;
     (* Never emit a definition for a global with no allocated storage (set by
-       AllocGlobalVarSpace, which runs before DeclareGlobalsMSIR); such a
-       variable is owned elsewhere and reached through the import chain. *)
+       AllocGlobalVarSpace, which runs before the unit's declarations are
+       emitted); such a variable is owned elsewhere and reached through the
+       import chain. *)
     IF NOT t.allocated THEN RETURN END;
     mt := MSIRType.Translate (StorageType (t));
     IF mt = NIL THEN RETURN END;
@@ -289,9 +302,9 @@ PROCEDURE DeclareGlobalMSIR (t: T;  weak: BOOLEAN := FALSE) =
     IF m = NIL THEN RETURN END;
     (* The owner of an interface variable is the interface unit that declares
        it: the variable appears in the interface's localScope (here) and in
-       every importing/re-exporting module's importScope (where DeclareGlobalsMSIR
-       routes it to the import chain instead).  So the interface unit DEFINES the
-       storage in its @<Intf>_M3_info struct — at the same byte offset the front
+       every importing/re-exporting module's importScope (where it is declared
+       as imported, External.Declare, and reached by the import chain).  So
+       the interface unit DEFINES the storage in its @<Intf>_M3_info struct — at the same byte offset the front
        end assigned (t.offset), which the import chain uses — and modules reach it
        via the _I3 binder's II_import.  This mirrors the C backend's I_<intf> data
        segment.  Hence we no longer skip interface units here. *)
@@ -312,7 +325,6 @@ PROCEDURE DeclareGlobalMSIR (t: T;  weak: BOOLEAN := FALSE) =
       g := MSIR.NewGlobal(Value.GlobalName(t, dots:=FALSE, with_module:=TRUE),
                           mt, isTraced := FALSE);
       MSIR.GlobalSetBackingBytes(g, byteSize);
-      IF weak THEN MSIR.GlobalSetWeak(g) END;
       (* Set refValue so LookupVarAddr returns the global's address typed as
          ptr(mt) so that SubscriptExpr can GEP into the backing storage.
          Use byteOffset=-1 to mark it as standalone (not struct-embedded). *)
@@ -365,7 +377,6 @@ PROCEDURE DeclareGlobalMSIR (t: T;  weak: BOOLEAN := FALSE) =
     MSIR.ModuleNoteGlobal(m, byteOff + byteSize);
     g := MSIR.NewGlobal(Value.GlobalName(t, dots:=FALSE, with_module:=TRUE),
                         eltType, isTraced);
-    IF weak THEN MSIR.GlobalSetWeak(g) END;
     (* Attach struct field info and update refValue to a StructFieldRef. *)
     VAR fieldType: MSIR.T;
     BEGIN
@@ -421,9 +432,38 @@ PROCEDURE DeclareGlobalMSIR (t: T;  weak: BOOLEAN := FALSE) =
         END;
       END;
     END;
-  END DeclareGlobalMSIR;
+  END EmitGlobal;
 
+PROCEDURE EmitImport (d: Declaration) =
+  BEGIN
+    RegisterExtern (d.var, imported := TRUE);
+  END EmitImport;
+
+PROCEDURE EmitExternal (d: Declaration) =
+  BEGIN
+    RegisterExtern (d.var, imported := FALSE);
+  END EmitExternal;
+
+PROCEDURE EmitFormal (d: Declaration) =
+  BEGIN
+    BindFormalMSIR (d.var, MSIRBuilder.CurrentProc (),
+                    MSIRBuilder.CurrentBlock ());
+  END EmitFormal;
+
+PROCEDURE EmitLocal (d: Declaration) =
+  BEGIN
+    EVAL AddLocalMSIR (d.var, MSIRBuilder.CurrentBlock ());
+  END EmitLocal;
+
+(* EXPORTED *)
 PROCEDURE RegisterExternMSIR (t: T) =
+  BEGIN
+    RegisterExtern (t, imported := t.imported AND NOT t.external);
+  END RegisterExternMSIR;
+
+(* t's reference: through the import chain, if it is imported from another
+   Modula-3 unit; otherwise as an external symbol *)
+PROCEDURE RegisterExtern (t: T;  imported: BOOLEAN) =
   VAR mt: MSIR.T;  eltType: MSIR.T;
       m : MSIR.Module;  g: MSIR.Global;
       nm: TEXT;
@@ -439,7 +479,7 @@ PROCEDURE RegisterExternMSIR (t: T) =
        fields in a static interface struct (not as exported symbols), so we must
        load through the II_import pointer at runtime rather than referencing a
        standalone external symbol. *)
-    IF t.imported AND NOT t.external THEN
+    IF imported THEN
       VAR unit      := Scope.ToUnit (t);
           ownerName : TEXT;
           binderName: TEXT;
@@ -492,23 +532,28 @@ PROCEDURE RegisterExternMSIR (t: T) =
     eltType  := mt;
     g := MSIR.NewGlobal(nm, eltType, isTraced := FALSE, isExternal := TRUE);
     MSIRBuilder.GlobalMapAdd(t, g, m);
-  END RegisterExternMSIR;
+  END RegisterExtern;
 
-PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block;  force: BOOLEAN := FALSE): BOOLEAN =
+(* EXPORTED *)
+PROCEDURE BindByValue (t: T) =
+  BEGIN
+    t.byValue := TRUE;
+  END BindByValue;
+
+PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block): BOOLEAN =
   VAR mt: MSIR.T;  slotAddr: MSIR.Value;  allocType: MSIR.T;
       typeInfoForZero : Type.Info;
   BEGIN
     IF b = NIL THEN RETURN FALSE END;
     IF MSIRBuilder.VarMapContains (t) THEN RETURN TRUE END;
     Type.Compile (t.type);  (* as Declare *)
-    IF t.indirect THEN
-      (* A designator alias (WITH x = d) whose designator has no lvalue
-         cannot be held by reference.  force=TRUE gives it a plain by-value
-         slot: the caller stores the value there, and reads go through the
-         varMap entry as an ordinary local.  t.indirect is left alone: the
-         MSIR walk never changes front-end state; the varMap records how
-         MSIR bound the alias. *)
-      IF NOT force THEN RETURN FALSE END;
+    IF t.indirect AND NOT t.byValue THEN
+      (* A designator alias (WITH x = d) is bound to its designator by
+         WithStmt.  One whose designator has no lvalue cannot be held by
+         reference: WithStmt marks it (BindByValue) and it gets a plain
+         slot here, where WithStmt stores the value; reads go through the
+         varMap entry as an ordinary local's. *)
+      RETURN FALSE;
     END;
     mt := MSIRType.Translate (StorageType (t));
     IF mt = NIL THEN RETURN FALSE END;
@@ -952,9 +997,32 @@ PROCEDURE Declare (t: T): BOOLEAN =
     IF (t.indirect) THEN
       EVAL WebInfo.Indirect (Type.GlobalUID (declType));
     END;
-    IF (t.global) AND NOT (t.external OR t.imported) AND (t.initZero) THEN
-      t.initDone := TRUE;
+
+    (* declare the actual variable *)
+    IF (t.external) THEN
+      Module.DeferDeclaration (NEW (ExternDecl, var := t));
+
+    ELSIF (t.imported) THEN
+      Module.DeferDeclaration (NEW (ImportDecl, var := t));
+
+    ELSIF (t.global) THEN
+      IF (t.initZero) THEN t.initDone := TRUE END;
+      Module.DeferDeclaration (NEW (GlobalDecl, var := t));
+
+    ELSIF (t.formal # NIL) THEN
+      (* a parameter: bound where its procedure's body begins; nothing for
+         one of a procedure with no body here *)
+      EVAL Procedure.DeferDeclaration (t.scope, NEW (FormalDecl, var := t));
+
+    ELSIF (t.size < 0) THEN
+      (* it's an open array local introduced by a WITH statement, which
+         binds it to the array *)
+
+    ELSIF NOT Procedure.DeferDeclaration (t.scope, NEW (LocalDecl, var := t)) THEN
+      (* a local of a statement's scope, in the body being compiled *)
+      EVAL AddLocalMSIR (t, MSIRBuilder.CurrentBlock ());
     END;
+
     RETURN TRUE;
   END Declare;
 
@@ -1075,8 +1143,8 @@ PROCEDURE DoneAtDeclaration (t: T): BOOLEAN =
   END DoneAtDeclaration;
 
 (* lang_init_msir, where Scope.InitValuesMSIR reaches t inside a procedure:
-   the local's alloca, and the language-defined initial value unless a user
-   initializer will supply one. *)
+   the language-defined initial value, in the slot t's declaration made,
+   unless a user initializer will supply one. *)
 PROCEDURE LangInitMSIR (t: T) =
   VAR addr: MSIR.Value;
   BEGIN
@@ -1089,8 +1157,10 @@ PROCEDURE LangInitMSIR (t: T) =
       Tracer.Schedule (t.trace);
       RETURN;
     END;
-    IF NOT t.global THEN
-      IF NOT AddLocalMSIR (t, MSIRBuilder.CurrentBlock ()) THEN RETURN END;
+    IF NOT t.global AND NOT MSIRBuilder.VarMapContains (t) THEN
+      (* no slot: only a type MSIR cannot hold gets none (AddLocalMSIR) *)
+      <*ASSERT MSIRType.Translate (StorageType (t)) = NIL*>
+      RETURN;
     END;
     IF DoneAtDeclaration (t) THEN RETURN END;
     IF t.global AND DefersDefault (t)

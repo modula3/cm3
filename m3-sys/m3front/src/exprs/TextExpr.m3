@@ -180,9 +180,10 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     END;
     (* A text literal is a pure compile-time constant (it emits no
        instructions), so build it even outside a proc — const record
-       initializers of module globals are captured at global-declaration time
-       (Variable.DeclareGlobalMSIR), where InProc is FALSE.  It is registered
-       in the MSIR module, which names its global @textlit_<uid>. *)
+       initializers of module globals are captured when the unit's
+       declarations are emitted (Variable.EmitGlobal), where InProc is
+       FALSE.  It is registered in the MSIR module, which names its global
+       @textlit_<uid>. *)
     IF MSIREmit.CurrentModule () = NIL THEN
       MSIRBuilder.Abandon ("text literal outside a unit");
       RETURN NIL;

@@ -211,9 +211,10 @@ PROCEDURE GenCells ();
 PROCEDURE GenCellsMSIR ();
 (* MSIR-only: register MSIR TypeDescs for all OBJECT/REF types declared
    in this module, bypassing the visible_cells dedup used by GenCells.
-   Called from DeclareGlobalsMSIR so TypeDescs appear in the module .ll
-   even when the interface phase already registered the same types
-   (preventing the visible_cells check from skipping them in full_cells). *)
+   Called from Module.CompileInterface and CompileModule so TypeDescs
+   appear in the module .ll even when the interface phase already
+   registered the same types (preventing the visible_cells check from
+   skipping them in full_cells). *)
 
 END Type.
 

@@ -53,6 +53,17 @@ PROCEDURE SetLazyAlignment (on: BOOLEAN);
 
 PROCEDURE ExportScope (t: T): Scope.T;
 
+TYPE Declaration = OBJECT next: Declaration := NIL METHODS emit () END;
+(* MSIR: what a value's declare method has to emit for it: its global, its
+   import, its image or its descriptor; a formal's or local's binding
+   (Procedure.DeferDeclaration).  The value's own module implements emit. *)
+
+PROCEDURE DeferDeclaration (d: Declaration);
+(* MSIR: emit d with the current unit's declarations, which the unit's
+   compilation emits in the order its values were declared, once its
+   scopes are entered and its revelations declared; or now, if that is
+   past. *)
+
 PROCEDURE Current (): T;
 (* The current module. *)
 

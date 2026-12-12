@@ -8,7 +8,7 @@
 
 INTERFACE Procedure;
 
-IMPORT Value, Type, CallExpr, Decl, Scope, CaptureAnalysis, Variable;
+IMPORT Value, Type, CallExpr, Decl, Scope, CaptureAnalysis, Variable, Module;
 
 TYPE T <: Value.T;
 
@@ -55,6 +55,11 @@ PROCEDURE PreRegisterScopeCapturesMSIR (scope: Scope.T);
    capture args.  GenBodyMSIR does this for a procedure's own scope; BlockStmt.
    CompileMSIR calls it for a local-procedure block scope (p035 group O: a
    block-local `bar` capturing `i`, used as a value by `foo` compiled first). *)
+
+PROCEDURE DeferDeclaration (s: Scope.T;  d: Module.Declaration): BOOLEAN;
+(* MSIR: if s is the scope of the procedure being declared (its formals and
+   locals), hold d for the start of the procedure's body, where its formals
+   and locals are bound, and return TRUE; otherwise return FALSE. *)
 
 PROCEDURE FrameVar (v: Value.T): Variable.T;
 (* For a procedure v declared in another procedure, the hidden variable of

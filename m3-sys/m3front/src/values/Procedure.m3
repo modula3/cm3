@@ -47,6 +47,9 @@ REVEAL
         frameVar     : Variable.T := NIL;
         (* ^MSIR: for a procedure declared in another, the hidden variable
            of the scope it is declared in (FrameVar). *)
+        decls        : Module.Declaration := NIL;
+        lastDecl     : Module.Declaration := NIL;
+        (* ^MSIR: its formals' and locals' declarations (DeferDeclaration). *)
       OVERRIDES
         typeCheck   := Check;
         set_globals := ValueRep.NoInit;
@@ -77,6 +80,7 @@ VAR (*CONST*)
 
 VAR
   named: IntRefTbl.T := NIL;  (* the procedures the unit has named *)
+  declaring: T := NIL;  (* the procedure whose scope is being entered *)
   defined_procs: T := NIL;
   (* interface procedures that are implemented in the current compilation unit *)
 
@@ -92,6 +96,7 @@ PROCEDURE Reset () =
     END;
     defined_procs := NIL;
     named := NIL;
+    declaring := NIL;
   END Reset;
 
 (* A scope in which a procedure is declared, other than a module's, has a
@@ -585,11 +590,44 @@ PROCEDURE Declarer (p: T): BOOLEAN =
     Scanner.offset := p.origin;
     IF (p.syms # NIL) THEN
       zz := Scope.Push (p.syms);
-      Scope.Enter (p.syms);
+      EnterScope (p);
       Scope.Pop (zz);
     END;
     RETURN TRUE;
   END Declarer;
+
+(* Scope.Enter (p.syms), with p the procedure being declared: its formals'
+   and locals' declarations wait in p for its body (DeferDeclaration) *)
+PROCEDURE EnterScope (p: T) =
+  VAR save := declaring;
+  BEGIN
+    declaring := p;
+    Scope.Enter (p.syms);
+    declaring := save;
+  END EnterScope;
+
+(* EXPORTED *)
+PROCEDURE DeferDeclaration (s: Scope.T;  d: Module.Declaration): BOOLEAN =
+  VAR p := declaring;
+  BEGIN
+    IF (p = NIL) OR (p.syms # s) THEN RETURN FALSE END;
+    IF (p.lastDecl = NIL)
+      THEN p.decls := d;
+      ELSE p.lastDecl.next := d;
+    END;
+    p.lastDecl := d;
+    RETURN TRUE;
+  END DeferDeclaration;
+
+(* MSIR: at the start of p's body, p's formals and locals, bound in the
+   order they were declared *)
+PROCEDURE EmitDeclarations (p: T) =
+  VAR d: Module.Declaration;
+  BEGIN
+    EnterScope (p);  (* nothing new unless p was never declared *)
+    d := p.decls;
+    WHILE (d # NIL) DO d.emit ();  d := d.next END;
+  END EmitDeclarations;
 
 PROCEDURE NeedInit (t: T): BOOLEAN =
   BEGIN
@@ -801,9 +839,10 @@ PROCEDURE GenBodyMSIR (p: T) =
     IF NOT MSIRBuilder.BeginProc (
               Value.GlobalName (p, dots := FALSE),
               ProcType.Formals (p.signature),
-              p.syms, ProcType.Result (p.signature),
+              ProcType.Result (p.signature),
               isExternal := TRUE,
               captures := ca) THEN Scanner.offset := save;  RETURN END;
+    EmitDeclarations (p);
     MSIRBuilder.SetCallConv (p.signature);
     MSIRBuilder.RegisterProc (p, MSIRBuilder.CurrentProc ());
     SetCaptures (p, CaptureAnalysis.GetCaptures (ca));
@@ -898,10 +937,10 @@ PROCEDURE GenBody (p: T) =
     IF NOT msirSkip THEN
       EVAL MSIRBuilder.BeginProc (Value.GlobalName (p, dots := FALSE, with_module := TRUE),
                                   ProcType.Formals (p.signature),
-                                  p.syms,
                                   tresult,
                                   isExternal := TRUE);
       IF MSIRBuilder.InProc () THEN
+        EmitDeclarations (p);
         MSIRBuilder.SetCallConv (p.signature);
         MSIRBuilder.RegisterProc (p, MSIRBuilder.CurrentProc ());
         NoteRaisesMSIR (p);

@@ -12,7 +12,7 @@
 MODULE MSIRBuilder;
 
 IMPORT MSIR, MSIRType, MSIREmit, MSIRBitLoc, MSIRPuns;
-IMPORT M3ID, Type, Value, Formal, Variable, Scope, ProcType, Fmt, Target, Text, Word;
+IMPORT M3ID, Type, Value, Formal, Variable, ProcType, Fmt, Target, Text, Word;
 IMPORT Error;
 IMPORT RunTyme, Procedure, M3FP, CaptureAnalysis, M3RT;
 IMPORT TInt;
@@ -249,7 +249,6 @@ PROCEDURE ArgModes(formals: Value.T;  n: INTEGER): REF ARRAY OF MSIR.ParamMode =
 
 PROCEDURE BeginProc(name: TEXT;
                     formals: Value.T;
-                    syms: Scope.T;
                     result: Type.T;
                     isExternal: BOOLEAN;
                     captures: CaptureAnalysis.T := NIL): BOOLEAN =
@@ -489,28 +488,6 @@ PROCEDURE BeginProc(name: TEXT;
               INC(varMapN);
             END;
           END;
-        END;
-      END;
-
-      (* Bind formals and locals in one pass over the proc scope, mirroring the
-         CG path's scope enumeration.  Do NOT resolve formals via Scope.LookUp:
-         LookUp marks the symbol used and, while Scanner.in_main, spuriously
-         fires the "<*UNUSED*> symbol used" warning for <*UNUSED*> formals (a
-         diff the CG path never produces — p269/p270/p280).  BindFormalMSIR
-         self-locates its parameter by name, so scope-list order is fine. *)
-      VAR sv: Value.T := Scope.ToList(syms);
-      BEGIN
-        WHILE sv # NIL DO
-          TYPECASE sv OF
-          | Variable.T(svv) =>
-              IF Variable.IsFormal(svv) THEN
-                Variable.BindFormalMSIR(svv, curProc, curBlock);
-              ELSE
-                EVAL Variable.AddLocalMSIR(svv, curBlock);
-              END;
-          ELSE
-          END;
-          sv := sv.next;
         END;
       END;
     END;
@@ -825,13 +802,6 @@ PROCEDURE ProcHasSlot(name: TEXT): BOOLEAN =
     END;
     RETURN FALSE;
   END ProcHasSlot;
-
-PROCEDURE AddLocal(v: Variable.T): BOOLEAN =
-  (* Delegate to Variable.AddLocalMSIR — the single canonical registration
-     path for all scalar locals. *)
-  BEGIN
-    RETURN Variable.AddLocalMSIR(v, CurrentBlock());
-  END AddLocal;
 
 PROCEDURE BindVarAddr(v: Variable.T; addr: MSIR.Value; elemType: MSIR.T;
                       container: MSIR.Value := NIL) =

@@ -92,6 +92,7 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
 PROCEDURE CompileMSIR (p: P) =
   BEGIN
     IF p.scope # NIL THEN
+      Scope.Enter (p.scope);
       (* Pre-register the captures of block-local nested procedures before their
          bodies compile, so a proc used as a value by an earlier-compiled sibling
          gets a closure shim with the correct capture args (p035 group O: a

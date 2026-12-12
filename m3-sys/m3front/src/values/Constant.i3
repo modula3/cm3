@@ -20,9 +20,4 @@ PROCEDURE Declare (name: TEXT;  value: Expr.T;  reserved: BOOLEAN): T;
 
 PROCEDURE DeclareGlobal (name: TEXT;  valExpr: Expr.T;  reserved := FALSE): T;
 
-PROCEDURE DeclareGlobalMSIR (t: T);
-(* For a structured constant this unit declares: its MSIR image, which an
-   array constant's uses share (ArrayExpr.ConstArrayMSIR).  Marks the MSIR
-   module incomplete if the constant has no MSIR image. *)
-
 END Constant.
