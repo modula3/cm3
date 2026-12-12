@@ -3,7 +3,7 @@
 
 Run after a full upgrade, with the installed cm3 first on PATH, on an
 ex_stack target (AMD64_LINUX with the C back end, AMD64_DARWIN,
-ARM64_DARWIN, ...).  It builds a small library and program in a scratch
+ARM64_DARWIN, ARM64_NT, AMD64_NT with the C back end, ...).  It builds a small library and program in a scratch
 directory and ships nothing.
 
 Units compiled for ex_frame (setjmp/longjmp) cannot be linked with units
@@ -49,12 +49,12 @@ def bad(msg, log=None):
 
 
 def read(path):
-    with open(path, encoding="utf-8", errors="replace") as f:
+    with open(path, encoding="utf-8", errors="replace", newline="") as f:
         return f.read()
 
 
 def write(path, text):
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(text)
 
 
@@ -145,21 +145,29 @@ def run(w, cm3, cfg, target):
                                stdout=out, stderr=subprocess.STDOUT)
         return r.returncode == 0
 
-    m3x = os.path.join(ehl, target, "libehl.m3x")
+    def m3x():
+        """The library's link file: libehl.m3x on POSIX, ehl.m3x on
+        Windows."""
+        for name in ("libehl.m3x", "ehl.m3x"):
+            f = os.path.join(ehl, target, name)
+            if os.path.exists(f):
+                return f
+        return os.path.join(ehl, target, "libehl.m3x")
 
     def h_line():
-        for line in read(m3x).splitlines():
+        for line in read(m3x()).splitlines():
             if line.startswith("H "):
-                return line
+                return line.rstrip()
         return None
 
     def set_h(model):
         """Rewrite the library's H line to model, or drop it if None."""
-        lines = [l for l in read(m3x).splitlines(True)
+        lines = [l for l in read(m3x()).splitlines(True)
                  if not l.startswith("H ")]
         if model:
-            lines.insert(1, "H %s\n" % model)
-        write(m3x, "".join(lines))
+            eol = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+            lines.insert(1, "H %s%s" % (model, eol))
+        write(m3x(), "".join(lines))
 
     def clean_p():
         shutil.rmtree(os.path.join(ehp, target), ignore_errors=True)
@@ -240,7 +248,7 @@ def run(w, cm3, cfg, target):
     build(ehl, None, log("l6"))
     set_h(None)
     clean_p()
-    exe = os.path.join(ehp, target, "ehp")
+    exe = os.path.join(ehp, target, "ehp.exe" if os.name == "nt" else "ehp")
     if build(ehp, None, log("p6")) and subprocess.run([exe]).returncode == 0:
         ok("6. no H line: accepted, linked and ran")
     else:

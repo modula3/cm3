@@ -69,6 +69,11 @@ jobs:
       run: |
         python3 scripts/ci-watchdog.py -- python3 scripts/concierge.py full-upgrade all -caltech-other -caltech-parser -m3-scheme
 
+    # m3linker rejects a link that mixes ex_frame and ex_stack units (#1681).
+    - name: Check that a link mixing exception-handling models is rejected
+      run: |
+        python3 scripts/ci/eh-model-mix.py
+
     - name: Run compiler validation suite
       continue-on-error: true
       run: |
