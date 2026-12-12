@@ -170,11 +170,7 @@ PROCEDURE NoStraddle
     sz := TargetMap.Word_types [p.rep].size;
     z0: INTEGER;
   BEGIN
-    IF p.info.lazyAligned THEN
-      z0 := offset DIV Target.Byte * Target.Byte;
-    ELSE
-      z0 := offset DIV Target.Integer.align * Target.Integer.align;
-    END;
+    z0 := offset DIV Target.Integer.align * Target.Integer.align;
     RETURN (offset + sz) <= (z0 + Target.Integer.size);
   END NoStraddle;
 

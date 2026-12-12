@@ -9,7 +9,7 @@
 MODULE Tipe;
 
 IMPORT M3, M3ID, CG, Value, ValueRep, Scope, OpaqueType, WebInfo, TypeRep;
-IMPORT Token, Type, Decl, Scanner, NamedType, RefType, ObjectType, Module;
+IMPORT Token, Type, Decl, Scanner, NamedType, RefType, ObjectType;
 IMPORT ProcType;
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
 FROM M3 IMPORT QID;
@@ -41,43 +41,25 @@ PROCEDURE Parse (att: Decl.Attributes) =
   BEGIN
     Match (Token.T.tTYPE);
 
-    WHILE (cur.token = Token.T.tIDENT OR
-           cur.token = Token.T.tLAZYALIGN OR
-           cur.token = Token.T.tSTRICTALIGN) DO
-      IF cur.token = Token.T.tLAZYALIGN THEN
-        att.isLazyAligned := TRUE;
-        Module.SetLazyAlignment (TRUE);
-        GetToken (); (* LAZYALIGN *)
-        Match (Token.T.tENDPRAGMA);
-      ELSIF cur.token = Token.T.tSTRICTALIGN THEN
-        att.isLazyAligned := FALSE;
-        Module.SetLazyAlignment (FALSE);
-        GetToken (); (* LAZYALIGN *)
-        Match (Token.T.tENDPRAGMA);
+    WHILE (cur.token = Token.T.tIDENT) DO
+      id := MatchID ();
+      t := Create (id);
+      t.unused := att.isUnused;
+      t.obsolete := att.isObsolete;
+      Scope.Insert (t);
+      CASE cur.token OF
+      | Token.T.tEQUAL =>
+        GetToken (); (* = *)
+        t.value := Type.Parse ();
+        ProcType.NoteName (t.value, id);
+      | Token.T.tSUBTYPE =>
+        GetToken (); (* <: *)
+        t.value := OpaqueType.New (Type.Parse (), t);
+      ELSE
+        Fail ("missing \'=\' or \'<:\'");
       END;
-      IF cur.token = Token.T.tIDENT THEN
-        id := MatchID ();
-        t := Create (id);
-        t.unused := att.isUnused;
-        t.obsolete := att.isObsolete;
-        t.lazyAligned := att.isLazyAligned;
-        Scope.Insert (t);
-        CASE cur.token OF
-        | Token.T.tEQUAL =>
-          GetToken (); (* = *)
-          t.value := Type.Parse ();
-          ProcType.NoteName (t.value, id);
-          Type.SetLazyAlignment (t.value, t.lazyAligned);
-        | Token.T.tSUBTYPE =>
-          GetToken (); (* <: *)
-          t.value := OpaqueType.New (Type.Parse (), t);
-          Type.SetLazyAlignment (t.value, t.lazyAligned);
-        ELSE
-          Fail ("missing \'=\' or \'<:\'");
-        END;
-        (*t.value.info.name := id;*)
-        Match (Token.T.tSEMI);
-      END;
+      (*t.value.info.name := id;*)
+      Match (Token.T.tSEMI);
     END;
 
   END Parse;

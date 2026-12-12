@@ -1721,12 +1721,6 @@ a1 := x.addr_align;
         (* A full t_size'd and t_align'ed load. *)
         LoadIndirectSimple (x, t, addr_align);
 
-      ELSIF s = t_size  AND x.addr_align MOD Target.Byte = 0
-            AND Target.Allow_packed_byte_aligned THEN
-        (* A full t_size'd and byte-aligned load, supported by the processor.
-           This is used by packed structures. *)
-        LoadIndirectSimple (x, t, addr_align);
-
       ELSIF s > t_size THEN
         Err ("In Load_indirect, memory size exceeds stack size.");
         ForceStacked (); (* to connect the error message with the code *)
@@ -2077,13 +2071,6 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
       IF s = t_size AND (x.addr_align MOD t_align) = 0 THEN
         (* A full t_size'd and t_align'ed store. *)
         IndirectStoreSimple (x, t, t);
-      ELSIF s = t_size
-            AND (x.addr_align MOD Target.Byte) = 0
-            AND Target.Allow_packed_byte_aligned THEN
-        (* A full t_size'd and byte-aligned store, supported by the processor.
-           This is used by structures containing packed components. *)
-        IndirectStoreSimple (x, t, t);
-
       ELSIF s > t_size THEN
         Err ("In Store_indirect, memory size exceeds stack size.");
         IndirectStoreSimple (x, t, t);

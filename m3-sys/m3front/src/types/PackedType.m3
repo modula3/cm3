@@ -207,9 +207,7 @@ PROCEDURE IsStraddleFree
       sz: INTEGER;
   BEGIN
     IF IsEltOrField THEN (* The BITS FOR affects allocation. *)  
-      IF p.info.lazyAligned THEN z0 := offset DIV Target.Byte * Target.Byte;
-      ELSE z0 := offset DIV Target.Word.align * Target.Word.align;
-      END;
+      z0 := offset DIV Target.Word.align * Target.Word.align;
       sz := GetPackedSize (p);
       IF (offset + sz) <= (z0 + Target.Word.size)
       THEN (* The entire thing fits in a word. *) 

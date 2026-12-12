@@ -44,7 +44,6 @@ TYPE
     isSolid   : M3.Flag;
     (* ^Two values of the type are equal exactly when their bits are: the
        type has no padding, and no floating-point part. *)
-    lazyAligned: M3.Flag;
   END;
 
 (*** phase 0 ***)
@@ -99,10 +98,6 @@ PROCEDURE IsStructured (t: T): BOOLEAN;
 PROCEDURE LoadScalar (t: T);
 (* If 't' is not a structured type, generate code to load the scalar
    pointed to by the address on the CG stack *)
-
-PROCEDURE IsLazyAligned (t: T): BOOLEAN;
-
-PROCEDURE SetLazyAlignment (t: T; on: BOOLEAN);
 
 PROCEDURE Typename (t: T; VAR typename: M3ID.T);
 

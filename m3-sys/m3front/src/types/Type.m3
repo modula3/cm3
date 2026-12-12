@@ -143,7 +143,6 @@ PROCEDURE Init (t: T;  c: Class) =
     t.checked    := FALSE;
     t.errored    := FALSE;
     t.next       := cur.module_types;   cur.module_types := t;
-    t.info.lazyAligned := FALSE;
   END Init;
 
 (*EXPORTED*)
@@ -353,21 +352,6 @@ PROCEDURE LoadScalar (t: T) =
         (* skip -- either it's structured or it's an error *)
     END;
   END LoadScalar;
-
-(*EXPORTED*)
-PROCEDURE IsLazyAligned (t: T): BOOLEAN =
-  BEGIN
-    IF t = NIL THEN RETURN FALSE END;
-    RETURN t.info.lazyAligned;
-  END IsLazyAligned;
-
-(*EXPORTED*)
-PROCEDURE SetLazyAlignment (t: T; on: BOOLEAN) =
-  BEGIN
-    IF t # NIL THEN
-      t.info.lazyAligned := on;
-    END;
-  END SetLazyAlignment;
 
 (*EXPORTED*)
 PROCEDURE BeginSetGlobals () =
@@ -1026,24 +1010,16 @@ PROCEDURE ScalarNoStraddle
    is no greater than its alignment. *) 
   VAR u := Check (t);
   BEGIN
-    IF u.info.lazyAligned THEN
-      RETURN (offset MOD 8 = 0);
-    ELSE
-      <* ASSERT u.info.size <= u.info.alignment *> 
-      RETURN (offset MOD u.info.alignment = 0);
-    END;
+    <* ASSERT u.info.size <= u.info.alignment *> 
+    RETURN (offset MOD u.info.alignment = 0);
   END ScalarNoStraddle;
 
 (*EXPORTED (TypeRep.i3) *)
 PROCEDURE AddrNoStraddle
   (t: TT;  offset: INTEGER; <*UNUSED*> IsEltOrField: BOOLEAN): BOOLEAN =
-  VAR u := Check (t);
   BEGIN
-    IF u.info.lazyAligned THEN
-      RETURN (offset MOD 8 = 0);
-    ELSE
-      RETURN (offset MOD Target.Address.align = 0);
-    END;
+    EVAL Check (t);
+    RETURN (offset MOD Target.Address.align = 0);
   END AddrNoStraddle;
 
 BEGIN
