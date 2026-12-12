@@ -3039,7 +3039,24 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        `lang_init_msir`/`user_init_msir` bind `LangInitMSIR`/`UserInitMSIR`
        directly, as master binds `LangInit`/`UserInit`.  One exception,
        by decision: the lvalue family keeps `LValue` where master says
-       `LV` (Tony, 2026-12-07).
+       `LV` (Tony, 2026-12-07).  The sweep missed the global-declaration
+       family (2026-12-13), whose names need choosing before the rename,
+       so that master's own names keep their meaning (Tony: keep master's
+       names, so the move surprises no one):
+       - `Constant.DeclareGlobalMSIR` (emits a structured constant's
+         image) has no CG twin by that name: master emits the image
+         through the `Declarer` method `Value.Declare` dispatches to.
+         Dropping the suffix would collide with master's
+         `Constant.DeclareGlobal`, which declares a constant in the
+         module's export scope (Rodney, `8098c080e5`, for anonymous
+         array constructors used across units) and emits nothing.  It
+         keeps master's name; the MSIR procedure needs another.
+       - `Variable.DeclareGlobalMSIR` would land on no master name and
+         read as a twin of `Constant.DeclareGlobal`; it too stands for
+         part of master's `Declarer` and needs a name that says so.
+       - `Module.DeclareGlobalsMSIR` is, by its own comment, the MSIR
+         form of master's `DeclareGlobalData` plus the scope walk; it
+         lands on `DeclareGlobalData`.
     8. *Post-excise alignment review* (Tony, 2026-11-29).  The point is to
        minimize the shock to maintainers who know the front end through
        `Compile`, `Prep` and CG: the move should read as a translation, not
