@@ -1,5 +1,6 @@
-(* A local of no size, bound by WITH.  The integrated back end faults
-   here (#1677); the others print T12=0. *)
+(* A local of no size, bound by WITH.  The integrated back end gave it
+   offset 0 from EBP and encoded its address as [disp32], with the
+   displacement missing, so T12 faulted (#1677). *)
 
 MODULE Main;
 IMPORT IO, Fmt;

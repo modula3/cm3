@@ -5,4 +5,3 @@
 # and gcc backends use SSE2 on I386 (#1537) and pass them.
 p172 p185
 p418  # the Atomic interfaces: m3core builds them only for the C back end (#39)
-p437  # a local of no size faults when bound by WITH (#1677)
