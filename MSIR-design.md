@@ -2327,6 +2327,79 @@ discipline; nothing below is duplicated between back ends):
    names, and every element type, described by fields (name, offset,
    size, type), printed in the `.msir`, checked by the verifier.  See
    decision 3.
+   *Done (2026-12-13, branch `msirc-step1`; reworked after Tony's
+   review, which asked for MSIR's own types, not a parallel record):*
+   - The table is an index, GlobalUID to `MSIR.T`: `ModuleAddType`,
+     `ModuleType`, `ModuleTypeCount`, `ModuleTypeAt`.  It holds the
+     `TStruct`, `TObject`, `TFixedArray` and `TOpenArray` the front end
+     built, with their `TypeUID`; names, offsets and field types are
+     theirs.  A field.addr's field is found by its index: an object
+     type's own field of that index, or a struct's among its named
+     fields (padding is named "").
+   - `MSIR.T` gains only what it lacked: `Field.bitSize` (a field is
+     packed when its offset or size is off a byte, derived);
+     `ObjectDataOffset`, -1 below an opaque supertype, where an object
+     type's field offsets are from its data rather than the object (an
+     object type with no supertype and an unknown data offset is opaque,
+     known by name and GlobalUID); `ArrayStride` where the element type
+     does not say it (elements packed off a byte).  Derived, not stored:
+     a field's inline GlobalUID (its type's `TypeUID`), sizes
+     (`MSIRLayout.Size`, or a struct's last field's end).
+   - Where the code's MSIR type is bytes (a packed record or array) or
+     absent (an object type below an opaque supertype without the
+     builder's "magic"), the type's method builds one for the table,
+     which no code uses.  An object type whose opaque supertype's size
+     the builder knows now has an opaque `TObject` as its supertype
+     (`MSIRType.OpaqueObject`), where it had none.
+   - Filled by m3front through `TypeRep.describeMSIR` (`Type.DescribeMSIR`
+     dispatches), overridden by RecordType, ObjectType, OpaqueType,
+     ArrayType and OpenArrayType.  MSIRType notes each type it
+     translates, and MSIRBuilder each field.addr's container;
+     `MSIREmit.EndUnit` describes them after the unit's code is built,
+     since describing translates types and MSIRType's object
+     translations break cycles by their order.  Only where the unit's
+     MSIR is dumped (the MSIR modes, `@M3m3front-msir`, `@M3msirdump`):
+     by default MSIR only feeds M3CG and nothing reads the table, so it
+     is neither built nor checked (`VerifyModule (typeTable := FALSE)`).
+   - Printed as the `.msir`'s `types` section; checked by MSIRVerifier
+     on every unit: fields at non-negative offsets, of stated sizes, not
+     overlapping; inline types and object supertypes indexed; every
+     field.addr resolves (kind, index, name, unpacked, offset from the
+     object, or from its data for `objdata`); every composite type an
+     MSIR type in the unit carries the GlobalUID of is indexed, and a
+     record's or array's size as `MSIRLayout.Size` lays it out is the
+     table's.  `msir/test/typetable` builds a subtype of an opaque type
+     with and without its revelation (`object` and `objdata`
+     field.addrs) and runs the verifier on a hand-built `objdata`
+     field.addr with its table right and wrong in six ways.
+   - *Not reused: GC maps and type maps* (TipeMap, the typecell's
+     reference maps).  They describe heap layouts only, flattened into
+     the runtime's encodings (D6), with no field names, no records or
+     arrays held on the stack or in globals, and no field identity.
+     Deriving them from `MSIR.T` later is a possible future decision,
+     not part of this step.
+
+   Verified: generated C, M3CG and LLVM IR byte-identical for m3core
+   and libm3, and for m3front compiled from the same source and
+   interfaces by the old and new compilers (3,531 files); every `.msir`
+   identical but for its `types` section, except in the six m3front
+   units that build `MSIR.Field` values, whose record gained `bitSize`;
+   no verifier errors.  Per-unit tables summed over units (MSIRObj):
+   m3core 628 types (202 records, 160 objects, 110 arrays, 156 open
+   arrays), 1,039 named fields (64 packed); libm3 1,417 types, 2,162
+   fields (6 packed); m3front 3,767 types, 9,568 fields (2 packed).
+   All 26,628 `field.addr`s resolve (3,259, 9,926, 13,443); none is
+   `objdata` in these packages, where the builder knows every opaque
+   size.  m3tests 589/589 in C and in MSIRObj mode, as before; the LLVM
+   link test 181/181; the type-table test passes.  In C mode without a
+   dump (no table), C, M3CG and `.cpp` output byte-identical to the old
+   compiler's, no `.msir` written.  Front-end time (`cm3 -times`,
+   "compiling Modula-3 -> IL" plus garbage collection, median of three):
+   building and checking the table costs m3core, libm3 and m3front +4%,
+   +2% and +5% in C mode with `@M3m3front-msir`, +5%, +4% and +5% in
+   MSIRObj mode, and whole builds within 2.5%; built in every unit it
+   cost +2%, +3% and +4% in plain C mode, which is now within the noise
+   (-3%, -1%, +1%).
 2. *Skeleton:* procedures, SSA locals, blocks, calls, typed and untyped
    loads and stores; everything else falls back.  `Main.m3` with no data
    end to end, then m3core unit by unit, counting units lowered.
