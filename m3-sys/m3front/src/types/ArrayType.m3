@@ -11,7 +11,7 @@ MODULE ArrayType;
 IMPORT M3, M3CG, Type, TypeRep, Error, Token;
 IMPORT OpenArrayType, RecordType;
 IMPORT Word, Target, TInt, TipeMap, TipeDesc, ErrType;
-IMPORT MSIR, MSIRBuilder;
+IMPORT MSIR, MSIRBuilder, MSIRType;
 IMPORT WebInfo;
 FROM Scanner IMPORT Match, GetToken, cur;
 
@@ -39,6 +39,7 @@ TYPE
         compile    := Compiler;
         initCost   := InitCoster;
         initValueMSIR := GenInitMSIR;
+        describeMSIR := DescribeMSIR;
         mapper     := GenMap;
         gen_desc   := GenDesc;
         fprint     := FPrinter;
@@ -499,6 +500,28 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
       MSIRBuilder.EndCountedLoop (l);
     END;
   END GenInitMSIR;
+
+(* The array type in m's type table (O24): the MSIR array its code uses,
+   or, where that is bytes (elements packed off a byte), one built for the
+   table, of its elements at their stride. *)
+PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
+  VAR uid := Type.GlobalUID (p);  t := MSIRType.Translate (p);
+      elt: MSIR.T;
+  BEGIN
+    IF t = NIL OR MSIR.Kind (t) # MSIR.TypeKind.FixedArray
+       OR MSIR.TypeUID (t) # uid THEN
+      elt := MSIRType.FieldType (p.elementType);
+      IF elt = NIL THEN RETURN END;
+      t := MSIR.TFixedArray (p.n_elts, elt);
+      MSIR.SetTypeUID (t, uid);
+      MSIR.SetTypeAlign (t, p.info.alignment);
+      MSIR.SetArrayStride (t, p.elt_pack);
+    END;
+    MSIR.ModuleAddType (m, t);
+    IF RecordType.HeldInline (p.elementType) THEN
+      Type.DescribeMSIR (p.elementType);
+    END;
+  END DescribeMSIR;
 
 (* Externally dispatched-to: *) 
 PROCEDURE GenMap (p: P;  offset, size: INTEGER;  refs_only: BOOLEAN) =

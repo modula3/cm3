@@ -48,6 +48,7 @@ TYPE
         isSubtype   := Subtyper;
         compile     := Compiler;
         initCost    := InitCoster;
+        describeMSIR := DescribeMSIR;
         mapper      := TypeRep.GenRefMap;
         gen_desc    := TypeRep.GenRefDesc;
         fprint      := FPrinter;
@@ -1351,6 +1352,34 @@ PROCEDURE FieldList (t: Type.T): Value.T =
     IF p = NIL THEN RETURN NIL END;
     RETURN Scope.ToList(p.fields);
   END FieldList;
+
+(* The object type in m's type table (O24), and its supertypes: the MSIR
+   object type its code uses, or, below an opaque supertype, where the code
+   has none, one built for the table, with its own fields at offsets from
+   its data and its data offset unknown. *)
+PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
+  VAR fields := Scope.ToList (p.fields);  uid := Type.GlobalUID (p);
+      t := MSIRType.Translate (p);  super: MSIR.T := NIL;
+      name := p.user_name;
+  BEGIN
+    IF name = NIL THEN name := "" END;
+    IF p.superType # NIL THEN Type.DescribeMSIR (p.superType) END;
+    IF t # NIL AND MSIR.Kind (t) IN SET OF MSIR.TypeKind {MSIR.TypeKind.GcRef,
+                                                          MSIR.TypeKind.Ptr} THEN
+      t := MSIR.EltType (t);
+    END;
+    IF t = NIL OR MSIR.Kind (t) # MSIR.TypeKind.Object
+       OR MSIR.TypeUID (t) # uid THEN
+      IF p.superType # NIL THEN
+        super := MSIR.ModuleType (m, Type.GlobalUID (Type.Base (p.superType)));
+      END;
+      t := MSIR.TObject (name, super,
+                         RecordType.FieldsMSIR (fields, -1)^);
+      MSIR.SetTypeUID (t, uid);
+    END;
+    MSIR.ModuleAddType (m, t);
+    RecordType.DescribeHeldMSIR (fields);
+  END DescribeMSIR;
 
 (*EXPORTED*)
 PROCEDURE MethodList (t: Type.T): Value.T =

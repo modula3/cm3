@@ -9,7 +9,7 @@
 MODULE OpaqueType;
 
 IMPORT M3, M3ID, M3CG, Type, TypeRep, Target, Reff, Error, Mutex;
-IMPORT Revelation, Scope, M3Buf, Textt, Value, Host, MSIR, MSIREmit;
+IMPORT Revelation, Scope, M3Buf, Textt, Value, Host, MSIR, MSIREmit, MSIRType;
 IMPORT WebInfo;
 
 TYPE
@@ -25,6 +25,7 @@ TYPE
         isSubtype  := Subtyper;
         compile    := Compiler;
         initCost   := InitCoster;
+        describeMSIR := DescribeMSIR;
         mapper     := TypeRep.GenRefMap;
         gen_desc   := TypeRep.GenRefDesc;
         fprint     := FPrinter;
@@ -115,6 +116,24 @@ PROCEDURE Compiler (p: P) =
     typeId := UID(p);  
     Host.env.note_opaque (self, super, typeId);
   END Compiler;
+
+(* The opaque type in m's type table (O24): the MSIR object type its code
+   uses where its revelation is visible here, or else an object type of
+   its name alone, with no supertype and an unknown data offset. *)
+PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
+  VAR uid := Type.GlobalUID (p);  t := MSIRType.Translate (p);  name := "";
+  BEGIN
+    IF t # NIL AND MSIR.Kind (t) IN SET OF MSIR.TypeKind {MSIR.TypeKind.GcRef,
+                                                          MSIR.TypeKind.Ptr} THEN
+      t := MSIR.EltType (t);
+    END;
+    IF t = NIL OR MSIR.Kind (t) # MSIR.TypeKind.Object
+       OR MSIR.TypeUID (t) # uid THEN
+      IF p.declared # NIL THEN name := Value.GlobalName (p.declared) END;
+      t := MSIRType.OpaqueObject (p, name);
+    END;
+    MSIR.ModuleAddType (m, t);
+  END DescribeMSIR;
 
 PROCEDURE EqualChk (<*UNUSED*> a: P;  <*UNUSED*> b: Type.T;
                     <*UNUSED*> x: Type.Assumption): BOOLEAN =

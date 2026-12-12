@@ -173,6 +173,10 @@ PROCEDURE EndUnit() =
       END;
     END;
 
+    (* The type table (O24): the record, object and array types the
+       unit's MSIR names, now that its code is built. *)
+    MSIRBuilder.DescribeTypes();
+
     (* The <unit>.msir dump: in the MSIR modes, with @M3m3front-msir, or on
        request (@M3msirdump); not by default, where MSIR only feeds M3CG. *)
     IF (Target.BackendMode IN Target.BackendMSIRSet)

@@ -31,6 +31,7 @@ TYPE
         compile    := Compiler;
         initCost   := InitCoster;
         initValueMSIR := GenInitMSIR;
+        describeMSIR := DescribeMSIR;
         mapper     := GenMap;
         gen_desc   := GenDesc;
         fprint     := FPrinter;
@@ -500,6 +501,88 @@ PROCEDURE StoreDefaultMSIR (t: Type.T;  dfault: Expr.T;  base: MSIR.Value;
     IF v = NIL THEN RETURN END;
     Type.StoreScalarMSIR (t, base, bitOff, v);
   END StoreDefaultMSIR;
+
+(* The record type in m's type table (O24): the MSIR struct its code
+   uses, or, where that is bytes (a packed record), one built for the table,
+   with its fields at their bit offsets and sizes. *)
+PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
+  VAR fields := Scope.ToList (p.fields);  uid := Type.GlobalUID (p);
+      t := MSIRType.Translate (p);
+  BEGIN
+    IF t = NIL OR MSIR.Kind (t) # MSIR.TypeKind.Struct
+       OR MSIR.TypeUID (t) # uid THEN
+      t := MSIR.TStruct ("", FieldsMSIR (fields, p.info.size)^);
+      MSIR.SetTypeUID (t, uid);
+      MSIR.SetTypeAlign (t, p.info.alignment);
+    END;
+    MSIR.ModuleAddType (m, t);
+    DescribeHeldMSIR (fields);
+  END DescribeMSIR;
+
+(* EXPORTED: *)
+PROCEDURE FieldsMSIR (fields: Value.T;  size: INTEGER): REF ARRAY OF MSIR.Field =
+  VAR n := 0;  nOut := 0;  at := 0;  v := fields;  f: Field.Info;
+      info: Type.Info;  r: REF ARRAY OF MSIR.Field;
+  PROCEDURE Pad (upTo: INTEGER) =
+    BEGIN
+      IF upTo <= at THEN RETURN END;
+      WITH x = r[nOut] DO
+        x.name := "";
+        IF at MOD Target.Byte = 0 AND upTo MOD Target.Byte = 0
+          THEN x.type := MSIR.TFixedArray ((upTo - at) DIV Target.Byte,
+                                           MSIR.TI (Target.Byte));
+          ELSE x.type := MSIR.TI (upTo - at);
+        END;
+        x.offset := at;  x.bitSize := upTo - at;
+      END;
+      INC (nOut);  at := upTo;
+    END Pad;
+  BEGIN
+    WHILE v # NIL DO INC (n);  v := v.next END;
+    r := NEW (REF ARRAY OF MSIR.Field, 2 * n + 1);
+    v := fields;
+    WHILE v # NIL DO
+      Field.Split (v, f);
+      EVAL Type.CheckInfo (f.type, info);
+      IF size >= 0 THEN Pad (f.offset) END;
+      WITH x = r[nOut] DO
+        x.name := M3ID.ToText (f.name);
+        IF x.name = NIL THEN x.name := "" END;
+        x.type := MSIRType.FieldType (f.type);
+        x.offset := f.offset;
+        x.bitSize := info.size;
+      END;
+      INC (nOut);  at := f.offset + info.size;
+      v := v.next;
+    END;
+    IF size >= 0 THEN Pad (size) END;
+    WITH res = NEW (REF ARRAY OF MSIR.Field, nOut) DO
+      res^ := SUBARRAY (r^, 0, nOut);
+      RETURN res;
+    END;
+  END FieldsMSIR;
+
+(* EXPORTED: *)
+PROCEDURE DescribeHeldMSIR (fields: Value.T) =
+  VAR v := fields;  f: Field.Info;
+  BEGIN
+    WHILE v # NIL DO
+      Field.Split (v, f);
+      IF HeldInline (f.type) THEN Type.DescribeMSIR (f.type) END;
+      v := v.next;
+    END;
+  END DescribeHeldMSIR;
+
+(* EXPORTED: *)
+PROCEDURE HeldInline (t: Type.T): BOOLEAN =
+  VAR info: Type.Info;
+  BEGIN
+    IF t = NIL THEN RETURN FALSE END;
+    EVAL Type.CheckInfo (Type.Base (t), info);
+    RETURN info.class IN SET OF Type.Class {Type.Class.Record,
+                                            Type.Class.Array,
+                                            Type.Class.OpenArray};
+  END HeldInline;
 
 PROCEDURE GenMap (p: P;  offset: INTEGER;  <*UNUSED*> size: INTEGER;
                   refs_only: BOOLEAN) =

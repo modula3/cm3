@@ -166,6 +166,14 @@ PROCEDURE InitValueMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
    storage is known to be zero already.  Dispatches through t's
    initValueMSIR method (D22). *)
 
+PROCEDURE DescribeMSIR (t: T);
+(* Enter t, if it is a record, object, opaque or array type, in the
+   current module's MSIR type table (MSIR.ModuleAddType, O24), with the
+   record and array types it holds inline and, for an object type, its
+   supertypes.
+   Nothing if the table has t already, or for any other type.  Dispatches
+   through t's describeMSIR method. *)
+
 PROCEDURE ZeroMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER);
 (* Store zero over the storage of type t at (base, bitOff). *)
 

@@ -41,6 +41,11 @@ REVEAL
       (* Initialize the storage bitOff bits past base to the type's
          language-defined initial value.  Called only via
          Type.InitValueMSIR (D22). *)
+    describeMSIR (m: MSIR.Module) := NoDescriptionMSIR;
+      (* Enter the type's MSIR type in m's type table (MSIR.ModuleAddType,
+         O24), and describe the types it holds inline (Type.DescribeMSIR).
+         Called only via Type.DescribeMSIR, which has made t its base type
+         and found none of its GlobalUID in the table. *)
     mapper      (offset, size: INTEGER; refs: BOOLEAN);
     gen_desc    ();
     fprint      (VAR x: M3.FPInfo);
@@ -60,6 +65,9 @@ PROCEDURE NoSubtypes (a, b: TT): BOOLEAN;
 PROCEDURE InitToZerosMSIR (t: TT;  base: MSIR.Value;  bitOff: INTEGER;
                            zeroed: BOOLEAN);
 (* == IF NOT zeroed THEN Type.ZeroMSIR (t, base, bitOff) END *)
+
+PROCEDURE NoDescriptionMSIR (t: TT;  m: MSIR.Module);
+(* No entry: t is not a record, object or array type. *)
 
 PROCEDURE GenRefMap (t: TT;  offset, size: INTEGER;  refs_only: BOOLEAN);
 (* == TypeMap.Add (offset, Op.{Untraced}Ref, 0) *)

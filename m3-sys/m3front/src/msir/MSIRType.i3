@@ -62,6 +62,13 @@ PROCEDURE DbgObject(t: Type.T): MSIR.DbgT;
    when no variable is declared with that type.  NIL if t does not
    translate to an object. *)
 
+PROCEDURE OpaqueObject(t: Type.T;  name: TEXT): MSIR.T;
+(* An MSIR object type for t, an opaque object type whose fields are not
+   visible here: named name (or t's own name if name is empty), with t's
+   GlobalUID, no fields, no supertype and an unknown data offset.  The
+   supertype of a translated object type below it, and t's entry in the
+   type table (O24). *)
+
 PROCEDURE Reset();
 (* Clear the per-module type-translation cache.  Must be called at the
    start of each module so stale MSIR.T pointers from a prior module

@@ -5,6 +5,7 @@ IMPORT Addr, Reff, Charr, WCharr, Reel, LReel, EReel;
 IMPORT RecordType, Field, M3ID, Value, Text, RefType, ArrayType, TInt;
 IMPORT OpenArrayType, SetType, Method;
 IMPORT EnumType, ObjectType, Fmt, NamedType, ProcType, Formal, ESet;
+IMPORT MSIRBuilder;
 
 (* Per-module translation cache: maps base Type.T pointer → MSIR.T.
    Ensures repeated calls for the same M3 type return the same MSIR.T
@@ -256,6 +257,9 @@ PROCEDURE TranslateObject(t: Type.T;  name: TEXT): MSIR.T =
     super := ObjectType.Super(t);
     IF super # NIL THEN
       superM := TranslateObject(super, ObjectName(super, ""));
+      (* an opaque supertype, whose size the builder knows (its "magic")
+         though its fields are not visible here *)
+      IF superM = NIL THEN superM := OpaqueObject(super, "") END;
     END;
     (* Build own-field array with absolute bit offsets. *)
     VAR msirFs := NEW(REF ARRAY OF MSIR.Field, n);
@@ -270,6 +274,11 @@ PROCEDURE TranslateObject(t: Type.T;  name: TEXT): MSIR.T =
         IF msirFs[fi].name = NIL THEN msirFs[fi].name := "" END;
         msirFs[fi].type   := ft;
         msirFs[fi].offset := bitOff + finfo.offset;
+        VAR fti: Type.Info;
+        BEGIN
+          EVAL Type.CheckInfo(finfo.type, fti);
+          msirFs[fi].bitSize := fti.size;
+        END;
         INC(fi);
         v := v.next;
       END;
@@ -284,6 +293,10 @@ PROCEDURE TranslateObject(t: Type.T;  name: TEXT): MSIR.T =
         result := MSIR.TObject(
                     objName,
                     superM, msirFs^);
+        (* for the type table (O24) *)
+        MSIR.SetTypeUID(result, Type.GlobalUID(t));
+        MSIR.SetObjectDataOffset(result, bitOff);
+        MSIRBuilder.NoteType(t);
         IF selfIdx >= 0 THEN
           cache[selfIdx].val := result;  (* update sentinel with real type *)
         END;
@@ -291,6 +304,16 @@ PROCEDURE TranslateObject(t: Type.T;  name: TEXT): MSIR.T =
       END;
     END;
   END TranslateObject;
+
+PROCEDURE OpaqueObject(t: Type.T;  name: TEXT): MSIR.T =
+  VAR r: MSIR.T;
+  BEGIN
+    name := ObjectName(t, name);
+    r := MSIR.TObject(name, NIL, ARRAY OF MSIR.Field {});
+    MSIR.SetTypeUID(r, Type.GlobalUID(t));
+    MSIRBuilder.NoteType(t);  (* for the type table (O24) *)
+    RETURN r;
+  END OpaqueObject;
 
 PROCEDURE TranslateEnum(t: Type.T;  name: TEXT;  bits: INTEGER): MSIR.T =
   (* VAR inits that call into the type system are deferred until after the
@@ -420,6 +443,7 @@ PROCEDURE TranslateRecord(t: Type.T;  name: TEXT): MSIR.T =
           msirFields[nOut].type   :=
               MSIR.TFixedArray((upTo - at) DIV Target.Byte, MSIR.TI(Target.Byte));
           msirFields[nOut].offset := at;
+          msirFields[nOut].bitSize := upTo - at;
           INC(nOut);  at := upTo;
         END;
       END Pad;
@@ -449,6 +473,7 @@ PROCEDURE TranslateRecord(t: Type.T;  name: TEXT): MSIR.T =
           IF msirFields[nOut].name = NIL THEN msirFields[nOut].name := "" END;
           msirFields[nOut].type   := ft;
           msirFields[nOut].offset := finfo.offset; (* bit offset for DWARF *)
+          msirFields[nOut].bitSize := fti.size;
           INC(nOut);
           at := finfo.offset + fti.size;
         END;
@@ -471,6 +496,7 @@ PROCEDURE TranslateRecord(t: Type.T;  name: TEXT): MSIR.T =
       VAR result := MSIR.TStruct(name, SUBARRAY(msirFields^, 0, nOut));
       BEGIN
         MSIR.SetTypeUID(result, Type.GlobalUID(t));
+        MSIRBuilder.NoteType(t);  (* for the type table (O24) *)
         MSIR.SetTypeAlign(result, rti.alignment);
         IF RoomInCache() THEN
           cache[cacheN].key := t;  cache[cacheN].val := result;
@@ -509,7 +535,15 @@ PROCEDURE TranslateOpenArray(t: Type.T): MSIR.T =
        AND MSIR.BitWidth(eltMsir) > 0 AND eltPack # MSIR.BitWidth(eltMsir) THEN
       eltMsir := MSIR.TI(eltPack);
     END;
-    RETURN MSIR.TOpenArray(depth, eltMsir);
+    VAR r := MSIR.TOpenArray(depth, eltMsir);
+    BEGIN
+      (* for the type table (O24): its GlobalUID, and a stride MSIR's
+         element type does not say (elements packed off a byte) *)
+      MSIR.SetTypeUID(r, Type.GlobalUID(t));
+      IF eltPack MOD Target.Byte # 0 THEN MSIR.SetArrayStride(r, eltPack) END;
+      MSIRBuilder.NoteType(t);
+      RETURN r;
+    END;
   END TranslateOpenArray;
 
 PROCEDURE ByteArrayFallback(t: Type.T): MSIR.T =
@@ -533,6 +567,8 @@ PROCEDURE ByteArrayFallback(t: Type.T): MSIR.T =
     VAR r := MSIR.TFixedArray(nb, MSIR.TI(Target.Byte));
     BEGIN
       MSIR.SetTypeAlign(r, tinfo.alignment);
+      (* the type table describes the record or array the bytes hold (O24) *)
+      MSIRBuilder.NoteType(t);
       RETURN r;
     END;
   END ByteArrayFallback;
@@ -584,6 +620,7 @@ PROCEDURE TranslateFixedArray(t: Type.T): MSIR.T =
     VAR result := MSIR.TFixedArray(nElts, eltMsir);
     BEGIN
       MSIR.SetTypeUID(result, Type.GlobalUID(t));
+      MSIRBuilder.NoteType(t);  (* for the type table (O24) *)
       VAR ainfo: Type.Info;
       BEGIN
         EVAL Type.CheckInfo(t, ainfo);

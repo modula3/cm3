@@ -10,7 +10,7 @@ MODULE OpenArrayType;
 
 IMPORT M3, M3CG, Type, TypeRep, Error, Target, TInt, Word;
 IMPORT ArrayType, PackedType, RecordType, TipeMap, TipeDesc;
-IMPORT MSIR, MSIRBuilder, M3RT;
+IMPORT MSIR, MSIRBuilder, MSIRType, M3RT;
 IMPORT WebInfo;
 
 TYPE
@@ -31,6 +31,7 @@ TYPE
         compile    := Compiler;
         initCost   := InitCoster;
         initValueMSIR := GenInitMSIR;
+        describeMSIR := DescribeMSIR;
         mapper     := GenMap;
         gen_desc   := GenDesc;
         fprint     := FPrinter;
@@ -369,6 +370,18 @@ PROCEDURE GCD (a, b: INTEGER): INTEGER =
     WHILE b # 0 DO t := a MOD b;  a := b;  b := t END;
     RETURN a;
   END GCD;
+
+(* The open array type in m's type table (O24): its MSIR open array. *)
+PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
+  VAR elt := NonopenEltType (p);  t := MSIRType.Translate (p);
+  BEGIN
+    IF t = NIL OR MSIR.Kind (t) # MSIR.TypeKind.OpenArray
+       OR MSIR.TypeUID (t) # Type.GlobalUID (p) THEN
+      RETURN;  (* its element has no MSIR type *)
+    END;
+    MSIR.ModuleAddType (m, t);
+    IF RecordType.HeldInline (elt) THEN Type.DescribeMSIR (elt) END;
+  END DescribeMSIR;
 
 (* Externally dispatched-to: *)
 PROCEDURE GenMap (p: P;  offset: INTEGER;  <*UNUSED*> size: INTEGER;

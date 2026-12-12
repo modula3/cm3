@@ -1021,6 +1021,22 @@ PROCEDURE InitToZerosMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
   END InitToZerosMSIR;
 
 (*EXPORTED (TypeRep.i3) *)
+PROCEDURE NoDescriptionMSIR (<*UNUSED*> t: T;  <*UNUSED*> m: MSIR.Module) =
+  BEGIN
+  END NoDescriptionMSIR;
+
+(*EXPORTED*)
+PROCEDURE DescribeMSIR (t: T) =
+  VAR m := MSIREmit.CurrentModule ();  u: T;
+  BEGIN
+    IF t = NIL OR m = NIL THEN RETURN END;
+    u := Base (Check (t));
+    IF u = NIL OR u = ErrType.T THEN RETURN END;
+    IF MSIR.ModuleType (m, GlobalUID (u)) # NIL THEN RETURN END;
+    u.describeMSIR (m);
+  END DescribeMSIR;
+
+(*EXPORTED (TypeRep.i3) *)
 PROCEDURE GenRefMap (t: T;  offset, size: INTEGER;  refs_only: BOOLEAN) =
   VAR u := Check (t);
   BEGIN
