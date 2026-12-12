@@ -29,16 +29,6 @@ INTEGER __cdecl RTStack_Has_walker (void)
     return TRUE;
 }
 
-/* Exception handling register numbers per the System V AMD64 ABI.
-   Register 0 carries the exception object pointer; register 1 the
-   selector (tTypeIndex).  __builtin_eh_return_data_regno() maps these
-   abstract indices to the concrete DWARF register numbers for the target. */
-#define EHObjRegNo  0
-#define EHTypeRegNo 1
-
-/* Personality function stub, the real dispatch is done in RTEHScan. */
-void * __m3_personality_v0();
-
 /* External M3 allocator, avoids a memory leak in CurFrame. */
 char * RTException__AllocBuf (INTEGER size);
 
@@ -58,11 +48,6 @@ typedef struct {
 } Frame;
 
 #define FrameLock ((INTEGER)((sizeof(size_t) >= 8) ? 0x1234567890 : 0x12345678))
-
-void * __m3_personality_v0() {
-  printf("m3 personality\n");
-  return NULL;
-}
 
 /*---------------------------------------------------------------------------*/
 /*
