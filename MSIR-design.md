@@ -2230,6 +2230,118 @@ mentions.
   locals and 19,198 temporaries (18,628 freed); MSIR, after the call trees,
   for 94,244 locals and 143 temporaries.
 
+**Design (decided, Tony, 2026-12-12).**  MSIRToC follows O25 steps 1 and 2.
+
+**Goal.**  MSIR → C, correct under C's own rules, so that the C back end
+needs none of #1669's `-fno-strict-aliasing -fno-strict-overflow -fwrapv`,
+and the bootstraps come from it.  MSIRToC replaces MSIRToM3CG + M3C on the
+C path; MSIRToM3CG stays for the gcc and integrated back ends.  Pipeline:
+m3front → MSIR → `MSIRRuntime.Expand` → MSIRToC → `.c` → the C compiler.
+During development a unit MSIRToC can't take falls back as MSIRToM3CG's
+do today (`Lowerable`): the front end's recorded M3CG stream replays
+through M3C.  Sizes for scale: M3C 9,199 lines, MSIRToM3CG 6,221,
+MSIRToLLVM 6,482.
+
+**What it reuses, factored rather than copied** (the abstraction
+discipline; nothing below is duplicated between back ends):
+- *From M3C:* the preamble and target knowledge (`EXTENDED` per target,
+  `M3_ALIGNED`, `__stdcall` and MSVC's quirks, C's reserved words), into
+  one module both import.  Where it lives is settled in step 0; msir
+  imports only libm3 and m3middle today.
+- *From MSIRToM3CG:* the unit layout (`Setup`: the data and constant
+  segments, ModuleInfo, typecells, type links, exception descriptors), and
+  EH planning (scope dispatch by uid, the FINALLY selector, `PlanExits`,
+  the `ex_frame` frame protocol).  These are back-end-neutral already; they
+  move to their own modules in msir.
+- *Runtime layouts* from `M3RT` (the existing direction), emitted as C
+  struct declarations, so typecells, method suites and open-array dope are
+  reached by member too.
+
+**Emission.**
+- *Types.*  One C struct per record and object type, named by GlobalUID,
+  members by their Modula-3 names, with explicit padding to the front
+  end's offsets and a `_Static_assert` on each `offsetof` (p431's check,
+  made permanent).  An object type gets a struct for each level's fields;
+  `ObjectData` (fields below an opaque supertype) is a struct addressed
+  from the dynamic base, as `field.addr` already has it.  Arrays are C
+  arrays of the element type.
+- *Values.*  Each SSA value is a C local of its MSIR type; blocks are
+  labels and `goto`; a φ becomes copies at the ends of its predecessors
+  (parallel copies where they interfere).  The C compiler allocates
+  registers, which removes 6b.2's temporaries problem on this path.
+- *Typed memory.*  `field.addr` of a byte-addressable field becomes
+  `&((T_uid*)base)->name`; element addresses index typed arrays.  These
+  are the accesses O25 tags in LLVM, and C's own rules then give the same
+  facts.
+- *Untyped memory.*  Everything O25 leaves untagged (`ptr.add`, ADDRESS
+  arithmetic, whole-record byte operations, runtime layouts not yet
+  typed, anything the module puns) goes through inline `memcpy` load and
+  store helpers, which every compiler folds to a single access and which C
+  allows on any memory.  Sub-byte fields: the containing word by
+  `memcpy`, then shift and mask.
+- *Arithmetic.*  INTEGER `+ - *` in the unsigned type of the same width,
+  converted back; `FIRST (INTEGER) DIV -1` and `MOD -1` explicit, as MSIR
+  defines them; shifts and rotates guarded for counts ≥ the width;
+  address arithmetic in `uintptr_t`.  No signed overflow, no
+  out-of-range shift: no undefined behaviour from arithmetic.
+- *Calls.*  Modula-3 procedures as C functions with full prototypes.
+  EXTERNAL procedures get their C types, records included, so the C
+  compiler applies the platform's C ABI itself (#1551, #1655): what
+  MSIRCAbi computes by hand for LLVM, C gets for free.  Lambda-lifted
+  nested procedures (D15) need nothing special.
+- *Exceptions, `ex_frame`.*  Plain C: the EF1 frame, `PushEFrame`,
+  `setjmp` at scope entry, as MSIRToM3CG does.  Because the code is in
+  SSA form, only the values live across a `setjmp` and changed after it
+  need `volatile` (or a stack slot), not every automatic as #1638 had to
+  make them in M3C.
+- *Exceptions, `ex_stack`.*  None: an `ex_stack` target stays on M3C
+  until it moves to `ex_frame` (decision 1).
+- *Lines.*  `#line` directives from MSIR's source positions, so gdb and
+  lldb step through Modula-3 source on the C path; M3C emits none today.
+
+**Steps**, each verified before the next:
+0. *Factor:* the C preamble and target knowledge out of M3C; layout and
+   EH planning out of MSIRToM3CG.  Output unchanged (byte-identical C and
+   M3CG).
+1. *A type table in MSIR:* every record and object type a `field.addr`
+   names, and every element type, described by fields (name, offset,
+   size, type), printed in the `.msir`, checked by the verifier.  See
+   decision 3.
+2. *Skeleton:* procedures, SSA locals, blocks, calls, typed and untyped
+   loads and stores; everything else falls back.  `Main.m3` with no data
+   end to end, then m3core unit by unit, counting units lowered.
+3. *Data:* the module's segments, typecells, constants, TEXT literals.
+4. *EH:* `ex_frame` (plain C; decision 1).
+5. *Coverage:* every op; m3tests 585/585 with no unit falling back; the
+   three-stage fixpoint.
+6. *C's rules:* drop #1669's flags for MSIRToC output; m3tests at -O2
+   under gcc and clang (#1675's job), and once with
+   `-fsanitize=undefined` as a checker.
+7. *Bootstrap:* `make-bootstrap` from MSIRToC; then M3C retires once no
+   target and no unit needs it (the MSVC targets checked on the Windows
+   VM).
+
+**Decisions (Tony, 2026-12-12):**
+1. *EH on the C path: `ex_frame` only.*  MSIRToC emits plain C
+   everywhere, with no C++ compiler or runtime (O22, and A4's direction
+   that C returns to `ex_frame`).  Each C target moves to `ex_frame` as it
+   switches to MSIRToC, by the two-phase bootstrap; until then the
+   `ex_stack` targets (ARM64_DARWIN, AMD64_DARWIN, AMD64_LINUX) stay on
+   M3C.  Zero-cost EH comes only from MSIRToLLVM, and #1637 (FINALLY
+   treated as a handler under `ex_stack`) does not arise in MSIRToC.
+2. *Untyped access: `memcpy` helpers*, on every compiler: one form,
+   standard C, and the same code as `may_alias` types after optimisation.
+3. *The type table: semantic, in the module*, from MSIR's own `Struct`
+   and `Object` types keyed by GlobalUID.  `DbgT` stays debugger-only;
+   B52 (MSIRToM3CG's type declarations for M3C) can move to the table
+   afterwards.
+4. *Selection: `@M3msirc` during development*, like `@M3msircg`; a
+   backend mode only at step 5.
+
+**Not in scope:** the call-convention step (#58: the hidden result first)
+applies to MSIRToC as to the other lowerings, whichever lands first; the
+alias facts MSIRToC needs are those O25 step 2 already computes.
+
 ### O25. Typed field addresses and Modula-3 alias information.
 
 **Decided (Tony, 2026-12-11); next after the master merge.**  #1670 is the
@@ -2411,7 +2523,8 @@ order:
    The `!invariant.load` uses sketched in D2 and in the open-array and
    TYPECASE sections are design intent, not implemented, and fall under
    this decision.
-3. **MSIRToC (O24)** emitting C that is correct under C's rules:
+3. **MSIRToC (O24; design and steps there)** emitting C that is correct
+   under C's rules:
    - fields by member name;
    - deliberate puns (LOOPHOLE, RECORD-as-bytes) through `memcpy` or
      `may_alias` types;
