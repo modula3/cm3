@@ -1,6 +1,6 @@
 MODULE MSIRVerifier;
 
-IMPORT MSIR, RefSeq, Fmt, Target, Text;
+IMPORT MSIR, MSIRLayout, RefSeq, Fmt, Target, Text, Word, IntIntTbl;
 
 TYPE Ctx = REF RECORD
   errors: RefSeq.T;        (* of TEXT *)
@@ -963,8 +963,280 @@ PROCEDURE VerifyModule(m: MSIR.Module;  lowered := FALSE): REF ARRAY OF TEXT =
         END;
       END;
     END;
+    CheckTypeTable(m, all);
+    CheckTypeUses(m, all);
     RETURN ResultArray(all);
   END VerifyModule;
+
+(*---------------------------------------------- the type table (O24) ----*)
+
+PROCEDURE UidName(uid: INTEGER): TEXT =
+  BEGIN
+    RETURN "0x" & Fmt.Unsigned(Word.And(uid, 16_FFFFFFFF), 16);
+  END UidName;
+
+CONST Composite = SET OF MSIR.TypeKind {MSIR.TypeKind.Struct,
+                                        MSIR.TypeKind.Object,
+                                        MSIR.TypeKind.FixedArray,
+                                        MSIR.TypeKind.OpenArray};
+
+(* A field is packed when its offset or size is not whole bytes. *)
+PROCEDURE Packed(READONLY f: MSIR.Field): BOOLEAN =
+  BEGIN
+    RETURN f.offset MOD Target.Byte # 0 OR f.bitSize MOD Target.Byte # 0;
+  END Packed;
+
+(* The bits a struct's fields reach, padding included: its size in M3. *)
+PROCEDURE StructBits(t: MSIR.T): INTEGER =
+  VAR end := 0;
+  BEGIN
+    FOR i := 0 TO MSIR.StructFieldCount(t) - 1 DO
+      WITH f = MSIR.StructField(t, i) DO
+        end := MAX(end, f.offset + f.bitSize);
+      END;
+    END;
+    RETURN end;
+  END StructBits;
+
+(* The position in t of the field of M3 index index: an object type's own
+   field of that index, or a struct's of that index among its named
+   fields (one named "" is padding); -1 if none. *)
+PROCEDURE FieldPos(t: MSIR.T;  index: INTEGER): INTEGER =
+  VAR k := 0;
+  BEGIN
+    IF index < 0 THEN RETURN -1 END;
+    IF MSIR.Kind(t) = MSIR.TypeKind.Object THEN
+      IF index < MSIR.ObjectFieldCount(t) THEN RETURN index END;
+      RETURN -1;
+    END;
+    FOR i := 0 TO MSIR.StructFieldCount(t) - 1 DO
+      WITH nm = MSIR.StructField(t, i).name DO
+        IF nm # NIL AND Text.Length(nm) > 0 THEN
+          IF k = index THEN RETURN i END;
+          INC(k);
+        END;
+      END;
+    END;
+    RETURN -1;
+  END FieldPos;
+
+PROCEDURE FieldAt(t: MSIR.T;  i: INTEGER): MSIR.Field =
+  BEGIN
+    IF MSIR.Kind(t) = MSIR.TypeKind.Object THEN RETURN MSIR.ObjectField(t, i) END;
+    RETURN MSIR.StructField(t, i);
+  END FieldAt;
+
+PROCEDURE FieldCount(t: MSIR.T): INTEGER =
+  BEGIN
+    IF MSIR.Kind(t) = MSIR.TypeKind.Object THEN RETURN MSIR.ObjectFieldCount(t) END;
+    RETURN MSIR.StructFieldCount(t);
+  END FieldCount;
+
+(* Each indexed type on its own: in order; its fields at non-negative
+   offsets, of stated sizes, overlapping no other, an object's within its
+   data; the types it holds inline, and an object's supertype, indexed. *)
+PROCEDURE CheckTypeTable(m: MSIR.Module;  errs: RefSeq.T) =
+  VAR t, sup: MSIR.T;  where: TEXT;  n, dataOff: INTEGER;
+  PROCEDURE Err(msg: TEXT) =
+    BEGIN errs.addhi("type table: " & where & ": " & msg) END Err;
+  PROCEDURE Held(ht: MSIR.T;  what: TEXT) =
+    BEGIN
+      IF ht # NIL AND MSIR.Kind(ht) IN Composite AND MSIR.TypeUID(ht) # 0
+         AND MSIR.ModuleType(m, MSIR.TypeUID(ht)) = NIL THEN
+        Err(what & " " & UidName(MSIR.TypeUID(ht)) & " is not in the table");
+      END;
+    END Held;
+  BEGIN
+    FOR k := 0 TO MSIR.ModuleTypeCount(m) - 1 DO
+      t := MSIR.ModuleTypeAt(m, k);
+      where := UidName(MSIR.TypeUID(t));
+      IF k > 0 AND MSIR.TypeUID(MSIR.ModuleTypeAt(m, k - 1)) >= MSIR.TypeUID(t) THEN
+        Err("out of order");
+      END;
+      CASE MSIR.Kind(t) OF
+      | MSIR.TypeKind.Struct, MSIR.TypeKind.Object =>
+          n := FieldCount(t);
+          dataOff := 0;
+          IF MSIR.Kind(t) = MSIR.TypeKind.Object THEN
+            sup := MSIR.ObjectSuper(t);
+            dataOff := MAX(0, MSIR.ObjectDataOffset(t));
+            IF sup = NIL AND MSIR.ObjectDataOffset(t) < 0 AND n > 0 THEN
+              Err("an opaque object type with fields");
+            END;
+            IF sup # NIL THEN
+              IF MSIR.Kind(sup) # MSIR.TypeKind.Object THEN
+                Err("its supertype is not an object type");
+              ELSE
+                Held(sup, "its supertype");
+              END;
+            END;
+          END;
+          FOR i := 0 TO n - 1 DO
+            WITH f = FieldAt(t, i) DO
+              IF f.offset < dataOff OR f.bitSize < 0 THEN
+                Err("field " & Fmt.Int(i) & " at offset " & Fmt.Int(f.offset)
+                    & ", of size " & Fmt.Int(f.bitSize));
+              END;
+              Held(f.type, "field " & Fmt.Int(i) & "'s type");
+              FOR j := 0 TO i - 1 DO
+                WITH g = FieldAt(t, j) DO
+                  IF f.bitSize > 0 AND g.bitSize > 0
+                     AND f.offset < g.offset + g.bitSize
+                     AND g.offset < f.offset + f.bitSize THEN
+                    Err("fields " & Fmt.Int(j) & " and " & Fmt.Int(i)
+                        & " overlap");
+                  END;
+                END;
+              END;
+            END;
+          END;
+      | MSIR.TypeKind.FixedArray =>
+          IF MSIR.ArrayStride(t) < 0 THEN Err("a negative stride") END;
+          Held(MSIR.FixedArrayElt(t), "its element");
+      | MSIR.TypeKind.OpenArray =>
+          IF MSIR.ArrayStride(t) < 0 THEN Err("a negative stride") END;
+          Held(MSIR.OpenArrayElt(t), "its element");
+      ELSE
+          Err("not a record, object or array type");
+      END;
+    END;
+  END CheckTypeTable;
+
+(* The uses: every field.addr's field is in the table, at the offset its
+   instruction adds; every record, object or array type an MSIR type in
+   the module carries the GlobalUID of is in it, and a record's or array's
+   size, as the lowerings lay it out (MSIRLayout.Size), is the table's. *)
+PROCEDURE CheckTypeUses(m: MSIR.Module;  errs: RefSeq.T) =
+  VAR p: MSIR.Proc;  b: MSIR.Block;  i: MSIR.Insn;  where: TEXT;
+      seen := NEW(IntIntTbl.Default).init();  dummy: INTEGER;
+  PROCEDURE Err(msg: TEXT) =
+    BEGIN errs.addhi(where & ": " & msg) END Err;
+  PROCEDURE Carried(t: MSIR.T) =
+    VAR uid, a, sz, want: INTEGER;  e: MSIR.T;
+    BEGIN
+      IF t = NIL THEN RETURN END;
+      CASE MSIR.Kind(t) OF
+      | MSIR.TypeKind.Ptr, MSIR.TypeKind.GcRef, MSIR.TypeKind.GcSlot =>
+          Carried(MSIR.EltType(t));
+          RETURN;
+      | MSIR.TypeKind.Struct, MSIR.TypeKind.Object,
+        MSIR.TypeKind.FixedArray, MSIR.TypeKind.OpenArray =>
+      ELSE RETURN;
+      END;
+      uid := MSIR.TypeUID(t);
+      IF uid # 0 THEN
+        IF seen.get(uid, dummy) THEN RETURN END;
+        EVAL seen.put(uid, 0);
+        e := MSIR.ModuleType(m, uid);
+        IF e = NIL THEN
+          Err("type " & UidName(uid) & " is not in the type table");
+        ELSIF MSIR.Kind(e) # MSIR.Kind(t) THEN
+          Err("type " & UidName(uid) & " is of another kind in the type table");
+        ELSIF MSIR.Kind(t) = MSIR.TypeKind.Struct THEN
+          sz := MSIRLayout.Size(t, a);  want := StructBits(e);
+          IF sz >= 0 AND sz * Target.Byte # want THEN
+            Err("record " & UidName(uid) & " is laid out in "
+                & Fmt.Int(sz * Target.Byte) & " bits, the table says "
+                & Fmt.Int(want));
+          END;
+        ELSIF MSIR.Kind(t) = MSIR.TypeKind.FixedArray THEN
+          sz := MSIRLayout.Size(t, a);
+          want := MSIR.ArrayStride(e);
+          IF want = 0 THEN
+            want := MSIRLayout.Size(MSIR.FixedArrayElt(e), a) * Target.Byte;
+          END;
+          want := want * MSIR.FixedArrayLen(e);
+          IF sz >= 0 AND sz * Target.Byte # want THEN
+            Err("array " & UidName(uid) & " is laid out in "
+                & Fmt.Int(sz * Target.Byte) & " bits, the table says "
+                & Fmt.Int(want));
+          END;
+        END;
+      END;
+      CASE MSIR.Kind(t) OF
+      | MSIR.TypeKind.Struct =>
+          FOR k := 0 TO MSIR.StructFieldCount(t) - 1 DO
+            Carried(MSIR.StructField(t, k).type);
+          END;
+      | MSIR.TypeKind.FixedArray => Carried(MSIR.FixedArrayElt(t));
+      | MSIR.TypeKind.OpenArray => Carried(MSIR.OpenArrayElt(t));
+      ELSE (* an object type's fields are not held inline *)
+      END;
+    END Carried;
+  BEGIN
+    where := MSIR.ModuleName(m);
+    FOR k := 0 TO MSIR.ModuleGlobalCount(m) - 1 DO
+      Carried(MSIR.GlobalType(MSIR.ModuleGlobal(m, k)));
+    END;
+    FOR k := 0 TO MSIR.ModuleProcCount(m) - 1 DO
+      p := MSIR.ModuleProc(m, k);
+      where := MSIR.ProcName(p);
+      FOR j := 0 TO MSIR.ProcParamCount(p) - 1 DO
+        Carried(MSIR.ValueType(MSIR.ProcParam(p, j)));
+      END;
+      FOR bi := 0 TO MSIR.ProcBlockCount(p) - 1 DO
+        b := MSIR.ProcBlock(p, bi);
+        FOR ii := 0 TO MSIR.BlockInsnCount(b) - 1 DO
+          i := MSIR.BlockInsn(b, ii);
+          where := MSIR.ProcName(p) & ": block " & MSIR.BlockLabel(b)
+                   & ": insn " & Fmt.Int(ii);
+          IF MSIR.InsnResult(i) # NIL THEN
+            Carried(MSIR.ValueType(MSIR.InsnResult(i)));
+          END;
+          FOR o := 0 TO MSIR.InsnOperandCount(i) - 1 DO
+            IF MSIR.InsnOperand(i, o) # NIL THEN
+              Carried(MSIR.ValueType(MSIR.InsnOperand(i, o)));
+            END;
+          END;
+          IF MSIR.InsnOp(i) = MSIR.Op.FieldAddr THEN CheckFieldAddr(m, i, where, errs) END;
+        END;
+      END;
+    END;
+  END CheckTypeUses;
+
+PROCEDURE CheckFieldAddr(m: MSIR.Module;  i: MSIR.Insn;  where: TEXT;
+                         errs: RefSeq.T) =
+  VAR uid := MSIR.InsnTypeUid(i);  index := MSIR.InsnFieldIndex(i);
+      off := MSIR.InsnExtractIdx(i) * Target.Byte;
+      in := MSIR.InsnFieldIn(i);  t: MSIR.T;  at, pos: INTEGER;
+  PROCEDURE Err(msg: TEXT) =
+    BEGIN
+      errs.addhi(where & ": field.addr " & UidName(uid) & "#" & Fmt.Int(index)
+                 & ": " & msg);
+    END Err;
+  BEGIN
+    IF uid = 0 THEN Err("names no type");  RETURN END;
+    t := MSIR.ModuleType(m, uid);
+    IF t = NIL THEN Err("its type is not in the type table");  RETURN END;
+    IF (in = MSIR.FieldIn.Record) # (MSIR.Kind(t) = MSIR.TypeKind.Struct)
+       OR (in # MSIR.FieldIn.Record AND MSIR.Kind(t) # MSIR.TypeKind.Object) THEN
+      Err("the table's type is of the wrong kind");  RETURN;
+    END;
+    pos := FieldPos(t, index);
+    IF pos < 0 THEN Err("no such field in the table");  RETURN END;
+    WITH f = FieldAt(t, pos) DO
+      IF MSIR.InsnFieldName(i) # NIL AND f.name # NIL
+         AND NOT Text.Equal(MSIR.InsnFieldName(i), f.name) THEN
+        Err("named " & MSIR.InsnFieldName(i) & ", the table's is " & f.name);
+      END;
+      IF Packed(f) THEN Err("a packed field") END;
+      at := f.offset;
+      CASE in OF
+      | MSIR.FieldIn.Record =>
+      | MSIR.FieldIn.Object =>
+          IF MSIR.ObjectDataOffset(t) < 0 THEN
+            Err("in the object, but its data offset is known only at run time");
+            RETURN;
+          END;
+      | MSIR.FieldIn.ObjectData =>
+          (* from the object's data, wherever the typecell puts it *)
+          IF MSIR.ObjectDataOffset(t) >= 0 THEN DEC(at, MSIR.ObjectDataOffset(t)) END;
+      END;
+      IF off # at THEN
+        Err("at bit " & Fmt.Int(off) & ", the table's at " & Fmt.Int(at));
+      END;
+    END;
+  END CheckFieldAddr;
 
 (*---------------------------------------------- read-barrier audit ----*)
 

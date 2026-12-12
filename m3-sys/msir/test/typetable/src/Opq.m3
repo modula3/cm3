@@ -1,0 +1,8 @@
+MODULE Opq;
+REVEAL T = BRANDED "Opq.T" OBJECT a, b: INTEGER END;
+PROCEDURE New (a: INTEGER): T =
+  BEGIN RETURN NEW (T, a := a, b := 2 * a) END New;
+PROCEDURE Get (t: T): INTEGER =
+  BEGIN RETURN t.a + t.b END Get;
+BEGIN
+END Opq.
