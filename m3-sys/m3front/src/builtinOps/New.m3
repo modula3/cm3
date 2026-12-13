@@ -388,7 +388,7 @@ PROCEDURE GenOpenArrayMSIR (t: Type.T;  READONLY t_info: Type.Info;
       MSIRBuilder.Abandon ("NEW(REF open-array): zero-depth open array");
       RETURN NIL;
     END;
-    descV := MSIRBuilder.TypeLinkValueForRefArray (t);
+    descV := MSIRBuilder.TypeLinkValueForRefArray (Type.GlobalUID (t));
     IF descV = NIL THEN RETURN NIL END;
     sizes := NEW (REF ARRAY OF MSIR.Value, ndims);
     FOR i := 1 TO ndims DO
@@ -427,7 +427,8 @@ PROCEDURE GenObjectMSIR (t: Type.T;  ce: CallExpr.T): MSIR.Value =
   BEGIN
     t := Type.CheckInfo (t, t_info);
     objVal := CallAllocHook (t, PHook [t_info.isTraced],
-                             MSIRBuilder.TypeLinkValueForObject (t));
+                             MSIRBuilder.TypeLinkValueForObject (
+                               Type.GlobalUID (t)));
     IF objVal = NIL THEN RETURN NIL END;
     FOR i := 1 TO LAST (ce.args^) DO
       IF ce.args[i] # NIL THEN
@@ -445,7 +446,8 @@ PROCEDURE GenObjectMSIR (t: Type.T;  ce: CallExpr.T): MSIR.Value =
             (* The fields of visible start at an offset known only at run
                time (an opaque supertype): its typecell's dataOffset
                (M3RT.OTC_dataOffset). *)
-            VAR tcPtr  := MSIRBuilder.TypeLinkValueForObject (visible);
+            VAR tcPtr  := MSIRBuilder.TypeLinkValueForObject (
+                            Type.GlobalUID (visible));
                 i64T   := MSIR.TI (Target.Integer.size);
                 offSlot := MSIRBuilder.BuildPtrByteOff (
                              b, "", tcPtr, M3RT.OTC_dataOffset DIV Target.Byte);

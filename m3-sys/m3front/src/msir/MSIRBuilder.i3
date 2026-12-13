@@ -382,17 +382,19 @@ PROCEDURE SetProcRaises (READONLY excs: ARRAY OF MSIR.ExcDesc);
 
 (* Analog of Type.LoadInfo: create a TypeLink entry in MI_type_cell_ptrs and
    emit a load of TypeLink.defn in the current block.  After RTLinker resolves
-   the TypeLink, the loaded value is the TypeCell pointer.
-   A unit's own typecells are RefType.TypecellAddrMSIR / InitTypecellMSIR and
-   ObjectType.InitTypecellMSIR. *)
-PROCEDURE TypeLinkValueForRef      (t: Type.T): MSIR.Value;
-PROCEDURE TypeLinkValueForRefArray (t: Type.T): MSIR.Value;
-PROCEDURE TypeLinkValueForObject   (t: Type.T): MSIR.Value;
+   the TypeLink, the loaded value is the TypeCell pointer.  uid is the
+   type's GlobalUID; a REF type's is its revealed REF type's
+   (RefType.CellUID).  A unit's own typecells are RefType.TypecellAddrMSIR
+   / InitTypecellMSIR and ObjectType.InitTypecellMSIR. *)
+PROCEDURE TypeLinkValueForRef      (uid: INTEGER): MSIR.Value;
+PROCEDURE TypeLinkValueForRefArray (uid: INTEGER): MSIR.Value;
+PROCEDURE TypeLinkValueForObject   (uid: INTEGER): MSIR.Value;
 
-(* The TypeLink entry for REF type t, created on first use: its address,
-   a module-level value that any procedure can load the TypeCell pointer
-   from (TypeLinkValueForRef is that load, in the current block). *)
-PROCEDURE TypeLinkForRef           (t: Type.T): MSIR.Value;
+(* The TypeLink entry for the REF type whose typecell's UID is uid
+   (RefType.CellUID), created on first use: its address, a module-level
+   value that any procedure can load the TypeCell pointer from
+   (TypeLinkValueForRef is that load, in the current block). *)
+PROCEDURE TypeLinkForRef           (uid: INTEGER): MSIR.Value;
 
 (* Record a REVEAL entry (lhs=opaque UID, rhs=revealed UID) for this module,
    a full one (T = U) or a partial one (T <: U).  Called from

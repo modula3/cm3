@@ -135,6 +135,14 @@ PROCEDURE Split (t: Type.T;  VAR target: Type.T): BOOLEAN =
   END Split;
 
 (* EXPORTED *)
+PROCEDURE CellUID (t: Type.T): INTEGER =
+  VAR tRef := ReduceToRef (t);
+  BEGIN
+    IF tRef # NIL THEN t := tRef END;
+    RETURN Type.GlobalUID (t);
+  END CellUID;
+
+(* EXPORTED *)
 PROCEDURE ReduceToRef (t: Type.T): Type.T =
   BEGIN RETURN Reduce (t) END ReduceToRef;
 
@@ -286,7 +294,7 @@ PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T) =
 PROCEDURE TypecellAddrMSIR (t: Type.T): MSIR.Value =
   BEGIN
     IF Type.IsForeignCell (t) THEN
-      RETURN MSIRBuilder.TypeLinkValueForRef (t);
+      RETURN MSIRBuilder.TypeLinkValueForRef (CellUID (t));
     END;
     RETURN TypecellDescMSIR (t);
   END TypecellAddrMSIR;
@@ -295,7 +303,7 @@ PROCEDURE TypecellAddrMSIR (t: Type.T): MSIR.Value =
 PROCEDURE TypecellRefMSIR (t: Type.T;  VAR linked: BOOLEAN): MSIR.Value =
   BEGIN
     linked := Type.IsForeignCell (t);
-    IF linked THEN RETURN MSIRBuilder.TypeLinkForRef (t) END;
+    IF linked THEN RETURN MSIRBuilder.TypeLinkForRef (CellUID (t)) END;
     RETURN TypecellDescMSIR (t);
   END TypecellRefMSIR;
 

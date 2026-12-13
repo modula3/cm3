@@ -558,7 +558,8 @@ PROCEDURE ObjDataBaseMSIR (p: P;  obj: MSIR.Value): MSIR.Value =
       MSIRBuilder.EmitNilCheck (obj, ORD (M3CG.RuntimeError.BadMemoryReference));
     END;
     b       := MSIRBuilder.CurrentBlock ();
-    tcPtr   := MSIRBuilder.TypeLinkValueForObject (p.holder);
+    tcPtr   := MSIRBuilder.TypeLinkValueForObject (
+                 Type.GlobalUID (p.holder));
     offSlot := MSIRBuilder.BuildPtrByteOff (b, "", tcPtr,
                                             M3RT.OTC_dataOffset DIV Target.Byte);
     dynOff  := MSIR.BuildLoad (b, "", intT,
@@ -771,7 +772,7 @@ PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
     (* Opaque supertype: the holder's methodOffset is only known at run time.
        Load it from the holder's typecell, add m's byte offset, and index
        the receiver's method suite. *)
-    tc := MSIRBuilder.TypeLinkValueForObject (p.holder);
+    tc := MSIRBuilder.TypeLinkValueForObject (Type.GlobalUID (p.holder));
     IF tc = NIL THEN
       MSIRBuilder.Abandon ("method call: no TypeLink for opaque holder");
       RETURN TRUE;

@@ -1421,7 +1421,7 @@ PROCEDURE CopyOpenArrayMSIR (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
     b    : MSIR.Block;
     cell, dope, data: MSIR.Value;
   BEGIN
-    cell := MSIRBuilder.TypeLinkValueForRefArray (ref);
+    cell := MSIRBuilder.TypeLinkValueForRefArray (Type.GlobalUID (ref));
     IF cell = NIL THEN RETURN NIL END;
     dope := MSIR.BuildOpenArrayNew (MSIRBuilder.CurrentBlock (), "", cell,
                                     TRUE, Type.GlobalUID (ref), dims, ptrT);

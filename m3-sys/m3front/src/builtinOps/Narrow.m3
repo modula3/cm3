@@ -69,9 +69,9 @@ PROCEDURE TypeTestArgs (t: Type.T;  VAR cell: MSIR.Value;
      RefType.Is holds). *)
   BEGIN
     IF ObjectType.Is (t) THEN
-      cell := MSIRBuilder.TypeLinkValueForObject (t);
+      cell := MSIRBuilder.TypeLinkValueForObject (Type.GlobalUID (t));
     ELSE
-      cell := MSIRBuilder.TypeLinkValueForRef (t);
+      cell := MSIRBuilder.TypeLinkValueForRef (RefType.CellUID (t));
     END;
     IF cell = NIL THEN
       MSIRBuilder.Abandon ("NARROW: cannot get typecell");  RETURN FALSE;

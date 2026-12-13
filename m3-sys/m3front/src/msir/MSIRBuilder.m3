@@ -17,7 +17,7 @@ IMPORT Error;
 IMPORT RunTyme, M3RT;
 IMPORT TInt;
 IMPORT Scanner;
-IMPORT RefType, Host, M3CG;
+IMPORT Host, M3CG;
 IMPORT RecordType, ObjectType, Field;
 
 CONST InitTrail    = 64;   (* initial trail size; it grows (B55) *)
@@ -1930,25 +1930,41 @@ PROCEDURE SetProcRaises (READONLY excs: ARRAY OF MSIR.ExcDesc) =
     MSIR.ProcSetRaises (curProc, excs);
   END SetProcRaises;
 
-PROCEDURE TypeLinkValueForRef(t: Type.T): MSIR.Value =
-  VAR addr := TypeLinkForRef(t);
+PROCEDURE TypeLinkValueForRef(uid: INTEGER): MSIR.Value =
+  BEGIN
+    RETURN TypeLinkValue("tl_ref_", uid);
+  END TypeLinkValueForRef;
+
+PROCEDURE TypeLinkValueForRefArray(uid: INTEGER): MSIR.Value =
+  BEGIN
+    RETURN TypeLinkValue("tl_arr_", uid);
+  END TypeLinkValueForRefArray;
+
+PROCEDURE TypeLinkValueForObject(uid: INTEGER): MSIR.Value =
+  BEGIN
+    RETURN TypeLinkValue("tl_obj_", uid);
+  END TypeLinkValueForObject;
+
+PROCEDURE TypeLinkForRef(uid: INTEGER): MSIR.Value =
+  BEGIN
+    RETURN TypeLink("tl_ref_", uid);
+  END TypeLinkForRef;
+
+(* A load of the TypeLink's defn (TypeLink) in the current block. *)
+PROCEDURE TypeLinkValue(prefix: TEXT;  uid: INTEGER): MSIR.Value =
+  VAR addr := TypeLink(prefix, uid);
   BEGIN
     IF addr = NIL THEN RETURN NIL END;
     RETURN MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), addr);
-  END TypeLinkValueForRef;
+  END TypeLinkValue;
 
-PROCEDURE TypeLinkForRef(t: Type.T): MSIR.Value =
-  VAR m    := MSIREmit.CurrentModule();
-      (* Resolve opaque types to their revealed REF type so the TypeLink UID
-         matches the TypeCell UID registered by RefType.InitTypecellMSIR. *)
-      tRef := RefType.ReduceToRef(t);
-      uid  : INTEGER;
-      nm   : TEXT;
+(* The module's TypeLink named prefix & uid, made once: its address, a
+   module-level value. *)
+PROCEDURE TypeLink(prefix: TEXT;  uid: INTEGER): MSIR.Value =
+  VAR m := MSIREmit.CurrentModule();  nm: TEXT;
   BEGIN
     IF m = NIL THEN RETURN NIL END;
-    IF tRef # NIL THEN t := tRef END;
-    uid := Type.GlobalUID(t);
-    nm  := "tl_ref_" & Fmt.Int(uid);
+    nm := prefix & Fmt.Int(uid);
     FOR i := 0 TO MSIR.ModuleTypeLinkCount(m) - 1 DO
       IF Text.Equal(MSIR.TypeLinkName(MSIR.ModuleTypeLink(m, i)), nm) THEN
         RETURN MSIR.TypeCellRef(nm);
@@ -1956,49 +1972,7 @@ PROCEDURE TypeLinkForRef(t: Type.T): MSIR.Value =
     END;
     MSIR.ModuleAddTypeLink(m, MSIR.NewTypeLink(nm, uid));
     RETURN MSIR.TypeCellRef(nm);
-  END TypeLinkForRef;
-
-PROCEDURE TypeLinkValueForRefArray(t: Type.T): MSIR.Value =
-  VAR m    := MSIREmit.CurrentModule();
-      uid  := Type.GlobalUID(t);
-      nm   := "tl_arr_" & Fmt.Int(uid);
-      tl   : MSIR.TypeLink;
-      addr : MSIR.Value;
-  BEGIN
-    IF m = NIL THEN RETURN NIL END;
-    FOR i := 0 TO MSIR.ModuleTypeLinkCount(m) - 1 DO
-      tl := MSIR.ModuleTypeLink(m, i);
-      IF Text.Equal(MSIR.TypeLinkName(tl), nm) THEN
-        addr := MSIR.TypeCellRef(nm);
-        RETURN MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), addr);
-      END;
-    END;
-    tl := MSIR.NewTypeLink(nm, uid);
-    MSIR.ModuleAddTypeLink(m, tl);
-    addr := MSIR.TypeCellRef(nm);
-    RETURN MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), addr);
-  END TypeLinkValueForRefArray;
-
-PROCEDURE TypeLinkValueForObject(t: Type.T): MSIR.Value =
-  VAR m    := MSIREmit.CurrentModule();
-      uid  := Type.GlobalUID(t);
-      nm   := "tl_obj_" & Fmt.Int(uid);
-      tl   : MSIR.TypeLink;
-      addr : MSIR.Value;
-  BEGIN
-    IF m = NIL THEN RETURN NIL END;
-    FOR i := 0 TO MSIR.ModuleTypeLinkCount(m) - 1 DO
-      tl := MSIR.ModuleTypeLink(m, i);
-      IF Text.Equal(MSIR.TypeLinkName(tl), nm) THEN
-        addr := MSIR.TypeCellRef(nm);
-        RETURN MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), addr);
-      END;
-    END;
-    tl := MSIR.NewTypeLink(nm, uid);
-    MSIR.ModuleAddTypeLink(m, tl);
-    addr := MSIR.TypeCellRef(nm);
-    RETURN MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), addr);
-  END TypeLinkValueForObject;
+  END TypeLink;
 
 PROCEDURE AddRevelation (lhsUID, rhsUID: INTEGER;  partial := FALSE) =
   VAR m := MSIREmit.CurrentModule();

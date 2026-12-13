@@ -23,6 +23,11 @@ PROCEDURE Detail (t: Type.T;  VAR traced: BOOLEAN;  VAR brand: TEXT): BOOLEAN;
 (* If t is a REF type: whether it is traced, and its brand (NIL if none),
    as M3CG's declare_pointer takes them. *)
 
+PROCEDURE CellUID (t: Type.T): INTEGER;
+(* The GlobalUID of t's typecell: that of t's revealed REF type
+   (ReduceToRef) if it has one, so that a type link names the typecell
+   InitTypecellMSIR registers; else t's own. *)
+
 PROCEDURE ReduceToRef (t: Type.T): Type.T;
 (* Return the underlying revealed REF type: follows opaque revelation chains.
    Returns NIL if t is not a REF type (directly or via revelation). *)

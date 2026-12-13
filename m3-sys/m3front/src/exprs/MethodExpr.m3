@@ -101,7 +101,7 @@ PROCEDURE LoadMSIR (object: Type.T;  method: Value.T;  holder: Type.T): MSIR.Val
       MSIRBuilder.Abandon ("object type method: not a method");
       RETURN NIL;
     END;
-    tc := MSIRBuilder.TypeLinkValueForObject (object);
+    tc := MSIRBuilder.TypeLinkValueForObject (Type.GlobalUID (object));
     IF tc = NIL THEN
       MSIRBuilder.Abandon ("object type method: no TypeLink");
       RETURN NIL;
@@ -114,7 +114,7 @@ PROCEDURE LoadMSIR (object: Type.T;  method: Value.T;  holder: Type.T): MSIR.Val
       off := MSIR.ConstInt (intT, (base + m.offset) DIV Target.Char.size);
     ELSE
       (* opaque holder: its methods' offset is known only at run time *)
-      htc := MSIRBuilder.TypeLinkValueForObject (holder);
+      htc := MSIRBuilder.TypeLinkValueForObject (Type.GlobalUID (holder));
       IF htc = NIL THEN
         MSIRBuilder.Abandon ("object type method: no TypeLink for opaque holder");
         RETURN NIL;

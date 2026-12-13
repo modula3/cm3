@@ -9,7 +9,7 @@
 MODULE Typecode;
 
 IMPORT CallExpr, Expr, ExprRep, Type, Procedure, Card, Error;
-IMPORT Reff, TypeExpr, ObjectType, M3RT, Target;
+IMPORT Reff, TypeExpr, ObjectType, RefType, M3RT, Target;
 IMPORT MSIR, MSIRBuilder, Word;
 
 VAR Z: CallExpr.MethodList;
@@ -47,9 +47,9 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
       VAR tc: MSIR.Value;
       BEGIN
         IF ObjectType.Is (t) THEN
-          tc := MSIRBuilder.TypeLinkValueForObject (t);
+          tc := MSIRBuilder.TypeLinkValueForObject (Type.GlobalUID (t));
         ELSE
-          tc := MSIRBuilder.TypeLinkValueForRef (t);
+          tc := MSIRBuilder.TypeLinkValueForRef (RefType.CellUID (t));
         END;
         IF tc = NIL THEN
           MSIRBuilder.Abandon ("TYPECODE: cannot get typecell");  RETURN NIL;

@@ -807,7 +807,7 @@ PROCEDURE GenInitProcMSIR (p: P;  desc: MSIR.TypeDesc) =
         RecordType.InitFieldsMSIR (p.fields, p, MSIR.FieldIn.Object,
                                    objParam, p.fieldOffset, zeroed := TRUE);
       ELSE
-        VAR tcPtr := MSIRBuilder.TypeLinkValueForObject (p);
+        VAR tcPtr := MSIRBuilder.TypeLinkValueForObject (Type.GlobalUID (p));
             off   : MSIR.Value;
         BEGIN
           b := MSIRBuilder.CurrentBlock ();
