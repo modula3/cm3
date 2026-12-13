@@ -227,7 +227,8 @@ PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): 
 
     (* EXTENDED is 128-bit (_Float128) only on AMD64_LINUX.  On all other
        targets it is LONGREAL's binary64.  Neither depends on the host:
-       TFloat folds binary128 in software. *)
+       TFloat folds binary128 in software.  This is the default for a
+       configuration that does not state EXTENDED_FORMAT (SetExtended). *)
     IF NOT Text.Equal(system, "AMD64_LINUX") THEN
       Extended := Float_type{CGType.XReel, Precision.Extended, 64, 64, 8,
                      Float{Precision.Extended, MinBinary64},
@@ -313,6 +314,24 @@ PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): 
 
     RETURN TRUE;
   END Init;
+
+PROCEDURE SetExtended (format: TEXT): BOOLEAN =
+  BEGIN
+    IF Text.Equal (format, "binary64") THEN
+      Extended := Float_type{CGType.XReel, Precision.Extended, 64,
+                     Longreal.align, 8,
+                     Float{Precision.Extended, MinBinary64},
+                     Float{Precision.Extended, MaxBinary64}};
+    ELSIF Text.Equal (format, "binary128") THEN
+      Extended := Float_type{CGType.XReel, Precision.Extended, 128, 128, 16,
+                     Float{Precision.Extended, MinBinary128},
+                     Float{Precision.Extended, MaxBinary128}};
+    ELSE
+      RETURN FALSE;
+    END;
+    TargetMap.Init ();  (* its CG-type table holds EXTENDED's size *)
+    RETURN TRUE;
+  END SetExtended;
 
 PROCEDURE InitCallingConventions(backend_mode: M3BackendMode_t;
                                  target_has_calling_conventions: BOOLEAN) =

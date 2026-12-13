@@ -14,6 +14,12 @@ if not defined("CR") CR = "\n" end
 if not defined("EOL") EOL = "\n" end
 if not defined("M3_PROFILING") M3_PROFILING = FALSE end
 if not defined("SL") SL = "/" end
+
+% EXTENDED's format, "binary64" or "binary128": binary64 unless the
+% target's configuration says otherwise before including this file.  The
+% compiler lays out EXTENDED from it, M3C declares it to C from it, and
+% m3core picks its ExtendedFloat from it (#1665).
+if not defined("EXTENDED_FORMAT") EXTENDED_FORMAT = "binary64" end
 %-------------------------------------------------------------------
 
 if not defined("USE_C_BACKEND_VIA_M3CGCAT")

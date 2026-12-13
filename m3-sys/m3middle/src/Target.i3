@@ -144,6 +144,14 @@ PROCEDURE Init
    of "system".  Returns TRUE iff the "system" was known and the initialization
    was successful.  *)
 
+PROCEDURE SetExtended (format: TEXT): BOOLEAN;
+(* Set EXTENDED's format, "binary64" or "binary128", as the target's
+   configuration states it (EXTENDED_FORMAT); call after Init.  Returns
+   FALSE, changing nothing, for any other format.  A binary64 EXTENDED is
+   aligned as LONGREAL is.  Init's own choice, binary128 on AMD64_LINUX
+   and binary64 elsewhere, stands where the configuration does not say,
+   as an older installed one does not (#1665). *)
+
 VAR (*CONST*)
   System_name: TEXT := NIL; (* initialized by "Init" *)
   OS_name: TEXT := NIL; (* initialized by "Init" *)

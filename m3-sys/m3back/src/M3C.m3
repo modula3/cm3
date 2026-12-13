@@ -3482,7 +3482,7 @@ BEGIN
     FOR i := FIRST(Prefix) TO LAST(Prefix) DO
         print(self, Prefix[i] & "\n");
     END;
-    IF Text.Equal(Target.System_name, "AMD64_LINUX") THEN
+    IF Target.Extended.size = 128 THEN
       (* g++ < 13 and clang++ have no _Float128 in C++; __float128 is the
          same IEEE binary128 type on x86-64, and libquadmath's own type. *)
       print(self, "#if defined(__cplusplus)\n" &
@@ -5206,7 +5206,7 @@ END HelperFunctions_min;
 PROCEDURE HelperFunctions_cvt_int(self: HelperFunctions_t; <*UNUSED*>rtype: RType; <*UNUSED*>itype: IType; op: ConvertOp) =
 VAR text : ARRAY ConvertOp OF TEXT;
 BEGIN
-    IF Text.Equal(Target.System_name, "AMD64_LINUX") THEN
+    IF Target.Extended.size = 128 THEN
       text[ConvertOp.Round] :=
         "#ifndef m3_round\n#define m3_round m3_round\n" &
         "_Float128 __cdecl truncq(_Float128);\n" &
@@ -6739,7 +6739,7 @@ BEGIN
         ELSIF ch = 'x' OR ch = 'X' THEN
             (* suffix := 'L'; if actually using long double *)
             (* suffix := 'Q'; if actually using _Float128 *)
-          IF Text.Equal(Target.System_name, "AMD64_LINUX") THEN
+          IF Target.Extended.size = 128 THEN (* _Float128 *)
             suffix := 'Q';
           END;
           ch := 'e';
