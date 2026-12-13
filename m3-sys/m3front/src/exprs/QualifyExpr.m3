@@ -12,7 +12,7 @@ IMPORT M3, M3ID, M3CG, Expr, ExprRep, Value, Type, Module;
 IMPORT RecordType, ObjectType, OpaqueType, Variable, VarExpr, Scope;
 IMPORT EnumType, RefType, DerefExpr, NamedExpr, Error, ProcType;
 IMPORT ErrType, RecordExpr, TypeExpr, MethodExpr, ProcExpr;
-IMPORT Method, Field, Target, M3RT, Host;
+IMPORT Method, Field, Target, M3RT, Host, Constant;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis;
 
 TYPE
@@ -580,10 +580,13 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
         CASE Value.ClassOf (p.rhsValue) OF
         | Value.Class.Var =>
           RETURN Variable.LoadLValue (p.rhsValue, container);
+        | Value.Class.Expr =>
+          (* an imported constant: its image, as a named one's *)
+          RETURN Constant.LoadLValue (p.rhsValue);
         ELSE
-          (* Constant import: fold, then try LValueMSIR first — ArrayExpr and
-             RecordExpr implement it and return their own alloca. Scalars return
-             NIL (no abandon); fall back to compile+spill in that case. *)
+          (* Any other import: fold, then try LValueMSIR first.  Scalars
+             return NIL (no abandon); fall back to compile+spill in that
+             case. *)
           VAR folded := Fold (p); BEGIN
             IF folded = NIL THEN
               MSIRBuilder.Abandon ("importDecl lvalue: cannot fold constant");

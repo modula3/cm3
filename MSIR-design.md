@@ -4573,7 +4573,16 @@ fallback** (Tony chose full lowering over a hybrid that kept CG's data).
     (NamedExpr's constant-lvalue code, moved): master's `CompileLV` calls
     `Value.Load` there, which in M3CG pushes a structured constant's
     address, but MSIR keeps values and addresses apart.
-    `Value.NoteUsedMSIR` is gone.
+    `Value.NoteUsedMSIR` is gone.  A follow-up commit points
+    `QualifyExpr.LValueMSIR`'s constant arm there too, so an imported
+    structured constant used as an lvalue (`M.a[i]`, a READONLY actual, a
+    copy) reads its image instead of a folded copy built in a stack
+    temporary; generated code changes in 3 m3core units, 1 libm3 unit and
+    64 m3front units, each hunk an inline construction replaced by the
+    image (and, for a BOOLEAN array, an element read as the image's `i1`
+    rather than the temporary's `i8`).  Nothing stores through it: a
+    constant is not a designator, a READONLY formal is not written, and a
+    large VALUE formal or VALUE open array is copied.
     - *Output.*  Across m3core, libm3 and m3front, 18 m3front units'
       `.msir` differ in C and MSIRObj modes, all by Q4: an imported
       constant array read through `QualifyExpr` (`TInt.Zero`,
