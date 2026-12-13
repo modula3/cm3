@@ -57,6 +57,9 @@ PROCEDURE BeginProc(name: TEXT;
    For formals: returns the MSIR Param value directly.
    For locals:  emits a Load from the variable's alloca and returns
                 the loaded value.
+   A traced reference is loaded with no read barrier: the expression that
+   reads a global or indirect variable decides one, as master's Prep does,
+   and loads it through LookupVarAddr and LoadTracedRef.
    Returns NIL if not bound; callers should treat NIL as Abandon. *)
 PROCEDURE LookupVar(v: Variable.T): MSIR.Value;
 

@@ -978,6 +978,20 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     | Class.importDecl =>
         (* Module.X: the exported entity, loaded as NamedExpr loads one. *)
         IF Value.ClassOf (p.rhsValue) = Value.Class.Var
+           AND Expr.LoadNeedsBarrier (p, Value.TypeOf (p.rhsValue)) THEN
+          (* A traced reference in an imported variable: the read barrier,
+             decided here as master's Prep decides it. *)
+          VAR container: MSIR.Value;
+              addr := Variable.LoadLValue (p.rhsValue, container);
+          BEGIN
+            IF addr # NIL THEN
+              RETURN MSIRBuilder.LoadTracedRef (
+                       addr, MSIRType.Translate (Value.TypeOf (p.rhsValue)),
+                       TRUE);
+            END;
+          END;
+        END;
+        IF Value.ClassOf (p.rhsValue) = Value.Class.Var
            AND Expr.CopyNeedsBarrier (p) THEN
           (* An imported record or array variable holding traced
              references: the block read barrier on its copy (#1388). *)

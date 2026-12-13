@@ -192,6 +192,19 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
   BEGIN
     IF p.value = NIL THEN Resolve (p) END;
     IF Value.ClassOf (p.value) = Value.Class.Var
+       AND Expr.LoadNeedsBarrier (p, Value.TypeOf (p.value)) THEN
+      (* A traced reference in a global or indirect variable: the read
+         barrier, decided here as master's Prep decides it. *)
+      VAR container: MSIR.Value;
+          addr := Variable.LoadLValue (p.value, container);
+      BEGIN
+        IF addr # NIL THEN
+          RETURN MSIRBuilder.LoadTracedRef (
+                   addr, MSIRType.Translate (Value.TypeOf (p.value)), TRUE);
+        END;
+      END;
+    END;
+    IF Value.ClassOf (p.value) = Value.Class.Var
        AND Expr.CopyNeedsBarrier (p) THEN
       (* A global or indirect record or array variable holding traced
          references: the block read barrier on its copy (#1388), decided

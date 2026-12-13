@@ -17,7 +17,7 @@ IMPORT Error;
 IMPORT RunTyme, Procedure, M3FP, CaptureAnalysis, M3RT;
 IMPORT TInt;
 IMPORT Scanner;
-IMPORT RefType, Exceptionz, Host, M3CG, Expr, TipeMap, OpenArrayType;
+IMPORT RefType, Exceptionz, Host, M3CG, TipeMap, OpenArrayType;
 IMPORT RecordType, ObjectType, Field;
 
 CONST InitVarMap   = 64;   (* initial varMap size; it grows (B55) *)
@@ -527,21 +527,19 @@ PROCEDURE LookupVarRaw(v: Variable.T): MSIR.Value =
           RETURN varMap[i].val;   (* by-value formal: return param directly *)
         ELSE
           (* Local alloca: load as storageType (MType), widen to wideType (ZType).
-             A traced reference is loaded as the front end decides (D30):
-             gc.load for a global or indirect variable (a byref formal, a
-             WITH alias bound to a designator: `WITH wr = Stdio.stdout`, a
-             REF ARRAY element), a plain load for one in the frame (a local,
-             or a captured local of an enclosing procedure, reached through
-             its capture pointer like the C walk's static link). *)
+             A traced reference is loaded plainly: the read barrier on a
+             global or indirect variable (D30) is the expression's, which
+             loads it through LookupVarAddr and LoadTracedRef, as master's
+             Prep does (NamedExpr, QualifyExpr). *)
           VAR slotT := MSIR.ValueType(varMap[i].val);
           BEGIN
             IF MSIR.Kind(slotT) = MSIR.TypeKind.GcSlot THEN
               RETURN LoadTracedRef(varMap[i].val,
                                    MSIR.TGcRef(MSIR.EltType(slotT)),
-                                   Expr.VarLoadNeedsBarrier(v));
+                                   FALSE);
             ELSIF MSIR.Kind(varMap[i].storageType) = MSIR.TypeKind.GcRef THEN
               RETURN LoadTracedRef(varMap[i].val, varMap[i].storageType,
-                                   Expr.VarLoadNeedsBarrier(v));
+                                   FALSE);
             END;
           END;
           (* A WITH alias of a packed element (WITH d = a[i], a: ARRAY OF
@@ -604,9 +602,9 @@ PROCEDURE LookupVarRaw(v: Variable.T): MSIR.Value =
               END;
             END;
             IF mt = NIL THEN RETURN NIL END;
-            (* Traced ref imported global: as the front end decides (D30). *)
+            (* Traced ref imported global: the barrier is the expression's. *)
             IF MSIR.Kind(mt) = MSIR.TypeKind.GcRef THEN
-              RETURN LoadTracedRef(addr, mt, Expr.VarLoadNeedsBarrier(v));
+              RETURN LoadTracedRef(addr, mt, FALSE);
             END;
             RETURN MSIR.BuildLoad(CurrentBlock(), "", mt, addr);
           END;
@@ -629,13 +627,13 @@ PROCEDURE LookupVarRaw(v: Variable.T): MSIR.Value =
           END;
         ELSIF MSIR.Kind(MSIR.ValueType(gv)) = MSIR.TypeKind.GcSlot THEN
           RETURN LoadTracedRef(gv, MSIR.TGcRef(MSIR.EltType(MSIR.ValueType(gv))),
-                               Expr.VarLoadNeedsBarrier(v));
+                               FALSE);
         ELSE
           gt := MSIR.GlobalType(globalMap[i].val);
-          (* Traced ref in the module's own globals: as the front end
-             decides (D30). *)
+          (* Traced ref in the module's own globals: the barrier is the
+             expression's. *)
           IF MSIR.Kind(gt) = MSIR.TypeKind.GcRef THEN
-            RETURN LoadTracedRef(gv, gt, Expr.VarLoadNeedsBarrier(v));
+            RETURN LoadTracedRef(gv, gt, FALSE);
           END;
           RETURN MSIR.BuildLoad(CurrentBlock(), "", gt, gv);
         END;

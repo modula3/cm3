@@ -14,7 +14,7 @@ IMPORT Target, TInt, ErrType, Error;
 IMPORT NamedExpr, ConsExpr, OpenArrayType, ArrayType, Value;
 IMPORT Bool, Int;
 IMPORT SetExpr, RecordExpr, ArrayExpr;
-IMPORT Constant, RTTypeSRC, Host, Variable;
+IMPORT Constant, RTTypeSRC, Host;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, CaptureAnalysis;
 
 (********************************************************************)
@@ -179,14 +179,6 @@ PROCEDURE LoadNeedsBarrier (container: T;  loaded: Type.T): BOOLEAN =
     <* ASSERT container.checked *>
     RETURN NOT (container.inFrame () OR ConstValue (container) # NIL);
   END LoadNeedsBarrier;
-
-(* EXPORTED: *)
-PROCEDURE VarLoadNeedsBarrier (v: Value.T): BOOLEAN =
-  BEGIN
-    IF Value.ClassOf (v) # Value.Class.Var THEN RETURN FALSE END;
-    IF NOT TracedRefLoad (Value.TypeOf (v)) THEN RETURN FALSE END;
-    RETURN NOT Variable.InFrame (v);
-  END VarLoadNeedsBarrier;
 
 PROCEDURE TracedRefLoad (loaded: Type.T): BOOLEAN =
   (* The half of LoadNeedsBarrier that does not depend on the storage: is

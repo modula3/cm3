@@ -3671,9 +3671,11 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     `MSIRBuilder.LoadTracedRef (addr, refT, barrier)`, which decides
     nothing: `gc.load`, or `MSIR.BuildUnbarrieredLoad`, a plain load that
     records the decision (printed `load unbarriered`).  Variable reads in
-    `LookupVar`, which have no designator, use `Expr.VarLoadNeedsBarrier`,
+    `LookupVar`, which have no designator, used `Expr.VarLoadNeedsBarrier`,
     the same predicate with the variable's storage as the container
-    (`Variable.InFrame`, shared with `NamedExpr.InFrame`).
+    (`Variable.InFrame`, shared with `NamedExpr.InFrame`); since D23 step 1
+    the expression decides, as master's `Prep` does (`NamedExpr`,
+    `QualifyExpr`, `VarExpr`), and `LookupVar` loads without a barrier.
     `AuditReadBarriers` now reports a plain `gc_ref` load from non-local
     storage only when it carries no front-end decision.  The module's
     `gc_flags` come from the front end (`MSIR.SetModuleGcFlags`, as
@@ -4142,7 +4144,7 @@ or `MSIRBuilder.InProc` (the typecell rework's claim of unchanged output,
   `Variable.InFrame`, `Describe`, `Typecell.i3`, `OpenArraySizes`,
   `FinishBytes`/`Emit`, `Error.MuteWarnings`, `Expr.TracedRefLoad`.  Used
   only by MSIR or capture analysis: `Variable.IsUpLevel`/
-  `DeclLine`/`DoneAtDeclaration`, `Expr.VarLoadNeedsBarrier`,
+  `DeclLine`/`DoneAtDeclaration`,
   `Scope.Encloses`/`Within`/`ForEachValue`, `Type.OwnsCell`/
   `IsForeignCell`, `Procedure.Captures`, `misc/CaptureAnalysis` and others.
   `m3front`'s m3makefile imports `msir`.

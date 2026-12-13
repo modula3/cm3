@@ -66,11 +66,6 @@ PROCEDURE LoadNeedsBarrier (container: T;  loaded: Type.T): BOOLEAN;
    constant.  'container' = NIL means heap storage (a dereference or an
    object field). *)
 
-PROCEDURE VarLoadNeedsBarrier (v: Value.T): BOOLEAN;
-(* LoadNeedsBarrier for reading the variable 'v' itself, with no designator
-   in hand (MSIRBuilder.LookupVar): 'v's storage is the container.  FALSE if
-   'v' is not a variable. *)
-
 PROCEDURE CopyNeedsBarrier (src: T): BOOLEAN;
 (* PRE: src is checked.  TRUE iff a block copy of the record or array value
    'src' must be followed by the read barrier on the references it copied

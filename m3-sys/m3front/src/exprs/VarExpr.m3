@@ -9,7 +9,7 @@
 MODULE VarExpr;
 
 IMPORT M3, M3ID, Expr, ExprRep, Type, Value, Variable;
-IMPORT MSIR, MSIRBitLoc, MSIRBuilder, CaptureAnalysis;
+IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis;
 
 TYPE
   P = Expr.T OBJECT
@@ -24,6 +24,7 @@ TYPE
         getBounds    := ExprRep.NoBounds;
         isWritable   := ExprRep.IsAlways;
         isDesignator := ExprRep.IsAlways;
+        inFrame      := InFrame;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := NoteWrites;
@@ -79,8 +80,25 @@ PROCEDURE NoteWrites (p: P) =
     Variable.ScheduleTrace (p.v);
   END NoteWrites;
 
+PROCEDURE InFrame (p: P): BOOLEAN =
+  BEGIN
+    RETURN Variable.InFrame (p.v);
+  END InFrame;
+
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
   BEGIN
+    IF Expr.LoadNeedsBarrier (p, p.type) THEN
+      (* A traced reference in a global or indirect variable: the read
+         barrier, as NamedExpr decides it. *)
+      VAR container: MSIR.Value;
+          addr := Variable.LoadLValue (p.v, container);
+      BEGIN
+        IF addr # NIL THEN
+          RETURN MSIRBuilder.LoadTracedRef (
+                   addr, MSIRType.Translate (p.type), TRUE);
+        END;
+      END;
+    END;
     RETURN Variable.Load (p.v);
   END CompileMSIR;
 
