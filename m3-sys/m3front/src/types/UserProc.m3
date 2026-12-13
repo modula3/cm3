@@ -121,7 +121,8 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
                                               ProcType.Result (procType), res)
         THEN
           IF res = NIL THEN RETURN NIL END;
-          RETURN MSIRBuilder.WidenCallResult (res, ProcType.Result (procType));
+          RETURN MSIRBuilder.WidenCallResult (
+                   res, MSIRType.ComputeType (ProcType.Result (procType)));
         END;
       END;
       (* Indirect call through a procedure-typed variable or expression.
@@ -155,13 +156,13 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
             MSIRBuilder.EmitClosureCall("", fnVal, rtype, iArgVals^,
                                           MSIRType.CallConv(procType),
                                           MSIRType.ArgModes(ProcType.Formals(procType), n)),
-            procResult);
+            MSIRType.ComputeType(procResult));
         ELSE
           RETURN MSIRBuilder.WidenCallResult(
             MSIRBuilder.EmitCallIndirect("", fnVal, rtype, iArgVals^,
                                            MSIRType.CallConv(procType),
                                            MSIRType.ArgModes(ProcType.Formals(procType), n)),
-            procResult);
+            MSIRType.ComputeType(procResult));
         END;
       END;
     END;
@@ -188,7 +189,8 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
       ELSE
         callResult := MSIRBuilder.EmitCall("", msirCallee, argVals^);
       END;
-      RETURN MSIRBuilder.WidenCallResult(callResult, ProcType.Result(procType));
+      RETURN MSIRBuilder.WidenCallResult(
+               callResult, MSIRType.ComputeType(ProcType.Result(procType)));
     END;
   END CompileMSIR;
 

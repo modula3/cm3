@@ -24,7 +24,7 @@ TYPE
     width   : INTEGER    := 0;
       (* the bits of the field or element located *)
     type    : Type.T     := NIL;
-      (* the field or element type: decides sign- or zero-extension on reads *)
+      (* the field or element type: what a read gives (Bits) *)
     idx     : MSIR.Value := NIL;
       (* non-NIL: a run-time part of the position, in units of scale bits.
          The location is at bit  bitOff + idx * scale  from base. *)
@@ -45,6 +45,23 @@ TYPE
          slot holding base and idx, whose address is passed as the capture.
          The nested procedure rebinds the alias from it, with the static
          fields above. *)
+  END;
+
+  Bits = RECORD
+    (* The value the bits at a location are, for a read (MSIRType.BitsOf
+       the location's type): *)
+    type    : MSIR.T  := NIL;
+      (* the value's type, as translated *)
+    bytes   : INTEGER := 0;
+      (* type a record or an array: the bytes of the value itself, which a
+         BITS n FOR it may exceed; 0 if unknown *)
+    natural : MSIR.T  := NIL;
+      (* otherwise: the unpacked type's translation (a REAL's or a
+         LONGREAL's bits of its width are its representation) *)
+    zt      : MSIR.T  := NIL;
+      (* its computation type (NIL: INTEGER's) *)
+    signed  : BOOLEAN := FALSE;
+      (* sign-extended: its lower bound is negative *)
   END;
 
 END MSIRBitLoc.

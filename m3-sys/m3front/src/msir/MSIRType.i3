@@ -8,7 +8,7 @@
 
 INTERFACE MSIRType;
 
-IMPORT MSIR, Type, Value, M3ID;
+IMPORT MSIR, MSIRBitLoc, Type, Value, M3ID;
 
 PROCEDURE Translate(t: Type.T): MSIR.T;
 (* Returns NIL if t is not yet supported. *)
@@ -119,6 +119,12 @@ PROCEDURE MarkExternal(p: MSIR.Proc;  procType: Type.T);
 (* p is an <*EXTERNAL*> procedure of type procType, a C function: say so,
    with the debug types of the records it takes by value and returns,
    which a back end needs to pass and return them as C does. *)
+
+(*----------------------------------------------------------- bit fields *)
+
+PROCEDURE BitsOf(t: Type.T): MSIRBitLoc.Bits;
+(* The value that bits holding a t are, for MSIRBuilder.ExtractBitLoc,
+   translated in the order a read of them needs. *)
 
 (*------------------------------------------------------ field addresses *)
 

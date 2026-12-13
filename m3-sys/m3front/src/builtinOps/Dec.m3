@@ -76,7 +76,7 @@ PROCEDURE UpdateMSIR (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
     IF Expr.BitLocMSIR (lhsExpr, loc) THEN
       (* Packed sub-byte field or element: read-modify-write at its bit
          location, whose base is evaluated once (B8). *)
-      old := MSIRBuilder.ExtractBitLoc (loc);
+      old := MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type));
       IF old = NIL THEN RETURN NIL END;
       updated := Arith (ce, old, dec);
       IF updated = NIL THEN RETURN NIL END;

@@ -1038,7 +1038,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
         VAR loc: MSIRBitLoc.T;
         BEGIN
           IF BitLocMSIR (p, loc) THEN
-            RETURN MSIRBuilder.ExtractBitLoc (loc);
+            RETURN MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type));
           END;
           IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
         END;
@@ -1060,7 +1060,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
         VAR loc: MSIRBitLoc.T;
         BEGIN
           IF BitLocMSIR (p, loc) THEN
-            RETURN MSIRBuilder.ExtractBitLoc (loc);
+            RETURN MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type));
           END;
           IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
         END;

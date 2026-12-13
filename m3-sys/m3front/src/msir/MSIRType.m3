@@ -5,7 +5,7 @@ IMPORT Addr, Reff, Charr, WCharr, Reel, LReel, EReel;
 IMPORT RecordType, Field, M3ID, Value, Text, RefType, ArrayType, TInt;
 IMPORT OpenArrayType, SetType, Method, TipeMap;
 IMPORT EnumType, ObjectType, Fmt, NamedType, ProcType, Formal, ESet;
-IMPORT MSIRBuilder, MSIRPuns, MSIREmit;
+IMPORT MSIRBuilder, MSIRPuns, MSIREmit, MSIRBitLoc;
 
 (* Per-module translation cache: maps base Type.T pointer → MSIR.T.
    Ensures repeated calls for the same M3 type return the same MSIR.T
@@ -1250,6 +1250,26 @@ PROCEDURE IsAggType(t: Type.T): BOOLEAN =
     RETURN mt # NIL AND MSIR.Kind(mt) IN SET OF MSIR.TypeKind {
              MSIR.TypeKind.Struct, MSIR.TypeKind.FixedArray };
   END IsAggType;
+
+(*----------------------------------------------------------- bit fields *)
+
+PROCEDURE BitsOf(t: Type.T): MSIRBitLoc.Bits =
+  VAR v: MSIRBitLoc.Bits;  info: Type.Info;  base: Type.T;  lo, hi: Target.Int;
+  BEGIN
+    v.type := Translate(t);
+    IF v.type # NIL
+       AND (MSIR.Kind(v.type) = MSIR.TypeKind.Struct
+            OR MSIR.Kind(v.type) = MSIR.TypeKind.FixedArray) THEN
+      EVAL Type.CheckInfo(Type.StripPacked(t), info);
+      IF info.size > 0 THEN v.bytes := (info.size + 7) DIV 8 END;
+    ELSE
+      base := Type.StripPacked(t);  (* need not be packed itself *)
+      v.natural := Translate(base);
+      v.zt := ComputeType(base);
+      v.signed := Type.GetBounds(base, lo, hi) AND TInt.LT(lo, TInt.Zero);
+    END;
+    RETURN v;
+  END BitsOf;
 
 (*------------------------------------------------------ field addresses *)
 

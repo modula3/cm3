@@ -150,8 +150,9 @@ PROCEDURE IsBound(v: Var): BOOLEAN;
 
 (* Bind a WITH alias over a designator with no byte address (`WITH s =
    rec.bitf`, `WITH e = packed[i]`) to its bit location, whose base was
-   evaluated once at WITH entry.  Load(v) reads through ExtractBitLoc;
-   LoadAddr(v) returns NIL; BitLoc gives the location for writes.
+   evaluated once at WITH entry.  BitLoc gives the location, which
+   Variable.Load reads through ExtractBitLoc, and writes go through;
+   Load(v) abandons and LoadAddr(v) returns NIL.
    Matches the C backend's by-reference alias (writes reach the field). *)
 PROCEDURE BindBitField(v: Var; READONLY loc: MSIRBitLoc.T;
                        captured := FALSE);
@@ -404,9 +405,10 @@ PROCEDURE AddRevelation (lhsUID, rhsUID: INTEGER;  partial := FALSE);
 
 (* Extract bitWidth bits at bit offset bitOff from the byte array at base.
    Uses one i8 load when the field fits in a single byte, two i8 loads (stitched)
-   when it spans a byte boundary.  ZExt/SExt to rawFieldType's natural M3 type. *)
+   when it spans a byte boundary.  ZExt/SExt to the natural width of the
+   value v the bits are (MSIRType.BitsOf). *)
 PROCEDURE ExtractBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
-                            rawFieldType: Type.T): MSIR.Value;
+                           READONLY v: MSIRBitLoc.Bits): MSIR.Value;
 
 (* The bitWidth bits at bit offset bitOff from base (bitOff MOD 8 + bitWidth
    <= 72, bitWidth <= 64), zero-extended in an integer of wordBits bits (8, 16,
@@ -426,7 +428,8 @@ PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
    idx is the element index (biased to 0); base points to the ByteArrayFallback. *)
 PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
                                containerBits: INTEGER := 0;  (* total bits; 0 = power-of-2 only *)
-                               idx: MSIR.Value;  rawEltType: Type.T): MSIR.Value;
+                               idx: MSIR.Value;
+                               READONLY v: MSIRBitLoc.Bits): MSIR.Value;
 PROCEDURE InsertBitFieldDyn  (base: MSIR.Value;  eltPack: INTEGER;
                                containerBits: INTEGER := 0;
                                idx: MSIR.Value;  rhs: MSIR.Value);
@@ -440,7 +443,10 @@ PROCEDURE InsertBitFieldDyn  (base: MSIR.Value;  eltPack: INTEGER;
 PROCEDURE FloatAsBits (f: MSIR.Value): MSIR.Value;
 PROCEDURE BitsAsFloat (bits: MSIR.Value;  fT: MSIR.T): MSIR.Value;
 
-PROCEDURE ExtractBitLoc (READONLY loc: MSIRBitLoc.T): MSIR.Value;
+PROCEDURE ExtractBitLoc (READONLY loc: MSIRBitLoc.T;
+                         READONLY v: MSIRBitLoc.Bits): MSIR.Value;
+(* ... ExtractBitLoc gives the value v that the bits are, MSIRType.BitsOf
+   (loc.type), which its caller translates as it reads. *)
 PROCEDURE InsertBitLoc  (READONLY loc: MSIRBitLoc.T;  rhs: MSIR.Value);
 
 (* The width bits (64 at most) at bit position pos from base, as a 64-bit
@@ -591,7 +597,8 @@ PROCEDURE FitToSlot(blk: MSIR.Block;  v: MSIR.Value;  slotT: MSIR.T): MSIR.Value
    No-op for NIL / void / already-ZType-width results.  Call it on EVERY
    small-result call return in UserProc so callers see machine-width values —
    required for <*EXTERNAL*> C functions returning sub-word ints (p228). *)
-PROCEDURE WidenCallResult(v: MSIR.Value;  resultType: Type.T): MSIR.Value;
+PROCEDURE WidenCallResult(v: MSIR.Value;  zt: MSIR.T): MSIR.Value;
+(* zt is the result type's computation type (MSIRType.ComputeType). *)
 
 (* OR the low bitWidth bits of `value` into the little-endian byte array
    `byteVals` starting at bit offset `bitOff`, matching InsertBitField's layout
@@ -691,13 +698,15 @@ PROCEDURE GenLocation();
    reference, as the CG walk and M3C do (LLVM's atomicrmw takes a pointer
    only for xchg); elemT otherwise.  AtomicWord converts an operand, of
    elemT or a computation type, to that type, and AtomicUnword the value
-   the operation returns to what a call returning repT (Rep.T) gives: an
+   the operation returns to what a call returning Rep.T gives: an
    ordinal widened to its computation type (WidenCallResult), an address
    as itself. *)
 PROCEDURE AtomicWordType (elemT: MSIR.T;  arith: BOOLEAN): MSIR.T;
 (* elemT is MSIRType.TranslateResult (Rep.T): an ordinal at its natural
    width and signedness, as a procedure's result. *)
 PROCEDURE AtomicWord (b: MSIR.Block;  v: MSIR.Value;  wordT: MSIR.T): MSIR.Value;
-PROCEDURE AtomicUnword (b: MSIR.Block;  old: MSIR.Value;  repT: Type.T): MSIR.Value;
+PROCEDURE AtomicUnword (b: MSIR.Block;  old: MSIR.Value;
+                        elemT, zt: MSIR.T): MSIR.Value;
+(* zt is repT's computation type (MSIRType.ComputeType (Rep.T)). *)
 
 END MSIRBuilder.

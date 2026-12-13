@@ -796,10 +796,17 @@ PROCEDURE Load (t: T): MSIR.Value =
    widen here.  This is the single choke point that lets binops assume uniform
    machine-width operands (no per-op coercion band-aids). *)
 PROCEDURE LoadWide (t: T): MSIR.Value =
-  VAR res := MSIRBuilder.Load (t.cg_var);
+  VAR res: MSIR.Value;
       tt  := Value.TypeOf (t);
       zt  : MSIR.T;
+      loc : MSIRBitLoc.T;
   BEGIN
+    IF MSIRBuilder.BitLoc (t.cg_var, loc) THEN
+      (* a bit-field WITH alias: extracted from its base at each read *)
+      res := MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type));
+    ELSE
+      res := MSIRBuilder.Load (t.cg_var);
+    END;
     IF res = NIL OR tt = NIL THEN RETURN res END;
     zt := MSIRType.ComputeType (tt);
     IF zt # NIL AND MSIR.BitWidth (zt) > 0

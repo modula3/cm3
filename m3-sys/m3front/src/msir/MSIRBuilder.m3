@@ -15,7 +15,6 @@ IMPORT MSIR, MSIRType, MSIREmit, MSIRBitLoc;
 IMPORT Type, Fmt, Target, Text, Word;
 IMPORT Error;
 IMPORT RunTyme, M3RT;
-IMPORT TInt;
 IMPORT Scanner;
 IMPORT Host, M3CG;
 
@@ -493,8 +492,10 @@ PROCEDURE Load(v: Var): MSIR.Value =
     IF v.ctx = curCtx THEN
       WITH l = v.local DO
         IF l.isBitField THEN
-          (* Bit-field WITH alias: extract from the captured base each read. *)
-          RETURN ExtractBitLoc(l.bfLoc);
+          (* A bit-field WITH alias: Variable.Load extracts it from its
+             location (BitLoc), as it reads (ExtractBitLoc). *)
+          Abandon("a bit-field alias read without its location");
+          RETURN NIL;
         ELSIF l.storageType = NIL THEN
           RETURN l.val;   (* by-value formal: return param directly *)
         ELSE
@@ -1813,10 +1814,10 @@ PROCEDURE EmitRangeCheck(v, lo, hi: MSIR.Value;  unsigned: BOOLEAN;
     MSIR.BuildRangeCheck(CurrentBlock(), v, lo, hi, errCode, line, unsigned);
   END EmitRangeCheck;
 
-PROCEDURE WidenCallResult(v: MSIR.Value;  resultType: Type.T): MSIR.Value =
+PROCEDURE WidenCallResult(v: MSIR.Value;  zt: MSIR.T): MSIR.Value =
   BEGIN
-    IF v = NIL OR resultType = NIL THEN RETURN v END;
-    RETURN CoerceToMSIR(CurrentBlock(), v, MSIRType.ComputeType(resultType));
+    IF v = NIL OR zt = NIL THEN RETURN v END;
+    RETURN CoerceToMSIR(CurrentBlock(), v, zt);
   END WidenCallResult;
 
 PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
@@ -2676,18 +2677,18 @@ PROCEDURE ExtractRawBits (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
   END ExtractRawBits;
 
 PROCEDURE ExtractBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
-                            rawFieldType: Type.T): MSIR.Value =
+                           READONLY v: MSIRBitLoc.Bits): MSIR.Value =
   VAR
     wordBits  : INTEGER;
     extracted := ExtractRawBits (base, bitOff, bitWidth, wordBits);
   BEGIN
-    RETURN BitsToValue (extracted, wordBits, bitWidth, rawFieldType);
+    RETURN BitsToValue (extracted, wordBits, bitWidth, v);
   END ExtractBitField;
 
-(* The value of type rawFieldType that the low bitWidth bits of extracted
-   (an integer of wordBits bits, the rest of it zero) are. *)
+(* The value v that the low bitWidth bits of extracted (an integer of
+   wordBits bits, the rest of it zero) are. *)
 PROCEDURE BitsToValue (extracted: MSIR.Value;  wordBits, bitWidth: INTEGER;
-                       rawFieldType: Type.T): MSIR.Value =
+                       READONLY v: MSIRBitLoc.Bits): MSIR.Value =
   VAR
     b         := curBlock;
     wordT     := MSIR.TI (wordBits);
@@ -2697,7 +2698,7 @@ PROCEDURE BitsToValue (extracted: MSIR.Value;  wordBits, bitWidth: INTEGER;
          via Misaligned.TheField): the extracted bits are not a scalar ordinal —
          write them out as the aggregate's byte image and return the aggregate
          value, not a widened integer (p280 TestRecord/TestSmallArray). *)
-      VAR fieldMsir := MSIRType.Translate (rawFieldType);
+      VAR fieldMsir := v.type;
       BEGIN
         IF fieldMsir # NIL
            AND (MSIR.Kind (fieldMsir) = MSIR.TypeKind.Struct
@@ -2707,14 +2708,10 @@ PROCEDURE BitsToValue (extracted: MSIR.Value;  wordBits, bitWidth: INTEGER;
              (BITS 17 FOR a 16-bit record), and ceil(n/8) would then write
              one byte past the temp alloca (stack clobber, p280 short
              aggregate reads). *)
-          VAR natInfo : Type.Info;
-              nB      := (bitWidth + 7) DIV 8;
-              tmp     := MSIR.BuildAlloca (b, "", fieldMsir);
+          VAR nB  := (bitWidth + 7) DIV 8;
+              tmp := MSIR.BuildAlloca (b, "", fieldMsir);
           BEGIN
-            EVAL Type.CheckInfo (Type.StripPacked (rawFieldType), natInfo);
-            IF natInfo.size > 0 THEN
-              nB := MIN (nB, (natInfo.size + 7) DIV 8);
-            END;
+            IF v.bytes > 0 THEN nB := MIN (nB, v.bytes) END;
             FOR j := 0 TO nB - 1 DO
               MSIR.BuildStore (b,
                 MSIR.BuildINarrow (b, "",
@@ -2728,13 +2725,10 @@ PROCEDURE BitsToValue (extracted: MSIR.Value;  wordBits, bitWidth: INTEGER;
         END;
       END;
       VAR
-        packedBase : Type.T;
         naturalT   : MSIR.T;
-        lo, hi     : Target.Int;
         doSExt     : BOOLEAN;
       BEGIN
-        packedBase := Type.StripPacked (rawFieldType);  (* need not be packed itself *)
-        naturalT := MSIRType.Translate (packedBase);
+        naturalT := v.natural;
         IF naturalT # NIL AND MSIR.IsFloat (MSIR.Kind (naturalT))
            AND MSIR.BitWidth (naturalT) = bitWidth THEN
           (* a REAL or a LONGREAL at a bit position: the bits are its
@@ -2744,9 +2738,9 @@ PROCEDURE BitsToValue (extracted: MSIR.Value;  wordBits, bitWidth: INTEGER;
         (* Widen the extracted bitfield to the ZType (machine width) so a
            bitfield read is a uniform-width value like every other ordinal read
            (e.g. RealFloat.Logb's `LOOPHOLE(x,Rep.T).exponent - 127`). *)
-        naturalT := MSIRType.ComputeType (packedBase);
+        naturalT := v.zt;
         IF naturalT = NIL THEN naturalT := MSIR.TI (Target.Integer.size) END;
-        doSExt := Type.GetBounds (packedBase, lo, hi) AND TInt.LT (lo, TInt.Zero);
+        doSExt := v.signed;
         VAR srcBits := wordBits;
             dstBits := MSIR.BitWidth (naturalT);
             inNat   : MSIR.Value;
@@ -2846,17 +2840,17 @@ PROCEDURE WidthMask (width: INTEGER): MSIR.Value =
                             MSIR.ConstInt (i64T, 64 - width));
   END WidthMask;
 
-(* The value of type rawType held in width bits at bit position pos (of
+(* The value v held in width bits at bit position pos (of
    the target's INTEGER type) from base. *)
 PROCEDURE ExtractBitsAt (base, pos: MSIR.Value;  width: INTEGER;
-                         rawType: Type.T): MSIR.Value =
+                         READONLY v: MSIRBitLoc.Bits): MSIR.Value =
   BEGIN
     IF width <= 0 OR width > 64 THEN
       Abandon ("a packed value of more than 64 bits at a bit position not "
                & "known until run time");
       RETURN NIL;
     END;
-    RETURN BitsToValue (ExtractRawAt (base, pos, width), 64, width, rawType);
+    RETURN BitsToValue (ExtractRawAt (base, pos, width), 64, width, v);
   END ExtractBitsAt;
 
 (* Those bits (64 at most) as a 64-bit integer, the rest of it zero. *)
@@ -2958,13 +2952,13 @@ PROCEDURE SpanPart (acc, rel: MSIR.Value): MSIR.Value =
    base, pos of the target's INTEGER type. *)
 
 PROCEDURE ExtractWide (base, pos: MSIR.Value;  bitOff, width: INTEGER;
-                       rawType: Type.T): MSIR.Value =
+                       READONLY bits: MSIRBitLoc.Bits): MSIR.Value =
   VAR
     b    := curBlock;
-    t    := MSIRType.Translate (rawType);
+    t    := bits.type;
     intT := MSIR.TI (Target.Integer.size);
     nB   := (width + 7) DIV 8;
-    natInfo: Type.Info;  tmp, v: MSIR.Value;  w, wordBits: INTEGER;
+    tmp, v: MSIR.Value;  w, wordBits: INTEGER;
   BEGIN
     IF t = NIL OR (MSIR.Kind (t) # MSIR.TypeKind.Struct
                    AND MSIR.Kind (t) # MSIR.TypeKind.FixedArray) THEN
@@ -2973,8 +2967,7 @@ PROCEDURE ExtractWide (base, pos: MSIR.Value;  bitOff, width: INTEGER;
       RETURN NIL;
     END;
     (* no more bytes than the value has: BITS n FOR T may be more than T's *)
-    EVAL Type.CheckInfo (Type.StripPacked (rawType), natInfo);
-    IF natInfo.size > 0 THEN nB := MIN (nB, (natInfo.size + 7) DIV 8) END;
+    IF bits.bytes > 0 THEN nB := MIN (nB, bits.bytes) END;
     tmp := MSIR.BuildAlloca (b, "", t);
     FOR j := 0 TO nB - 1 DO
       w := MIN (8, width - 8 * j);
@@ -3261,7 +3254,8 @@ PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
 
 PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
                                containerBits: INTEGER;
-                               idx: MSIR.Value;  rawEltType: Type.T): MSIR.Value =
+                               idx: MSIR.Value;
+                               READONLY v: MSIRBitLoc.Bits): MSIR.Value =
   VAR b    := curBlock;
       intT := MSIR.TI (Target.Integer.size);
       i8T  := MSIR.TI (8);
@@ -3296,7 +3290,7 @@ PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
           maskV := maskV - 1;
           RETURN BitsToValue (
                    MSIR.BuildIAnd (b, "", shiftedW, MSIR.ConstInt (wideT, maskV)),
-                   containerBits, eltPack, rawEltType);
+                   containerBits, eltPack, v);
         END;
       END;
     END;
@@ -3329,7 +3323,7 @@ PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
           maskVal := maskVal - 1;   (* (1 << eltPack) - 1 *)
           extracted := MSIR.BuildIAnd (b, "", shifted,
                            MSIR.ConstInt (i8T, maskVal));
-          RETURN BitsToValue (extracted, 8, eltPack, rawEltType);
+          RETURN BitsToValue (extracted, 8, eltPack, v);
         END;
       END;
     END;
@@ -3434,26 +3428,27 @@ PROCEDURE InsertBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
     END;
   END InsertBitFieldDyn;
 
-PROCEDURE ExtractBitLoc (READONLY loc: MSIRBitLoc.T): MSIR.Value =
+PROCEDURE ExtractBitLoc (READONLY loc: MSIRBitLoc.T;
+                         READONLY v: MSIRBitLoc.Bits): MSIR.Value =
   VAR at: MSIR.Value;
   BEGIN
     IF loc.width > 64 THEN
       IF loc.idx = NIL THEN
-        RETURN ExtractWide (loc.base, NIL, loc.bitOff, loc.width, loc.type);
+        RETURN ExtractWide (loc.base, NIL, loc.bitOff, loc.width, v);
       ELSIF ByteStride (loc, at) THEN
-        RETURN ExtractWide (at, NIL, loc.bitOff, loc.width, loc.type);
+        RETURN ExtractWide (at, NIL, loc.bitOff, loc.width, v);
       ELSE
-        RETURN ExtractWide (loc.base, BitPosition (loc), 0, loc.width, loc.type);
+        RETURN ExtractWide (loc.base, BitPosition (loc), 0, loc.width, v);
       END;
     ELSIF loc.idx = NIL THEN
-      RETURN ExtractBitField (loc.base, loc.bitOff, loc.width, loc.type);
+      RETURN ExtractBitField (loc.base, loc.bitOff, loc.width, v);
     ELSIF IsElementLoc (loc) THEN
       RETURN ExtractBitFieldDyn (loc.base, loc.width, loc.containerBits,
-                                 loc.idx, loc.type);
+                                 loc.idx, v);
     ELSIF ByteStride (loc, at) THEN
-      RETURN ExtractBitField (at, loc.bitOff, loc.width, loc.type);
+      RETURN ExtractBitField (at, loc.bitOff, loc.width, v);
     ELSE
-      RETURN ExtractBitsAt (loc.base, BitPosition (loc), loc.width, loc.type);
+      RETURN ExtractBitsAt (loc.base, BitPosition (loc), loc.width, v);
     END;
   END ExtractBitLoc;
 
@@ -3598,8 +3593,8 @@ PROCEDURE AtomicWord (b: MSIR.Block;  v: MSIR.Value;  wordT: MSIR.T): MSIR.Value
     END;
   END AtomicWord;
 
-PROCEDURE AtomicUnword (b: MSIR.Block;  old: MSIR.Value;  repT: Type.T): MSIR.Value =
-  VAR elemT := MSIRType.TranslateResult (repT);
+PROCEDURE AtomicUnword (b: MSIR.Block;  old: MSIR.Value;
+                        elemT, zt: MSIR.T): MSIR.Value =
   BEGIN
     IF IsAddressKind (elemT) THEN
       IF MSIR.Equal (MSIR.ValueType (old), elemT) THEN RETURN old END;
@@ -3608,7 +3603,7 @@ PROCEDURE AtomicUnword (b: MSIR.Block;  old: MSIR.Value;  repT: Type.T): MSIR.Va
       END;
       RETURN MSIR.BuildConvert (b, "", old, elemT);
     END;
-    RETURN CoerceToMSIR (b, old, MSIRType.ComputeType (repT));
+    RETURN CoerceToMSIR (b, old, zt);
   END AtomicUnword;
 
 PROCEDURE IsAddressKind (t: MSIR.T): BOOLEAN =

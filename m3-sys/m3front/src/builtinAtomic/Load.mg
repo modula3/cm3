@@ -47,7 +47,8 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
       ELSE ord := MSIR.MemOrder.SeqCst;
     END;
     loaded := MSIR.BuildAtomicLoad(b, "", atomT, ptr, ord);
-    RETURN MSIRBuilder.AtomicUnword (b, loaded, Rep.T);
+    RETURN MSIRBuilder.AtomicUnword (b, loaded, elemT,
+                                     MSIRType.ComputeType (Rep.T));
   END CompileMSIR;
 
 PROCEDURE Initialize () =

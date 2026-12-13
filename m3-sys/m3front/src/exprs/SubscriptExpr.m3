@@ -947,7 +947,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
        (flat bit-packed data, p277, p269 EI4): no element address. *)
     VAR loc: MSIRBitLoc.T;
     BEGIN
-      IF BitLocElemMSIR (p, loc) THEN RETURN MSIRBuilder.ExtractBitLoc (loc) END;
+      IF BitLocElemMSIR (p, loc) THEN RETURN MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type)) END;
       IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
     END;
     addr := Expr.LValueMSIR (p);

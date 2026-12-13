@@ -54,7 +54,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     RETURN MSIRBuilder.AtomicUnword (b,
              MSIR.BuildAtomicRMW (b, "", MSIR.AtomicRMWOp.Sub, ptr,
                                   MSIRBuilder.AtomicWord (b, val, wordT), ord),
-             Rep.T);
+             elemT, MSIRType.ComputeType (Rep.T));
   END CompileMSIR;
 
 PROCEDURE Initialize () =
