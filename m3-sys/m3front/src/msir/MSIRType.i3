@@ -8,7 +8,7 @@
 
 INTERFACE MSIRType;
 
-IMPORT MSIR, Type, Value;
+IMPORT MSIR, Type, Value, M3ID;
 
 PROCEDURE Translate(t: Type.T): MSIR.T;
 (* Returns NIL if t is not yet supported. *)
@@ -119,5 +119,18 @@ PROCEDURE MarkExternal(p: MSIR.Proc;  procType: Type.T);
 (* p is an <*EXTERNAL*> procedure of type procType, a C function: say so,
    with the debug types of the records it takes by value and returns,
    which a back end needs to pass and return them as C does. *)
+
+(*------------------------------------------------------ field addresses *)
+
+PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
+                          in: MSIR.FieldIn;  container: Type.T;
+                          name: M3ID.T;  index: INTEGER;
+                          fieldT: MSIR.T): MSIR.Value;
+(* The address of field index (named name) of the record or object type
+   container, off bytes from base: MSIR.BuildFieldAddr, with container's
+   GlobalUID, noting container for the type table (MSIRBuilder.NoteType)
+   and, if the module puns it, as punned; and the reference class of the
+   field's slot, by its type alone.  (O25: a field access names its
+   field.) *)
 
 END MSIRType.

@@ -5,7 +5,7 @@ IMPORT Addr, Reff, Charr, WCharr, Reel, LReel, EReel;
 IMPORT RecordType, Field, M3ID, Value, Text, RefType, ArrayType, TInt;
 IMPORT OpenArrayType, SetType, Method, TipeMap;
 IMPORT EnumType, ObjectType, Fmt, NamedType, ProcType, Formal, ESet;
-IMPORT MSIRBuilder;
+IMPORT MSIRBuilder, MSIRPuns, MSIREmit;
 
 (* Per-module translation cache: maps base Type.T pointer → MSIR.T.
    Ensures repeated calls for the same M3 type return the same MSIR.T
@@ -1250,6 +1250,48 @@ PROCEDURE IsAggType(t: Type.T): BOOLEAN =
     RETURN mt # NIL AND MSIR.Kind(mt) IN SET OF MSIR.TypeKind {
              MSIR.TypeKind.Struct, MSIR.TypeKind.FixedArray };
   END IsAggType;
+
+(*------------------------------------------------------ field addresses *)
+
+PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
+                          in: MSIR.FieldIn;  container: Type.T;
+                          name: M3ID.T;  index: INTEGER;
+                          fieldT: MSIR.T): MSIR.Value =
+  VAR uid := 0;  nm: TEXT := NIL;  res: MSIR.Value;  kind: MSIR.SlotKind;
+      suid: INTEGER;
+  BEGIN
+    IF container # NIL THEN
+      uid := Type.GlobalUID (Type.Base (container));
+      MSIRBuilder.NoteType (container);  (* for the type table (O24) *)
+      (* its field.addrs promise nothing if the module puns it (O25) *)
+      IF MSIRPuns.IsPunned (container) AND MSIREmit.CurrentModule () # NIL THEN
+        MSIR.ModuleAddPunned (MSIREmit.CurrentModule (), uid);
+      END;
+    END;
+    IF name # M3ID.NoID THEN nm := M3ID.ToText (name) END;
+    res := MSIR.BuildFieldAddr (b, "", base, off, in, uid, index, nm, fieldT);
+    (* the reference class of the field's slot, by its type alone (O25) *)
+    IF container # NIL AND name # M3ID.NoID THEN
+      kind := MSIRPuns.RefKey (FieldTypeOf (container, name), suid);
+      IF kind # MSIR.SlotKind.None THEN MSIR.SetAddrSlot (res, kind, suid) END;
+    END;
+    RETURN res;
+  END BuildFieldAddr;
+
+(* The type of the field name that container declares, or NIL. *)
+PROCEDURE FieldTypeOf (container: Type.T;  name: M3ID.T): Type.T =
+  VAR info: Type.Info;  u := Type.CheckInfo (Type.Base (container), info);
+      v: Value.T := NIL;  vis: Type.T;  f: Field.Info;
+  BEGIN
+    CASE info.class OF
+    | Type.Class.Record => IF NOT RecordType.LookUp (u, name, v) THEN v := NIL END;
+    | Type.Class.Object => IF NOT ObjectType.LookUp (u, name, v, vis) THEN v := NIL END;
+    ELSE
+    END;
+    IF v = NIL OR NOT Field.Is (v) THEN RETURN NIL END;
+    Field.Split (v, f);
+    RETURN f.type;
+  END FieldTypeOf;
 
 BEGIN
 END MSIRType.

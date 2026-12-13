@@ -526,7 +526,7 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
                                  AND fti.size # MSIR.BitWidth (ft) THEN
                     ft := MSIR.TI (fti.size);
                   END;
-                  fieldPtr := MSIRBuilder.BuildFieldAddr (b, slot, byteOff,
+                  fieldPtr := MSIRType.BuildFieldAddr (b, slot, byteOff,
                                 MSIR.FieldIn.Record, p.tipe, fieldInfo.name,
                                 fieldInfo.index, ft);
                   dstBits := MSIR.BitWidth (ft);
@@ -593,7 +593,7 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
             IF fieldVal = NIL THEN RETURN NIL END;
           END;
           b := MSIRBuilder.CurrentBlock ();
-          fieldPtr := MSIRBuilder.BuildFieldAddr (b, slot, byteOff,
+          fieldPtr := MSIRType.BuildFieldAddr (b, slot, byteOff,
                         MSIR.FieldIn.Record, p.tipe, fieldInfo.name,
                         fieldInfo.index, ft);
           (* Packed-aggregate field narrower than its declared storage: a

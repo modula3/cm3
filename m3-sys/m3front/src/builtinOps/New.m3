@@ -353,7 +353,7 @@ PROCEDURE GenRefMSIR (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
                 MSIRBuilder.InsertBitField (fieldAddr, fieldInfo.offset,
                                             packedSize, valV);
               ELSE
-                fieldAddr := MSIRBuilder.BuildFieldAddr (b, refVal, byteOff,
+                fieldAddr := MSIRType.BuildFieldAddr (b, refVal, byteOff,
                                MSIR.FieldIn.Record, r, fieldInfo.name,
                                fieldInfo.index, NIL);
                 NarrowFieldStoreMSIR (b, valV, fieldAddr, fieldInfo.type);
@@ -465,7 +465,7 @@ PROCEDURE GenObjectMSIR (t: Type.T;  ce: CallExpr.T): MSIR.Value =
           ELSE
             IF obj_offset >= 0 THEN in := MSIR.FieldIn.Object
                                ELSE in := MSIR.FieldIn.ObjectData END;
-            fieldAddr := MSIRBuilder.BuildFieldAddr (b, base, fieldBitOff DIV 8,
+            fieldAddr := MSIRType.BuildFieldAddr (b, base, fieldBitOff DIV 8,
                            in, visible, fieldInfo.name, fieldInfo.index, NIL);
             NarrowFieldStoreMSIR (b, valV, fieldAddr, fieldInfo.type);
           END;

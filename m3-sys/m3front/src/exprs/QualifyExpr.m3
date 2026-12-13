@@ -628,7 +628,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
           ft     := MSIRType.FieldType (fieldInfo.type);
           slot   : MSIR.Value;
         BEGIN
-          slot := MSIRBuilder.BuildFieldAddr (b, baseAddr, byteOff,
+          slot := MSIRType.BuildFieldAddr (b, baseAddr, byteOff,
                     MSIR.FieldIn.Record, p.holder, fieldInfo.name,
                     fieldInfo.index, ft);
           (* Heap record (GcRef base): it is the container; retype traced
@@ -674,7 +674,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
               RETURN NIL;
             END;
             byteOff := (objOff + fieldInfo.offset) DIV 8;
-            slotAddr := MSIRBuilder.BuildFieldAddr (
+            slotAddr := MSIRType.BuildFieldAddr (
                           MSIRBuilder.CurrentBlock (), baseAddr, byteOff,
                           MSIR.FieldIn.Object, p.holder, fieldInfo.name,
                           fieldInfo.index, ft);
@@ -683,7 +683,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
                then PtrAddDyn(objBase, dataOffset) + fieldByteOff.  The offset
                may be large, so check for NIL first. *)
             VAR data := ObjDataBaseMSIR (p, baseAddr); BEGIN
-              slotAddr := MSIRBuilder.BuildFieldAddr (
+              slotAddr := MSIRType.BuildFieldAddr (
                             MSIRBuilder.CurrentBlock (), data,
                             fieldInfo.offset DIV Target.Byte,
                             MSIR.FieldIn.ObjectData, p.holder, fieldInfo.name,
@@ -970,7 +970,7 @@ PROCEDURE FieldByteAddrMSIR (e: Expr.T): MSIR.Value =
     IF fieldInfo.offset MOD Target.Byte # 0 THEN RETURN NIL END;
     baseAddr := Expr.LValueMSIR (p.lhsExpr);
     IF baseAddr = NIL THEN RETURN NIL END;
-    RETURN MSIRBuilder.BuildFieldAddr (MSIRBuilder.CurrentBlock (), baseAddr,
+    RETURN MSIRType.BuildFieldAddr (MSIRBuilder.CurrentBlock (), baseAddr,
              fieldInfo.offset DIV Target.Byte, MSIR.FieldIn.Record, p.holder,
              fieldInfo.name, fieldInfo.index, NIL);
   END FieldByteAddrMSIR;

@@ -37,7 +37,6 @@
 INTERFACE MSIRBuilder;
 
 IMPORT MSIR, MSIRBitLoc, Type, Target;
-IMPORT M3ID;
 
 (* BeginProc: create a fresh MSIR.Proc with the given name and signature,
    or fill in the bodyless stub of that name (ImportProc).
@@ -608,26 +607,15 @@ PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
 PROCEDURE ConstInt       (t: MSIR.T;  READONLY v: Target.Int): MSIR.Value;
 PROCEDURE BuildPtrByteOff(b: MSIR.Block;  name: TEXT;  base: MSIR.Value;  off: INTEGER): MSIR.Value;
 
-PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
-                          in: MSIR.FieldIn;  container: Type.T;
-                          name: M3ID.T;  index: INTEGER;
-                          fieldT: MSIR.T): MSIR.Value;
-(* The address of field index (named name) of the record or object type
-   container, off bytes from base: MSIR.BuildFieldAddr, with container's
-   GlobalUID.  (O25: a field access names its field.) *)
-
 PROCEDURE NoteType (t: Type.T);
 (* t, a record, object or array type, is to be in the current module's
-   type table (MSIR.ModuleAddType, O24): BuildFieldAddr notes its
-   container, and MSIRType each type it gives a GlobalUID. *)
+   type table (MSIR.ModuleAddType, O24): MSIRType.BuildFieldAddr notes
+   its container, and MSIRType each type it gives a GlobalUID. *)
 
 PROCEDURE DescribeTypes ();
 (* Describe the noted types in the module's type table (Type.DescribeMSIR),
    once its code is built: MSIREmit.EndUnit. *)
 
-PROCEDURE NoteSlot (addr: MSIR.Value;  t: Type.T);
-(* addr, an array element's address, reaches a slot of type t: record its
-   reference class (MSIR.SetAddrSlot, O25), unless the module puns t. *)
 
 PROCEDURE BuildAddrAdd (b: MSIR.Block;  a, n: MSIR.Value): MSIR.Value;
 (* ADDRESS + n as Modula-3 defines it: the address's bits plus n, modulo

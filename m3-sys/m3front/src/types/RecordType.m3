@@ -465,11 +465,11 @@ PROCEDURE FieldAddrMSIR (READONLY field: Field.Info;  container: Type.T;
                                                    bitOff DIV Target.Byte);
         END;
       END;
-      RETURN MSIRBuilder.BuildFieldAddr (b, rec, field.offset DIV Target.Byte,
+      RETURN MSIRType.BuildFieldAddr (b, rec, field.offset DIV Target.Byte,
                in, container, field.name, field.index,
                MSIRType.FieldType (field.type));
     END;
-    RETURN MSIRBuilder.BuildFieldAddr (b, base, off DIV Target.Byte, in,
+    RETURN MSIRType.BuildFieldAddr (b, base, off DIV Target.Byte, in,
              container, field.name, field.index,
              MSIRType.FieldType (field.type));
   END FieldAddrMSIR;

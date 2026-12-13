@@ -183,5 +183,15 @@ PROCEDURE RefKey (t: Type.T;  VAR uid: INTEGER): MSIR.SlotKind =
     RETURN MSIR.SlotKind.Ref;
   END RefKey;
 
+(* addr reaches a slot of type t (an array element): say which reference
+   class it holds, unless the module puns t's slots (O25). *)
+PROCEDURE NoteSlot (addr: MSIR.Value;  t: Type.T) =
+  VAR uid: INTEGER;  kind: MSIR.SlotKind;
+  BEGIN
+    IF addr = NIL OR t = NIL OR IsSlotPunned (t) THEN RETURN END;
+    kind := RefKey (t, uid);
+    IF kind # MSIR.SlotKind.None THEN MSIR.SetAddrSlot (addr, kind, uid) END;
+  END NoteSlot;
+
 BEGIN
 END MSIRPuns.

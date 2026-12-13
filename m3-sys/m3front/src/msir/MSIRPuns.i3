@@ -11,7 +11,7 @@
      record, object or array, is memory seen as another type, and so is
      everything held in it: its fields (and an object's supertypes'), its
      elements, and their slots.
-   MSIRBuilder.BuildFieldAddr records each punned container it names in
+   MSIRType.BuildFieldAddr records each punned container it names in
    the MSIR module, whose field.addrs then promise nothing for it
    (MSIR.ModuleAddPunned); NoteSlot leaves a punned slot's address
    without a reference type.  A safe module puns nothing. *)
@@ -38,5 +38,9 @@ PROCEDURE RefKey (t: Type.T;  VAR uid: INTEGER): MSIR.SlotKind;
    GlobalUID would then not name all its slots; otherwise Ref, with uid
    its GlobalUID.  It depends on t alone, so every module gives a type
    the same class. *)
+
+PROCEDURE NoteSlot (addr: MSIR.Value;  t: Type.T);
+(* addr, an array element's address, reaches a slot of type t: record its
+   reference class (MSIR.SetAddrSlot, O25), unless the module puns t. *)
 
 END MSIRPuns.

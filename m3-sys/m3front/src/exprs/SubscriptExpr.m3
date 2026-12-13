@@ -12,7 +12,7 @@ IMPORT M3CG, Expr, ExprRep, ArrayType, Error, Type, Int, LInt;
 IMPORT ArrayExpr, OpenArrayType, Host, EnumExpr;
 IMPORT CheckExpr, SubtractExpr, IntegerExpr, ErrType;
 IMPORT RefType, DerefExpr, Target, TInt, M3RT;
-IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis;
+IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, MSIRPuns, CaptureAnalysis;
 
 TYPE
   P = ExprRep.Tab BRANDED "SubscriptExpr.P" OBJECT
@@ -572,7 +572,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
       VAR slot := MSIR.BuildOpenArrayElemAddr (blk, "", oa,
                                                ARRAY OF MSIR.Value{idxVal});
       BEGIN
-        MSIRBuilder.NoteSlot (slot, Expr.TypeOf (p));
+        MSIRPuns.NoteSlot (slot, Expr.TypeOf (p));
         IF heapBase THEN
           VAR elemT := MSIRType.Translate (p.type);
           BEGIN
@@ -653,7 +653,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
     blk := MSIRBuilder.CurrentBlock ();
     VAR slot := MSIR.BuildArrayElemAddr (blk, "", arrAddr, idxVal);
     BEGIN
-      MSIRBuilder.NoteSlot (slot, Expr.TypeOf (p));
+      MSIRPuns.NoteSlot (slot, Expr.TypeOf (p));
       IF heapBase THEN
         VAR elemT := MSIRType.Translate (p.type);
         BEGIN
