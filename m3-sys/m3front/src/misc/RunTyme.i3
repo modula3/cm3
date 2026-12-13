@@ -34,7 +34,7 @@ PROCEDURE LookUpProc (h: Hook): Procedure.T;
 (* return a handle on the procedure that implements hook 'h' *)
 
 PROCEDURE HookProc (h: Hook): MSIR.Proc;
-(* MSIR: the procedure that implements hook 'h' (Procedure.CGProc), for a
+(* MSIR: the procedure that implements hook 'h' (Procedure.CGName), for a
    call of it; NIL if it cannot be found or MSIR is not enabled.  Usage in
    the compileMSIR methods:
      proc := RunTyme.HookProc (RunTyme.Hook.Foo);

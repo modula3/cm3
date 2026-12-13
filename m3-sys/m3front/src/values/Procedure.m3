@@ -43,7 +43,7 @@ REVEAL
         cg_proc      : MSIR.Proc;
         next_cg_proc : T;
         cg_unit      : INTEGER;
-        (* ^MSIR: its procedure (CGProc, or its definition), on cg_procs,
+        (* ^MSIR: its procedure (CGName, or its definition), on cg_procs,
            and the unit that made it (MSIRBuilder.Unit). *)
         end_origin   : INTEGER;
         captures     : REF ARRAY OF CaptureAnalysis.Capture := NIL;
@@ -507,7 +507,7 @@ PROCEDURE Load (t: T): MSIR.Value =
     NoteUsedMSIR (t);
     IF IsNested (t) THEN
       IF NOT MSIRBuilder.InProc () THEN RETURN NIL END;
-      VAR msirProc := CGProc (t);
+      VAR msirProc := CGName (t);
           resultT: MSIR.T;  formals: REF ARRAY OF MSIR.Param;
           fv := FrameVar (t);  frame: MSIRBuilder.Var := NIL;
       BEGIN
@@ -521,11 +521,10 @@ PROCEDURE Load (t: T): MSIR.Value =
         END;
         IF fv # NIL THEN frame := Variable.CGVar (fv) END;
         RETURN MSIRBuilder.BuildClosureValue (msirProc, resultT, formals^,
-                                              CapturesMSIR (t), frame,
-                                              hasFrame := fv # NIL);
+                                              CapturesMSIR (t), frame);
       END;
     END;
-    VAR msirProc := CGProc (t);
+    VAR msirProc := CGName (t);
     BEGIN
       IF msirProc = NIL THEN
         MSIRBuilder.Abandon ("Procedure.Load: cannot get MSIR proc");
@@ -536,10 +535,13 @@ PROCEDURE Load (t: T): MSIR.Value =
   END Load;
 
 (* EXPORTED *)
-PROCEDURE CGProc (t: T): MSIR.Proc =
-  VAR procType := Type.Base (Value.TypeOf (t));
+PROCEDURE CGName (t: T): MSIR.Proc =
+  VAR procType: Type.T;
       resultT: MSIR.T;  formals: REF ARRAY OF MSIR.Param;  cabi: BOOLEAN;
   BEGIN
+    IF (t.impl_peer # NIL) THEN t := t.impl_peer; END;
+    t.used := TRUE;
+    Value.Declare (t);
     IF t.cg_proc # NIL THEN
       <*ASSERT t.cg_unit = MSIRBuilder.Unit ()*>
       RETURN t.cg_proc;
@@ -547,6 +549,7 @@ PROCEDURE CGProc (t: T): MSIR.Proc =
     (* Not compiled yet, or compiled elsewhere: a stub, which a definition
        in this unit fills in.  A C function (cabi) takes and returns records
        as C does. *)
+    procType := Type.Base (Value.TypeOf (t));
     resultT := MSIRType.TranslateResult (ProcType.Result (procType));
     IF resultT = NIL THEN
       MSIRBuilder.Abandon ("unsupported result type in callee");
@@ -564,7 +567,7 @@ PROCEDURE CGProc (t: T): MSIR.Proc =
                                           MSIRType.CallConv (procType), cabi));
     IF cabi THEN MSIRType.MarkExternal (t.cg_proc, procType) END;
     RETURN t.cg_proc;
-  END CGProc;
+  END CGName;
 
 (* t's MSIR procedure is p: its stub, or the definition BeginProc made or
    filled in. *)
@@ -1012,7 +1015,7 @@ PROCEDURE GenBodyMSIR (p: T) =
        referencing them — they live in p's own frame and are not captures of p. *)
     ca := NestedCaptures (p);
     (* Use the canonical Value.GlobalName — the SAME name the call site uses via
-       CGProc (Value.GlobalName(v, dots:=FALSE)).  It is
+       CGName (Value.GlobalName(v, dots:=FALSE)).  It is
        already fully qualified (module + enclosing procs + a scope number that
        disambiguates shadowed same-named siblings), so the definition and every
        call agree by construction.  The old code passed the short name and let

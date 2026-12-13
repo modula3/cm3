@@ -165,8 +165,7 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
         END;
       END;
     END;
-    Procedure.NoteUsedMSIR (v);
-    msirCallee := Procedure.CGProc(v);
+    msirCallee := Procedure.CGName (v);
     IF msirCallee = NIL THEN RETURN NIL END;
     isNested := Procedure.IsNested(v);
     n       := NUMBER(p.args^);
@@ -240,8 +239,7 @@ PROCEDURE LValueMSIR (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSI
         RETURN slot;
       END;
     END;
-    Procedure.NoteUsedMSIR (v);
-    msirCallee := Procedure.CGProc(v);
+    msirCallee := Procedure.CGName (v);
     IF msirCallee = NIL THEN RETURN NIL END;
     n := NUMBER(p.args^);
     argVals := NEW(REF ARRAY OF MSIR.Value, n);

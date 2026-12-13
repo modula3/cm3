@@ -237,7 +237,7 @@ PROCEDURE ResultType(): MSIR.T;
 
 (* A stub for a procedure called or named before its body is compiled, or
    compiled elsewhere, as master's Import_procedure: [result,] formals,
-   with calling convention cc, a C function's if cabi.  Procedure.CGProc
+   with calling convention cc, a C function's if cabi.  Procedure.CGName
    makes it, once, for a Procedure.T (its cg_proc).  A definition of the
    same name, compiled later in the unit, fills it in (BeginProc). *)
 PROCEDURE ImportProc(name: TEXT;  resultT: MSIR.T;
@@ -252,7 +252,7 @@ PROCEDURE HasBody(p: MSIR.Proc): BOOLEAN;
 
 (* The number of the unit being compiled (BeginModule counts them), with
    which a node's cg_proc is stamped: a handle of another unit must not be
-   used (Procedure.CGProc asserts it). *)
+   used (Procedure.CGName asserts it). *)
 PROCEDURE Unit(): INTEGER;
 
 (* Give the procedure being compiled calling convention cc
@@ -349,20 +349,20 @@ PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
    expression. *)
 
 (* Construct a stack-allocated fat-pointer closure for a nested procedure
-   value.  msirProc is its MSIR procedure (Procedure.CGProc), resultT and
+   value.  msirProc is its MSIR procedure (Procedure.CGName), resultT and
    formals its result's type and its formals' parameters
    (MSIRType.TranslateResult, MSIRType.Params), for its closure shim, made
    once per msirProc.  Returns a ptr-typed MSIR.Value pointing to the
    closure struct {CL_marker=-1, CL_proc=shim, CL_frame=env}.  caps is its
-   capture list (Procedure.CapturesMSIR); frame, if hasFrame, the frame
-   variable of the scope it is declared in (Procedure.FrameVar), whose
-   address is the environment's first word.  Abandons and returns NIL if
+   capture list (Procedure.CapturesMSIR); frame the frame variable of the
+   scope it is declared in (Procedure.FrameVar), whose address is the
+   environment's first word, or NIL if it has none (NIL is that word).  Abandons and returns NIL if
    captures are unsupported. *)
 PROCEDURE BuildClosureValue(msirProc: MSIR.Proc;
                             resultT: MSIR.T;
                             READONLY formals: ARRAY OF MSIR.Param;
                             caps: REF ARRAY OF Capture;
-                            frame: Var;  hasFrame: BOOLEAN): MSIR.Value;
+                            frame: Var): MSIR.Value;
 
 
 (* The module's descriptor of an exception, as master's Declare_exception:

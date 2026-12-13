@@ -332,7 +332,7 @@ PROCEDURE BeginProc(name: TEXT;
       (* The caller (Procedure.GenBodyMSIR) now passes the canonical
          Value.GlobalName — already fully qualified (module + enclosing procs +
          a scope number for shadowed siblings), matching the call site's
-         Procedure.CGProc name.  So no parent-prefix reconstruction here; doing
+         Procedure.CGName name.  So no parent-prefix reconstruction here; doing
          it would double-qualify and (for shadowed procs) still diverge from the
          call site. *)
     END;
@@ -362,7 +362,7 @@ PROCEDURE BeginProc(name: TEXT;
       (* Regular explicit formals, shifted past capture params. *)
       FOR i := 0 TO nFormals - 1 DO params[i + pBase] := formals[i] END;
 
-      (* If Procedure.CGProc already built a bodyless stub with this name
+      (* If Procedure.CGName already built a bodyless stub with this name
          (because the proc was called before its body was compiled), reuse
          that stub as curProc so the definition and the call-site reference
          the same MSIR.Proc object and end up at the same LLVM symbol.
@@ -381,7 +381,7 @@ PROCEDURE BeginProc(name: TEXT;
       END;
       IF reuseProc # NIL THEN
         curProc := reuseProc;
-        (* The stub was built by Procedure.CGProc from the source formals only
+        (* The stub was built by Procedure.CGName from the source formals only
            (nFormals); the real definition also has lambda-lifted
            capture params.  Widen the reused stub's param list to the full set
            so the capture/formal bindings below (ProcParam by index) are in
@@ -1310,7 +1310,7 @@ PROCEDURE BuildClosureValue(msirProc: MSIR.Proc;
                             resultT: MSIR.T;
                             READONLY formals: ARRAY OF MSIR.Param;
                             caps: REF ARRAY OF Capture;
-                            frame: Var;  hasFrame: BOOLEAN): MSIR.Value =
+                            frame: Var): MSIR.Value =
   VAR
     ptrT     := MSIR.TPtr(MSIR.TVoid());
     intT     := MSIR.TI(Target.Integer.size);
@@ -1346,7 +1346,7 @@ PROCEDURE BuildClosureValue(msirProc: MSIR.Proc;
     envAlloca := MSIR.BuildAlloca(b, "", TFixedArrayI(nCaps + 1, ptrT));
     VAR tok: MSIR.Value := NIL;
     BEGIN
-      IF hasFrame THEN
+      IF frame # NIL THEN
         tok := LoadAddr(frame);
         IF tok = NIL THEN
           Abandon("BuildClosureValue: the frame variable of the procedure's "

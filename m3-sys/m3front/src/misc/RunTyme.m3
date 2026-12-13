@@ -65,7 +65,7 @@ PROCEDURE HookProc (h: Hook): MSIR.Proc =
     IF NOT MSIREmit.IsEnabled () THEN RETURN NIL END;
     proc := LookUpProc (h);
     IF proc = NIL THEN RETURN NIL END;
-    RETURN Procedure.CGProc (proc);
+    RETURN Procedure.CGName (proc);
   END HookProc;
 
 PROCEDURE LookUpProc (h: Hook): Procedure.T =

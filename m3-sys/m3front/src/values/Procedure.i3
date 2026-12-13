@@ -38,11 +38,12 @@ PROCEDURE NoteExport (impl, intf: Value.T);
 
 PROCEDURE Reset ();
 
-PROCEDURE CGProc (t: T): MSIR.Proc;
-(* MSIR: t's procedure, for a call of it or its value: its definition, if
-   the unit has begun it, else a stub (MSIRBuilder.ImportProc, made once),
-   which a definition later in the unit fills in.  NIL, with the
-   procedure abandoned, if its signature has no translation. *)
+PROCEDURE CGName (t: T): MSIR.Proc;
+(* return a back-end reference to the procedure 't' (or its implementation
+   peer), marked used and declared: its definition, if the unit has begun
+   it, else a stub (MSIRBuilder.ImportProc, made once), which a definition
+   later in the unit fills in.  NIL, with the procedure abandoned, if its
+   signature has no translation. *)
 
 PROCEDURE NoteUsedMSIR (t: Value.T);
 (* As Load, minus the code: mark t (or its implementation peer) used and
