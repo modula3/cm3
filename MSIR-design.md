@@ -2631,6 +2631,61 @@ The old LLVM back end (llvm22, reading M3CG) is frozen: it keeps building
 and running in CI until MSIRToLLVM is on master, then retires as llvm13 and
 llvm18 did (#1661) (Tony, 2026-12-11).
 
+### O26. GC barriers that LLVM's optimiser can see.
+
+**Open (Tony, 2026-12-13); measure first.**
+
+- **Today.**
+  - **The front end decides** whether a load needs a read barrier (D30:
+    `Expr.LoadNeedsBarrier`, `Expr.CopyNeedsBarrier`): yes from a global,
+    heap or indirect location, no from a local, a temporary or a
+    compile-time constant.  With #70 this sits in the expression, as on
+    master, and `Variable.Load` adds none.
+  - **MSIR records the decision** as an op: `gc.load`, `gc.load_block`,
+    or `load unbarriered`.  Write barriers likewise (`gc.store`,
+    `gc.dirty`).
+  - **MSIRToLLVM expands it at once** (`EmitGcReadBarrier`): a nil test, a
+    misaligned test, a load of the object header and a test of its gray
+    bit, then a cold call to `RTHooks__CheckLoadTracedRef`.
+  - **The cost.**  LLVM's optimiser never sees a barrier, only branches, a
+    header load and a call that may write memory.  It can't merge two
+    barriers on the same reference or hoist one out of a loop, and the
+    call blocks other optimisations around it, O25's TBAA among them.
+- **The option.**  Keep the barrier opaque through the optimiser and expand
+  it late.
+  - **Representation:** a call such as
+    `%r = call ptr addrspace(1) @m3.gc.read_barrier(ptr addrspace(1) %ref)`,
+    marked `inaccessiblememonly`, `nounwind` and `willreturn`.
+  - **Expansion:** a late pass, just before code generation, turns it into
+    today's inline test and cold call, as `RewriteStatepointsForGC` does
+    for statepoints.  Only that pass knows the collector's encoding (the
+    header word, the gray bit), so a change of collector changes only the
+    pass.
+  - **The gain:** LLVM merges barriers on the same reference, hoists them
+    out of loops, deletes those whose result is unused, and optimises
+    around them.  This also removes barriers the front end must emit only
+    because it cannot see dataflow, such as `g.f` read repeatedly in a loop
+    with no call in it.
+- **The constraint: safepoints.**  A reference that is black now can be
+  gray again once the collector advances, at an allocation or at any call
+  that may allocate or poll.  "This reference already passed its barrier"
+  holds only between safepoints.
+  - **Cheap and sound:** mark every call that may allocate or poll as
+    also touching that inaccessible memory.  LLVM then never merges or
+    moves a barrier across one.  This needs no statepoints.
+  - **In full:** statepoints and precise stack roots (A3, D11's "later
+    refinement") make the safepoints explicit.  Barrier optimisation and
+    statepoints would naturally come together.
+- **The decision stays in the front end (D30).**  LLVM could approximate
+  the rule ("a load of an `addrspace(1)` pointer from memory that is not an
+  `alloca`"), but it lacks the front end's semantics: TEXT literals are
+  static and never gray, and a VAR formal or a WITH alias may point into
+  the frame.  It would have to be conservative where the front end knows.
+- **Before building it:** count dynamic barrier calls and measure their
+  cost on the calling-convention benchmarks (tmp/ccabi).  If the cost is
+  significant, the attributed call plus late expansion is a contained step
+  after O25.  Write barriers follow the same pattern.
+
 ## Cross-references
 
 - `MSIR.md` — strategic narrative.
