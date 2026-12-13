@@ -19,6 +19,9 @@ readonly TARGET = "AMD64_MINGW"    % host vs. target confusion?
 
 M3_PARALLEL_BACK = 20              % host vs. target confusion
 
+% setjmp/longjmp to avoid C++ runtime dependency
+M3_USE_STACK_WALKER = FALSE
+
 include ("cm3cfg.common")
 
 SYSTEM_LIBS =
