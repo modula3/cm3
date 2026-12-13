@@ -59,7 +59,8 @@ include_dir ("swap")
 % upgrade's second pass adds them.
 _AtomicBackendModes = {
   "ExternalObject", "ExternalAssembly", "2", "3",      % gcc (m3cc)
-  "StAloneLlvmObj", "StAloneLlvmAsm"                   % llvm
+  "StAloneLlvmObj", "StAloneLlvmAsm",                  % llvm
+  "IntegratedObject", "IntegratedAssembly", "0", "1"   % integrated x86
 }
 if defined ("M3_BACKEND_MODE")
   if equal (M3_BACKEND_MODE, "C")
