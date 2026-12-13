@@ -5,3 +5,4 @@
 # and gcc backends use SSE2 on I386 (#1537) and pass them.
 p172 p185
 p418  # the Atomic interfaces: m3core builds them only for the C back end (#39)
+p440  # the Atomic interfaces' memory orders: m3core builds the Atomic interfaces only for the C back end (#39)
