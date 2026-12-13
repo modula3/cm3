@@ -854,12 +854,31 @@ PROCEDURE SetCaptures (p: T;  caps: REF ARRAY OF CaptureAnalysis.Capture) =
     p.captures := caps;
   END SetCaptures;
 
-(* EXPORTED *)
 PROCEDURE Captures (t: T): REF ARRAY OF CaptureAnalysis.Capture =
   BEGIN
     IF (t = NIL) THEN RETURN NIL END;
     RETURN t.captures;
   END Captures;
+
+(* EXPORTED *)
+PROCEDURE CaptureCallee (v: Value.T;  ca: CaptureAnalysis.T) =
+  (* Example: P0_0 calls Dump0, which needs P0.LVisitNo; adding Dump0's
+     captures to P0_0's makes P0 pass LVisitNo to P0_0, which passes it on
+     to Dump0.  t's captures are those of the latest pre-registration
+     round, which grow to a fixpoint (PreRegisterScopeCapturesMSIR).
+     A global is not lambda-lifted: it is always reached through its own
+     binding, and as a capture it would hide that binding's address from a
+     caller that writes it (a VAR argument). *)
+  VAR t: T := v;  type: Type.T;  global, indirect, traced: BOOLEAN;
+  BEGIN
+    IF NOT IsNested (t) OR t.captures = NIL THEN RETURN END;
+    FOR i := 0 TO LAST (t.captures^) DO
+      Variable.Split (t.captures[i].var, type, global, indirect, traced);
+      IF NOT global THEN
+        CaptureAnalysis.Note (ca, t.captures[i].var, t.captures[i].written);
+      END;
+    END;
+  END CaptureCallee;
 
 (* EXPORTED *)
 PROCEDURE CapturesMSIR (t: T): REF ARRAY OF MSIRBuilder.Capture =
@@ -911,7 +930,7 @@ PROCEDURE Capture (t: T;  ca: CaptureAnalysis.T;  <*UNUSED*> written: BOOLEAN) =
 
 (* Pre-register nested-proc captures, iterating to a FIXPOINT.  Transitive
    captures — a sibling call pulling in the callee's own captures (NoteCapture ->
-   Procedure.Captures) — propagate one hop per round, so a chain bar->foo->baz needs
+   CaptureCallee) — propagate one hop per round, so a chain bar->foo->baz needs
    as many rounds as its depth.  Two fixed rounds handled only 2-hop chains and
    missed p035's coco (a capture reached `bar` only on a later round, so its
    closure shim was built with too few capture args -> msir-verify arg-count

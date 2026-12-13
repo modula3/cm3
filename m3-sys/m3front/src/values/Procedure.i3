@@ -75,10 +75,12 @@ PROCEDURE FrameVar (t: T): Variable.T;
    BuildClosureValue), and a procedure that names t from another procedure
    captures it (t's capture method). *)
 
-PROCEDURE Captures (t: T): REF ARRAY OF CaptureAnalysis.Capture;
-(* For a nested procedure t, the variables of enclosing procedures it uses
-   (its lambda-lifted capture parameters under MSIR), as last computed by
-   the MSIR walk; NIL if it has none. *)
+PROCEDURE CaptureCallee (t: Value.T;  ca: CaptureAnalysis.T);
+(* A call of t, named as the callee: if t is nested, its captures (its
+   lambda-lifted capture parameters under MSIR, as last computed by the
+   MSIR walk) other than globals, which the calling procedure passes on, so
+   it captures them too.  Unlike t's capture method, not the hidden variable
+   of t's scope: a direct call builds no closure. *)
 
 PROCEDURE CapturesMSIR (t: T): REF ARRAY OF MSIRBuilder.Capture;
 (* t's Captures, as the builder takes them (MSIRBuilder.Capture), for a
