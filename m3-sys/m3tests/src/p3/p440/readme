@@ -1,0 +1,7 @@
+Litmus tests of the memory orders of the Atomic interfaces: message
+passing, store buffering and load buffering, with the orders, fences and
+read-modify-write operations that forbid their weak outcomes.  Two
+threads race through many rounds on fresh locations; a forbidden
+outcome seen in any round is a failure.  With an argument (a number of
+rounds) it also reports how often the weak outcome appears under weaker
+orders, which shows whether the machine reorders at all.

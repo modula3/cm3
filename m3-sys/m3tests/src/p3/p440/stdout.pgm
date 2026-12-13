@@ -1,0 +1,8 @@
+ok    message passing, Release store, Acquire load
+ok    message passing, Relaxed with Release and Acquire fences
+ok    message passing, Release Swap, Acquire FetchOr
+ok    message passing, Release FetchInc, Acquire CompareSwap
+ok    store buffering, Sequential
+ok    store buffering, Relaxed with Sequential fences
+ok    store buffering, AcquireRelease Swap and FetchOr
+ok    load buffering, Acquire load, Release store
