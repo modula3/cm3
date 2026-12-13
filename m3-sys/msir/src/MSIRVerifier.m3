@@ -666,6 +666,11 @@ PROCEDURE CheckInsn(c: Ctx;  i: MSIR.Insn;  resultT: MSIR.T) =
         (* Cast/rounding ops: one operand, typed result. No further v0 checks. *)
     | MSIR.Op.ArrayElemAddr =>
         CheckArrayElemAddr(c, i);
+    | MSIR.Op.AtomicLoad, MSIR.Op.AtomicRMW =>
+        IF AtomicUndecided(i) THEN
+          Err(c, "atomic read of a gc_ref with no read-barrier decision ("
+                   & MSIR.ValueName(MSIR.InsnResult(i)) & ")");
+        END;
     ELSE
         (* Other ops: no v0 checks beyond what the builders enforce. *)
     END;
@@ -1248,6 +1253,18 @@ PROCEDURE CheckFieldAddr(m: MSIR.Module;  i: MSIR.Insn;  where: TEXT;
 
 (*---------------------------------------------- read-barrier audit ----*)
 
+PROCEDURE AtomicUndecided(i: MSIR.Insn): BOOLEAN =
+(* TRUE iff atomic read i (atomic.load, atomic.rmw) yields a traced
+   reference but carries no front-end read-barrier decision (D30).  The
+   front end decides for every such read, so this is an error, and the
+   lowerings, which act only on a decision, assert it never happens. *)
+  VAR res := MSIR.InsnResult(i);
+  BEGIN
+    RETURN res # NIL
+       AND MSIR.Kind(MSIR.ValueType(res)) = MSIR.TypeKind.GcRef
+       AND MSIR.InsnAtomicBarrier(i) = MSIR.BarrierDecision.Undecided;
+  END AtomicUndecided;
+
 PROCEDURE LocalProvenance(v: MSIR.Value): BOOLEAN =
 (* TRUE iff the address value derives from a function-local alloca through
    pure address arithmetic: storage in the frame, which never needs a read
@@ -1293,7 +1310,11 @@ PROCEDURE AuditReadBarriers(m: MSIR.Module): REF ARRAY OF TEXT =
    that bypassed the predicate), and (2) every instruction operand typed
    gc_ref whose defining insn is a plain load of a NON-ref type from a
    non-local address (a loaded pointer "laundered" into a traced ref by
-   RetypeValue, bypassing the predicate). *)
+   RetypeValue, bypassing the predicate).  (4) every atomic read (atomic.load,
+   atomic.rmw) of a gc_ref with no front-end decision, from any address:
+   the front end decides for each, as for plain loads it records "no
+   barrier", and a decision of either kind is accepted, as for plain loads
+   (VerifyModule reports the same as an error). *)
   VAR all := NEW(RefSeq.T).init();
   BEGIN
     FOR k := 0 TO MSIR.ModuleProcCount(m) - 1 DO
@@ -1328,6 +1349,14 @@ PROCEDURE AuditReadBarriers(m: MSIR.Module): REF ARRAY OF TEXT =
                    AND NOT LocalProvenance(MSIR.InsnOperand(i, 0)) THEN
                   all.addhi(pn & ": block " & MSIR.BlockLabel(b)
                             & ": plain load of an aggregate holding gc_refs from non-local address, no front-end decision ("
+                            & MSIR.ValueName(res) & ")");
+                END;
+                (* (4) atomic read of a gc_ref with no front-end decision *)
+                IF MSIR.InsnOp(i) IN SET OF MSIR.Op {MSIR.Op.AtomicLoad,
+                                                     MSIR.Op.AtomicRMW}
+                   AND AtomicUndecided(i) THEN
+                  all.addhi(pn & ": block " & MSIR.BlockLabel(b)
+                            & ": atomic read of gc_ref, no front-end decision ("
                             & MSIR.ValueName(res) & ")");
                 END;
                 (* (2) gc_ref operand defined by a plain non-ref load *)

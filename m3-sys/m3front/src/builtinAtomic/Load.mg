@@ -47,9 +47,11 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
       ELSE ord := MSIR.MemOrder.SeqCst;
     END;
     (* A traced reference loaded from global, heap or indirect storage gets
-       the read barrier, as an ordinary load does (D30). *)
+       the read barrier, as an ordinary load does; the decision, either way,
+       is recorded (D30). *)
     loaded := MSIR.BuildAtomicLoad(b, "", atomT, ptr, ord,
-                barrier := Expr.LoadNeedsBarrier (ce.args[0], Rep.T));
+                barrier := MSIR.Decided [
+                             Expr.LoadNeedsBarrier (ce.args[0], Rep.T)]);
     RETURN MSIRBuilder.AtomicUnword (b, loaded, elemT,
                                      MSIRType.ComputeType (Rep.T));
   END CompileMSIR;

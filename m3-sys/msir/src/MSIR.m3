@@ -555,7 +555,7 @@ REVEAL Insn = BRANDED "MSIR.Insn" REF RECORD
   callConv:  CallingConvention := CallingConvention.M3;  (* CallIndirect: the callee's *)
   argModes:  REF ARRAY OF ParamMode := NIL;  (* CallIndirect: its args' *)
   unbarriered: BOOLEAN := FALSE;  (* Load: see BuildUnbarrieredLoad *)
-  atomicBarrier: BOOLEAN := FALSE; (* AtomicLoad, AtomicRMW: read barrier *)
+  atomicBarrier := BarrierDecision.Undecided; (* AtomicLoad, AtomicRMW *)
   checkCode:   INTEGER := 0;      (* check ops: M3CG.RuntimeError code *)
   checkUnsigned: BOOLEAN := FALSE; (* range_check: unsigned compare *)
   typeTest:    TypeTest := TypeTest.Exact; (* istype, narrow *)
@@ -616,7 +616,7 @@ PROCEDURE InsnIsCopy(i: Insn): BOOLEAN = BEGIN RETURN i.isCopy END InsnIsCopy;
 PROCEDURE InsnMemOrder(i: Insn): MemOrder = BEGIN RETURN i.memOrder END InsnMemOrder;
 PROCEDURE InsnMemOrder2(i: Insn): MemOrder = BEGIN RETURN i.memOrder2 END InsnMemOrder2;
 PROCEDURE InsnAtomicOp(i: Insn): AtomicRMWOp = BEGIN RETURN i.atomicOp END InsnAtomicOp;
-PROCEDURE InsnAtomicBarrier(i: Insn): BOOLEAN =
+PROCEDURE InsnAtomicBarrier(i: Insn): BarrierDecision =
   BEGIN RETURN i.atomicBarrier END InsnAtomicBarrier;
 PROCEDURE SetCurrentSrcLine(line: INTEGER) =
   BEGIN currentSrcLine := line END SetCurrentSrcLine;
@@ -2164,10 +2164,12 @@ PROCEDURE BuildAtomicFence(b: Block; order: MemOrder) =
   END BuildAtomicFence;
 
 PROCEDURE BuildAtomicLoad(b: Block; name: TEXT; elemType: T; ptr: Value;
-                          order: MemOrder;  barrier := FALSE): Value =
+                          order: MemOrder;
+                          barrier := BarrierDecision.Undecided): Value =
   VAR i := NEW(Insn); ops := NEW(REF ARRAY OF Value, 1);
   BEGIN
-    <* ASSERT NOT barrier OR Kind(elemType) = TypeKind.GcRef,
+    <* ASSERT barrier # BarrierDecision.Read
+              OR Kind(elemType) = TypeKind.GcRef,
        "BuildAtomicLoad: a read barrier needs a gc_ref result" *>
     i.op         := Op.AtomicLoad;
     i.atomicBarrier := barrier;
@@ -2200,13 +2202,14 @@ PROCEDURE BuildAtomicStore(b: Block; value: Value; ptr: Value; order: MemOrder;
 
 PROCEDURE BuildAtomicRMW(b: Block; name: TEXT; op: AtomicRMWOp; ptr: Value;
                           val: Value; order: MemOrder;
-                          container: Value := NIL;  barrier := FALSE): Value =
+                          container: Value := NIL;
+                          barrier := BarrierDecision.Undecided): Value =
   VAR i        := NEW(Insn);
       elemType := ValueType(val);
       n        : INTEGER;
       ops      : REF ARRAY OF Value;
   BEGIN
-    <* ASSERT NOT barrier
+    <* ASSERT barrier # BarrierDecision.Read
               OR op = AtomicRMWOp.Xchg AND Kind(elemType) = TypeKind.GcRef,
        "BuildAtomicRMW: a read barrier needs an xchg with a gc_ref result" *>
     i.atomicBarrier := barrier;

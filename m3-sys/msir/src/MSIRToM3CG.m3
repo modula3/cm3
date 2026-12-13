@@ -5012,12 +5012,25 @@ CONST
     M3CG.AtomicOp.Sub, M3CG.AtomicOp.And, M3CG.AtomicOp.Or,
     M3CG.AtomicOp.Xor };
 
+PROCEDURE AtomicReadBarrier (i: MSIR.Insn): BOOLEAN =
+  (* Does the front end's decision give atomic read i's result the read
+     barrier?  A gc_ref result always carries a decision: the verifier
+     rejects an undecided one. *)
+  VAR d := MSIR.InsnAtomicBarrier (i);
+  BEGIN
+    <* ASSERT d # MSIR.BarrierDecision.Undecided
+              OR MSIR.Kind (MSIR.ValueType (MSIR.InsnResult (i)))
+                   # TypeKind.GcRef,
+       "atomic read of a gc_ref with no read-barrier decision" *>
+    RETURN d = MSIR.BarrierDecision.Read;
+  END AtomicReadBarrier;
+
 PROCEDURE GenAtomic (i: MSIR.Insn) =
   (* The atomic operations, as M3CG's: an operation's operands are pushed
      in the order M3CG_Ops gives, and a traced store's object (the last
      operand, when there is one) gets the write barrier first, as GcStore.
      A traced reference read gets the read barrier after it only where the
-     front end decided so (InsnAtomicBarrier, D30). *)
+     front end decided so (InsnAtomicBarrier = Read, D30). *)
   VAR op := MSIR.InsnOp (i);  nOps := MSIR.InsnOperandCount (i);
       res := MSIR.InsnResult (i);  rt: MSIR.T := NIL;
       ord := MemOrd (MSIR.InsnMemOrder (i));
@@ -5030,7 +5043,7 @@ PROCEDURE GenAtomic (i: MSIR.Insn) =
         Push (MSIR.InsnOperand (i, 0));
         cg.load_ordered (MType (rt), ZType (rt), ord);
         Def (res);
-        IF MSIR.InsnAtomicBarrier (i) THEN ReadBarrier (res) END;
+        IF AtomicReadBarrier (i) THEN ReadBarrier (res) END;
     | Op.AtomicStore =>
         VAR val := MSIR.InsnOperand (i, 0);  vt := MSIR.ValueType (val);
         BEGIN
@@ -5050,7 +5063,7 @@ PROCEDURE GenAtomic (i: MSIR.Insn) =
                            ZType (rt), ord);
         END;
         Def (res);
-        IF MSIR.InsnAtomicBarrier (i) THEN ReadBarrier (res) END;
+        IF AtomicReadBarrier (i) THEN ReadBarrier (res) END;
     | Op.AtomicCmpXchg =>
         VAR et := MSIR.InsnTargetType (i);
         BEGIN

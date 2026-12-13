@@ -1038,6 +1038,17 @@ TYPE FCmpPred = {
 
 TYPE MemOrder = { Relaxed, Release, Acquire, AcqRel, SeqCst };
 
+(* The front end's read-barrier decision (D30) for an atomic op that reads a
+   traced reference (atomic.load, atomic.rmw xchg): Read, the result gets
+   the read barrier; None, it needs none (a load from the frame).  The
+   front end records one of the two for every such op; Undecided, the
+   default, on a gc_ref result is a verifier error, and the lowerings
+   assert it never reaches them. *)
+TYPE BarrierDecision = { Undecided, None, Read };
+CONST Decided = ARRAY BOOLEAN OF BarrierDecision {
+  BarrierDecision.None, BarrierDecision.Read };
+  (* Decided[needsBarrier]: the decision for a front-end predicate's answer *)
+
 TYPE AtomicRMWOp = { Xchg, Add, Sub, And, Or, Xor };
 
 PROCEDURE InsnOp(i: Insn): Op;
@@ -1070,10 +1081,10 @@ PROCEDURE InsnIsCopy(i: Insn): BOOLEAN;      (* Alloca: marked by MarkCopy *)
 PROCEDURE InsnMemOrder(i: Insn): MemOrder;   (* Atomic ops *)
 PROCEDURE InsnMemOrder2(i: Insn): MemOrder;  (* AtomicCmpXchg failure ordering *)
 PROCEDURE InsnAtomicOp(i: Insn): AtomicRMWOp; (* AtomicRMW op code *)
-PROCEDURE InsnAtomicBarrier(i: Insn): BOOLEAN;
-(* AtomicLoad, AtomicRMW (Xchg): the front end's decision (D30) that the
-   traced reference read, the result, gets the read barrier.  Built with
-   barrier := TRUE; the lowerings carry it out and decide nothing. *)
+PROCEDURE InsnAtomicBarrier(i: Insn): BarrierDecision;
+(* AtomicLoad, AtomicRMW: the front end's read-barrier decision (D30) for
+   the traced reference read, the result (BarrierDecision).  The lowerings
+   carry out Read and decide nothing. *)
 
 (*---------------------------------------------------------------- Builders *)
 
@@ -1112,19 +1123,21 @@ PROCEDURE BuildFNeg(b: Block;  name: TEXT;  x: Value): Value;
 PROCEDURE BuildFCmp(b: Block;  name: TEXT;  pred: FCmpPred;  x, y: Value): Value;
 
 PROCEDURE BuildAtomicFence(b: Block; order: MemOrder);
-(* barrier: the result, a gc_ref read from global, heap or indirect
-   storage, gets the read barrier, as the front end decided
-   (Expr.LoadNeedsBarrier, D30); see InsnAtomicBarrier.  Only for a gc_ref
-   result, and for AtomicRMW only with op Xchg.  container: the heap
+(* barrier: the front end's decision (Expr.LoadNeedsBarrier, D30) whether
+   the result, a gc_ref read from global, heap or indirect storage, gets the
+   read barrier; see BarrierDecision and InsnAtomicBarrier.  Read only for
+   a gc_ref result, and for AtomicRMW only with op Xchg.  container: the heap
    object that holds *ptr, for a traced store's write barrier (NIL for
    none). *)
 PROCEDURE BuildAtomicLoad(b: Block; name: TEXT; elemType: T; ptr: Value;
-                          order: MemOrder;  barrier := FALSE): Value;
+                          order: MemOrder;
+                          barrier := BarrierDecision.Undecided): Value;
 PROCEDURE BuildAtomicStore(b: Block; value: Value; ptr: Value; order: MemOrder;
                             container: Value := NIL);
 PROCEDURE BuildAtomicRMW(b: Block; name: TEXT; op: AtomicRMWOp; ptr: Value;
                           val: Value; order: MemOrder;
-                          container: Value := NIL;  barrier := FALSE): Value;
+                          container: Value := NIL;
+                          barrier := BarrierDecision.Undecided): Value;
 PROCEDURE BuildAtomicCmpXchg(b: Block; name: TEXT; elemType: T; varPtr: Value;
                               expectedPtr: Value; desired: Value;
                               succOrder: MemOrder; failOrder: MemOrder;

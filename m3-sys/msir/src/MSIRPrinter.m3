@@ -197,6 +197,21 @@ CONST
   RMWText = ARRAY MSIR.AtomicRMWOp OF TEXT {
     "xchg", "add", "sub", "and", "or", "xor" };
 
+PROCEDURE AtomicBarrier(wr: Wr.T;  i: MSIR.Insn) =
+  (* The read-barrier decision of an atomic read of a traced reference, as
+     a plain load's: "barrier", or "unbarriered"; nothing if undecided (a
+     verifier error) or the result is not a gc_ref. *)
+  BEGIN
+    CASE MSIR.InsnAtomicBarrier(i) OF
+    | MSIR.BarrierDecision.Read => Wr.PutText(wr, " barrier");
+    | MSIR.BarrierDecision.None =>
+        IF MSIR.Kind(MSIR.ValueType(MSIR.InsnResult(i))) = MSIR.TypeKind.GcRef THEN
+          Wr.PutText(wr, " unbarriered");
+        END;
+    | MSIR.BarrierDecision.Undecided =>
+    END;
+  END AtomicBarrier;
+
 PROCEDURE OpText(op: MSIR.Op): TEXT =
   BEGIN
     CASE op OF
@@ -689,7 +704,7 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
         Wr.PutText(wr, " " & OrderText[MSIR.InsnMemOrder(i)]);
     | MSIR.Op.AtomicLoad =>
         Wr.PutText(wr, " " & OrderText[MSIR.InsnMemOrder(i)]);
-        IF MSIR.InsnAtomicBarrier(i) THEN Wr.PutText(wr, " barrier") END;
+        AtomicBarrier(wr, i);
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
     | MSIR.Op.AtomicStore =>
@@ -706,7 +721,7 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
     | MSIR.Op.AtomicRMW =>
         Wr.PutText(wr, " " & RMWText[MSIR.InsnAtomicOp(i)]
                          & " " & OrderText[MSIR.InsnMemOrder(i)]);
-        IF MSIR.InsnAtomicBarrier(i) THEN Wr.PutText(wr, " barrier") END;
+        AtomicBarrier(wr, i);
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, ", ");

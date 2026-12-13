@@ -1290,6 +1290,19 @@ PROCEDURE AtomicRMWOpStr(op: MSIR.AtomicRMWOp): TEXT =
     END;
   END AtomicRMWOpStr;
 
+PROCEDURE AtomicReadBarrier(i: MSIR.Insn): BOOLEAN =
+  (* Does the front end's decision give atomic read i's result the read
+     barrier?  A gc_ref result always carries a decision: the verifier
+     rejects an undecided one. *)
+  VAR d := MSIR.InsnAtomicBarrier(i);
+  BEGIN
+    <* ASSERT d # MSIR.BarrierDecision.Undecided
+              OR MSIR.Kind(MSIR.ValueType(MSIR.InsnResult(i)))
+                   # MSIR.TypeKind.GcRef,
+       "atomic read of a gc_ref with no read-barrier decision" *>
+    RETURN d = MSIR.BarrierDecision.Read;
+  END AtomicReadBarrier;
+
 PROCEDURE AtomicAlign(t: MSIR.T): INTEGER =
   (* An atomic access is aligned to its size: a pointer's is the target's
      (Target.Address), an integer's its width in bytes. *)
@@ -1625,7 +1638,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           LLOpVal(wr, ptr);
           Wr.PutText(wr, " " & MemOrderStr(MSIR.InsnMemOrder(i)));
           Wr.PutText(wr, ", align " & Fmt.Int(align) & "\n");
-          IF MSIR.InsnAtomicBarrier(i) THEN  (* the front end's (D30) *)
+          IF AtomicReadBarrier(i) THEN  (* the front end's (D30) *)
             EmitGcReadBarrier(wr, MSIR.ValueName(res), locIdx);
           END;
         END;
@@ -1662,7 +1675,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, ", ");
           LLTypedVal(wr, val);
           Wr.PutText(wr, " " & MemOrderStr(MSIR.InsnMemOrder(i)) & "\n");
-          IF MSIR.InsnAtomicBarrier(i) THEN  (* the front end's (D30) *)
+          IF AtomicReadBarrier(i) THEN  (* the front end's (D30) *)
             EmitGcReadBarrier(wr, MSIR.ValueName(res), locIdx);
           END;
         END;
@@ -6134,7 +6147,7 @@ PROCEDURE ProcHasGcOp(p: MSIR.Proc): BOOLEAN =
             (* an atomic read the front end gave the read barrier, or an
                atomic store into a traced container, has the barriers too *)
             IF op IN SET OF MSIR.Op {MSIR.Op.AtomicLoad, MSIR.Op.AtomicRMW}
-               AND MSIR.InsnAtomicBarrier(i) THEN
+               AND MSIR.InsnAtomicBarrier(i) = MSIR.BarrierDecision.Read THEN
               RETURN TRUE;
             END;
             IF (op = MSIR.Op.AtomicStore OR op = MSIR.Op.AtomicRMW)
