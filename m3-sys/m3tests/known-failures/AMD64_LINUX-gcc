@@ -1,3 +1,4 @@
 # AMD64_LINUX, gcc backend (m3cc)
 p418  # the Atomic interfaces: m3core builds them only for the C back end (#39)
+p439  # AtomicRefany read barriers: m3core builds the Atomic interfaces only for the C back end (#39)
 p440  # the Atomic interfaces' memory orders: m3core builds the Atomic interfaces only for the C back end (#39)

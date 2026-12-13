@@ -1,0 +1,2 @@
+AtomicRefany's Load, Swap and CompareSwap give the reference they read
+the read barrier, during an incremental collection.
