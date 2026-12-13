@@ -357,6 +357,11 @@ PROCEDURE CompileUnits (main     : TEXT;
 
     Target.Has_stack_walker := GetConfigBool(s, "M3_USE_STACK_WALKER",
                                              Target.Has_stack_walker);
+    WITH format = GetConfigItem (s, "EXTENDED_FORMAT", "") DO
+      IF NOT Text.Empty (format) AND NOT Target.SetExtended (format) THEN
+        Msg.FatalError (NIL, "EXTENDED_FORMAT must be \"binary64\" or \"binary128\", not ", format);
+      END;
+    END;
     (* SetupEHModel decided the model from the same setting. *)
     <*ASSERT (Mx.EHModel = NIL)
           OR (Target.Has_stack_walker = Text.Equal (Mx.EHModel,

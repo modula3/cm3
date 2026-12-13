@@ -8,12 +8,18 @@ template("float")
 Generic_implementation("FloatEx")
 FloatEx("Real",     "Real")
 FloatEx("LongReal", "LongReal")
-% EXTENDED is 128-bit only on AMD64_LINUX; see m3core/src/float/IEEE-le
-if equal (TARGET, "AMD64_LINUX")
+% By EXTENDED's format, as in m3core/src/float/IEEE-le (#1665)
+if defined ("EXTENDED_FORMAT")
+  if equal (EXTENDED_FORMAT, "binary128")
+    include_dir ("ext128")
+  else
+    include_dir ("ext64")
+  end
+else if equal (TARGET, "AMD64_LINUX")
   include_dir ("ext128")
 else
   include_dir ("ext64")
-end
+end end
 
 Generic_module("FloatBasic")
 FloatBasic("Real",     "Real",     "Real",     "RealFloat")
