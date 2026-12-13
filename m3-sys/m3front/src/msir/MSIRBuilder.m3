@@ -667,7 +667,7 @@ PROCEDURE LoadAddr(v: Var): MSIR.Value =
       WITH l = v.local DO
         IF l.isBitField THEN
           (* Bit-field WITH alias has no plain lvalue; writes go through
-             BitLocOfVar (Expr.BitLocMSIR) and InsertBitLoc. *)
+             BitLoc (Variable.BitLoc) and InsertBitLoc. *)
           RETURN NIL;
         END;
         IF l.storageType = NIL THEN

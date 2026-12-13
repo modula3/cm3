@@ -419,8 +419,9 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
           VAR v := Expr.CompileMSIR (p.expr); BEGIN
             IF v = NIL THEN RETURN NIL END;
             (* RetypeValue is only valid when the LLVM IR type is unchanged.
-               If LookupVar widened the value (e.g. i8→i64), RetypeValue would
-               mislabel the i64 SSA name with the narrow type → LLVM error.
+               If Variable.Load widened the value (e.g. i8→i64), RetypeValue
+               would mislabel the i64 SSA name with the narrow type → LLVM
+               error.
                Apply Trunc/ZExt first when bit widths differ. *)
             blk := MSIRBuilder.CurrentBlock ();
             VAR srcT := MSIR.ValueType (v);

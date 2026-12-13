@@ -140,7 +140,7 @@ PROCEDURE CompileMSIR (p: P) =
           RETURN;
         ELSE
           (* container: the heap object that stores THROUGH the alias must
-             dirty (write barrier); BindVarAddr records it for the alias. *)
+             dirty (write barrier); BindAddr records it for the alias. *)
           addr := Expr.HeapLValueMSIR (p.expr, container);
           IF addr = NIL THEN
             (* Any other no-lvalue designator (enum literal, method ref, ...):

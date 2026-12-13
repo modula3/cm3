@@ -11,11 +11,12 @@
 
    Per-unit state: the unit's procedures (definitions and the stubs of
    ImportProc) for BeginProc's names, the closure shims, the memcpy,
-   memset and memcmp stubs, the GC block maps and the constant-array
-   counter.  BeginModule resets it; MSIREmit.BeginUnit calls BeginModule.
-   A variable's Var (Variable.T's cg_var) and a procedure's MSIR.Proc
-   (Procedure.T's cg_proc) are the nodes', as master's CG.Var and CG.Proc;
-   Variable.Reset and Procedure.Reset drop them with the unit.
+   memset and memcmp stubs and the constant-array counter.  BeginModule
+   resets it, and MSIRType's (MSIRType.Reset); MSIREmit.BeginUnit calls
+   BeginModule.  A variable's Var (Variable.T's cg_var) and a procedure's
+   MSIR.Proc (Procedure.T's cg_proc) are the nodes', as master's CG.Var
+   and CG.Proc; Variable.Reset and Procedure.Reset drop them with the
+   unit.
 
    Procedure, Module and Variable open and close bodies and register slots
    through it; expression and statement nodes take the current block, make
@@ -27,12 +28,15 @@
        terminated block; do not keep a block across a call that may branch.
    (b) Test InProc () before emitting.  Abandon is final: it marks the
        module incomplete, which in MSIRObj mode is a compile error.
-   (c) The builder builds IR (D23); front-end policy (barriers, D30; check
-       placement; layout) is the caller's, passed in.  Some decisions still
-       live here (LookupVarRaw's barrier, exception-argument modes, the
-       typecell of a REF); moving them out is part of D25.
-   (d) The builder reads front-end Value and Variable state but never
-       writes it. *)
+   (c) The builder builds IR (D23): as master's CG, it imports no
+       front-end node module (no Value, Expr or Type module).  Front-end
+       policy (barriers, D30; check placement; layout) and every fact
+       about a Modula-3 type are the caller's, passed in as MSIR-level
+       facts: an MSIR.T, a GlobalUID, a GC map (MSIRType.BlockMap), the
+       value packed bits are (MSIRBitLoc.Bits), a capture's record
+       (Capture), an exception's descriptor (Exceptionz.DescMSIR).
+   (d) The builder holds the nodes' handles (Var, MSIR.Proc) and the
+       bindings it makes in them, but reads no node. *)
 
 INTERFACE MSIRBuilder;
 

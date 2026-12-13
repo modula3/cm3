@@ -24,7 +24,7 @@ PROCEDURE Note (ca: T;  v: Variable.T;  written: BOOLEAN) =
   BEGIN
     (* A module global is reached directly, never captured: captured by
        value it would be a stale copy (B64), and it would hide the global's
-       address from LookupVarAddr. *)
+       address from its binding (MSIRBuilder.LoadAddr). *)
     Variable.Split (v, t, global, indirect, lhs);
     IF global THEN RETURN END;
     IF written THEN Variable.NoteUpLevelWrite (v) END;

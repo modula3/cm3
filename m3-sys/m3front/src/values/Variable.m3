@@ -401,11 +401,11 @@ PROCEDURE EmitGlobal (d: Declaration) =
       (* Large global (size > Max_zero_global): in the C backend the module
          struct holds a pointer to a separately-allocated BSS buffer.  In MSIR
          we skip the pointer indirection entirely: emit the backing storage as a
-         standalone zero-initialized global and register it directly so that
-         LookupVar/LookupVarAddr return its address without any runtime load.
+         standalone zero-initialized global and bind it directly so that
+         MSIRBuilder.Load/LoadAddr give its address without any runtime load.
          This avoids the runtime pointer init and matches the real ABI since
-         MSIR only accesses the data via LookupVar, never via the module struct.
-         Skip a variable already in the global map. *)
+         MSIR only accesses the data through the binding, never via the
+         module struct.  Skip a variable already bound as a global. *)
       IF MSIRBuilder.IsGlobal (t.cg_var) THEN RETURN END;
       byteSize  := t.size DIV Target.Char.size;
       byteAlign := MAX(1, t.align DIV Target.Char.size);
@@ -413,8 +413,9 @@ PROCEDURE EmitGlobal (d: Declaration) =
       g := MSIR.NewGlobal(Value.GlobalName(t, dots:=FALSE, with_module:=TRUE),
                           mt, isTraced := FALSE);
       MSIR.GlobalSetBackingBytes(g, byteSize);
-      (* Set refValue so LookupVarAddr returns the global's address typed as
-         ptr(mt) so that SubscriptExpr can GEP into the backing storage.
+      (* Set refValue so MSIRBuilder.LoadAddr gives the global's address
+         typed as ptr(mt) so that SubscriptExpr can GEP into the backing
+         storage.
          Use byteOffset=-1 to mark it as standalone (not struct-embedded). *)
       VAR addrVal := MSIR.GlobalAddrValue(g);
       BEGIN
@@ -574,14 +575,15 @@ PROCEDURE RegisterExtern (t: T;  imported: BOOLEAN) =
         IF t.indirect THEN
           (* Large (indirect) imported global, e.g. RTHeapRep.align: the owner's
              interface struct holds a POINTER to separately-allocated storage at
-             t.offset.  Register with needsLoad so LookupVar* loads through it.
+             t.offset.  Bind with needsLoad so MSIRBuilder.Load loads
+             through it.
              (Without this, indirect imported globals were dropped entirely,
              producing "unbound variable reference".) *)
           MSIRBuilder.BindImport(CGVar (t), binderName, byteOff,
                                  MSIR.TPtr(MSIR.TVoid()),
                                  needsLoad := TRUE, dataType := mt);
         ELSE
-          (* Pass the actual MSIR type (not ptr(void)) so LookupVar returns a
+          (* Pass the actual MSIR type (not ptr(void)) so Load returns a
              correctly-typed value for traced references (gc_ref @T) rather than
              a raw ptr that causes a type mismatch at every RETURN site. *)
           MSIRBuilder.BindImport(CGVar (t), binderName, byteOff, mt);

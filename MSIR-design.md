@@ -38,7 +38,7 @@ the rationale in the commit.
 | **Latest validation (2026-07-24)** | *Not reproducible from a clean build (see above).* **m3tests 292/292, 0 errors**, both with the C-backend driver and with the MSIR-built stage-2 driver, under live incremental + generational GC. Three-stage bootstrap reaches a fixpoint (see *Validation Ladder* below). Supersedes the 2026-07-14 "26 errors" figures in the rows below. Last run of the `msir` branch HEAD (`b28fd265c3`). |
 | **Platform coverage**           | **CI on all three `ex_stack` targets, all green (2026-11-20).** The x86_64 code-generation bugs found on the way are fixed (see *CI results on the x86_64 targets*). |
 | **Front end decoupled from M3CG** | **Largely done (2026-11-23 to 26); see O17 and D25.**  Under D29 it is one driver with two payloads, not a separate MSIR walk: in MSIRObj the per-body C walk is off, the MSIR walk reaches master's entry points (`Type.Compile` and the rest), and the `.m3x` matches C's in every base package.  The step 6 rehearsal (C-only steps skipped) left nothing before step 6 (2026-11-29): MSIR's link information has every record C's does, and its extras are allowed (D37: the version stamps of static method suites, and repeated opaque-type records).  The imports MSIR was missing in nine std packages are examined (2026-11-29 progress entry): none is an MSIR omission, and one exposed a front-end bug on master (magic-offset notes cached across units).  The two link-note gaps it found are closed (rehearsed again 2026-11-29 at `8556e2d929`, in MSIRObj mode, with each C-only step switched off): mscheme's 61 units and http's 17 keep identical `.m3x` records with C's `Scope.InitValues` or `InitTypecell` skipped.  http's `RTHooks.CheckLoadTracedRef` came from C's needless barrier on a constant, which D30 removed.  The sgml crash found there was B33, fixed (rechecked 2026-11-29: every sgml unit compiles through MSIR).  See the 2026-11-26 progress entry. |
-| **Code review and documentation** | **Done for the MSIR modules (2026-11-27); the front end waits for D25.**  Four reviews (MSIRToLLVM, MSIRToM3CG, MSIR, MSIRBuilder/MSIREmit) led to: a bug batch (`4a1fc240e0`: packed one-byte stores unmasked, code after RETURN/RAISE failing verification, helper-procedure context, source lines, unbound runtime hooks, MSIRToM3CG on 32-bit, proc_info symbols, unlowered ops; m3tests p332, p333); the D31 deletions (`aa912bbb1c`, 884 lines); and runtime constants from M3RT, shared helpers (DeclareMethod, FormalParam), stale comments, and an overview at the head of each module's interface with a section map in the large implementations.  MSIRChecks became MSIRRuntime.  Deferred, recorded here: (1) the EH exit logic MSIREH and MSIRToM3CG duplicate (scope queries, selector codes, the Finally exit walk) could be one shared module; (2) MSIRToM3CG recognises block copies and zeroing by the callee's name (memcpy, memmove, memset), a contract with MSIRBuilder a structural op would state; (3) MSIRToLLVM's DWARF type dedup can merge unrelated types by name and field count, and silently caps large types; (4) the RT0 padding walk is written three times in MSIRToLLVM; (5) verifier gaps (IUDiv, IURem, the rotates, Select, CallIndirect, the atomics, the open-array ops) and printer gaps (invoke targets, atomic orderings, alloca counts); (6) ProcSetNoReturn and ProcSetCallingConvention are set by nothing and lowered by nothing (A7); (7) 64-bit assumptions, left to the 32-bit review below; (8) MSIRBuilder's front-end decisions (D23), left to D25.  The front end's documentation is part of D25 step 8, after the CG paths are excised and the MSIR names renamed, so it describes the MSIR-only front end. |
+| **Code review and documentation** | **Done for the MSIR modules (2026-11-27); the front end waits for D25.**  Four reviews (MSIRToLLVM, MSIRToM3CG, MSIR, MSIRBuilder/MSIREmit) led to: a bug batch (`4a1fc240e0`: packed one-byte stores unmasked, code after RETURN/RAISE failing verification, helper-procedure context, source lines, unbound runtime hooks, MSIRToM3CG on 32-bit, proc_info symbols, unlowered ops; m3tests p332, p333); the D31 deletions (`aa912bbb1c`, 884 lines); and runtime constants from M3RT, shared helpers (DeclareMethod, FormalParam), stale comments, and an overview at the head of each module's interface with a section map in the large implementations.  MSIRChecks became MSIRRuntime.  Deferred, recorded here: (1) the EH exit logic MSIREH and MSIRToM3CG duplicate (scope queries, selector codes, the Finally exit walk) could be one shared module; (2) MSIRToM3CG recognises block copies and zeroing by the callee's name (memcpy, memmove, memset), a contract with MSIRBuilder a structural op would state; (3) MSIRToLLVM's DWARF type dedup can merge unrelated types by name and field count, and silently caps large types; (4) the RT0 padding walk is written three times in MSIRToLLVM; (5) verifier gaps (IUDiv, IURem, the rotates, Select, CallIndirect, the atomics, the open-array ops) and printer gaps (invoke targets, atomic orderings, alloca counts); (6) ProcSetNoReturn and ProcSetCallingConvention are set by nothing and lowered by nothing (A7); (7) 64-bit assumptions, left to the 32-bit review below; (8) MSIRBuilder's front-end decisions (D23, done 2026-12-13).  The front end's documentation is part of D25 step 8, after the CG paths are excised and the MSIR names renamed, so it describes the MSIR-only front end. |
 | **32-bit and ex_frame review** | **Done for the 32-bit targets (2026-11-28).**  I386_LINUX through MSIRToM3CG passes 478/478 and is a gating ladder job; I386_NT through MSIRToM3CG fails exactly the tests C mode fails on the same tree, with every unit lowered (787 units, no fallbacks); ex_frame through MSIRToM3CG passes 478/478 on ARM64_DARWIN.  See the 2026-11-28 progress entry.  AMD64_NT and AMD64_MINGW through MSIRToM3CG were run on 2026-11-29: neither fails a test that C mode passes, and every unit is lowered (2026-11-29 progress entry).  **Planned (Tony, 2026-11-27); before D25.**  Development has targeted the three 64-bit `ex_stack` targets only.  The LLVM path needs `ex_stack`, so today 32-bit never reaches MSIR, but D25 makes MSIR the front end's only output: every target master's CI builds (I386_LINUX, I386_NT, AMD64_NT, AMD64_MINGW) would go through `MSIRToM3CG`, with `ex_frame` on the Windows and 32-bit targets.  Steps: (1) decide which targets MSIR must support at D25 (expected: all of master's CI targets through MSIRToM3CG; LLVM only on `ex_stack` targets); (2) audit `m3-sys/msir` and `m3front/src/msir` for 64-bit assumptions (hard-coded `i64`, `Address.size = 64`, 8-byte pointer alignment, 64-bit set indices and debug types; the 2026-11-27 module review found several, and `MSIRToM3CG.Lower` asserts a 64-bit target), making each use `Target`/`M3RT` or be explicitly LLVM-only; (3) add a 32-bit C-mode target (I386_LINUX through `MSIRToM3CG`) to the MSIR ladder, non-gating at first, since running it is what will find the bugs that matter.  32-bit through MSIRToLLVM is not a D25 goal; O21 lists what it would take. |
 | **Merge from master (2026-12-11)** | **Merged** master through #1668 (`9e75175a9f`) into msir-cc (`7c996b1f55`).  CG-walk conflicts took msir's side; master's semantics ported to MSIR: #1655's three diagnostics in one place (`Procedure.CheckExternalValue`, no duplicate warning), atomics (#1624) through MSIRToM3CG and with operands typed by `Rep.T`, and #1633's RAISES check on `ex_stack` as a landing pad around the body (MSIRToM3CG and MSIREH), with a new `CheckRaises` runtime hook.  Found on the way: WIDECHAR was signed in MSIR (now `TW`).  ARM64_DARWIN through MSIRToM3CG and M3C: 585/585; llvm link test 181/181; mixed c/llvm all four pairs pass.  magpie AMD64_LINUX: c 585/585 (msircg and c lists), gcc 585 with p418 known; scoreboard 273/273 SAME.  CI: msir-cc run 48638491116 and merge run 48648991935 green on every gating job; msir fast-forwarded to `c05e3113e9`.  Open: I386_NT integrated through MSIRToM3CG fails p417 (new with #1623; the failing checks are the three folded EXTENDED constants that need correct rounding, `XChain`, `XTinyHalf`, `XTiny3Half`; I386_NT c and I386_LINUX pass; suspect, unverified: the I386_NT compiler, now itself compiled through MSIRToM3CG and M3x86, folds them with x87 excess precision; to check on the Windows VM) and p434/p411 (MSIRToM3CG imports an EXTERNAL record-result procedure with a Void result, so M3x86's #1664 rules do not apply: the call-convention step); #1629's big-endian left-justify of a packed struct copied into a word (Formal.m3, CG code msir deleted) is not yet checked through MSIR on S390X. Earlier: `593cb56d0c`, then `15ab336899` for #1251, #1253, #1254; see *Merge from master (2026-11)* below. |
 | **Optimised m3tests**           | **Done (2026-11-23).** MSIRObj and MSIRAsm are in `m3tests/src/m3makefile`'s `-O3` clause, as master's llvm backends are (`a03e61e15b`), so the LLVM ladder's m3tests run optimised. The first run failed only p280, which found B32; with B32 fixed all 304 pass. |
@@ -1307,18 +1307,41 @@ alloca — that approach diverged from D15 and introduced three structural costs
 (forced inline compilation, chained `%__env` for multi-level nesting, opaque GEPs
 limiting LLVM optimization). All three are now gone.
 
-**Current implementation** (`CaptureAnalysis` + `MSIRBuilder`):
+**Current implementation** (`CaptureAnalysis`, `Procedure` and `MSIRBuilder`;
+since D23, 2026-12-13):
 - `Stmt.Capture(body, ca)` pre-scans the nested proc's AST, recording each
-  up-level variable reference as `(Variable.T, written: BOOLEAN)`.
-- `MSIRBuilder.BeginProc(..., captures := ca)` generates one explicit `ptr` parameter
-  per captured variable (`%__cap_0`, `%__cap_1`, …) and binds them in the inner
-  proc's varMap so `LookupVar`/`LookupVarAddr` work transparently.
-- `MSIRBuilder.RegisterProc(p, proc, caps)` stores the capture list alongside the proc.
-- `MSIRBuilder.EmitNestedCall` looks up captures for the callee, passes
-  `LookupVarAddr(cap.var)` for each capture, then the explicit args.
+  up-level variable reference as `(Variable.T, written: BOOLEAN)` through the
+  values' `capture` methods.  A direct call of a nested procedure adds the
+  callee's captures (`Procedure.CaptureCallee`); naming one as a value adds
+  them and its frame variable (`Procedure.Capture`).  The result is kept on
+  the `Procedure.T`.
+- `Procedure.CapturesMSIR` hands them to the builder as `MSIRBuilder.Capture`
+  records: the variable's handle (`cg_var`), whether it is written, its
+  storage type, its value's type if it passes by value, and its parameter's
+  name.  `MSIRBuilder.BeginProc(..., caps)` generates one explicit parameter
+  per capture and binds the handle to it in the inner procedure's context, so
+  `Variable.Load`/`LoadLValue` work transparently.
+- `MSIRBuilder.EmitNestedCall(callee, caps, args)` passes, for each capture,
+  the handle's value or address in the caller's context, then the explicit
+  args.
 - Up-level variables in the outer proc are ordinary `alloca` locals; no frame struct.
 - Multi-level nesting works naturally: inner-inner procs receive outer capture ptrs
   directly, without chaining.
+
+**Bindings per procedure context (a consequence of lambda-lifting; D23,
+2026-12-13).**  Lifted, a variable has a binding in each procedure that uses
+it: its alloca or parameter in the procedure that declares it, and a capture
+parameter in each nested procedure that captures it.  Master needs one
+`CG.Var` per variable, reaching it up-level through the static link.  So the
+MSIR handle, `MSIRBuilder.Var` (a `Variable.T`'s `cg_var`, as master's
+`CG.Var`), holds a global binding, one per unit, and a local one that counts
+only in the procedure context that made it.  Each context (`BeginProc`,
+`BeginHelperProc`, a closure shim, `BeginModuleInit`) has a serial number;
+binding a handle locally records on a trail the binding it replaced, and the
+context's end unwinds the trail.  These are the bindings the per-procedure
+`varMap` held, saved and restored around a nested procedure: no new
+machinery, only the map moved onto the handles, as master's are on the
+nodes.
 
 **Parameter explosion note**: a proc that captures many up-level variables acquires
 many extra pointer parameters. LLVM's inliner and middle-end (mem2reg, SROA)
@@ -3046,7 +3069,8 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
 - **D23. MSIRBuilder is node-agnostic.**  It only constructs IR.  Node and
   type modules own their lowering; capture results move to CaptureAnalysis
   or `Procedure.T`; the builder's symbol maps take handles from callers
-  instead of importing node modules.
+  instead of importing node modules.  **Done (2026-12-13)**; see the
+  status under D25.
 - **D24. RT0 layout has one source.**  Use `M3RT` offsets and sizes
   everywhere; keep the LLVM field-type tables, but assert once that their
   padded offsets equal `M3RT`'s `TC_*`/`OTC_*`/`ATC_*`/`MI_*` values.
@@ -3265,7 +3289,7 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
          map in the large implementations, as `m3-sys/msir` has, describing
          the MSIR-only front end under its final (step 7) names, together
          with the review's deferred items that wait for D25 (item 8,
-         MSIRBuilder's front-end decisions, D23).
+         MSIRBuilder's front-end decisions, is done: D23).
 
        Reading the code node by node serves the review and the
        documentation at once.  The review is done by at least one
@@ -4528,7 +4552,7 @@ fallback** (Tony chose full lowering over a hybrid that kept CG's data).
   then `genLiteralMSIR`); `TryCompileConstMSIR` is private to RecordExpr.
   MSIRBuilder no longer imports Expr, ArrayExpr, ArrayType,
   OpenArrayType or RecordExpr.
-- **D23 not started; queued (Tony, 2026-12-13)** after three steps that apply the same rule to the nodes, each its own commit with byte-identical MSIR: (1) declarations through the `declare` methods (globals by a list emitted after `Revelation.Declare`; formals and locals from `MSIRBuilder.BeginProc`'s scope walk), replacing `Module.DeclareGlobalsMSIR`'s TYPECASE; (2) the `load` method restored, so `NamedExpr` and `QualifyExpr` read values through `Value.Load` as master does; (3) a `capture` method on `Value`, replacing the TYPECASEs on `Variable.T` in the capture walks (no divergence, though master has no capture analysis).  D23 then makes MSIRBuilder what master's `CG.m3` is, importing no node module: values hold their MSIR handles (B11 superseded), capture results move to `Procedure.T` or CaptureAnalysis, and type queries move to callers or MSIRType.
+- **D23 done (2026-12-13).**  It was queued (Tony, 2026-12-13) after three steps that apply the same rule to the nodes, each its own commit with byte-identical MSIR: (1) declarations through the `declare` methods (globals by a list emitted after `Revelation.Declare`; formals and locals from `MSIRBuilder.BeginProc`'s scope walk), replacing `Module.DeclareGlobalsMSIR`'s TYPECASE; (2) the `load` method restored, so `NamedExpr` and `QualifyExpr` read values through `Value.Load` as master does; (3) a `capture` method on `Value`, replacing the TYPECASEs on `Variable.T` in the capture walks (no divergence, though master has no capture analysis).  D23 then makes MSIRBuilder what master's `CG.m3` is, importing no node module: values hold their MSIR handles (B11 superseded), capture results move to `Procedure.T` or CaptureAnalysis, and type queries move to callers or MSIRType.
   - **Step 1 done (2026-12-13, #69): declarations through the `declare`
     methods** (Tony's option 1, a deferred list, widened to formals and
     locals).  `Variable.Declare` has master's branches again (external,
@@ -4682,6 +4706,45 @@ fallback** (Tony chose full lowering over a hybrid that kept CG's data).
     - *Checks.*  No MSIR abandon.  m3tests 589/589 in C and MSIRObj
       modes (p035, p326, p376 among them); `run-llvm-link-test.sh`
       181/181.
+  - **D23 done (2026-12-13, #72): MSIRBuilder node-agnostic, as master's
+    `CG.m3`**.  Seven steps, each its own commit with byte-identical
+    output.  (1) The read barrier is decided by the expression (it knows
+    the type), not by the builder.  (2) A `Procedure.T` holds its
+    `cg_proc`, reached through `Procedure.CGName` as in master (with
+    master's `impl_peer` redirect, `used` and `Value.Declare`), and the
+    call convention and argument modes come from MSIRType.  (3) Exception
+    descriptors come from `Exceptionz`.  (4) A `Variable.T` holds its
+    `cg_var`; the builder binds and reads the handle (B11 closed), and
+    the per-context bindings described under lambda-lifting replace the
+    maps keyed by node.  (5) A direct call's captures come from
+    `Procedure.CaptureCallee`, so `Captures` is no longer exported; a
+    closure with no frame is a NIL `Var` (the `hasFrame` flag is gone).
+    (6) Type queries leave the builder, one group per commit: GC block
+    maps (`MSIRType.BlockMap`, `ByteSize`, `LoadBarrier`); type links by
+    UID (`RefType.CellUID` reduces an opaque type to its revealed REF);
+    field addresses (`MSIRType.BuildFieldAddr`, with `NoteSlot` in
+    MSIRPuns); packed and atomic values as MSIR types
+    (`MSIRBitLoc.Bits`, from `MSIRType.BitsOf` at the read, so a
+    bit-field alias is extracted by `Variable.LoadWide` and the builder's
+    `Load` abandons on one); and the type table's notes
+    (`MSIRType.NoteType`, `DescribeTypes`).  (7) These notes.
+    - *Imports.*  MSIRBuilder imports no front-end node module: not
+      Value, Variable, Procedure, Type, RefType, OpenArrayType,
+      RecordType, ObjectType, Field or TipeMap.  What remains is what
+      master's CG imports or the MSIR side of the front end: RunTyme,
+      M3RT, Target, Error, Scanner, Host, M3CG; MSIR, MSIRType, MSIREmit
+      and MSIRBitLoc.  MSIRType and MSIRBitLoc import Type, as they must
+      (they translate types), so the builder reaches it only through
+      them.
+    - *Output.*  Byte-identical at every step: the `.msir`, C, LLVM and
+      `.m3x` of m3core, libm3 and m3front in C and MSIRObj modes (on
+      ARM64_DARWIN or AMD64_LINUX).  Steps 5–7 also checked as one chain
+      on top of the #77 fix.
+    - *Checks.*  No MSIR abandon; `msir-verify` clean.  m3tests 589/589 in
+      C and MSIRObj modes after each step (590/590 for the chain, with
+      #77's test); `run-llvm-link-test.sh` 181/181.  Front-end time for m3front within noise: 16.80 s against
+      17.34 s before D23 and 16.61 s after step 4 (mean of three
+      interleaved runs each, ARM64_DARWIN, spread ±1.5 s).
 - **2b, cell ownership done; B1 fixed** (`cd64dbadc6`).  As in CG, a
   module emits typecells only for REF/OBJECT types whose cells no other
   unit owns: `Type.IsForeignCell` (predefined, or an imported unit's full
@@ -4748,7 +4811,7 @@ most serious findings spot-checked against the code.  Nothing built.
 | B8 | `QualifyExpr` `LValueMSIR` + `SubByteStoreMSIR` | **Fixed.** Base designator evaluated twice for sub-byte stores (three times under INC): `a[f()].bits := x` called `f` twice (confirmed by test, also for packed array elements and bit-field WITH). Designators with no byte address now have one visitor, `bitLocMSIR` (replacing `storeMSIR` and the exported `QualifyExpr.BitFieldBaseMSIR`), which evaluates the base once and returns an `MSIRBitLoc.T`; assignment, INC/DEC, reads and WITH all go through `MSIRBuilder.ExtractBitLoc`/`InsertBitLoc`. `LValueMSIR` now decides "no byte address" before evaluating anything. Nested packed records (`a[i].f.b`, `f: BITS 13 FOR RECORD`) and WITH over packed elements work as a result. |
 | B9 | m3core `runtime/common/m3makefile` | **Fixed.** The ABI guard keyed on `"MSIRObj"` only, so an MSIRAsm-built m3core defined the CG marker while its objects referenced the MSIR one, and could not link. It now keys on both MSIR modes, matching `Target.BackendMSIRSet`. |
 | B10 | `Variable.m3` `StoreInitMSIR` / `ForceInitMSIR` | **Fixed.** Initializer stores widened a narrower value with ZExt whatever its sign. Not observed in practice (initializer values arrive at machine width), but wrong for a signed value. Now `CoerceToMSIR` (SExt for signed kinds); the duplicate in `ForceInitMSIR` went with that procedure, which had no callers. |
-| B11 | `Variable.AddLocalMSIR` | **Fixed.** MSIR set `t.indirect := FALSE` on a WITH alias it bound by value; the C walk reads that field (`Split`, `LoadLValue`) and compiles nested procedures after the MSIR walk. MSIR no longer writes it: the varMap entry records the by-value binding. Rule (adjudicated): the MSIR walk reads front-end `Value`/`Variable` state but never changes it.  **Superseded (Tony, 2026-12-13).**  The rule's reason was the C walk reading the same fields in the same compilation; since 6b.4 there is one walk, so it has lapsed.  As master's variables carry their `cg_var`, values carry their own MSIR handles and lowering state, and MSIRBuilder's maps keyed by `Variable.T` go (D23). |
+| B11 | `Variable.AddLocalMSIR` | **Fixed.** MSIR set `t.indirect := FALSE` on a WITH alias it bound by value; the C walk reads that field (`Split`, `LoadLValue`) and compiles nested procedures after the MSIR walk. MSIR no longer writes it: the varMap entry records the by-value binding. Rule (adjudicated): the MSIR walk reads front-end `Value`/`Variable` state but never changes it.  **Superseded (Tony, 2026-12-13).**  The rule's reason was the C walk reading the same fields in the same compilation; since 6b.4 there is one walk, so it has lapsed.  As master's variables carry their `cg_var`, values carry their own MSIR handles and lowering state, and MSIRBuilder's maps keyed by `Variable.T` go (D23).  **Closed (D23 step 4, 2026-12-13):** a `Variable.T` holds its `cg_var`, and the builder binds and reads the handle, never the node. |
 | B12 | `Procedure.m3` | **Fixed.** Three copies of the capture computation, and GenBody's retry omitted `CaptureOwnScopeInits`. One `NestedCaptures(p)` now serves `PreRegisterNestedCaptures`, `GenBodyMSIR` and the retry. |
 | B13 | `Procedure.FilterOwnScope` | **Fixed.** Only p's own scope and its outermost block were filtered from p's captures, so a local of an inner block (or a FOR or WITH variable) used by a procedure declared there became a spurious capture parameter of p, and calls to p were miscompiled. The filter now keeps only variables whose scope encloses p (`Scope.Encloses`). |
 | B14 | `Inc.m3`/`Dec.m3` `CompileMSIR`, `AssignStmt` sub-byte path | **Fixed.** No range check on INC/DEC (any designator) or on a sub-byte assignment, where the CG path checks the new value against the designator's bounds. INC and DEC now share `Dec.UpdateMSIR`, which computes at INTEGER/LONGINT width (widening by the designator's sign, since a `[0..255]` field's storage type can be a signed i8) and calls `CheckExpr.EmitBoundsMSIR` exactly where CG emits `Check_lo`/`Check_hi`. |
@@ -7319,7 +7382,8 @@ Three coordinated changes needed (all in `Procedure.m3` / `NamedExpr.m3` /
    shadows `globalMap` lookups and breaks `LookupVarAddr` for VAR-param callers.
 
 3. **Also filter globals in `UserProc.Capture`**: the same rule applies when
-   explicitly adding sibling captures for nested calls.
+   explicitly adding sibling captures for nested calls.  (Since D23,
+   `Procedure.CaptureCallee`; the variables' bindings are on their handles.)
 
 Rule: **only non-global (`t.global = FALSE`) stack locals of outer proc scopes**
 need to be lambda-lifted through sibling call chains.

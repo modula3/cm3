@@ -459,7 +459,7 @@ PROCEDURE TranslateRecord(t: Type.T;  name: TEXT): MSIR.T =
     v := fields;
     WHILE v # NIL DO INC(n);  v := v.next END;
     (* Pre-check: if any field has a sub-byte offset or size (packed record),
-       fall back to [N x i8] so the variable can still enter the varMap.
+       fall back to [N x i8] so the variable can still be bound.
        Field accesses on such records emit a more specific abandon. *)
     v := fields;
     WHILE v # NIL DO
@@ -591,7 +591,7 @@ PROCEDURE TranslateOpenArray(t: Type.T): MSIR.T =
 
 PROCEDURE ByteArrayFallback(t: Type.T): MSIR.T =
   (* Return [N x i8] for a type whose contents can't be directly represented.
-     Used for packed arrays/records so variables enter the varMap even when
+     Used for packed arrays/records so variables are bound even when
      element-level access will emit a more-specific abandon.
      INVARIANT: callers detect ByteArrayFallback outputs by checking
      ArrayType.EltsAreBitAddressed on the M3 source type, NOT by inspecting
@@ -636,8 +636,8 @@ PROCEDURE TranslateFixedArray(t: Type.T): MSIR.T =
       IF NOT TInt.ToInt(lo, loI) THEN loI := 0 END;
     END;
     IF ArrayType.EltsAreBitAddressed(t) THEN
-      (* Sub-byte elements: fall back to [N x i8] so the variable enters the
-         varMap; element-level access will emit a more-specific abandon. *)
+      (* Sub-byte elements: fall back to [N x i8] so the variable can be
+         bound; element-level access will emit a more-specific abandon. *)
       RETURN ByteArrayFallback(t);
     END;
     eltMsir := Translate(eltT);
