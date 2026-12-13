@@ -6,3 +6,9 @@ readonly SYSTEM_ASM = "as -64"
 
 include("AMD64.common")
 include("FreeBSD.common")
+
+% SYSTEM_CC is clang++, which compiles a .c file as C++ but warns that this
+% is deprecated, and the warning reaches every m3tests program with C in it.
+% Say -x c++, as AMD64_LINUX does, after FreeBSD.common has made SYSTEM_LD
+% from SYSTEM_CC, so that the linker driver does not take .o files as source.
+SYSTEM_CC = SYSTEM_CC & " -x c++"
