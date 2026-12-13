@@ -91,6 +91,8 @@ REVEAL T = Public BRANDED "Codex86.T" OBJECT
         CBWOp := CBWOp;
         lock_exchange := lock_exchange;
         lock_compare_exchange := lock_compare_exchange;
+        lock_exchange_add := lock_exchange_add;
+        lock_or_top_of_stack := lock_or_top_of_stack;
         write_lock_prefix := write_lock_prefix;
         pushOp := pushOp;
         popOp := popOp;
@@ -917,6 +919,46 @@ PROCEDURE lock_compare_exchange (t: T; READONLY dest, src: Operand; type: Type) 
     writecode(t, Instruction{escape := TRUE, opcode := opcode, mrm_present := TRUE, modrm := src_reg * 8 + dest_reg});
 
   END lock_compare_exchange;
+
+PROCEDURE lock_exchange_add (t: T; READONLY dest, src: Operand; type: Type) =
+(* LOCK XADD [dest], src: the memory dest points to gets its value plus
+   src's, and src gets the value it had. *)
+  VAR opcode := 16_C1;
+  BEGIN
+    Mn(t, "LOCK XADD ");  MnOp(t, dest);  MnOp(t, src);
+
+    <* ASSERT dest.loc = OLoc.register *>
+    <* ASSERT src.loc = OLoc.register *>
+    <* ASSERT dest.reg[0] # ESP AND dest.reg[0] # EBP *>
+
+    t.write_lock_prefix();
+
+    CASE type OF
+      | Type.Int8, Type.Word8 =>
+          <* ASSERT src.reg[0] IN RegistersForByteOperations *>
+          DEC(opcode);
+      | Type.Int16, Type.Word16 => t.obj.append(Seg.Text, 16_66, 1); (* 16 bit size prefix *)
+      | Type.Int32, Type.Word32, Type.Addr => (* nothing *)
+      ELSE
+        Err(t, "invalid type in lock_exchange_add");
+    END;
+
+    writecode(t, Instruction{escape := TRUE, opcode := opcode, mrm_present := TRUE,
+                             modrm := src.reg[0] * 8 + dest.reg[0]});
+  END lock_exchange_add;
+
+PROCEDURE lock_or_top_of_stack (t: T) =
+(* LOCK OR DWORD PTR [ESP], 0: a full memory barrier, as MFENCE is, that
+   needs no SSE2 and changes no memory or register.  (It changes the
+   flags.) *)
+  BEGIN
+    Mn(t, "LOCK OR DWORD PTR [ESP], 0");
+    t.write_lock_prefix();
+    writecode(t, Instruction{opcode := 16_83, mrm_present := TRUE,
+                             modrm := 16_0C, (* mod 0, /1 (OR), r/m SIB *)
+                             sib_present := TRUE, sib := 16_24, (* [ESP] *)
+                             imm := 0, imsize := 1});
+  END lock_or_top_of_stack;
 
 PROCEDURE lock_exchange (t: T; READONLY dest, src: Operand; type: Type) =
   VAR opcode := 16_87;
