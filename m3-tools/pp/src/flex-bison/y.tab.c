@@ -184,7 +184,13 @@ typedef void (*AlignProc)(Formatter_t*, ptrdiff_t /*columns*/,
                           ptrdiff_t /*tryOneLine*/, ptrdiff_t /*tryAlign*/);
 typedef void (*ColProc)(Formatter_t*, double /*column*/,
                         ptrdiff_t /*relative*/, double /*space*/);
+#ifdef __cplusplus
 static int yyinput (void);
+#else
+/* flex names its input function yyinput in C++ and input in C. */
+#define yyinput input
+static int input (void);
+#endif
 void BufferLexeme (int addLength);
 void CapBufferLexeme (int addLength);
 void PR (const char *s);
