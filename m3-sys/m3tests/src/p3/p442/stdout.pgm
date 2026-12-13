@@ -1,0 +1,8 @@
+signal 16 waiters, holding the mutex: ok
+signal 16 waiters, one at a time: ok
+broadcast to 16 waiters: ok
+alert 16 waiters in AlertWait: ok
+alert 16 waiters in Wait: ok
+alert and signal together, 200 rounds: ok
+mix of 3000 tokens, 16 waiters and alerts: ok
+ok

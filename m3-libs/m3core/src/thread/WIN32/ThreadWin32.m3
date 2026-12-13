@@ -16,7 +16,7 @@ FROM WinNT IMPORT DWORD, HANDLE, SIZE_T;
 FROM WinBase IMPORT CloseHandle, CreateEvent, CreateThread,
     DuplicateHandle, EnterCriticalSection, GetCurrentProcess, GetCurrentThread,
     GetCurrentThreadId, GetLastError, GetThreadContext,
-    LeaveCriticalSection, PCRITICAL_SECTION, ResetEvent, ResumeThread, SetEvent,
+    LeaveCriticalSection, PCRITICAL_SECTION, ResumeThread, SetEvent,
     Sleep, SuspendThread, TlsAlloc, TlsGetValue, TlsSetValue,
     WaitForMultipleObjects, WaitForSingleObject;
 FROM ThreadContext IMPORT PCONTEXT;
@@ -37,17 +37,12 @@ REVEAL
       release := UnlockMutex;
     END;
 
-  Condition = BRANDED "Thread.Condition Win32-1.0" OBJECT
-  (* see C:\src\jdk-6u14-ea-src-b05-jrl-23_apr_2009\hotspot\agent\src\os\win32\Monitor.cpp
-   * http://www.cs.wustl.edu/~schmidt/win32-cv-1.html
-   *   "3.3. The Generation Count Solution"
-   *)
- 
+  Condition = BRANDED "Thread.Condition Win32-2.0" OBJECT
+  (* The threads waiting on the condition, in FIFO order, each parked on
+   * its own wait event, as in ThreadPThread.  Signal dequeues the first
+   * and sets its event; Broadcast dequeues them all. *)
       lock: PCRITICAL_SECTION := NIL;
-      waitEvent: HANDLE := NIL;
-      counter := 0; (* LL = condition.lock *)
-      tickets := 0; (* LL = condition.lock *)
-      waiters := 0; (* LL = condition.lock *)
+      waiters: Activation := NIL; (* LL = condition.lock; tail of the queue *)
     END;
 
   T = MUTEX BRANDED "Thread.T Win32-1.0" OBJECT
@@ -70,6 +65,13 @@ REVEAL Activation = UNTRACED BRANDED REF RECORD
       context: PCONTEXT := NIL;         (* registers of suspended thread *)
       stackPointer: ADDRESS := NIL;     (* context->Esp etc. (processor dependent) *)
       alertEvent: HANDLE := NIL;        (* event for blocking during "Wait", "AlertWait", "AlertPause", etc. *)
+      waitEvent: HANDLE := NIL;         (* auto-reset; set once each time a Signal or Broadcast
+                                         * takes this thread off a condition's queue *)
+      waitingOn: PCRITICAL_SECTION := NIL; (* LL = waitingOn; the lock of the condition
+                                         * whose queue holds this thread, else NIL *)
+      nextWaiter: Activation := NIL;    (* LL = waitingOn; link of the condition's queue,
+                                         * a circular list whose origin is its tail
+                                         * (the most recently added), as in ThreadPThread *)
       state := ActState.Started;        (* LL = activeMu *)
       heapState: RTHeapRep.ThreadState; (* thread state *)
       floatState: FloatMode.ThreadState; (* thread state *)
@@ -149,18 +151,13 @@ PROCEDURE CleanCondition (r: REFANY) =
   VAR c := NARROW(r, Condition);
   BEGIN
     DelCriticalSection(c.lock);
-    DelHandle(c.waitEvent, ThisLine());
   END CleanCondition;
 
 PROCEDURE InitCondition (c: Condition) =
-  VAR
-    lock := NewCriticalSection();
-    event := CreateEvent(NIL, 1, 0, NIL);
+  VAR lock := NewCriticalSection();
   BEGIN
-    IF lock = NIL OR event = NIL THEN
-      DelCriticalSection(lock);
-      DelHandle(event, ThisLine());
-      IF c.lock # NIL AND c.waitEvent # NIL THEN (* Someone else won the race. *)
+    IF lock = NIL THEN
+      IF c.lock # NIL THEN (* Someone else won the race. *)
         RETURN;
       END;
       RuntimeError.Raise (RuntimeError.T.OutOfMemory);
@@ -170,20 +167,16 @@ PROCEDURE InitCondition (c: Condition) =
       (* Someone else won the race. *)
       LeaveCriticalSection(ADR(initLock));
       DelCriticalSection(lock);
-      DelHandle(event, ThisLine());
       RETURN;
     END;
     (* We won the race. *)
     TRY
       RTHeapRep.RegisterFinalCleanup (c, CleanCondition);
       c.lock := lock;
-      c.waitEvent := event;
       lock := NIL;
-      event := NIL;
     FINALLY
       LeaveCriticalSection(ADR(initLock));
       DelCriticalSection(lock);
-      DelHandle(event, ThisLine());
     END;
   END InitCondition;
 
@@ -229,115 +222,106 @@ PROCEDURE DumpSlots () =
 
 (*---------------------------------------- Condition variables and Alerts ---*)
 
-PROCEDURE XWait(m: Mutex; c: Condition; act: Activation;
-                alertable: BOOLEAN) RAISES {Alerted} =
-  (* LL = m on entry and exit, but not for the duration
-   * see C:\src\jdk-6u14-ea-src-b05-jrl-23_apr_2009\hotspot\agent\src\os\win32\Monitor.cpp
-   * NOTE that they merge the user lock and the condition lock.
-   * http://www.cs.wustl.edu/~schmidt/win32-cv-1.html
-   *   "3.3. The Generation Count Solution"
+PROCEDURE XWait (m: Mutex; c: Condition; self: Activation;
+                 alertable: BOOLEAN) RAISES {Alerted} =
+  (* LL = m on entry and exit, but not for the duration.
+   * The thread joins c's queue and parks on its own wait event (and on
+   * its alert event if alertable).  A Signal or Broadcast takes it off the
+   * queue and then sets its wait event, once.  So the wait event is never
+   * set while the thread is not being woken, and there are no spurious
+   * wakeups and no retries.
+   * If alertable and the thread is alerted when it wakes, however it was
+   * woken, it consumes the alert and raises Alerted (Thread.i3: "if the
+   * thread is marked alerted at the time of call or sometime during the
+   * wait, lock m and raise Alerted"), as ThreadPThread and SRC's
+   * ThreadPosix do.  A signal it was given at the same time is used up.
    *)
-  VAR (* The order of the handles is important.
-       * - They affect computing if we are alerted.
-       * - If we are alerted and signaled, we take the signaled path
-       *   in order to maintain the condition variable correctly.
-       *   If both events get signaled, WaitForMultipleObjects returns the smaller index.
-       *)
-      handles := ARRAY [0..1] OF HANDLE {NIL(*c.waitEvent*), act.alertEvent};
-      count: INTEGER;
-      retry := FALSE;
+  VAR (* If both events are set, WaitForMultipleObjects returns the
+       * smaller index, the wait event; the alert is then found by testing
+       * the alert event, so either order raises Alerted. *)
+      handles := ARRAY [0..1] OF HANDLE {self.waitEvent, self.alertEvent};
       wait: DWORD;
-      conditionLock := c.lock;
-      waitDone := FALSE;
+      next, prev, tail: Activation;
       alerted := FALSE;
-      lastWaiter := FALSE;
   BEGIN
+    IF DEBUG THEN ThreadDebug.XWait(m, c, self); END;
 
-    IF DEBUG THEN ThreadDebug.XWait(m, c, act); END;
+    IF c.lock = NIL THEN InitCondition(c) END;
+    <* ASSERT c.lock # NIL *>
+    <* ASSERT self.waitEvent # NIL *>
+    <* ASSERT self.alertEvent # NIL *>
 
-    IF conditionLock = NIL THEN
-      InitCondition(c);
-      conditionLock := c.lock;
-    END;
-    <* ASSERT conditionLock # NIL *>
-    <* ASSERT c.waitEvent # NIL *>
-    <* ASSERT act.alertEvent # NIL *>
-
-    handles[0] := c.waitEvent;
-    EnterCriticalSection(conditionLock);
-
-      (* Capture the value of the counter before we start waiting.
-       * We will not stop waiting until the counter changes.
-       * That is, we will not stop waiting until a signal
-       * comes in after we start waiting.
-       *)
-
-      count := c.counter;
-      INC(c.waiters);
-
-    LeaveCriticalSection(conditionLock);
-    m.release(); (* can this be moved to before taking conditionLock? *)
-
-    (* Loop until condition variable is signaled. The event object is
-     * set whenever the condition variable is signaled, and tickets will
-     * reflect the number of threads which have been notified. The counter
-     * field is used to make sure we don't respond to notifications that
-     * have occurred *before* we started waiting, and is incremented each
-     * time the condition variable is signaled.
-     *)
-
-    WHILE (NOT alerted) AND (NOT waitDone) DO
-
-      IF perfOn THEN PerfChanged(State.waiting) END;
-
-      (* If this is a retry, let other low-priority threads run.
-       * Be sure to sleep outside of critical section.
-       *)
-
-      IF retry THEN
-        Sleep(1);
+    EnterCriticalSection(c.lock);
+      <* ASSERT self.waitingOn = NIL *>
+      <* ASSERT self.nextWaiter = NIL *>
+      self.waitingOn := c.lock;
+      IF c.waiters = NIL THEN
+        self.nextWaiter := self;
       ELSE
-        retry := TRUE;
+        tail := c.waiters;
+        self.nextWaiter := tail.nextWaiter;
+        tail.nextWaiter := self;
       END;
+      c.waiters := self;
+    LeaveCriticalSection(c.lock);
 
-      wait := WaitForMultipleObjects(1 + ORD(alertable), ADR(handles[0]), 0, INFINITE);
-      <* ASSERT wait = WAIT_OBJECT_0 OR wait = (WAIT_OBJECT_0 + 1) *>
+    m.release();
 
-      IF perfOn THEN PerfRunning() END;
+    IF perfOn THEN PerfChanged(State.waiting) END;
+    wait := WaitForMultipleObjects(1 + ORD(alertable), ADR(handles[0]), 0, INFINITE);
+    IF perfOn THEN PerfRunning() END;
 
-      alerted := (wait = (WAIT_OBJECT_0 + 1));
-      EnterCriticalSection(conditionLock);
-        waitDone := (c.tickets # 0 AND c.counter # count);
-      LeaveCriticalSection(conditionLock);
-
-    END; (* WHILE *)
-
-    IF waitDone THEN
-      alerted := FALSE;
+    IF wait = WAIT_OBJECT_0 THEN
+      (* Signal or Broadcast took us off the queue before setting the event. *)
+      <* ASSERT self.waitingOn = NIL *>
+      <* ASSERT self.nextWaiter = NIL *>
+      IF alertable THEN
+        (* Alerted as well?  Consume the alert and raise Alerted. *)
+        wait := WaitForSingleObject(self.alertEvent, 0);
+        <* ASSERT wait = WAIT_OBJECT_0 OR wait = WAIT_TIMEOUT *>
+        alerted := (wait = WAIT_OBJECT_0);
+      END;
+    ELSE
+      <* ASSERT alertable AND wait = (WAIT_OBJECT_0 + 1) *>
+      EnterCriticalSection(c.lock);
+      IF self.waitingOn # NIL THEN
+        (* Still queued: remove ourselves and raise Alerted. *)
+        <* ASSERT self.waitingOn = c.lock *>
+        prev := c.waiters; (* prev # NIL *)
+        next := prev.nextWaiter;
+        IF next = prev THEN (* Singleton list.  Make it empty. *)
+          <* ASSERT next = self *>
+          c.waiters := NIL;
+        ELSE
+          WHILE next # self DO
+            prev := next; next := next.nextWaiter;
+          END;
+          prev.nextWaiter := self.nextWaiter;
+          IF c.waiters = self THEN
+            c.waiters := prev;
+          END;
+        END;
+        self.nextWaiter := NIL;
+        self.waitingOn := NIL;
+        LeaveCriticalSection(c.lock);
+      ELSE
+        (* A Signal or Broadcast took us off the queue as the alert came.
+         * The alert wins: the signal is used up.  Consume the wait event,
+         * which the signaller set before it released c.lock, so that it
+         * is not left set for our next wait. *)
+        <* ASSERT self.nextWaiter = NIL *>
+        LeaveCriticalSection(c.lock);
+        wait := WaitForSingleObject(self.waitEvent, 0);
+        <* ASSERT wait = WAIT_OBJECT_0 *>
+      END;
+      alerted := TRUE;
     END;
 
     m.acquire();
 
-    EnterCriticalSection(conditionLock);
-      DEC(c.waiters);
-      IF waitDone THEN
-        DEC(c.tickets);
-        lastWaiter := (c.tickets = 0);
-      END;
-    LeaveCriticalSection(conditionLock);
-
     IF alerted THEN
       RAISE Alerted;
     END;
-
-    (* If this was the last thread to be notified, then reset event
-     * so no further threads are woken, for now.
-     *)
-
-    IF lastWaiter THEN
-      IF ResetEvent(c.waitEvent) = 0 THEN Choke(ThisLine()) END;
-    END;
-
   END XWait;
 
 PROCEDURE AlertWait (m: Mutex; c: Condition) RAISES {Alerted} =
@@ -359,52 +343,56 @@ PROCEDURE Wait (m: Mutex; c: Condition) =
     XWait(m, c, self, alertable := FALSE);
   END Wait;
 
+PROCEDURE WakeWaiter (t: Activation) =
+  (* LL = t.waitingOn; t has just been taken off the queue. *)
+  BEGIN
+    t.nextWaiter := NIL;
+    t.waitingOn := NIL;
+    IF SetEvent(t.waitEvent) = 0 THEN Choke(ThisLine()) END;
+  END WakeWaiter;
+
 PROCEDURE Signal (c: Condition) =
-  VAR conditionLock := c.lock;
+  VAR t: Activation;
   BEGIN
     IF DEBUG THEN ThreadDebug.Signal(c); END;
 
-    IF conditionLock = NIL THEN
-      InitCondition(c);
-      conditionLock := c.lock;
-    END;
-    <* ASSERT conditionLock # NIL *>
-    <* ASSERT c.waitEvent # NIL *>
+    IF c.lock = NIL THEN InitCondition(c) END;
+    <* ASSERT c.lock # NIL *>
 
-    EnterCriticalSection(conditionLock);
-
-      IF c.waiters > c.tickets THEN
-        IF SetEvent(c.waitEvent) = 0 THEN Choke(ThisLine()) END;
-        INC(c.tickets);
-        INC(c.counter);
+    EnterCriticalSection(c.lock);
+      t := c.waiters;
+      IF t # NIL THEN (* There is a waiting thread to wake up. *)
+        t := t.nextWaiter; (* Head (first out) of queue. *)
+        IF t = c.waiters THEN (* singleton queue, now going empty. *)
+          c.waiters := NIL;
+        ELSE
+          c.waiters.nextWaiter := t.nextWaiter;
+        END;
+        WakeWaiter(t);
       END;
-
-    LeaveCriticalSection(conditionLock);
-
+    LeaveCriticalSection(c.lock);
   END Signal;
 
 PROCEDURE Broadcast (c: Condition) =
-  VAR conditionLock := c.lock;
+  VAR start, t, next: Activation;
   BEGIN
     IF DEBUG THEN ThreadDebug.Broadcast(c); END;
 
-    IF conditionLock = NIL THEN
-      InitCondition(c);
-      conditionLock := c.lock;
-    END;
-    <* ASSERT conditionLock # NIL *>
-    <* ASSERT c.waitEvent # NIL *>
+    IF c.lock = NIL THEN InitCondition(c) END;
+    <* ASSERT c.lock # NIL *>
 
-    EnterCriticalSection(conditionLock);
-
-      IF c.waiters > 0 THEN
-        IF SetEvent(c.waitEvent) = 0 THEN Choke(ThisLine()) END;
-        c.tickets := c.waiters;
-        INC(c.counter);
+    EnterCriticalSection(c.lock);
+      start := c.waiters;
+      c.waiters := NIL;
+      IF start # NIL THEN
+        t := start;
+        REPEAT
+          next := t.nextWaiter;
+          WakeWaiter(t);
+          t := next;
+        UNTIL t = start;
       END;
-
-    LeaveCriticalSection(conditionLock);
-
+    LeaveCriticalSection(c.lock);
   END Broadcast;
 
 PROCEDURE Alert(t: T) =
@@ -537,7 +525,8 @@ PROCEDURE CreateT (act: Activation): T =
     END;
     t.act.context := NewContext();
     t.act.alertEvent := CreateEvent(NIL, 0, 0, NIL);
-    IF t.act.context = NIL OR t.act.alertEvent = NIL THEN
+    t.act.waitEvent := CreateEvent(NIL, 0, 0, NIL);
+    IF t.act.context = NIL OR t.act.alertEvent = NIL OR t.act.waitEvent = NIL THEN
       (* we could just let the registered cleanup run, but memory is tight *)
       CleanThread(t);
       RuntimeError.Raise(RuntimeError.T.SystemError);
@@ -553,6 +542,7 @@ PROCEDURE CleanThread(r: REFANY) =
       t := NARROW(r, T);
       DeleteContext(t.act.context);
       DelHandle(t.act.alertEvent, ThisLine());
+      DelHandle(t.act.waitEvent, ThisLine());
       DelHandle(t.act.handle, ThisLine());
       DISPOSE(t.act);
     END;
