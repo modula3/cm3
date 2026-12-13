@@ -4,7 +4,11 @@
    fixed-array view of a variable of another type; INC and DEC of fields
    and elements of elements of packed arrays; the initial values of a
    packed array whose element type excludes zero, stored in the elements'
-   own bits, not past the array. *)
+   own bits, not past the array.  The bytes ADR reaches depend on the
+   target's byte order (stdout.pgm-big_endian).  The open array sets an
+   integer's least significant byte to 1, so that each integer, and each
+   traced reference made of one, is odd: a tagged reference, which the
+   collector's barriers leave alone. *)
 UNSAFE MODULE Main;
 IMPORT IO, Fmt;
 
@@ -28,6 +32,8 @@ VAR
   i := 1;
   gref: REF INTEGER;  gint: INTEGER;  go := NEW (O);
   chars: AW;
+  lo, next: INTEGER;  (* the indexes in AW of an integer's least significant
+                         byte and of the byte above it *)
   pr: PR;  ae: ARRAY [0 .. 1] OF PE;  rows: ARRAY [0 .. 3] OF Row;
   rp := NEW (REF PR);  sq: ARRAY [0 .. 3], [0 .. 3] OF BITS 4 FOR [0 .. 15];
   nr := NEW (REF RECORD a: ARRAY [0 .. 299] OF BITS 4 FOR [-8 .. -1];
@@ -68,7 +74,7 @@ PROCEDURE T5 (READONLY o: ARRAY OF CHAR) =
 PROCEDURE T6 (READONLY o: ARRAY OF CHAR) =
   VAR l: INTEGER;
   BEGIN
-    WITH w = LOOPHOLE (l, AW) DO w := o;  w[1] := '\001' END;  I (l);
+    WITH w = LOOPHOLE (l, AW) DO w := o;  w[next] := '\001' END;  I (l);
   END T6;
 PROCEDURE T7 () =
   BEGIN LOOPHOLE (gref, AW) := chars;  I (LOOPHOLE (gref, INTEGER));  gref := NIL END T7;
@@ -87,8 +93,14 @@ PROCEDURE Incs () =
 BEGIN
   Adr ();
   Init ();
-  chars[0] := '\001';
-  FOR k := 1 TO LAST (chars) DO chars[k] := '\000' END;
+  gint := 1;
+  IF LOOPHOLE (gint, AW)[0] = '\001' THEN
+    lo := 0;  next := 1;
+  ELSE
+    lo := LAST (AW);  next := lo - 1;
+  END;
+  FOR k := 0 TO LAST (chars) DO chars[k] := '\000' END;
+  chars[lo] := '\001';
   T1 (chars);  T2 (chars);  T3 (chars);  T4 (chars);  T5 (chars);  T6 (chars);  T7 ();
   IO.Put ("\n");
   Incs ();

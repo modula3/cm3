@@ -54,15 +54,19 @@ PROCEDURE Sum (READONLY a: Open): INTEGER =
     RETURN a[0] + 10 * a[1] + 100 * a[2] + 1000 * a[3];
   END Sum;
 
+(* The integers' bytes are set as bytes, so that the sums of the first
+   four do not depend on the target's byte order. *)
 PROCEDURE Loophole () =
-  VAR i: INTEGER := 16_01020304;  j := i;  b: Bytes;
+  VAR i: INTEGER;  j: INTEGER;  b: Bytes;
   BEGIN
+    LOOPHOLE (i, Bytes) := Bytes {4, 3, 2, 1, ..};
+    j := i;
     I ("number", ORD (NUMBER (LOOPHOLE (i, Open)) = BYTESIZE (INTEGER)));
     I ("last", ORD (LAST (LOOPHOLE (F (), Open)) = BYTESIZE (INTEGER) - 1));
     b := LOOPHOLE (i, Open);
     I ("assign", Sum (b));
     I ("equal", ORD (LOOPHOLE (i, Open) = LOOPHOLE (j, Open)));
-    INC (j);
+    INC (LOOPHOLE (j, Bytes)[0]);
     I ("unequal", ORD (LOOPHOLE (i, Open) = LOOPHOLE (j, Open)));
     I ("actual", Sum (LOOPHOLE (j, Open)));
   END Loophole;

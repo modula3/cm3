@@ -2,9 +2,10 @@
    under a byte) it is still that designator: a WITH alias of it, an
    assignment to it and INC of it reach the bits.  Of a record to a scalar
    of its size it is the record's bits, not its address.  Of a value to a
-   structure it can be selected from. *)
+   structure it can be selected from: which byte is at index 0 depends on
+   the target's byte order (stdout.pgm-big_endian). *)
 UNSAFE MODULE Main;
-IMPORT IO, Fmt;
+IMPORT IO, Fmt, Word;
 
 TYPE
   Byte  = BITS 8 FOR [0 .. 255];
@@ -29,8 +30,9 @@ PROCEDURE P (s: TEXT;  i: INTEGER) =
   END P;
 
 PROCEDURE F (): INTEGER =
+  (* 4 in the least significant byte, 9 in the most *)
   BEGIN
-    RETURN 16_01020304;
+    RETURN Word.Or (16_020304, Word.LeftShift (9, BITSIZE (INTEGER) - 8));
   END F;
 
 PROCEDURE Alias () =
