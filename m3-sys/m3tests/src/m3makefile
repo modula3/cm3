@@ -684,6 +684,7 @@ p_test ("p3", "p435", "a LONGREAL literal whose low bytes are a REAL literal's g
 p_test ("p3", "p436", "fields of no size: no C member, and the later fields at their offsets")
 p_test ("p3", "p437", "a local of no size bound by WITH (#1677)")
 p_test ("p3", "p438", "calls through procedure values to nested and top-level procedures, each argument evaluated once")
+p_test ("p3", "p444", "LOOPHOLE of a LONGINT constant to LONGREAL: the 64-bit immediate stored to memory whole (#1716)")
 p_test ("p3", "p439", "AtomicRefany's Load, Swap and CompareSwap give the reference they read the read barrier")
 p_test ("p3", "p428", "records with padding passed to and returned from C by value through EXTERNAL procedures")
 p_test ("p3", "p418", "the Atomic interfaces: every operation, order and instance, and threads counting at once")

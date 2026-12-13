@@ -1073,6 +1073,12 @@ PROCEDURE movImmT (t: T; READONLY dest: Operand; imm: TIntN.T) =
     END;
     IF dest.loc # OLoc.register THEN
       <* ASSERT dest.loc = OLoc.mem *>
+      (* MOV r/m, imm stores at most 4 bytes; a 64-bit operand is split
+         into its halves first (movOp). *)
+      IF CG_Bytes[dest.mvar.mvar_type] > 4 THEN
+        Err(t, "movImmT: immediate store to memory of "
+          & Target.TypeNames[dest.mvar.mvar_type] & " is not split");
+      END;
       ins.opcode := 16_C6;
       get_op_size(dest.mvar.mvar_type, ins);
       build_modrm(t, dest, t.opcode[0], ins);
