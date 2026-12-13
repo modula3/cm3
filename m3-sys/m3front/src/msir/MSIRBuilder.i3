@@ -40,7 +40,7 @@
 
 INTERFACE MSIRBuilder;
 
-IMPORT MSIR, MSIRBitLoc, Target;
+IMPORT MSIR, MSIRBitLoc, MSIRType, Target;
 
 (* BeginProc: create a fresh MSIR.Proc with the given name and signature,
    or fill in the bodyless stub of that name (ImportProc).
@@ -407,13 +407,6 @@ PROCEDURE AddRevelation (lhsUID, rhsUID: INTEGER;  partial := FALSE);
 
 (*----------------------------------------------- Bitfield read/write helpers *)
 
-(* Extract bitWidth bits at bit offset bitOff from the byte array at base.
-   Uses one i8 load when the field fits in a single byte, two i8 loads (stitched)
-   when it spans a byte boundary.  ZExt/SExt to the natural width of the
-   value v the bits are (MSIRType.BitsOf). *)
-PROCEDURE ExtractBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
-                           READONLY v: MSIRBitLoc.Bits): MSIR.Value;
-
 (* The bitWidth bits at bit offset bitOff from base (bitOff MOD 8 + bitWidth
    <= 72, bitWidth <= 64), zero-extended in an integer of wordBits bits (8, 16,
    32 or 64), with no conversion to an M3 type. *)
@@ -425,15 +418,12 @@ PROCEDURE ExtractRawBits (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
 PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
                            rhs: MSIR.Value);
 
-(* Dynamic (runtime index) variants for packed-element arrays.  When eltPack
-   divides 8 the byte holding the element is read or written; otherwise an
-   element may cross a byte, and the whole containerBits container (a multiple
-   of 8, at most 64) is.  Outside that, Extract returns NIL and Insert abandons.
-   idx is the element index (biased to 0); base points to the ByteArrayFallback. *)
-PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
-                               containerBits: INTEGER := 0;  (* total bits; 0 = power-of-2 only *)
-                               idx: MSIR.Value;
-                               READONLY v: MSIRBitLoc.Bits): MSIR.Value;
+(* The dynamic (runtime index) variant for packed-element arrays.  When
+   eltPack divides 8 the byte holding the element is written; otherwise an
+   element may cross a byte, and the whole containerBits container (a
+   multiple of 8, at most 64) is.  Outside that, it abandons.  idx is the
+   element index (biased to 0); base points to the ByteArrayFallback.
+   (ExtractBitLoc reads one.) *)
 PROCEDURE InsertBitFieldDyn  (base: MSIR.Value;  eltPack: INTEGER;
                                containerBits: INTEGER := 0;
                                idx: MSIR.Value;  rhs: MSIR.Value);
@@ -617,6 +607,16 @@ PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
 (* Front-end INTEGER helpers — avoid LONGINT in m3front source files. *)
 PROCEDURE ConstInt       (t: MSIR.T;  READONLY v: Target.Int): MSIR.Value;
 PROCEDURE BuildPtrByteOff(b: MSIR.Block;  name: TEXT;  base: MSIR.Value;  off: INTEGER): MSIR.Value;
+
+PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
+                          in: MSIR.FieldIn;  index: INTEGER;  fieldT: MSIR.T;
+                          READONLY f: MSIRType.FieldFacts): MSIR.Value;
+(* The address of field index of a record or object, off bytes from base,
+   whose container and field f describes (MSIRType.FieldOf):
+   MSIR.BuildFieldAddr, with the container's UID and the field's name;
+   the container recorded as punned if f says the module puns it; and the
+   reference class of the field's slot.  (O25: a field access names its
+   field.) *)
 
 
 PROCEDURE BuildAddrAdd (b: MSIR.Block;  a, n: MSIR.Value): MSIR.Value;

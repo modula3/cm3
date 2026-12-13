@@ -4723,8 +4723,9 @@ fallback** (Tony chose full lowering over a hybrid that kept CG's data).
     (6) Type queries leave the builder, one group per commit: GC block
     maps (`MSIRType.BlockMap`, `ByteSize`, `LoadBarrier`); type links by
     UID (`RefType.CellUID` reduces an opaque type to its revealed REF);
-    field addresses (`MSIRType.BuildFieldAddr`, with `NoteSlot` in
-    MSIRPuns); packed and atomic values as MSIR types
+    field addresses (`MSIRType.FieldOf` gives a field's MSIR facts and
+    `MSIRBuilder.BuildFieldAddr` emits the address from them; `NoteSlot`
+    in MSIRPuns); packed and atomic values as MSIR types
     (`MSIRBitLoc.Bits`, from `MSIRType.BitsOf` at the read, so a
     bit-field alias is extracted by `Variable.LoadWide` and the builder's
     `Load` abandons on one); and the type table's notes

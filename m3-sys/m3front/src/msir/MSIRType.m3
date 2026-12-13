@@ -1275,30 +1275,21 @@ PROCEDURE BitsOf(t: Type.T): MSIRBitLoc.Bits =
 
 (*------------------------------------------------------ field addresses *)
 
-PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
-                          in: MSIR.FieldIn;  container: Type.T;
-                          name: M3ID.T;  index: INTEGER;
-                          fieldT: MSIR.T): MSIR.Value =
-  VAR uid := 0;  nm: TEXT := NIL;  res: MSIR.Value;  kind: MSIR.SlotKind;
-      suid: INTEGER;
+PROCEDURE FieldOf (container: Type.T;  name: M3ID.T): FieldFacts =
+  VAR f := FieldFacts {uid := 0, punned := FALSE, name := NIL,
+                       slot := MSIR.SlotKind.None, slotUID := 0};
   BEGIN
     IF container # NIL THEN
-      uid := Type.GlobalUID (Type.Base (container));
+      f.uid := Type.GlobalUID (Type.Base (container));
       NoteType (container);  (* for the type table (O24) *)
-      (* its field.addrs promise nothing if the module puns it (O25) *)
-      IF MSIRPuns.IsPunned (container) AND MSIREmit.CurrentModule () # NIL THEN
-        MSIR.ModuleAddPunned (MSIREmit.CurrentModule (), uid);
-      END;
+      f.punned := MSIRPuns.IsPunned (container);
     END;
-    IF name # M3ID.NoID THEN nm := M3ID.ToText (name) END;
-    res := MSIR.BuildFieldAddr (b, "", base, off, in, uid, index, nm, fieldT);
-    (* the reference class of the field's slot, by its type alone (O25) *)
+    IF name # M3ID.NoID THEN f.name := M3ID.ToText (name) END;
     IF container # NIL AND name # M3ID.NoID THEN
-      kind := MSIRPuns.RefKey (FieldTypeOf (container, name), suid);
-      IF kind # MSIR.SlotKind.None THEN MSIR.SetAddrSlot (res, kind, suid) END;
+      f.slot := MSIRPuns.RefKey (FieldTypeOf (container, name), f.slotUID);
     END;
-    RETURN res;
-  END BuildFieldAddr;
+    RETURN f;
+  END FieldOf;
 
 (* The type of the field name that container declares, or NIL. *)
 PROCEDURE FieldTypeOf (container: Type.T;  name: M3ID.T): Type.T =

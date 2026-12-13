@@ -628,9 +628,9 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
           ft     := MSIRType.FieldType (fieldInfo.type);
           slot   : MSIR.Value;
         BEGIN
-          slot := MSIRType.BuildFieldAddr (b, baseAddr, byteOff,
-                    MSIR.FieldIn.Record, p.holder, fieldInfo.name,
-                    fieldInfo.index, ft);
+          slot := MSIRBuilder.BuildFieldAddr (b, baseAddr, byteOff,
+                    MSIR.FieldIn.Record, fieldInfo.index, ft,
+                    MSIRType.FieldOf (p.holder, fieldInfo.name));
           (* Heap record (GcRef base): it is the container; retype traced
              fields as GcSlot so AssignStmt.CompileMSIR fires the write
              barrier.  Otherwise the base's own container (if any) stands. *)
@@ -674,20 +674,20 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
               RETURN NIL;
             END;
             byteOff := (objOff + fieldInfo.offset) DIV 8;
-            slotAddr := MSIRType.BuildFieldAddr (
+            slotAddr := MSIRBuilder.BuildFieldAddr (
                           MSIRBuilder.CurrentBlock (), baseAddr, byteOff,
-                          MSIR.FieldIn.Object, p.holder, fieldInfo.name,
-                          fieldInfo.index, ft);
+                          MSIR.FieldIn.Object, fieldInfo.index, ft,
+                          MSIRType.FieldOf (p.holder, fieldInfo.name));
           ELSE
             (* Non-static: load dataOffset from the runtime type cell (OTC_dataOffset),
                then PtrAddDyn(objBase, dataOffset) + fieldByteOff.  The offset
                may be large, so check for NIL first. *)
             VAR data := ObjDataBaseMSIR (p, baseAddr); BEGIN
-              slotAddr := MSIRType.BuildFieldAddr (
+              slotAddr := MSIRBuilder.BuildFieldAddr (
                             MSIRBuilder.CurrentBlock (), data,
                             fieldInfo.offset DIV Target.Byte,
-                            MSIR.FieldIn.ObjectData, p.holder, fieldInfo.name,
-                            fieldInfo.index, ft);
+                            MSIR.FieldIn.ObjectData, fieldInfo.index, ft,
+                            MSIRType.FieldOf (p.holder, fieldInfo.name));
             END;
           END;
           (* Retype: GcRef fields → GcSlot (write barrier); others → TPtr(ft) for
@@ -970,9 +970,10 @@ PROCEDURE FieldByteAddrMSIR (e: Expr.T): MSIR.Value =
     IF fieldInfo.offset MOD Target.Byte # 0 THEN RETURN NIL END;
     baseAddr := Expr.LValueMSIR (p.lhsExpr);
     IF baseAddr = NIL THEN RETURN NIL END;
-    RETURN MSIRType.BuildFieldAddr (MSIRBuilder.CurrentBlock (), baseAddr,
-             fieldInfo.offset DIV Target.Byte, MSIR.FieldIn.Record, p.holder,
-             fieldInfo.name, fieldInfo.index, NIL);
+    RETURN MSIRBuilder.BuildFieldAddr (MSIRBuilder.CurrentBlock (), baseAddr,
+             fieldInfo.offset DIV Target.Byte, MSIR.FieldIn.Record,
+             fieldInfo.index, NIL,
+             MSIRType.FieldOf (p.holder, fieldInfo.name));
   END FieldByteAddrMSIR;
 
 PROCEDURE CompileMSIR (p: P): MSIR.Value =

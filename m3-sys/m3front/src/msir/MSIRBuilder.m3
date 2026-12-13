@@ -2287,6 +2287,24 @@ PROCEDURE ConstInt(t: MSIR.T;  READONLY v: Target.Int): MSIR.Value =
 PROCEDURE BuildPtrByteOff(b: MSIR.Block;  name: TEXT;  base: MSIR.Value;  off: INTEGER): MSIR.Value =
   BEGIN RETURN MSIR.BuildPtrAdd(b, name, base, off) END BuildPtrByteOff;
 
+PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
+                          in: MSIR.FieldIn;  index: INTEGER;  fieldT: MSIR.T;
+                          READONLY f: MSIRType.FieldFacts): MSIR.Value =
+  VAR res: MSIR.Value;
+  BEGIN
+    (* its field.addrs promise nothing if the module puns it (O25) *)
+    IF f.punned AND MSIREmit.CurrentModule () # NIL THEN
+      MSIR.ModuleAddPunned (MSIREmit.CurrentModule (), f.uid);
+    END;
+    res := MSIR.BuildFieldAddr (b, "", base, off, in, f.uid, index, f.name,
+                                fieldT);
+    (* the reference class of the field's slot, by its type alone (O25) *)
+    IF f.slot # MSIR.SlotKind.None THEN
+      MSIR.SetAddrSlot (res, f.slot, f.slotUID);
+    END;
+    RETURN res;
+  END BuildFieldAddr;
+
 PROCEDURE BuildAddrAdd (b: MSIR.Block;  a, n: MSIR.Value): MSIR.Value =
   VAR intT := MSIR.TI (Target.Integer.size);
       bits := MSIR.BuildConvert (b, "", a, intT);
@@ -2642,6 +2660,10 @@ PROCEDURE ExtractRawBits (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
     END;
   END ExtractRawBits;
 
+(* Extract bitWidth bits at bit offset bitOff from the byte array at base.
+   Uses one i8 load when the field fits in a single byte, two i8 loads (stitched)
+   when it spans a byte boundary.  ZExt/SExt to the natural width of the
+   value v the bits are (MSIRType.BitsOf). *)
 PROCEDURE ExtractBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
                            READONLY v: MSIRBitLoc.Bits): MSIR.Value =
   VAR
@@ -3218,6 +3240,11 @@ PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
     END;
   END InsertBitField;
 
+(* The dynamic (runtime index) variant for packed-element arrays, as
+   InsertBitFieldDyn: the element's byte when eltPack divides 8, else the
+   whole containerBits container (a multiple of 8, at most 64); otherwise
+   NIL.  idx is the element index (biased to 0); base points to the
+   ByteArrayFallback. *)
 PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
                                containerBits: INTEGER;
                                idx: MSIR.Value;

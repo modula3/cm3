@@ -444,6 +444,7 @@ PROCEDURE FieldAddrMSIR (READONLY field: Field.Info;  container: Type.T;
    rec, which is base advanced by bitOff and made once, when first needed;
    an Object's is from the object, as QualifyExpr has it. *)
   VAR info: Type.Info;  b: MSIR.Block;  off := bitOff + field.offset;
+      ft: MSIR.T;
   BEGIN
     EVAL Type.CheckInfo (field.type, info);
     IF off MOD Target.Byte # 0 OR info.size <= 0
@@ -460,13 +461,14 @@ PROCEDURE FieldAddrMSIR (READONLY field: Field.Info;  container: Type.T;
                                                    bitOff DIV Target.Byte);
         END;
       END;
-      RETURN MSIRType.BuildFieldAddr (b, rec, field.offset DIV Target.Byte,
-               in, container, field.name, field.index,
-               MSIRType.FieldType (field.type));
+      ft := MSIRType.FieldType (field.type);
+      RETURN MSIRBuilder.BuildFieldAddr (b, rec,
+               field.offset DIV Target.Byte, in, field.index, ft,
+               MSIRType.FieldOf (container, field.name));
     END;
-    RETURN MSIRType.BuildFieldAddr (b, base, off DIV Target.Byte, in,
-             container, field.name, field.index,
-             MSIRType.FieldType (field.type));
+    ft := MSIRType.FieldType (field.type);
+    RETURN MSIRBuilder.BuildFieldAddr (b, base, off DIV Target.Byte, in,
+             field.index, ft, MSIRType.FieldOf (container, field.name));
   END FieldAddrMSIR;
 
 PROCEDURE StoreDefaultMSIR (t: Type.T;  dfault: Expr.T;  base: MSIR.Value;

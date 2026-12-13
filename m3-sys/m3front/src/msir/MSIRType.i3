@@ -128,22 +128,28 @@ PROCEDURE BitsOf(t: Type.T): MSIRBitLoc.Bits;
 
 (*------------------------------------------------------ field addresses *)
 
-PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
-                          in: MSIR.FieldIn;  container: Type.T;
-                          name: M3ID.T;  index: INTEGER;
-                          fieldT: MSIR.T): MSIR.Value;
-(* The address of field index (named name) of the record or object type
-   container, off bytes from base: MSIR.BuildFieldAddr, with container's
-   GlobalUID, noting container for the type table (NoteType)
-   and, if the module puns it, as punned; and the reference class of the
-   field's slot, by its type alone.  (O25: a field access names its
-   field.) *)
+TYPE
+  FieldFacts = RECORD
+    uid    : INTEGER;        (* the container's GlobalUID, or 0 *)
+    punned : BOOLEAN;        (* the module puns the container (O25) *)
+    name   : TEXT;           (* the field's name, or NIL *)
+    slot   : MSIR.SlotKind;  (* the reference class of its slot (O25) *)
+    slotUID: INTEGER;        (*   and its UID *)
+  END;
+
+PROCEDURE FieldOf (container: Type.T;  name: M3ID.T): FieldFacts;
+(* The MSIR facts of the field named name of the record or object type
+   container (NIL for none, M3ID.NoID for no name), for
+   MSIRBuilder.BuildFieldAddr: container's GlobalUID, whether the module
+   puns it, the field's name, and the reference class of its slot, by
+   the field's type alone.  Notes container for the type table
+   (NoteType). *)
 
 (*----------------------------------------------------------- type table *)
 
 PROCEDURE NoteType (t: Type.T);
 (* t, a record, object or array type, is to be in the current module's
-   type table (MSIR.ModuleAddType, O24): BuildFieldAddr notes its
+   type table (MSIR.ModuleAddType, O24): FieldOf notes its
    container, and Translate each type it gives a GlobalUID. *)
 
 PROCEDURE DescribeTypes ();

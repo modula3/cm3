@@ -11,10 +11,11 @@
      record, object or array, is memory seen as another type, and so is
      everything held in it: its fields (and an object's supertypes'), its
      elements, and their slots.
-   MSIRType.BuildFieldAddr records each punned container it names in
-   the MSIR module, whose field.addrs then promise nothing for it
-   (MSIR.ModuleAddPunned); NoteSlot leaves a punned slot's address
-   without a reference type.  A safe module puns nothing. *)
+   MSIRBuilder.BuildFieldAddr records each punned container it names
+   (MSIRType.FieldOf says which) in the MSIR module, whose field.addrs
+   then promise nothing for it (MSIR.ModuleAddPunned); NoteSlot leaves a
+   punned slot's address without a reference type.  A safe module puns
+   nothing. *)
 
 INTERFACE MSIRPuns;
 
