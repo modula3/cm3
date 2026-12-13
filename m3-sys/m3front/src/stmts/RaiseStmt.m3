@@ -107,7 +107,7 @@ PROCEDURE CompileMSIR (p: P) =
       MSIRBuilder.Abandon("raise: exception not resolved");
       RETURN;
     END;
-    desc := MSIRBuilder.ExcDescFor(p.except);
+    desc := Exceptionz.DescMSIR(p.except);
     IF desc = NIL THEN
       MSIRBuilder.Abandon("raise: cannot build exception descriptor");
       RETURN;

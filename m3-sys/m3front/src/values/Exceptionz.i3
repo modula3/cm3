@@ -8,7 +8,7 @@
 
 INTERFACE Exceptionz;
 
-IMPORT M3, Type, Value, Decl;
+IMPORT M3, Type, Value, Decl, MSIR;
 
 PROCEDURE ParseDecl (READONLY att: Decl.Attributes);
 
@@ -19,6 +19,10 @@ PROCEDURE ArgByReference (type: Type.T): BOOLEAN;
 PROCEDURE UID (t: Value.T): INTEGER;
 
 PROCEDURE IsImplicit (t: Value.T): BOOLEAN;
+
+PROCEDURE DescMSIR (t: Value.T): MSIR.ExcDesc;
+(* MSIR: the current module's descriptor of exception 't', with its
+   argument's type (MSIRBuilder.ExcDesc); NIL if there is no module. *)
 
 PROCEDURE AddFPSetTag (t: Value.T;  VAR x: M3.FPInfo): CARDINAL;
 (* called for RAISES sets, doesn't include the interface record offset *)

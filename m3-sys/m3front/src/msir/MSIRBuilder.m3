@@ -14,10 +14,10 @@ MODULE MSIRBuilder;
 IMPORT MSIR, MSIRType, MSIREmit, MSIRBitLoc, MSIRPuns;
 IMPORT M3ID, Type, Value, Variable, Fmt, Target, Text, Word;
 IMPORT Error;
-IMPORT RunTyme, Procedure, M3FP, CaptureAnalysis, M3RT;
+IMPORT RunTyme, Procedure, CaptureAnalysis, M3RT;
 IMPORT TInt;
 IMPORT Scanner;
-IMPORT RefType, Exceptionz, Host, M3CG, TipeMap, OpenArrayType;
+IMPORT RefType, Host, M3CG, TipeMap, OpenArrayType;
 IMPORT RecordType, ObjectType, Field;
 
 CONST InitVarMap   = 64;   (* initial varMap size; it grows (B55) *)
@@ -1886,34 +1886,19 @@ PROCEDURE EmitMethodCall(name: TEXT;  obj: MSIR.Value;  midx: INTEGER;
                      CallIndirectWith(name, fn, ca, obj, MSIR.CallingConvention.M3));
   END EmitMethodCall;
 
-PROCEDURE ExcDescValue (v: Value.T): MSIR.Value =
-  VAR d := ExcDescFor(v);
-  BEGIN
-    IF d = NIL THEN RETURN NIL END;
-    RETURN MSIR.ExcDescValue(d);
-  END ExcDescValue;
-
-PROCEDURE ExcDescFor (v: Value.T): MSIR.ExcDesc =
+PROCEDURE ExcDesc (name: TEXT;  uid: INTEGER;  display: TEXT;
+                   argType: MSIR.T;  argByRef, implicit: BOOLEAN): MSIR.ExcDesc =
   VAR
     m    := MSIREmit.CurrentModule();
-    name := Value.GlobalName(v, dots := FALSE, with_module := TRUE) & "_excptr";
-    uid  := M3FP.ToInt(M3FP.FromText(Value.GlobalName(v)));
     desc : MSIR.ExcDesc;
-    argT := Exceptionz.ArgType(v);
-    mt   : MSIR.T := NIL;
-    byRef := FALSE;
   BEGIN
     IF m = NIL THEN RETURN NIL END;
-    IF argT # NIL THEN
-      mt := MSIRType.Translate(argT);
-      byRef := Exceptionz.ArgByReference(argT);
-    END;
     (* Check if already registered for this module. *)
     FOR i := 0 TO MSIR.ModuleExcDescCount(m) - 1 DO
       desc := MSIR.ModuleExcDesc(m, i);
       IF Text.Equal(MSIR.ExcDescName(desc), name) THEN
-        IF MSIR.ExcDescArgType(desc) = NIL AND mt # NIL THEN
-          MSIR.SetExcDescArg(desc, mt, byRef);
+        IF MSIR.ExcDescArgType(desc) = NIL AND argType # NIL THEN
+          MSIR.SetExcDescArg(desc, argType, argByRef);
         END;
         RETURN desc;
       END;
@@ -1922,23 +1907,17 @@ PROCEDURE ExcDescFor (v: Value.T): MSIR.ExcDesc =
        ("Module.Exc") so the descriptor's RT0.ExceptionDesc.name field can point
        at it — RTException.Crash reads it via M3toC.StoT to print "Unhandled
        exception: Module.Exc"; a null name there prints blank and then SEGVs. *)
-    desc := MSIR.NewExcDesc(name, uid,
-              Value.GlobalName(v, dots := TRUE, with_module := TRUE),
-              argType := mt, argByRef := byRef,
-              implicit := Exceptionz.IsImplicit(v));
+    desc := MSIR.NewExcDesc(name, uid, display,
+              argType := argType, argByRef := argByRef,
+              implicit := implicit);
     MSIR.ModuleAddExcDesc(m, desc);
     RETURN desc;
-  END ExcDescFor;
+  END ExcDesc;
 
-PROCEDURE SetProcRaises (READONLY excs: ARRAY OF Value.T) =
-  VAR ds := NEW (REF ARRAY OF MSIR.ExcDesc, NUMBER (excs));
+PROCEDURE SetProcRaises (READONLY excs: ARRAY OF MSIR.ExcDesc) =
   BEGIN
     IF curProc = NIL THEN RETURN END;
-    FOR i := 0 TO LAST (excs) DO
-      ds[i] := ExcDescFor (excs[i]);
-      IF ds[i] = NIL THEN RETURN END;
-    END;
-    MSIR.ProcSetRaises (curProc, ds^);
+    MSIR.ProcSetRaises (curProc, excs);
   END SetProcRaises;
 
 PROCEDURE TypeLinkValueForRef(t: Type.T): MSIR.Value =

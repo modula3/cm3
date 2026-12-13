@@ -11,7 +11,7 @@ MODULE Exceptionz;
 IMPORT M3, M3ID, M3FP, Value, ValueRep, Type, Scope;
 IMPORT Error, Token, Decl, Scanner;
 IMPORT Target, RefType, M3Buf;
-IMPORT WebInfo, Module, MSIRBuilder;
+IMPORT WebInfo, Module, MSIR, MSIRBuilder, MSIREmit, MSIRType;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
 TYPE
@@ -122,7 +122,7 @@ PROCEDURE IsImplicit (v: Value.T): BOOLEAN =
 
 (* Externally dispatched-to: *)
 PROCEDURE SetGlobals (t: T) =
-  (* The exception's descriptor is MSIRBuilder.ExcDescValue's, laid out by
+  (* The exception's descriptor is DescMSIR's, laid out by
      MSIRToM3CG or MSIRToLLVM, so it has no slot in the module's global
      data; only its uid is set here. *)
   BEGIN
@@ -154,8 +154,27 @@ TYPE DescDecl = Module.Declaration OBJECT exc: T OVERRIDES emit := EmitDesc END;
 
 PROCEDURE EmitDesc (d: DescDecl) =
   BEGIN
-    EVAL MSIRBuilder.ExcDescValue (d.exc);
+    EVAL DescMSIR (d.exc);
   END EmitDesc;
+
+(* EXPORTED: *)
+PROCEDURE DescMSIR (t: Value.T): MSIR.ExcDesc =
+  VAR
+    name  := Value.GlobalName (t, dots := FALSE, with_module := TRUE) & "_excptr";
+    uid   := M3FP.ToInt (M3FP.FromText (Value.GlobalName (t)));
+    argT  := ArgType (t);
+    mt    : MSIR.T := NIL;
+    byRef := FALSE;
+  BEGIN
+    IF MSIREmit.CurrentModule () = NIL THEN RETURN NIL END;
+    IF argT # NIL THEN
+      mt := MSIRType.Translate (argT);
+      byRef := ArgByReference (argT);
+    END;
+    RETURN MSIRBuilder.ExcDesc (name, uid,
+             Value.GlobalName (t, dots := TRUE, with_module := TRUE),
+             mt, byRef, IsImplicit (t));
+  END DescMSIR;
 
 (* EXPORTED: *)
 PROCEDURE AddFPSetTag (tt: Value.T;  VAR x: M3.FPInfo): CARDINAL =

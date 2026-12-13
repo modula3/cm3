@@ -316,7 +316,7 @@ PROCEDURE CompileMSIR (p: P) =
       MSIR.ScopeSetEntry(hs, entry);
       e := h.tags;
       WHILE e # NIL DO
-        MSIR.ScopeAddHandler(s, MSIRBuilder.ExcDescFor(e.obj), entry);
+        MSIR.ScopeAddHandler(s, Exceptionz.DescMSIR(e.obj), entry);
         e := e.next;
       END;
       MSIRBuilder.SetCurrentBlock(entry);

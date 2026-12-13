@@ -319,16 +319,19 @@ PROCEDURE BuildClosureValue(v: Value.T;  msirProc: MSIR.Proc;
                             caps: REF ARRAY OF CaptureAnalysis.Capture): MSIR.Value;
 
 
-(* Get or create an exception descriptor global for exception value v.
-   Returns a Value of ptr type pointing to the descriptor.
-   The descriptor { uid, null, 0 } is registered with the current module. *)
-PROCEDURE ExcDescValue (v: Value.T): MSIR.Value;
-(* The module's descriptor for exception v, with its argument's type. *)
-PROCEDURE ExcDescFor (v: Value.T): MSIR.ExcDesc;
+(* The module's descriptor of an exception, as master's Declare_exception:
+   the one called name if the module has it (given argType if it had
+   none), else a new one, registered with the current module, with uid,
+   the display name ("Module.Exc") RTException prints, its argument's type
+   (NIL if none), whether that is passed by reference, and whether the
+   exception is implicit.  NIL if there is no current module.
+   Exceptionz.DescMSIR computes these. *)
+PROCEDURE ExcDesc (name: TEXT;  uid: INTEGER;  display: TEXT;
+                   argType: MSIR.T;  argByRef, implicit: BOOLEAN): MSIR.ExcDesc;
 
 (* The current procedure's RAISES clause is to be enforced, and excs are the
-   exceptions it allows (MSIR.ProcSetRaises). *)
-PROCEDURE SetProcRaises (READONLY excs: ARRAY OF Value.T);
+   descriptors of the exceptions it allows (MSIR.ProcSetRaises). *)
+PROCEDURE SetProcRaises (READONLY excs: ARRAY OF MSIR.ExcDesc);
 
 (* Analog of Type.LoadInfo: create a TypeLink entry in MI_type_cell_ptrs and
    emit a load of TypeLink.defn in the current block.  After RTLinker resolves

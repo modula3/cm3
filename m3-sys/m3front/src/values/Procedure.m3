@@ -13,7 +13,7 @@ IMPORT M3, M3ID, M3CG, Value, ValueRep, Type, Scope, Error, Host;
 IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage;
 IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal;
-IMPORT Module, Int;
+IMPORT Module, Int, Exceptionz;
 IMPORT MSIR, MSIRBuilder, MSIRType, MSIREmit, CaptureAnalysis, IntRefTbl;
 IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
@@ -1106,16 +1106,21 @@ PROCEDURE GenBody (p: T) =
    ex_frame or ex_stack alike; the lowering decides what that takes. *)
 PROCEDURE NoteRaisesMSIR (t: T) =
   VAR raises: ESet.T;  l: ESet.EList;  n := 0;
-      excs: REF ARRAY OF Value.T;
+      excs: REF ARRAY OF MSIR.ExcDesc;
   BEGIN
     IF (NOT Host.doRaisesChk) OR (NOT t.needs_raises) THEN RETURN END;
+    IF MSIRBuilder.CurrentProc () = NIL THEN RETURN END;
     raises := ProcType.Raises (t.signature);
     IF ESet.RaisesAny (raises) THEN RETURN END;
     l := ESet.ListE (raises);
     WHILE l # NIL DO INC (n);  l := l.next END;
-    excs := NEW (REF ARRAY OF Value.T, n);
+    excs := NEW (REF ARRAY OF MSIR.ExcDesc, n);
     l := ESet.ListE (raises);
-    FOR i := 0 TO n - 1 DO excs[i] := l.e;  l := l.next END;
+    FOR i := 0 TO n - 1 DO
+      excs[i] := Exceptionz.DescMSIR (l.e);
+      IF excs[i] = NIL THEN RETURN END;
+      l := l.next;
+    END;
     MSIRBuilder.SetProcRaises (excs^);
   END NoteRaisesMSIR;
 
