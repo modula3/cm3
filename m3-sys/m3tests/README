@@ -20,6 +20,17 @@ There are 5 types of tests:
   5. MISC tests (x): programs or modules that require a human to test
        because they have non-deterministic or timing dependent behavior.
 
+To run them, in this directory:
+
+        cm3 -DHTML                                   one at a time
+        python3 ../../scripts/m3tests-shard.py       in parallel (as CI does)
+
+Either writes m3tests-results.xml, which check-results.py compares with
+the target's file in known-failures/.  The second splits the tests into
+one shard per CPU (-j N to choose), each in a copy of this directory
+beside it, and merges the results; it is about as many times faster as
+there are CPUs.
+
 The following tests are known to fail in the current release (2.0):
 
         - p031  is non-deterministic
