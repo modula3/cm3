@@ -8678,8 +8678,11 @@ BEGIN
     var.used := TRUE;
 END Locals_pop_static_link;
 
-PROCEDURE call_helper(self: T; type: CGType; proc: TEXT) =
+PROCEDURE call_helper(self: T; type: CGType; proc: TEXT; alt: TEXT := NIL) =
+(* 'alt', for an indirect call whose last parameter is a static link, is
+   the callee cast to the type without it: see call_indirect. *)
 VAR comma, t1, t2, t3, t4 := "";
+    link: TEXT := NIL;
     index := 0;
     direct := NOT self.in_call_indirect;
     types := self.proc_being_called.params;
@@ -8709,8 +8712,10 @@ BEGIN
    *)
   IF abort_in_call THEN
     proc := " /* abort_in_call */ ";
+    alt := NIL;
   ELSE
     proc := proc & "(";
+    IF alt # NIL THEN alt := alt & "(" END;
   END;
 
   WHILE values.size() > 0 DO
@@ -8753,7 +8758,16 @@ BEGIN
       (* an external's record result: assigned from the call, not passed *)
       c_dest := NARROW (values.remlo(), Expr_t).CText ();
     ELSE
-      proc := proc & comma & t1 & t2 & t3 & NARROW (values.remlo(), Expr_t).CText () & t4;
+      WITH text = NARROW (values.remlo(), Expr_t).CText () DO
+        IF alt # NIL THEN
+          IF values.size () = 0 THEN
+            link := text;
+          ELSE
+            alt := alt & comma & t1 & t2 & t3 & text & t4;
+          END;
+        END;
+        proc := proc & comma & t1 & t2 & t3 & text & t4;
+      END;
       IF abort_in_call THEN
         comma := "; ";
       ELSE
@@ -8763,14 +8777,21 @@ BEGIN
   END;
   self.proc_being_called := self.dummy_proc;
   self.in_proc_call := FALSE; (* call cannot be nested *)
+  IF NOT abort_in_call THEN
+    proc := proc & ")";
+    IF alt # NIL THEN
+      <* ASSERT link # NIL *>
+      proc := "(" & link & " ? " & proc & " : " & alt & "))";
+    END;
+  END;
   IF abort_in_call THEN
     print(self, proc & ";\n");
   ELSIF c_dest # NIL THEN
-    print(self, "*(" & result_text & "*)(" & c_dest & ") = " & proc & ");\n");
+    print(self, "*(" & result_text & "*)(" & c_dest & ") = " & proc & ";\n");
   ELSIF type = CGType.Void THEN
-    print(self, proc & ");\n"); (* print, do not push *)
+    print(self, proc & ";\n"); (* print, do not push *)
   ELSE
-    push(self, type, CTextToExpr(proc & ")"));
+    push(self, type, CTextToExpr(proc));
   END;
 END call_helper;
 
@@ -8829,6 +8850,8 @@ PROCEDURE call_indirect(self: T; type: CGType; <*UNUSED*>callingConvention: Call
 VAR s0 := get(self, 0);
     static_link := self.static_link;
     param_types: TEXT := NIL;
+    alt_types: TEXT := NIL;  (* param_types without the static link *)
+    alt: TEXT := NIL;
 BEGIN
     IF debug_verbose THEN
         self.comment("call_indirect type:", cgtypeToText [type]);
@@ -8878,6 +8901,9 @@ BEGIN
       * Longer term: assert expr.type # NIL
       *)
       FOR i := 0 TO self.params.size () - 1 DO
+        IF static_link # NIL AND i = self.params.size () - 1 THEN
+          alt_types := param_types;
+        END;
         IF param_types = NIL THEN
           param_types := cgtypeToParamText [NARROW(self.params.get (i), Expr_t).cgtype];
         ELSE
@@ -8886,7 +8912,20 @@ BEGIN
       END;
     END;
 
-    call_helper (self, type, "((" & cgtypeToText[type] & " (__cdecl*)(" & param_types & "))" & s0.CText() & ")");
+    (* With a static link, the callee is either a nested procedure, which
+       takes it as its last parameter, or a top-level one, which takes no
+       such parameter (UserProc.GenClosureCall passes NIL then).  Calling
+       a top-level procedure with the extra argument is undefined in C,
+       and a target that checks an indirect call's type against the
+       callee's (WebAssembly; Klaus Preschern, #1513) traps.  So call it
+       through the type that matches: one of two calls, chosen by the
+       link, each argument evaluated once.  A nested procedure's frame,
+       its static link, is never NIL. *)
+    IF static_link # NIL THEN
+      IF alt_types = NIL THEN alt_types := "void" END;
+      alt := "((" & cgtypeToText[type] & " (__cdecl*)(" & alt_types & "))" & s0.CText() & ")";
+    END;
+    call_helper (self, type, "((" & cgtypeToText[type] & " (__cdecl*)(" & param_types & "))" & s0.CText() & ")", alt);
 
 END call_indirect;
 
