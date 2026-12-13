@@ -47,6 +47,13 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     order : Target.Int;  t: Type.T;  z: INTEGER;  ord: MSIR.MemOrder;
   BEGIN
     IF ptr = NIL OR val = NIL THEN RETURN NIL END;
+    IF Module.Name (Module.Current ()) = M3ID.Add ("AtomicRefany") THEN
+      (* No arithmetic on a traced reference: only the generic body of
+         module AtomicRefany reaches here (Check rejects every other
+         client), and it gets a run-time error, as master's does. *)
+      MSIRBuilder.EmitFault (ORD (M3CG.RuntimeError.ValueOutOfRange));
+      RETURN MSIR.ConstNil (elemT);
+    END;
     IF EnumExpr.Split (ce.args[2], order, t) AND TInt.ToInt (order, z)
       THEN ord := VAL (z, MSIR.MemOrder);
       ELSE ord := MSIR.MemOrder.SeqCst;

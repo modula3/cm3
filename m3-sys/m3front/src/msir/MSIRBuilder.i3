@@ -689,9 +689,9 @@ PROCEDURE GenLocation();
 (* An atomic operation on a variable of type elemT (Rep.T of an Atomic
    instance) operates on a value of the type AtomicWordType gives: a byte
    for an element under a byte (BOOLEAN), and for arithmetic (FetchInc,
-   FetchDec, FetchOr, FetchXor, FetchAnd) a word for an address or a
-   reference, as the CG walk and M3C do (LLVM's atomicrmw takes a pointer
-   only for xchg); elemT otherwise.  AtomicWord converts an operand, of
+   FetchDec, FetchOr, FetchXor, FetchAnd) a word for an address, as the CG
+   walk and M3C do (LLVM's atomicrmw takes a pointer only for xchg); elemT
+   otherwise.  (AtomicRefany's arithmetic faults instead: see FetchInc.mg.)  AtomicWord converts an operand, of
    elemT or a computation type, to that type, and AtomicUnword the value
    the operation returns to what a call returning Rep.T gives: an
    ordinal widened to its computation type (WidenCallResult), an address
