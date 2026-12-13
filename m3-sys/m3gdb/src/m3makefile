@@ -62,13 +62,19 @@ ConfigureGNUMake()
 write("GNU_MAKE is " & GNU_MAKE & CR)
 env = env & " MAKE=" & GNU_MAKE & " "
 
-M3GDB_CFLAGS="-g"
+% gdb 6.4 (2005) is old C: implicit int and implicit declarations, also
+% in its configure tests, and a few integer/pointer mixes.  gcc 14 and
+% clang 16 reject these by default, so compile as C89 and keep those
+% diagnostics as warnings.  Override with -DM3GDB_CFLAGS=...
+if not defined ("M3GDB_CFLAGS")
+  M3GDB_CFLAGS = "-g -O2 -std=gnu89 -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
+end
 
 % check for overrides, otherwise use the defaults from the configuration file
 if not defined ("M3GDB_MAKE")    M3GDB_MAKE   = GNU_MAKE   end
 
 % check for non-default flags
-env = env & " MAKEINFO=:"
+env = env & " MAKEINFO=: CFLAGS=\"" & M3GDB_CFLAGS & "\""
 
 M3GDB_CONFIG = env
 M3GDB_MAKE = M3GDB_MAKE & " " & env
