@@ -7,7 +7,7 @@
 GENERIC MODULE Load (Rep, Atomic);
 
 IMPORT CG, CallExpr, Expr, ExprRep, Procedure, Target, TInt, M3ID;
-IMPORT Value, Formal, Type, ProcType, Error, EnumExpr;
+IMPORT Value, Formal, Type, ProcType, Error, EnumExpr, RunTyme;
 
 VAR Z: CallExpr.MethodList;
 VAR formals: Value.T;
@@ -34,9 +34,28 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
 PROCEDURE Prep (ce: CallExpr.T) =
   BEGIN
     Expr.PrepLValue (ce.args[0], traced := TRUE);
+    IF Expr.LoadNeedsBarrier (ce.args[0], Rep.T) THEN
+      (* A traced reference loaded from global, heap or indirect storage
+         gets the read barrier, as an ordinary load does.  The barrier
+         branches, so it runs here and the result waits in a temporary. *)
+      Load (ce);
+      RunTyme.EmitCheckLoadTracedRef ();
+      ce.tmp := CG.Pop ();
+    END;
   END Prep;
 
 PROCEDURE Compile (ce: CallExpr.T) =
+  BEGIN
+    IF ce.tmp = NIL THEN
+      Load (ce);
+    ELSE
+      CG.Push (ce.tmp);
+      CG.Free (ce.tmp);
+      ce.tmp := NIL;
+    END;
+  END Compile;
+
+PROCEDURE Load (ce: CallExpr.T) =
   VAR order: Target.Int;  z: INTEGER;  t: Type.T;
   BEGIN
     Expr.CompileAddress (ce.args[0], traced := TRUE);
@@ -44,7 +63,7 @@ PROCEDURE Compile (ce: CallExpr.T) =
     EVAL TInt.ToInt (order, z);
     CG.Load_ordered (Type.CGType(Rep.T, in_memory := TRUE),
                      order := VAL(z, CG.MemoryOrder));
-  END Compile;
+  END Load;
 
 PROCEDURE Initialize () =
   VAR
