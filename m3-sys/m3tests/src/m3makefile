@@ -682,6 +682,7 @@ p_test ("p3", "p433", "a warning where an EXTERNAL procedure that passes or retu
 p_test ("p3", "p434", "records of every small size returned from C, and records, arrays and sets passed to it, with __cdecl and __stdcall")
 p_test ("p3", "p435", "a LONGREAL literal whose low bytes are a REAL literal's gets its own slot")
 p_test ("p3", "p436", "fields of no size: no C member, and the later fields at their offsets")
+p_test ("p3", "p445", "stores into LONGREAL variables of library interfaces whose import links are only 4-aligned (#1717)")
 p_test ("p3", "p437", "a local of no size bound by WITH (#1677)")
 p_test ("p3", "p438", "calls through procedure values to nested and top-level procedures, each argument evaluated once")
 p_test ("p3", "p439", "AtomicRefany's Load, Swap and CompareSwap give the reference they read the read barrier")
