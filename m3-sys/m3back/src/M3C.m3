@@ -3449,6 +3449,13 @@ END set_error_handler;
 
 (*----------------------------------------------------- compilation units ---*)
 
+
+PROCEDURE CheckScalar (self: T;  name: TEXT;  t: CGType;  size, align: CARDINAL) =
+  BEGIN
+    print (self, "M3_CHECK_SCALAR(" & name & ", " & cgtypeToText[t] & ", "
+                 & IntToDec (size DIV 8) & ", " & IntToDec (align DIV 8) & ")\n");
+  END CheckScalar;
+
 PROCEDURE Prefix_Print(self: T; multipass: Multipass_t) =
 BEGIN
     self.comment("begin unit");
@@ -3485,6 +3492,22 @@ BEGIN
     ELSE
       print(self,"typedef double EXTENDED;\n");
     END;
+    (* The front end lays out every record and every module's data from
+       Target's sizes and alignments; the C compiler lays out the same
+       structs from its own.  Say so where they differ, at compile time,
+       naming the type, rather than at run time (#1665).  The alignment is
+       a struct member's (the offset after a char), as records use: on i386
+       gcc's alignof(double) is 8 but a double member is 4-aligned. *)
+    print(self, "#define M3_CHECK_SCALAR(N, T, s, a) "
+      & "typedef struct { char c; T t; } m3_align_##N; "
+      & "typedef char m3_size_##N[sizeof(T) == (s) ? 1 : -1]; "
+      & "typedef char m3_alignment_##N[M3_OFFSETOF(m3_align_##N, t) == (a) ? 1 : -1];\n");
+    CheckScalar (self, "INTEGER", Target.Integer.cg_type, Target.Integer.size, Target.Integer.align);
+    CheckScalar (self, "LONGINT", Target.Longint.cg_type, Target.Longint.size, Target.Longint.align);
+    CheckScalar (self, "REAL", Target.Real.cg_type, Target.Real.size, Target.Real.align);
+    CheckScalar (self, "LONGREAL", Target.Longreal.cg_type, Target.Longreal.size, Target.Longreal.align);
+    CheckScalar (self, "EXTENDED", Target.Extended.cg_type, Target.Extended.size, Target.Extended.align);
+    CheckScalar (self, "ADDRESS", Target.Address.cg_type, Target.Address.size, Target.Address.align);
     (* m3_vload_T for each scalar type (VLoad), now that EXTENDED is declared *)
     FOR t := FIRST(CGType) TO CGType.Addr DO
         print(self, "M3_VLOAD(" & cgtypeToText[t] & ")");
