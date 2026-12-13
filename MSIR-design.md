@@ -2636,7 +2636,7 @@ llvm18 did (#1661) (Tony, 2026-12-11).
 
 ### O26. GC barriers that LLVM's optimiser can see.
 
-**Open (Tony, 2026-12-13); measure first.**
+**Open (Tony, 2026-12-13); measured 2026-12-13: a contained step after O25, not urgent.**
 
 - **Today.**
   - **The front end decides** whether a load needs a read barrier (D30:
@@ -2684,10 +2684,31 @@ llvm18 did (#1661) (Tony, 2026-12-11).
   `alloca`"), but it lacks the front end's semantics: TEXT literals are
   static and never gray, and a VAR formal or a WITH alias may point into
   the frame.  It would have to be conservative where the front end knows.
-- **Before building it:** count dynamic barrier calls and measure their
-  cost on the calling-convention benchmarks (tmp/ccabi).  If the cost is
-  significant, the attributed call plus late expansion is a contained step
-  after O25.  Write barriers follow the same pattern.
+- **Measured (2026-12-13, AMD64_LINUX, LLVM 22, msir 1868e86224).**
+  Builds with barriers removed by a measurement-only switch, timed with
+  incremental and generational collection off (`@M3noincremental
+  @M3nogenerational`), medians of 7.
+  - **Read barriers cost 5-7% of the compiler's CPU at -O2** (3-5% at
+    -O0): about one per 105 instructions, 65-70M a second, compiling
+    m3core, libm3 and m3front.  The geometry benchmark loses 4%, a
+    binary-trees benchmark 2%.
+  - **The cost is all in the inline fast path.**  The slow path
+    (`RTHooks.CheckLoadTracedRef`) is taken on at most 0.14% of the
+    compiler's read barriers and 1.2% of binary-trees'.
+  - **Write barriers cost nothing measurable.**  All of binary-trees'
+    67M are stores into freshly allocated objects, which the front end
+    could exempt.
+  - **What LLVM-visible barriers would win.**  With `gc.load` as an
+    opaque `memory(inaccessiblemem: read)` call and every other call
+    treated as a safepoint (the cheap, sound form above), LLVM -O2
+    removed 18-20% of the read barriers executed by the compiler and
+    binary-trees, under 1% of geometry's.  A static same-block proxy
+    finds only 3.5-6%, so most of the gain is in loops and inlined code.
+    The realistic total is about 1-2% of compiler time at -O2, plus
+    whatever the barrier call stops blocking.
+  - **So:** the attributed call plus late expansion is worth doing as a
+    contained step after O25, but is not urgent.  Write barriers follow
+    the same pattern if they ever matter.
 
 ## Cross-references
 
