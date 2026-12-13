@@ -1,0 +1,3 @@
+CompareSwap's failure write-back stores into "expected": an "expected"
+in the heap has its object dirtied, so a generational collection still
+finds the reference written there.

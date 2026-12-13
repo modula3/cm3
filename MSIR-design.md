@@ -6033,10 +6033,11 @@ All fifteen now compile, and give master's output where master is right.
     `CompileLValue (traced := TRUE)`.  Store, Swap and CompareSwap pass
     `var`'s container for the write barrier only when the value is
     traced, as master; before, an `AtomicInteger.T` in the heap got one.
-    No m3test: a runtime test needs a partial (generational) collection
-    that skips the holder, and none of the attempts (2026-12-14) got the
-    collector to choose one, so a store with no barrier at all went
-    unnoticed too.
+    m3test p443: holders made old by a full collection, a failing
+    CompareSwap into each, then allocation until the collector's own
+    collections (some partial; `RTCollector.Collect` is always full)
+    have run.  Without the dirtying the next scan of a holder follows a
+    freed leaf and fails.
   - Fence passes its order (master's `CG.Fence (order)`); MSIRToLLVM
     emits no instruction for Relaxed (LLVM has no `fence monotonic`).
   - `AtomicAlign` (MSIRToLLVM) gives a pointer `Target.Address.bytes`.
