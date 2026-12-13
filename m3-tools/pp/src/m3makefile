@@ -13,9 +13,6 @@
 %  or src/flex-bison directory and run the standard make.
 %
 
-% Need g++ to do the link
-SYSTEM_CC = "g++"
-
 if defined("configure_system_libs")
   configure_system_libs()
 end
