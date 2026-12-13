@@ -1,0 +1,102 @@
+---
+name: S390X_LINUX
+# IBM Z (64-bit big-endian) Linux under qemu-user, in a Debian s390x
+# container on an Ubuntu runner, with the C back end (#1627).  There is no
+# released S390X_LINUX bootstrap, so one is made first on AMD64_LINUX
+# (cross-bootstrap.yml).  Everything after that, the compiler included,
+# runs emulated.  Run from scheduled.yml.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to test; empty for the caller's
+        default: ''
+        required: false
+        type: string
+      image:
+        default: debian:trixie
+        required: false
+        type: string
+
+jobs:
+  bootstrap:
+    uses: ./.github/workflows/cross-bootstrap.yml
+    with:
+      target: S390X_LINUX
+      ref: ${{ inputs.ref }}
+
+  build-and-test:
+    name: build-and-test (c, qemu-user)
+    needs: bootstrap
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    env:
+      CM3_TARGET: S390X_LINUX
+
+    steps:
+    - name: Fetch sources
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.ref }}
+
+    - name: Download bootstrap
+      uses: actions/download-artifact@v7
+      with:
+        name: cm3-boot-S390X_LINUX
+        path: ${{ runner.temp }}/boot
+
+    - name: Set up qemu-user
+      uses: docker/setup-qemu-action@v3
+      with:
+        platforms: s390x
+
+    # One container for the job; each step below runs in it with docker exec.
+    - name: Start the s390x container
+      run: |
+        docker run --detach --name s390x --platform linux/s390x \
+          --volume "$PWD:/src" --volume "$RUNNER_TEMP/boot:/boot-in:ro" \
+          --env CM3_TARGET --env CM3_INSTALL=/opt/cm3 --env PATH=/opt/cm3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+          --workdir /src "${{ inputs.image }}" sleep infinity
+        docker exec s390x bash -c '
+          set -e
+          uname -m
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -q -y --no-install-recommends \
+            g++ cmake ninja-build python3 xz-utils bc'
+
+    - name: Install bootstrap
+      run: |
+        docker exec s390x bash -c '
+          set -ex
+          mkdir -p /tmp/bootstrap /tmp/build
+          tar -xJf "/boot-in/cm3-boot-$CM3_TARGET.tar.xz" -C /tmp/bootstrap --strip-components=1
+          cmake -S /tmp/bootstrap -B /tmp/build -G Ninja -DCMAKE_INSTALL_PREFIX="$CM3_INSTALL"
+          cmake --build /tmp/build
+          cmake --install /tmp/build
+          cm3 -version'
+
+    - name: Build everything
+      run: |
+        docker exec s390x scripts/concierge.py full-upgrade
+
+    - name: Run compiler validation suite
+      continue-on-error: true
+      run: |
+        docker exec --workdir /src/m3-sys/m3tests s390x cm3 -DHTML
+
+    - name: Generate test report
+      if: ${{ !cancelled() && hashFiles('m3-sys/m3tests/m3tests-results.xml') != '' }}
+      uses: dorny/test-reporter@v3
+      with:
+        name: m3tests (S390X_LINUX, c, qemu-user)
+        fail-on-error: false
+        max-annotations: 49
+        path: m3-sys/m3tests/m3tests-results.xml
+        reporter: java-junit
+
+    - name: Check m3tests against known failures
+      if: ${{ !cancelled() }}
+      run: |
+        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${CM3_TARGET}-c"
