@@ -62,7 +62,7 @@ CONST Prefix = ARRAY OF TEXT {
 "",
 "// Put types inside extern C because some compilers (Sun) consider",
 "// such linkage as part of the type and error upon conflicts,",
-"// between m3core.h and _m3main.c when they are concatenated.",
+"// between m3core.h and _m3main.cpp when they are concatenated.",
 "// At least for function pointer types.",
 "",
 "#ifdef __cplusplus",
