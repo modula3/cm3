@@ -689,6 +689,7 @@ p_test ("p3", "p428", "records with padding passed to and returned from C by val
 p_test ("p3", "p418", "the Atomic interfaces: every operation, order and instance, and threads counting at once")
 p_test ("p3", "p440", "the Atomic interfaces' memory orders: litmus tests of message passing, store buffering and load buffering")
 p_test ("p3", "p442", "Thread.Condition: Signal, Broadcast, Wait and AlertWait with alerts; no signal lost, every alert accounted for")
+p_test ("p3", "p443", "CompareSwap's write-back dirties a heap object that holds expected, so a generational collection finds the reference")
 p_test ("p3", "p429", "RTStack/libunwind")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
