@@ -4,12 +4,12 @@
 
 MODULE CaptureAnalysis;
 
-IMPORT Type, Variable;
+IMPORT M3, Type, Variable;
 
 CONST InitSize = 8;
 
 REVEAL
-  T = BRANDED "CaptureAnalysis.T" REF RECORD
+  M3.CaptureSet = BRANDED "CaptureAnalysis.T" REF RECORD
     n   : INTEGER        := 0;
     cap : REF ARRAY OF Capture;
   END;

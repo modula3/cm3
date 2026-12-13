@@ -39,6 +39,7 @@ TYPE
   Type      <: Node;       (* == Type.T  *)
   ExSet     <: Node;       (* == ESet.T  *)
   ExSetList <: REFANY;     (* == list of ExSet *)
+  CaptureSet <: REFANY;    (* == CaptureAnalysis.T *)
   EqAssumption <: ADDRESS; (* == Type.Assumption *)
 
 (*--------------------------------------------------------- type checking ---*)

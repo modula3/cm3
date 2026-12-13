@@ -74,6 +74,18 @@ PROCEDURE Load (t: T): MSIR.Value =
     RETURN t.load ();
   END Load;
 
+PROCEDURE Capture (t: T;  ca: M3.CaptureSet;  written: BOOLEAN) =
+  BEGIN
+    IF (t = NIL) THEN RETURN END;
+    t.capture (ca, written);
+  END Capture;
+
+PROCEDURE CaptureInit (t: T;  ca: M3.CaptureSet) =
+  BEGIN
+    IF (t = NIL) THEN RETURN END;
+    t.capture_init (ca);
+  END CaptureInit;
+
 PROCEDURE ToExpr (t: T): Expr.T =
   VAR e: Expr.T;
   BEGIN
@@ -326,6 +338,15 @@ PROCEDURE Never (<*UNUSED*> t: T): BOOLEAN =
 PROCEDURE NoInit (<*UNUSED*> t: T) =
   BEGIN
   END NoInit;
+
+PROCEDURE NoCapture (<*UNUSED*> t: T;  <*UNUSED*> ca: M3.CaptureSet;
+                     <*UNUSED*> written: BOOLEAN) =
+  BEGIN
+  END NoCapture;
+
+PROCEDURE NoCaptureInit (<*UNUSED*> t: T;  <*UNUSED*> ca: M3.CaptureSet) =
+  BEGIN
+  END NoCaptureInit;
 
 PROCEDURE Always (<*UNUSED*> t: T): BOOLEAN =
   BEGIN

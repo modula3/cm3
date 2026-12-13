@@ -17,7 +17,7 @@ IMPORT Decl, Null, Int, LInt, Fmt, Tracer;
 IMPORT Expr, IntegerExpr, ArrayExpr, TextExpr, NamedExpr;
 IMPORT Type, OpenArrayType, ArrayType, ErrType, TipeMap;
 IMPORT RTIO, RTParams, MSIR, MSIRBuilder, MSIRType, MSIREmit;
-IMPORT Text, Scanner;
+IMPORT Text, Scanner, CaptureAnalysis;
 IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, cur;
 
@@ -79,6 +79,8 @@ REVEAL
         need_init   := NeedInit;
         lang_init_msir := LangInitMSIR;
         user_init_msir := UserInitMSIR;
+        capture     := Capture;
+        capture_init := CaptureInit;
         toExpr      := ValueRep.NoExpr;
         toType      := ValueRep.NoType;
         typeOf      := TypeOf;
@@ -267,11 +269,20 @@ PROCEDURE IsUpLevel (t: T): BOOLEAN =
     RETURN (t # NIL) AND t.up_level;
   END IsUpLevel;
 
-PROCEDURE InitExpr (t: T): M3.Expr =
+(* Externally dispatched-to: named from a nested procedure, t is one of
+   its captures if it belongs to an enclosing procedure (up_level; a
+   module global is never one, CaptureAnalysis.Note). *)
+PROCEDURE Capture (t: T;  ca: CaptureAnalysis.T;  written: BOOLEAN) =
   BEGIN
-    IF t = NIL THEN RETURN NIL END;
-    RETURN t.initExpr;
-  END InitExpr;
+    IF t.up_level THEN CaptureAnalysis.Note (ca, t, written) END;
+  END Capture;
+
+(* Externally dispatched-to: what t's initializer reads, so that a variable
+   of an enclosing procedure read only there is still a capture. *)
+PROCEDURE CaptureInit (t: T;  ca: CaptureAnalysis.T) =
+  BEGIN
+    Expr.Capture (t.initExpr, ca);
+  END CaptureInit;
 
 (* MSIR: what Declare emits for a variable, by kind: a global's storage, an
    import's or an external's reference, a formal's or a local's binding. *)

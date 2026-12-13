@@ -49,6 +49,8 @@ REVEAL
     need_init   (): BOOLEAN               := Never;
     lang_init_msir ()                     := NoInit;  (* language init *)
     user_init_msir ()                     := NoInit;  (* user's initializer *)
+    capture     (ca: M3.CaptureSet;  written: BOOLEAN) := NoCapture;
+    capture_init (ca: M3.CaptureSet)      := NoCaptureInit;
     toExpr      (): M3.Expr               := NoExpr;
     toType      (): M3.Type               := NoType;
     typeOf      (): M3.Type               := NoType;
@@ -78,6 +80,12 @@ PROCEDURE Never (v: M3.Value): BOOLEAN;
 (* returns FALSE *)
 
 PROCEDURE NoInit (v: M3.Value);
+(* == noop *)
+
+PROCEDURE NoCapture (v: M3.Value;  ca: M3.CaptureSet;  written: BOOLEAN);
+(* == noop *)
+
+PROCEDURE NoCaptureInit (v: M3.Value;  ca: M3.CaptureSet);
 (* == noop *)
 
 PROCEDURE Always (v: M3.Value): BOOLEAN;

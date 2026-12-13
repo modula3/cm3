@@ -10,7 +10,7 @@ MODULE ProcExpr;
 (* A PROCEDURE constant. *)
 
 IMPORT M3, Expr, ExprRep, Type, Value, Procedure, M3Buf;
-IMPORT Scope, MSIR, CaptureAnalysis, Variable;
+IMPORT Scope, MSIR, CaptureAnalysis;
 
 TYPE
   P = Expr.T OBJECT
@@ -106,25 +106,10 @@ PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
   END GenLiteralMSIR;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
-  (* A nested procedure used as a value: building its closure needs its own
-     captures, so the enclosing procedure captures them too, as for a
-     NamedExpr (NamedExpr.NoteCapture).  Without this, a variable only the
-     inner procedure uses was missing from the enclosing procedure's map
-     (B35: caltech-other/magic MagCell.FlatMapAll.Recurse). *)
-  VAR caps := Procedure.Captures (p.proc);
-      t: Type.T;  global, indirect, lhs: BOOLEAN;
-      fv := Procedure.FrameVar (p.proc);
+  (* A procedure used as a value: what naming it captures (Procedure's
+     capture method). *)
   BEGIN
-    (* ... and the hidden variable of the scope the procedure is declared
-       in, whose address the closure holds (Procedure.FrameVar) *)
-    IF fv # NIL THEN CaptureAnalysis.Note (ca, fv, TRUE) END;
-    IF caps = NIL THEN RETURN END;
-    FOR k := 0 TO NUMBER (caps^) - 1 DO
-      Variable.Split (caps[k].var, t, global, indirect, lhs);
-      IF NOT global THEN
-        CaptureAnalysis.Note (ca, caps[k].var, caps[k].written);
-      END;
-    END;
+    Value.Capture (p.proc, ca, FALSE);
   END Capture;
 
 PROCEDURE CompileMSIR (p: P): MSIR.Value =

@@ -4098,7 +4098,7 @@ or `MSIRBuilder.InProc` (the typecell rework's claim of unchanged output,
 - *New helpers on master interfaces.*  Used by the CG path:
   `Variable.InFrame`, `Describe`, `Typecell.i3`, `OpenArraySizes`,
   `FinishBytes`/`Emit`, `Error.MuteWarnings`, `Expr.TracedRefLoad`.  Used
-  only by MSIR or capture analysis: `Variable.IsUpLevel`/`InitExpr`/
+  only by MSIR or capture analysis: `Variable.IsUpLevel`/
   `DeclLine`/`DoneAtDeclaration`, `Expr.VarLoadNeedsBarrier`,
   `Scope.Encloses`/`Within`/`ForEachValue`, `Type.OwnsCell`/
   `IsForeignCell`, `Procedure.Captures`, `misc/CaptureAnalysis` and others.
@@ -4605,6 +4605,38 @@ fallback** (Tony chose full lowering over a hybrid that kept CG's data).
       folded value only for the bounds.  `run-llvm-link-test.sh`
       181/181.  Front-end time (as for step 1, against the step-1
       compiler) within noise: m3core +1.7%, libm3 +1.2%, m3front -2.2%.
+  - **Step 3 done (2026-12-13, #71): a `capture` method on `Value`**.
+    `ValueRep` has `capture (ca, written)` and `capture_init (ca)`
+    (no-ops by default), reached through `Value.Capture` and
+    `Value.CaptureInit`; the capture set is `M3.CaptureSet`
+    (== `CaptureAnalysis.T`), as `M3.ExSet` is `ESet.T`, so ValueRep
+    imports no capture module.  The overrides: `Variable.Capture` (an
+    up-level variable is a capture, written if assigned),
+    `Variable.CaptureInit` (what its initializer reads) and
+    `Procedure.Capture` (a nested procedure named from another procedure,
+    as a value or called: its frame variable by reference and its own
+    captures, each with its own `written`).  Every other value captures
+    nothing; a constant cannot name a nested procedure (2.6.15, checked
+    by `Constant.Check`).  The callers: `NamedExpr.NoteCapture`,
+    `ProcExpr.Capture` and `VarExpr.Capture`/`CaptureLV` call
+    `Value.Capture`; `BlockStmt.Capture` and
+    `Procedure.CaptureOwnScopeInits` call `Value.CaptureInit` on each
+    value of the scope.  Gone: the TYPECASEs on `Variable.T` in all of
+    them, the two copies of the propagation loop (NamedExpr's and
+    ProcExpr's, whose test for module globals was already
+    `CaptureAnalysis.Note`'s), `Variable.InitExpr`, and the TYPECASEs in
+    `Procedure.FrameVar`, `Captures` (both now take a `Procedure.T`),
+    `FrameVarOf` and `PreRegisterNestedCaptures` (`Value.ClassOf`).
+    MSIRBuilder's capture maps are untouched (D23).
+    - *Output.*  Byte-identical: the `.msir`, C, LLVM and `.m3x` of
+      m3core, libm3 and m3front (old and new compilers on the same
+      source) in C and MSIRObj modes, and caltech-other/magic's (B35) in
+      both modes.  An assert that no `External` reaches the scope walks or
+      `PreRegisterNestedCaptures` held through those builds and m3tests,
+      and was then removed.
+    - *Checks.*  No MSIR abandon.  m3tests 589/589 in C and MSIRObj
+      modes (p035, p326, p376 among them); `run-llvm-link-test.sh`
+      181/181.
 - **2b, cell ownership done; B1 fixed** (`cd64dbadc6`).  As in CG, a
   module emits typecells only for REF/OBJECT types whose cells no other
   unit owns: `Type.IsForeignCell` (predefined, or an imported unit's full
@@ -5476,8 +5508,8 @@ The audit's two lists, as they stand (2026-12-01).
   does, whether or not the procedure captures anything of it.  A procedure
   that uses a nested procedure as a value from outside the scope it is
   declared in captures the variable by reference, as it does any variable
-  it uses from an enclosing procedure (`NamedExpr.NoteCapture`,
-  `ProcExpr.Capture`), so the address reaches wherever such a closure is
+  it uses from an enclosing procedure (`Procedure.Capture`), so the
+  address reaches wherever such a closure is
   built; a procedure that only calls it captures nothing more
   (`UserProc.Capture`).  `MSIRBuilder.ProcIdentity` gives a procedure
   value's code and that address (NIL if it is no closure), and two values

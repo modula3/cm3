@@ -58,6 +58,7 @@ REVEAL
         const_init  := ValueRep.NoInit;
         need_init   := NeedInit;
         lang_init_msir := LangInitMSIR;
+        capture     := Capture;
         toExpr      := ToExpr;
         toType      := ValueRep.NoType;
         typeOf      := TypeOf;
@@ -114,11 +115,10 @@ PROCEDURE FrameVarOf (s: Scope.T): Variable.T =
   VAR fv: Variable.T;
   BEGIN
     IF frameID = M3ID.NoID THEN frameID := M3ID.Add ("_frame") END;
-    TYPECASE Scope.LookUp (s, frameID, strict := TRUE) OF
-    | NULL =>
-    | Variable.T (v) => RETURN v;
-    ELSE
-    END;
+    (* Only FrameVarOf declares "_frame", which no identifier in the source
+       can spell (an identifier starts with a letter). *)
+    fv := Scope.LookUp (s, frameID, strict := TRUE);
+    IF fv # NIL THEN RETURN fv END;
     fv := Variable.New (frameID, used := TRUE);
     Variable.BindType (fv, Int.T, indirect := FALSE, readonly := FALSE,
                        open_array_ok := FALSE, needs_init := FALSE);
@@ -127,13 +127,10 @@ PROCEDURE FrameVarOf (s: Scope.T): Variable.T =
   END FrameVarOf;
 
 (* EXPORTED *)
-PROCEDURE FrameVar (v: Value.T): Variable.T =
+PROCEDURE FrameVar (t: T): Variable.T =
   BEGIN
-    TYPECASE v OF
-    | NULL  => RETURN NIL;
-    | T (p) => RETURN p.frameVar;
-    ELSE       RETURN NIL;
-    END;
+    IF (t = NIL) THEN RETURN NIL END;
+    RETURN t.frameVar;
   END FrameVar;
 
 PROCEDURE ParseDecl (READONLY att: Decl.Attributes;
@@ -675,20 +672,14 @@ PROCEDURE CaptureOwnScopeInits (p: T;  ca: CaptureAnalysis.T) =
   BEGIN
     sv := Scope.ToList (p.syms);
     WHILE sv # NIL DO
-      TYPECASE sv OF
-      | Variable.T (v) => Expr.Capture (Variable.InitExpr (v), ca);
-      ELSE
-      END;
+      Value.CaptureInit (sv, ca);
       sv := sv.next;
     END;
     bscope := BlockStmt.GetScope (p.block);
     IF bscope # NIL THEN
       sv := Scope.ToList (bscope);
       WHILE sv # NIL DO
-        TYPECASE sv OF
-        | Variable.T (v) => Expr.Capture (Variable.InitExpr (v), ca);
-        ELSE
-        END;
+        Value.CaptureInit (sv, ca);
         sv := sv.next;
       END;
     END;
@@ -729,15 +720,14 @@ PROCEDURE NestedCaptures (p: T): CaptureAnalysis.T =
    compiled sibling passes the right capture args.  Pure analysis — no MSIR
    emission. *)
 PROCEDURE PreRegisterNestedCaptures (v: Value.T) =
+  VAR p: T;
   BEGIN
-    TYPECASE v OF
-    | T (p) =>
-        (* Once p's body is compiled its capture parameters are fixed, and
-           its call sites must keep passing that list. *)
-        IF p.body # NIL AND NOT MSIRBuilder.ProcMapHasBody (p) THEN
-          SetCaptures (p, CaptureAnalysis.GetCaptures (NestedCaptures (p)));
-        END;
-    ELSE (* not a procedure *)
+    IF Value.ClassOf (v) # Value.Class.Procedure THEN RETURN END;
+    p := v;
+    (* Once p's body is compiled its capture parameters are fixed, and its
+       call sites must keep passing that list. *)
+    IF p.body # NIL AND NOT MSIRBuilder.ProcMapHasBody (p) THEN
+      SetCaptures (p, CaptureAnalysis.GetCaptures (NestedCaptures (p)));
     END;
   END PreRegisterNestedCaptures;
 
@@ -755,13 +745,27 @@ PROCEDURE SetCaptures (p: T;  caps: REF ARRAY OF CaptureAnalysis.Capture) =
   END SetCaptures;
 
 (* EXPORTED *)
-PROCEDURE Captures (v: Value.T): REF ARRAY OF CaptureAnalysis.Capture =
+PROCEDURE Captures (t: T): REF ARRAY OF CaptureAnalysis.Capture =
   BEGIN
-    TYPECASE v OF
-    | T (p) => RETURN p.captures;
-    ELSE       RETURN NIL;
-    END;
+    IF (t = NIL) THEN RETURN NIL END;
+    RETURN t.captures;
   END Captures;
+
+(* Externally dispatched-to: a procedure named from a nested procedure, as
+   a value or called: building its closure, or calling it, needs its own
+   captures, so the naming procedure captures them too, with the hidden
+   variable of the scope t is declared in, whose address the closure holds
+   (FrameVar), by reference.  Without this, a variable only the inner
+   procedure uses was missing from the enclosing procedure's map (B35:
+   caltech-other/magic MagCell.FlatMapAll.Recurse). *)
+PROCEDURE Capture (t: T;  ca: CaptureAnalysis.T;  <*UNUSED*> written: BOOLEAN) =
+  BEGIN
+    IF t.frameVar # NIL THEN CaptureAnalysis.Note (ca, t.frameVar, TRUE) END;
+    IF t.captures = NIL THEN RETURN END;
+    FOR k := 0 TO LAST (t.captures^) DO
+      CaptureAnalysis.Note (ca, t.captures[k].var, t.captures[k].written);
+    END;
+  END Capture;
 
 (* Pre-register nested-proc captures, iterating to a FIXPOINT.  Transitive
    captures — a sibling call pulling in the callee's own captures (NoteCapture ->

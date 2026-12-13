@@ -92,12 +92,12 @@ PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN
-    IF Variable.IsUpLevel (p.v) THEN CaptureAnalysis.Note (ca, p.v, FALSE) END;
+    Value.Capture (p.v, ca, FALSE);
   END Capture;
 
 PROCEDURE CaptureLV (p: P;  ca: CaptureAnalysis.T) =
   BEGIN
-    IF Variable.IsUpLevel (p.v) THEN CaptureAnalysis.Note (ca, p.v, TRUE) END;
+    Value.Capture (p.v, ca, TRUE);
   END CaptureLV;
 
 BEGIN

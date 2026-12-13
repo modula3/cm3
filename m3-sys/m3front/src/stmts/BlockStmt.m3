@@ -9,7 +9,7 @@
 MODULE BlockStmt;
 
 IMPORT M3ID, Scope, Token, Stmt, StmtRep, Scanner, Decl, ESet, Tracer;
-IMPORT CaptureAnalysis, Variable, Value, Expr, Procedure;
+IMPORT CaptureAnalysis, Value, Procedure;
 FROM Scanner IMPORT Match, cur;
 
 TYPE
@@ -149,10 +149,7 @@ PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
     IF p.scope # NIL THEN
       v := Scope.ToList (p.scope);
       WHILE v # NIL DO
-        TYPECASE v OF
-        | Variable.T (var) => Expr.Capture (Variable.InitExpr (var), ca);
-        ELSE
-        END;
+        Value.CaptureInit (v, ca);
         v := v.next;
       END;
     END;

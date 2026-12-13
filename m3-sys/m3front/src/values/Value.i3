@@ -33,6 +33,13 @@ PROCEDURE Load (t: T): MSIR.Value;
 (* generate code to load 't'; MSIR has no evaluation stack, so the value
    is returned *)
 
+PROCEDURE Capture (t: T;  ca: M3.CaptureSet;  written: BOOLEAN);
+(* MSIR: note in ca (a CaptureAnalysis.T) what a procedure that names 't'
+   from an enclosing procedure captures; written if it assigns 't'. *)
+
+PROCEDURE CaptureInit (t: T;  ca: M3.CaptureSet);
+(* MSIR: note in ca what the initializer of the declaration 't' reads. *)
+
 PROCEDURE Declare (t: T);
 (* generate the C declaration for t *)
 

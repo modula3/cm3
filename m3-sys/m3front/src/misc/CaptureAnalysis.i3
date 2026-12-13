@@ -9,7 +9,7 @@
 
 INTERFACE CaptureAnalysis;
 
-IMPORT Variable;
+IMPORT M3, Variable;
 
 TYPE
   Capture = RECORD
@@ -19,7 +19,7 @@ TYPE
                            variable is one that Variable.CaptureByRef *)
   END;
 
-  T <: REFANY;
+  T = M3.CaptureSet;
 
 PROCEDURE New (): T;
 
