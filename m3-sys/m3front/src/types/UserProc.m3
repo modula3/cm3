@@ -76,7 +76,7 @@ TYPE
 PROCEDURE NewMethodArgs (procType: Type.T;  args: Expr.List): MethodArgs =
   BEGIN
     RETURN NEW (MethodArgs, formals := ProcType.Formals (procType), args := args,
-                modes := MSIRBuilder.ArgModes (ProcType.Formals (procType),
+                modes := MSIRType.ArgModes (ProcType.Formals (procType),
                                                NUMBER (args^)));
   END NewMethodArgs;
 
@@ -153,20 +153,20 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
         IF CouldBeClosure (p.proc) THEN
           RETURN MSIRBuilder.WidenCallResult(
             MSIRBuilder.EmitClosureCall("", fnVal, rtype, iArgVals^,
-                                          MSIRBuilder.CallConvOf(procType),
-                                          MSIRBuilder.ArgModes(ProcType.Formals(procType), n)),
+                                          MSIRType.CallConv(procType),
+                                          MSIRType.ArgModes(ProcType.Formals(procType), n)),
             procResult);
         ELSE
           RETURN MSIRBuilder.WidenCallResult(
             MSIRBuilder.EmitCallIndirect("", fnVal, rtype, iArgVals^,
-                                           MSIRBuilder.CallConvOf(procType),
-                                           MSIRBuilder.ArgModes(ProcType.Formals(procType), n)),
+                                           MSIRType.CallConv(procType),
+                                           MSIRType.ArgModes(ProcType.Formals(procType), n)),
             procResult);
         END;
       END;
     END;
     Procedure.NoteUsedMSIR (v);
-    msirCallee := MSIRBuilder.LookupOrCreateProc(v, procType);
+    msirCallee := Procedure.CGProc(v);
     IF msirCallee = NIL THEN RETURN NIL END;
     isNested := Procedure.IsNested(v);
     n       := NUMBER(p.args^);
@@ -241,7 +241,7 @@ PROCEDURE LValueMSIR (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSI
       END;
     END;
     Procedure.NoteUsedMSIR (v);
-    msirCallee := MSIRBuilder.LookupOrCreateProc(v, procType);
+    msirCallee := Procedure.CGProc(v);
     IF msirCallee = NIL THEN RETURN NIL END;
     n := NUMBER(p.args^);
     argVals := NEW(REF ARRAY OF MSIR.Value, n);

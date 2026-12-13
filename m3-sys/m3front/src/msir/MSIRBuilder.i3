@@ -33,25 +33,36 @@
 
 INTERFACE MSIRBuilder;
 
-IMPORT MSIR, MSIRBitLoc, Type, Value, Variable, RunTyme, CaptureAnalysis, Target;
+IMPORT MSIR, MSIRBitLoc, Type, Value, Variable, CaptureAnalysis, Target;
 IMPORT M3ID;
 
-(* BeginProc: create a fresh MSIR.Proc with the given name and signature.
-   formals is the head of the formal-list returned by ProcType.Formals.
+(* BeginProc: create a fresh MSIR.Proc with the given name and signature,
+   or fill in the bodyless stub of that name (ImportProc).
    The procedure's formals and locals are bound by their declarations
    (Procedure.DeferDeclaration), after it returns.
    Returns FALSE if the signature is outside the supported subset
    (e.g. has an unsupported parameter or result type); the caller should
    then suppress all subsequent MSIR calls for this procedure. *)
 PROCEDURE BeginProc(name: TEXT;
-                    formals: Value.T;
-                    result: Type.T;
+                    resultT: MSIR.T;
+                    resultDbg: MSIR.DbgT;
+                    capParams: REF ARRAY OF MSIR.Param;
+                    READONLY formals: ARRAY OF MSIR.Param;
                     isExternal: BOOLEAN;
                     captures: CaptureAnalysis.T := NIL): BOOLEAN;
-(* When captures is non-NIL (nested proc): lambda-lift by generating one
-   ptr param per captured variable instead of a single %__env frame pointer.
-   Call sites get the same list from Procedure.Captures to build the
-   capture args. *)
+(* resultT is the result's type (MSIRType.TranslateResult), resultDbg its
+   debug type if it goes through the hidden Result parameter, formals the
+   formals' parameters (MSIRType.Params).  When captures is non-NIL (nested
+   proc): lambda-lift by generating one param per captured variable,
+   capParams (CaptureParams (captures)), instead of a single %__env frame
+   pointer.  Call sites get the same list from Procedure.Captures to build
+   the capture args. *)
+
+PROCEDURE CaptureParams(ca: CaptureAnalysis.T): REF ARRAY OF MSIR.Param;
+(* The capture parameters of a nested procedure with the captures in ca,
+   for BeginProc.  The caller translates the result's type, then calls
+   this, then translates the formals' (MSIRType.Params): types are first
+   translated in that order. *)
 
 (* Resolve a Variable.T to its current SSA value.
    For formals: returns the MSIR Param value directly.
@@ -181,27 +192,30 @@ PROCEDURE ResultType(): MSIR.T;
 
 (*-------------------------------------------------------------- Proc registry *)
 
-(* Register a procedure value with its MSIR.Proc so call sites can find it.
-   Called from Procedure.m3 after a successful BeginProc. *)
-PROCEDURE RegisterProc(v: Value.T;  p: MSIR.Proc);
-(* Register v -> p in the proc map. *)
+(* A stub for a procedure called or named before its body is compiled, or
+   compiled elsewhere, as master's Import_procedure: [result,] formals,
+   with calling convention cc, a C function's if cabi.  Procedure.CGProc
+   makes it, once, for a Procedure.T (its cg_proc).  A definition of the
+   same name, compiled later in the unit, fills it in (BeginProc). *)
+PROCEDURE ImportProc(name: TEXT;  resultT: MSIR.T;
+                     READONLY formals: ARRAY OF MSIR.Param;
+                     cc: MSIR.CallingConvention;  cabi: BOOLEAN): MSIR.Proc;
 
-(* Look up v in the registry; if not found, build an external stub from
-   procType (the m3front ProcType.T).  Returns NIL and calls Abandon if
-   any parameter or result type is unsupported. *)
-PROCEDURE LookupOrCreateProc(v: Value.T;  procType: Type.T): MSIR.Proc;
+(* TRUE if p has a compiled body (>= 1 block).  A bodyless forward stub
+   returns FALSE, so GenBodyMSIR fills it in rather than skipping (used
+   with capture pre-registration to compile a nested proc
+   forward-referenced by an earlier-compiled sibling). *)
+PROCEDURE HasBody(p: MSIR.Proc): BOOLEAN;
 
-(* The MSIR calling convention of procedure type procType (B58): WinAPI for
-   a <*WINAPI*> or <*__stdcall*> type, which is __stdcall on 32-bit Windows;
-   else M3.  SetCallConv gives it to the procedure being compiled. *)
-PROCEDURE CallConvOf(procType: Type.T): MSIR.CallingConvention;
-PROCEDURE SetCallConv(procType: Type.T);
+(* The number of the unit being compiled (BeginModule counts them), with
+   which a node's cg_proc is stamped: a handle of another unit must not be
+   used (Procedure.CGProc asserts it). *)
+PROCEDURE Unit(): INTEGER;
 
-(* TRUE only if v is registered AND its MSIR proc already has a compiled body
-   (>= 1 block).  A bodyless forward stub returns FALSE so GenBodyMSIR fills it
-   in rather than skipping (used with capture pre-registration to compile a
-   nested proc forward-referenced by an earlier-compiled sibling). *)
-PROCEDURE ProcMapHasBody(v: Value.T): BOOLEAN;
+(* Give the procedure being compiled calling convention cc
+   (MSIRType.CallConv; B58). *)
+PROCEDURE SetCallConv(cc: MSIR.CallingConvention);
+
 
 (*------------------------------------------------------ Exception handling *)
 
@@ -219,16 +233,12 @@ PROCEDURE EmitCall(name: TEXT;  callee: MSIR.Proc;
 
 (* Like EmitCall but dispatches through a runtime function-pointer value.
    fn is the ptr-typed callee value; rtype is the source's result type
-   (NIL for void).  modes, if not NIL, are the arguments' (ArgModes).
+   (NIL for void).  modes, if not NIL, are the arguments' (MSIRType.ArgModes).
    Always a call; inside a TRY the EH lowering makes it an invoke. *)
 PROCEDURE EmitCallIndirect(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
                             READONLY args: ARRAY OF MSIR.Value;
                             cc := MSIR.CallingConvention.M3;
                             modes: REF ARRAY OF MSIR.ParamMode := NIL): MSIR.Value;
-
-(* The modes of n arguments for the formals list formals (ProcType.Formals),
-   as a definition's parameters have them: ByValue past its end. *)
-PROCEDURE ArgModes(formals: Value.T;  n: INTEGER): REF ARRAY OF MSIR.ParamMode;
 
 (* If v is the value of a call with a large result, the address of the
    temporary that holds it; else NIL. *)
@@ -296,24 +306,18 @@ PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
    expression. *)
 
 (* Construct a stack-allocated fat-pointer closure for a nested procedure
-   value.  v is the nested Procedure.T; procType is its M3 PROCEDURE type.
-   Returns a ptr-typed MSIR.Value pointing to the closure struct
-   {CL_marker=-1, CL_proc=shim, CL_frame=env}.
-   caps is v's capture list (Procedure.Captures).
+   value.  v is the nested Procedure.T, msirProc its MSIR procedure
+   (Procedure.CGProc), resultT and formals its result's type and its
+   formals' parameters (MSIRType.TranslateResult, MSIRType.Params), for
+   its closure shim, made once per msirProc.  Returns a ptr-typed
+   MSIR.Value pointing to the closure struct {CL_marker=-1, CL_proc=shim,
+   CL_frame=env}.  caps is v's capture list (Procedure.Captures).
    Abandons and returns NIL if captures are unsupported. *)
-PROCEDURE BuildClosureValue(v: Value.T; procType: Type.T;
+PROCEDURE BuildClosureValue(v: Value.T;  msirProc: MSIR.Proc;
+                            resultT: MSIR.T;
+                            READONLY formals: ARRAY OF MSIR.Param;
                             caps: REF ARRAY OF CaptureAnalysis.Capture): MSIR.Value;
 
-(*---------------------------------------------- RunTyme hook lookup for MSIR *)
-
-(* Look up RunTyme hook h and return the corresponding MSIR.Proc extern stub,
-   creating it if not already registered.  Returns NIL if the hook cannot be
-   found or MSIR is not enabled.
-   Usage in CompileMSIR methods (replaces hardcoded "RTHooks__Foo" names):
-     proc := MSIRBuilder.HookProc(RunTyme.Hook.Foo);
-     IF proc = NIL THEN RETURN NIL END;
-     EVAL MSIRBuilder.EmitCall("", proc, args); *)
-PROCEDURE HookProc (h: RunTyme.Hook): MSIR.Proc;
 
 (* Get or create an exception descriptor global for exception value v.
    Returns a Value of ptr type pointing to the descriptor.

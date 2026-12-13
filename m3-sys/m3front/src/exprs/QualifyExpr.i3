@@ -24,7 +24,7 @@ TYPE ArgsMSIR = OBJECT
     compile (): REF ARRAY OF MSIR.Value;
   END;
 (* The caller's explicit actuals for CompileMethodCallMSIR; compile returns
-   NIL after an Abandon.  modes are their modes (MSIRBuilder.ArgModes), or
+   NIL after an Abandon.  modes are their modes (MSIRType.ArgModes), or
    NIL if unknown. *)
 
 PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;

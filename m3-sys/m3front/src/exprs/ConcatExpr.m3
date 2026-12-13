@@ -103,7 +103,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     a := Expr.CompileMSIR (p.a);
     b := Expr.CompileMSIR (p.b);
     IF a = NIL OR b = NIL THEN RETURN MSIR.ConstNil (MSIR.TGcRef (MSIR.TVoid ())) END;
-    proc := MSIRBuilder.HookProc (RunTyme.Hook.Concat);
+    proc := RunTyme.HookProc (RunTyme.Hook.Concat);
     IF proc = NIL THEN RETURN MSIR.ConstNil (MSIR.TGcRef (MSIR.TVoid ())) END;
     RETURN MSIRBuilder.EmitCall ("", proc, ARRAY OF MSIR.Value{a, b});
   END CompileMSIR;

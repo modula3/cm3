@@ -1094,5 +1094,121 @@ PROCEDURE Bounds (ok: BOOLEAN;  READONLY lo, hi: Target.Int): TEXT =
     RETURN "INTEGER";
   END Bounds;
 
+(*------------------------------------------------- procedure signatures *)
+
+(* The MSIR parameter for a formal of MSIR type pt.  VAR and READONLY
+   formals are passed by reference (a READONLY one, scalar or not, as the C
+   backend and Formal.EmitArgMSIR pass it, so a READONLY designator
+   aliases its actual, p031); a VALUE open array by the address of its
+   dope; a large VALUE formal Copied, by the address of its actual, unless
+   it is a record and the procedure a C function (cabi), which takes it by
+   value as C does (CRecord).  A definition, its closure shim and its
+   stub share it, so a definition and its callers agree on the
+   signature. *)
+PROCEDURE FormalParam(READONLY info: Formal.Info;  pt: MSIR.T;
+                      cabi := FALSE): MSIR.Param =
+  VAR p: MSIR.Param;
+  BEGIN
+    p.name := "a." & M3ID.ToText(info.name);
+    CASE info.mode OF
+    | Formal.Mode.mVALUE =>
+        p.mode := MSIR.ParamMode.ByValue;
+        IF MSIR.Kind(pt) = MSIR.TypeKind.OpenArray THEN
+          p.type := MSIR.TPtr(pt);
+        ELSIF MSIR.IsLarge(pt) AND NOT (cabi AND CRecord(pt)) THEN
+          p.mode := MSIR.ParamMode.Copied;  p.type := MSIR.TPtr(pt);
+        ELSE
+          p.type := pt;
+        END;
+    | Formal.Mode.mVAR =>
+        p.mode := MSIR.ParamMode.Var;       p.type := MSIR.TPtr(pt);
+    | Formal.Mode.mREADONLY =>
+        p.mode := MSIR.ParamMode.Readonly;  p.type := MSIR.TPtr(pt);
+    END;
+    RETURN p;
+  END FormalParam;
+
+PROCEDURE Params(formals: Value.T;  cabi := FALSE): REF ARRAY OF MSIR.Param =
+  VAR n := 0;  f := formals;  info: Formal.Info;  r: REF ARRAY OF MSIR.Param;
+  BEGIN
+    WHILE f # NIL DO INC(n);  f := f.next END;
+    r := NEW(REF ARRAY OF MSIR.Param, n);
+    f := formals;
+    FOR i := 0 TO n - 1 DO
+      Formal.Split(f, info);
+      VAR pt := TranslateVar(info.type);
+      BEGIN
+        IF pt = NIL THEN RETURN NIL END;
+        r[i] := FormalParam(info, pt, cabi);
+      END;
+      f := f.next;
+    END;
+    RETURN r;
+  END Params;
+
+PROCEDURE ArgModes(formals: Value.T;  n: INTEGER): REF ARRAY OF MSIR.ParamMode =
+  VAR r := NEW(REF ARRAY OF MSIR.ParamMode, n);  info: Formal.Info;
+      pt: MSIR.T;
+  BEGIN
+    FOR k := 0 TO n - 1 DO
+      r[k] := MSIR.ParamMode.ByValue;
+      IF formals # NIL THEN
+        Formal.Split(formals, info);
+        pt := TranslateVar(info.type);
+        IF pt # NIL THEN r[k] := FormalParam(info, pt).mode END;
+        formals := formals.next;
+      END;
+    END;
+    RETURN r;
+  END ArgModes;
+
+PROCEDURE CallConv(procType: Type.T): MSIR.CallingConvention =
+  VAR cc: Target.CallingConvention := NIL;
+  BEGIN
+    IF procType # NIL THEN cc := ProcType.CallConv(procType) END;
+    IF cc # NIL AND cc.m3cg_id = 1 THEN
+      RETURN MSIR.CallingConvention.WinAPI;
+    END;
+    RETURN MSIR.CallingConvention.M3;
+  END CallConv;
+
+PROCEDURE ResultByRef(resultT: MSIR.T;  cabi := FALSE): BOOLEAN =
+  BEGIN
+    RETURN MSIR.IsLarge(resultT) AND NOT (cabi AND CRecord(resultT));
+  END ResultByRef;
+
+(* C has no array or set values (an array formal is a pointer), so a C
+   function takes and returns those as a Modula-3 procedure does, by
+   address. *)
+PROCEDURE CRecord(t: MSIR.T): BOOLEAN =
+  BEGIN
+    RETURN t # NIL AND MSIR.Kind(t) = MSIR.TypeKind.Struct;
+  END CRecord;
+
+PROCEDURE MarkExternal(p: MSIR.Proc;  procType: Type.T) =
+  VAR f := ProcType.Formals(procType);  info: Formal.Info;  k := 0;
+      res := ProcType.Result(procType);
+  BEGIN
+    MSIR.ProcSetExternal(p, TRUE);
+    WHILE f # NIL DO
+      Formal.Split(f, info);
+      IF info.mode = Formal.Mode.mVALUE AND IsAggType(info.type) THEN
+        MSIR.SetParamDbgType(p, k, DbgType(info.type));
+      END;
+      INC(k);  f := f.next;
+    END;
+    IF res # NIL AND IsAggType(res) THEN
+      MSIR.ProcSetResultDbg(p, DbgType(res));
+    END;
+  END MarkExternal;
+
+(* A record or array type, which M3 passes by address. *)
+PROCEDURE IsAggType(t: Type.T): BOOLEAN =
+  VAR mt := TranslateVar(t);
+  BEGIN
+    RETURN mt # NIL AND MSIR.Kind(mt) IN SET OF MSIR.TypeKind {
+             MSIR.TypeKind.Struct, MSIR.TypeKind.FixedArray };
+  END IsAggType;
+
 BEGIN
 END MSIRType.

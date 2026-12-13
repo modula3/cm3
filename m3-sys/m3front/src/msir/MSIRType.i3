@@ -8,7 +8,7 @@
 
 INTERFACE MSIRType;
 
-IMPORT MSIR, Type;
+IMPORT MSIR, Type, Value;
 
 PROCEDURE Translate(t: Type.T): MSIR.T;
 (* Returns NIL if t is not yet supported. *)
@@ -73,5 +73,35 @@ PROCEDURE Reset();
 (* Clear the per-module type-translation cache.  Must be called at the
    start of each module so stale MSIR.T pointers from a prior module
    are not confused with new ones. *)
+
+(*------------------------------------------------- procedure signatures *)
+
+PROCEDURE Params(formals: Value.T;  cabi := FALSE): REF ARRAY OF MSIR.Param;
+(* The MSIR parameters of the formals of a procedure type (ProcType.Formals),
+   a C function's if cabi; NIL if a formal's type has no translation.  VAR
+   and READONLY formals are passed by reference, a VALUE open array by the
+   address of its dope, and a large VALUE formal Copied, by the address of
+   its actual, unless it is a record and the procedure a C function, which
+   takes it by value as C does. *)
+
+PROCEDURE ArgModes(formals: Value.T;  n: INTEGER): REF ARRAY OF MSIR.ParamMode;
+(* The modes of n arguments to formals (ProcType.Formals), ByValue for any
+   argument past the last formal. *)
+
+PROCEDURE CallConv(procType: Type.T): MSIR.CallingConvention;
+(* The calling convention of a procedure type. *)
+
+PROCEDURE ResultByRef(resultT: MSIR.T;  cabi := FALSE): BOOLEAN;
+(* Whether a procedure with result type resultT, a C function if cabi,
+   returns it through a hidden Result parameter. *)
+
+PROCEDURE CRecord(t: MSIR.T): BOOLEAN;
+(* Whether a C function takes and returns a value of type t as C does, by
+   value: a record (#1655). *)
+
+PROCEDURE MarkExternal(p: MSIR.Proc;  procType: Type.T);
+(* p is an <*EXTERNAL*> procedure of type procType, a C function: say so,
+   with the debug types of the records it takes by value and returns,
+   which a back end needs to pass and return them as C does. *)
 
 END MSIRType.

@@ -148,7 +148,7 @@ PROCEDURE EmitDebugMSIR (p: P) =
     vals  := NEW (REF ARRAY OF MSIR.Value, p.n_msgs);
     flds  := NEW (REF ARRAY OF MSIR.Field, 2 + p.n_msgs);
     msgs, modRef: MSIR.Value;  b: MSIR.Block;
-    proc  := MSIRBuilder.HookProc (RunTyme.Hook.DebugMsg);
+    proc  := RunTyme.HookProc (RunTyme.Hook.DebugMsg);
   BEGIN
     IF proc = NIL THEN
       MSIRBuilder.Abandon ("DEBUG: RTHooks.DebugMsg unavailable");  RETURN;

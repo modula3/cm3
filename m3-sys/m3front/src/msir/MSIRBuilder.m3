@@ -1,18 +1,18 @@
 (* MSIRBuilder; the interface has the overview.  Sections, in order:
-   state and context save/restore; FormalParam and BeginProc; variable
+   state and context save/restore; CaptureParams and BeginProc; variable
    access (LookupVar, LoadBlock, LoadTracedRef, LookupVarAddr); varMap
    registration; procedure lifecycle and the block cursor (EndProc,
    Abandon, CurrentBlock, helper procedures); EH scopes, goto and return;
    calls (nested, closures, direct, indirect, CheckCallee); the runtime-op
    emitters (D32-D36) and ASSERT; method calls; exception descriptors;
-   type links and revelations; HookProc and the procedure registry;
+   type links and revelations; the procedure registry (ImportProc);
    BeginModule; libc stubs, block copies and the GC block maps; value and
    type utilities; globalMap and import chains; module init; bit fields. *)
 
 MODULE MSIRBuilder;
 
 IMPORT MSIR, MSIRType, MSIREmit, MSIRBitLoc, MSIRPuns;
-IMPORT M3ID, Type, Value, Formal, Variable, ProcType, Fmt, Target, Text, Word;
+IMPORT M3ID, Type, Value, Variable, Fmt, Target, Text, Word;
 IMPORT Error;
 IMPORT RunTyme, Procedure, M3FP, CaptureAnalysis, M3RT;
 IMPORT TInt;
@@ -66,10 +66,6 @@ TYPE ProcContext = RECORD
   scope:         MSIR.Scope;   (* curScope *)
 END;
 
-TYPE ProcEntry   = RECORD
-  key:  Value.T;
-  val:  MSIR.Proc;
-END;
 TYPE GlobalEntry = RECORD
   key:         Variable.T;
   val:         MSIR.Global;
@@ -97,11 +93,15 @@ VAR
   (* The EH scope new blocks go in (D26); NIL: the proc's root. *)
   curScope: MSIR.Scope := NIL;
 
-  procMap:  REF ARRAY OF ProcEntry := NEW (REF ARRAY OF ProcEntry, InitProcMap);
-  procMapN: INTEGER := 0;
+  (* The unit's procedures, definitions and stubs (ImportProc), in the
+     order they were made, for BeginProc's name scans; not shims or helper
+     procedures. *)
+  procs:  REF ARRAY OF MSIR.Proc := NEW (REF ARRAY OF MSIR.Proc, InitProcMap);
+  procsN: INTEGER := 0;
+  unit:   INTEGER := 0;  (* the number of the unit, BeginModule's count *)
 
 
-TYPE ShimEntry = RECORD key: Value.T; val: MSIR.Proc END;
+TYPE ShimEntry = RECORD key: MSIR.Proc; val: MSIR.Proc END;
 VAR
   shimMap:  REF ARRAY OF ShimEntry := NEW (REF ARRAY OF ShimEntry, InitShimMap);
   shimMapN: INTEGER := 0;
@@ -153,53 +153,6 @@ PROCEDURE PopBeginContext() =
     END;
   END PopBeginContext;
 
-(* The MSIR parameter for a formal of MSIR type pt.  VAR and READONLY
-   formals are passed by reference (a READONLY one, scalar or not, as the C
-   backend and Formal.EmitArgMSIR pass it, so a READONLY designator
-   aliases its actual, p031); a VALUE open array by the address of its
-   dope; a large VALUE formal Copied, by the address of its actual, unless
-   it is a record and the procedure a C function (cabi), which takes it by
-   value as C does (CRecord).  BeginProc, closure shims and procedure stubs share it, so a
-   definition and its callers agree on the signature. *)
-PROCEDURE FormalParam(READONLY info: Formal.Info;  pt: MSIR.T;
-                      cabi := FALSE): MSIR.Param =
-  VAR p: MSIR.Param;
-  BEGIN
-    p.name := "a." & M3ID.ToText(info.name);
-    CASE info.mode OF
-    | Formal.Mode.mVALUE =>
-        p.mode := MSIR.ParamMode.ByValue;
-        IF MSIR.Kind(pt) = MSIR.TypeKind.OpenArray THEN
-          p.type := MSIR.TPtr(pt);
-        ELSIF MSIR.IsLarge(pt) AND NOT (cabi AND CRecord(pt)) THEN
-          p.mode := MSIR.ParamMode.Copied;  p.type := MSIR.TPtr(pt);
-        ELSE
-          p.type := pt;
-        END;
-    | Formal.Mode.mVAR =>
-        p.mode := MSIR.ParamMode.Var;       p.type := MSIR.TPtr(pt);
-    | Formal.Mode.mREADONLY =>
-        p.mode := MSIR.ParamMode.Readonly;  p.type := MSIR.TPtr(pt);
-    END;
-    RETURN p;
-  END FormalParam;
-
-(* Whether a procedure with result type resultT, a C function if cabi,
-   returns it through a hidden Result parameter. *)
-PROCEDURE ResultByRef(resultT: MSIR.T;  cabi := FALSE): BOOLEAN =
-  BEGIN
-    RETURN MSIR.IsLarge(resultT) AND NOT (cabi AND CRecord(resultT));
-  END ResultByRef;
-
-(* Whether a C function takes and returns a value of type t as C does,
-   by value: a record.  C has no array or set values (an array formal is
-   a pointer), so a C function takes and returns those as a Modula-3
-   procedure does, by address (#1655). *)
-PROCEDURE CRecord(t: MSIR.T): BOOLEAN =
-  BEGIN
-    RETURN t # NIL AND MSIR.Kind(t) = MSIR.TypeKind.Struct;
-  END CRecord;
-
 (* The hidden result parameter of a procedure whose result type is
    resultT: parameter 0, a pointer to the caller's fresh temporary. *)
 PROCEDURE ResultParam(resultT: MSIR.T): MSIR.Param =
@@ -231,33 +184,69 @@ PROCEDURE ResultType(): MSIR.T =
     RETURN SourceResultType(curProc);
   END ResultType;
 
-PROCEDURE ArgModes(formals: Value.T;  n: INTEGER): REF ARRAY OF MSIR.ParamMode =
-  VAR r := NEW(REF ARRAY OF MSIR.ParamMode, n);  info: Formal.Info;
-      pt: MSIR.T;
+(* The lambda-lifted capture parameters of a nested procedure with the
+   captures in ca, in order: a read-only scalar capture by value, at its
+   ZType; any other by a pointer to its storage; a bit-field WITH alias
+   by the address of its view slot.  BeginProc takes them, with the
+   formals', in the order the types are first translated in: the
+   result's, the captures', the formals'. *)
+PROCEDURE CaptureParams(ca: CaptureAnalysis.T): REF ARRAY OF MSIR.Param =
+  VAR caps: REF ARRAY OF CaptureAnalysis.Capture;  nCaptures := 0;
+      r: REF ARRAY OF MSIR.Param;
   BEGIN
-    FOR k := 0 TO n - 1 DO
-      r[k] := MSIR.ParamMode.ByValue;
-      IF formals # NIL THEN
-        Formal.Split(formals, info);
-        pt := MSIRType.TranslateVar(info.type);
-        IF pt # NIL THEN r[k] := FormalParam(info, pt).mode END;
-        formals := formals.next;
+    IF ca # NIL THEN caps := CaptureAnalysis.GetCaptures(ca) END;
+    IF caps # NIL THEN nCaptures := NUMBER(caps^) END;
+    r := NEW(REF ARRAY OF MSIR.Param, nCaptures);
+    (* Lambda-lifted capture params.
+       Read-only scalar captures pass by value (Integer, Float, Ptr).
+       Written or aggregate captures pass a typed ptr so callers can do
+       typed GEP/subscript without needing a fallback retype heuristic. *)
+    FOR i := 0 TO nCaptures - 1 DO
+      VAR v:  Variable.T := caps[i].var;
+          vt: Type.T;  vg, vi, vlhs: BOOLEAN;
+          mt: MSIR.T;
+          bfStat: MSIRBitLoc.T;
+      BEGIN
+        Variable.Split(v, vt, vg, vi, vlhs);
+        mt := MSIRType.Translate(Variable.StorageType(v));
+        (* "c.x": the captured variable's name, for debuggers (MSIRToLLVM,
+           MSIRToM3CG show it as x); unique among the captures *)
+        r[i].name := "c." & Value.GlobalName(v, dots := FALSE, with_module := FALSE);
+        FOR j := 0 TO i - 1 DO
+          IF Text.Equal(r[j].name, r[i].name) THEN
+            r[i].name := r[i].name & "_" & Fmt.Int(i);  EXIT;
+          END;
+        END;
+        r[i].mode := MSIR.ParamMode.ByValue;
+        IF CapturedBitLoc(v, bfStat) THEN
+          (* a bit-field WITH alias: the address of its view slot (B50) *)
+          r[i].type := MSIR.TPtr(MSIR.TVoid());
+        ELSIF NOT caps[i].written AND mt # NIL AND IsScalarType(mt) THEN
+          (* By-value scalar capture: use ZType (computation width), not MType.
+             The value passed in is always ZType (LookupVar widens; the outer
+             var's own slot is ZType), so the param, the closure-env spill
+             slot, and the shim's reload must all be ZType to match (p048). *)
+          r[i].type := MSIRType.ComputeType(vt);  (* by value *)
+        ELSIF mt # NIL THEN
+          r[i].type := MSIR.TPtr(mt); (* typed ptr to storage *)
+        ELSE
+          r[i].type := MSIR.TPtr(MSIR.TVoid()); (* unknown type *)
+        END;
       END;
     END;
     RETURN r;
-  END ArgModes;
+  END CaptureParams;
 
 PROCEDURE BeginProc(name: TEXT;
-                    formals: Value.T;
-                    result: Type.T;
+                    resultT: MSIR.T;
+                    resultDbg: MSIR.DbgT;
+                    capParams: REF ARRAY OF MSIR.Param;
+                    READONLY formals: ARRAY OF MSIR.Param;
                     isExternal: BOOLEAN;
                     captures: CaptureAnalysis.T := NIL): BOOLEAN =
   VAR
-    info:          Formal.Info;
-    nFormals:      INTEGER := 0;
+    nFormals:      INTEGER := NUMBER(formals);
     nCaptures:     INTEGER := 0;
-    f:             Value.T;
-    resultT:       MSIR.T;
     pBase:         INTEGER;  (* param index of the first formal *)
     nRes:          INTEGER;  (* 1 if there is a hidden Result parameter *)
     caps:          REF ARRAY OF CaptureAnalysis.Capture;
@@ -281,7 +270,7 @@ PROCEDURE BeginProc(name: TEXT;
       (* The caller (Procedure.GenBodyMSIR) now passes the canonical
          Value.GlobalName — already fully qualified (module + enclosing procs +
          a scope number for shadowed siblings), matching the call site's
-         LookupOrCreateProc name.  So no parent-prefix reconstruction here; doing
+         Procedure.CGProc name.  So no parent-prefix reconstruction here; doing
          it would double-qualify and (for shadowed procs) still diverge from the
          call site. *)
     END;
@@ -290,15 +279,10 @@ PROCEDURE BeginProc(name: TEXT;
     curScope       := NIL;
     blockSeq       := 0;
 
-    resultT := MSIRType.TranslateResult(result);
-    IF resultT = NIL THEN
-      PopBeginContext();
-      RETURN FALSE;
-    END;
     (* A large result goes through the hidden Result parameter, first:
        the parameters are [result, captures…, formals…], and the procedure
        returns void (MSIR.ParamMode). *)
-    nRes := ORD(ResultByRef(resultT));
+    nRes := ORD(MSIRType.ResultByRef(resultT));
 
     IF captures = NIL THEN caps := NIL
     ELSE caps := CaptureAnalysis.GetCaptures(captures)
@@ -308,68 +292,18 @@ PROCEDURE BeginProc(name: TEXT;
     END;
     pBase := nRes + nCaptures;
 
-    f := formals;
-    WHILE f # NIL DO INC(nFormals); f := f.next END;
-
     VAR params := NEW(REF ARRAY OF MSIR.Param, pBase + nFormals);
     BEGIN
       IF nRes = 1 THEN
         params[0] := ResultParam(resultT);
         resultT := MSIR.TVoid();
       END;
-      (* Lambda-lifted capture params.
-         Read-only scalar captures pass by value (Integer, Float, Ptr).
-         Written or aggregate captures pass a typed ptr so callers can do
-         typed GEP/subscript without needing a fallback retype heuristic. *)
-      FOR i := 0 TO nCaptures - 1 DO
-        VAR v:  Variable.T := caps[i].var;
-            vt: Type.T;  vg, vi, vlhs: BOOLEAN;
-            mt: MSIR.T;
-            bfStat: MSIRBitLoc.T;
-        BEGIN
-          Variable.Split(v, vt, vg, vi, vlhs);
-          mt := MSIRType.Translate(Variable.StorageType(v));
-          (* "c.x": the captured variable's name, for debuggers (MSIRToLLVM,
-             MSIRToM3CG show it as x); unique among the captures *)
-          params[nRes + i].name := "c." & Value.GlobalName(v, dots := FALSE, with_module := FALSE);
-          FOR j := 0 TO i - 1 DO
-            IF Text.Equal(params[nRes + j].name, params[nRes + i].name) THEN
-              params[nRes + i].name := params[nRes + i].name & "_" & Fmt.Int(i);  EXIT;
-            END;
-          END;
-          params[nRes + i].mode := MSIR.ParamMode.ByValue;
-          IF CapturedBitLoc(v, bfStat) THEN
-            (* a bit-field WITH alias: the address of its view slot (B50) *)
-            params[nRes + i].type := MSIR.TPtr(MSIR.TVoid());
-          ELSIF NOT caps[i].written AND mt # NIL AND IsScalarType(mt) THEN
-            (* By-value scalar capture: use ZType (computation width), not MType.
-               The value passed in is always ZType (LookupVar widens; the outer
-               var's own slot is ZType), so the param, the closure-env spill
-               slot, and the shim's reload must all be ZType to match (p048). *)
-            params[nRes + i].type := MSIRType.ComputeType(vt);  (* by value *)
-          ELSIF mt # NIL THEN
-            params[nRes + i].type := MSIR.TPtr(mt); (* typed ptr to storage *)
-          ELSE
-            params[nRes + i].type := MSIR.TPtr(MSIR.TVoid()); (* unknown type *)
-          END;
-        END;
-      END;
+      (* Lambda-lifted capture params (CaptureParams). *)
+      FOR i := 0 TO nCaptures - 1 DO params[nRes + i] := capParams[i] END;
       (* Regular explicit formals, shifted past capture params. *)
-      f := formals;
-      FOR i := 0 TO nFormals - 1 DO
-        Formal.Split(f, info);
-        VAR pt := MSIRType.TranslateVar(info.type);
-        BEGIN
-          IF pt = NIL THEN
-            PopBeginContext();
-            RETURN FALSE;
-          END;
-          params[i + pBase] := FormalParam(info, pt);
-        END;
-        f := f.next;
-      END;
+      FOR i := 0 TO nFormals - 1 DO params[i + pBase] := formals[i] END;
 
-      (* If LookupOrCreateProc already built a bodyless stub with this name
+      (* If Procedure.CGProc already built a bodyless stub with this name
          (because the proc was called before its body was compiled), reuse
          that stub as curProc so the definition and the call-site reference
          the same MSIR.Proc object and end up at the same LLVM symbol.
@@ -377,18 +311,18 @@ PROCEDURE BeginProc(name: TEXT;
          exists — that path handles genuinely duplicate proc names (e.g.
          sequential BEGIN...END blocks that happen to share a generated name). *)
       reuseProc := NIL;
-      FOR i := 0 TO procMapN - 1 DO
-        VAR pn := MSIR.ProcName(procMap[i].val); BEGIN
+      FOR i := 0 TO procsN - 1 DO
+        VAR pn := MSIR.ProcName(procs[i]); BEGIN
           IF pn # NIL AND Text.Equal(pn, name)
-             AND MSIR.ProcBlockCount(procMap[i].val) = 0 THEN
-            reuseProc := procMap[i].val;
+             AND MSIR.ProcBlockCount(procs[i]) = 0 THEN
+            reuseProc := procs[i];
             EXIT;
           END;
         END;
       END;
       IF reuseProc # NIL THEN
         curProc := reuseProc;
-        (* The stub was built by LookupOrCreateProc from the source formals only
+        (* The stub was built by Procedure.CGProc from the source formals only
            (nFormals); the real definition also has lambda-lifted
            capture params.  Widen the reused stub's param list to the full set
            so the capture/formal bindings below (ProcParam by index) are in
@@ -404,8 +338,8 @@ PROCEDURE BeginProc(name: TEXT;
           LOOP
             VAR clash := FALSE;
             BEGIN
-              FOR i := 0 TO procMapN - 1 DO
-                VAR pn := MSIR.ProcName(procMap[i].val); BEGIN
+              FOR i := 0 TO procsN - 1 DO
+                VAR pn := MSIR.ProcName(procs[i]); BEGIN
                   IF pn # NIL AND Text.Equal(pn, uniqueName) THEN
                     clash := TRUE;  EXIT;
                   END;
@@ -419,10 +353,11 @@ PROCEDURE BeginProc(name: TEXT;
           name := uniqueName;
         END;
         curProc := MSIR.NewProc(name, params^, resultT);
+        NoteProc(curProc);
       END;
       (* The hidden result parameter's record, for a debugger. *)
       IF nRes = 1 THEN
-        MSIR.ProcSetResultDbg(curProc, MSIRType.DbgType(result));
+        MSIR.ProcSetResultDbg(curProc, resultDbg);
       END;
       (* A capture passed by address is the captured variable, to a
          debugger as to the code: describe it as a VAR formal is. *)
@@ -972,8 +907,9 @@ PROCEDURE EndProc() =
         MSIR.BuildUnreachable(CurrentBlock());
       END;
       MSIREmit.AddProc(curProc);
-      (* Keep in procMap so callers in this module find the stub definition
-         rather than creating a fresh external reference. *)
+      (* It stays the procedure's (Procedure.T's cg_proc), so callers in
+         this module find the stub definition rather than creating a fresh
+         external reference. *)
     END;
     (* Pop saved outer proc context if we're returning from a nested proc. *)
     IF procContextDepth > 0 THEN
@@ -1208,9 +1144,10 @@ PROCEDURE EmitNestedCall(name: TEXT;  callee: MSIR.Proc;
     RETURN EmitCall(name, callee, allArgs^);
   END EmitNestedCall;
 
-PROCEDURE GetOrCreateClosureShim(v: Value.T;  nested: MSIR.Proc;
+PROCEDURE GetOrCreateClosureShim(nested: MSIR.Proc;
                                    caps: REF ARRAY OF CaptureAnalysis.Capture;
-                                   procType: Type.T): MSIR.Proc =
+                                   resultT: MSIR.T;
+                                   READONLY formals: ARRAY OF MSIR.Param): MSIR.Proc =
   (* Build a shim function  @F__shim([result,] ptr %__env, explicit_params…)
      that unpacks env and calls the lambda-lifted nested proc
      F([result,] captures…, explicit_params…), passing its own result
@@ -1221,7 +1158,6 @@ PROCEDURE GetOrCreateClosureShim(v: Value.T;  nested: MSIR.Proc;
     nCaps   : INTEGER;
     nFormals: INTEGER;
     nRes    : INTEGER;
-    resultT : MSIR.T;
     params  : REF ARRAY OF MSIR.Param;
     shimProc: MSIR.Proc;
     shimBlk : MSIR.Block;
@@ -1229,22 +1165,14 @@ PROCEDURE GetOrCreateClosureShim(v: Value.T;  nested: MSIR.Proc;
     envP    : MSIR.Value;
     capArgs : REF ARRAY OF MSIR.Value;
     allArgs : REF ARRAY OF MSIR.Value;
-    f       : Value.T;
-    info    : Formal.Info;
   BEGIN
     FOR i := 0 TO shimMapN - 1 DO
-      IF shimMap[i].key = v THEN RETURN shimMap[i].val END;
+      IF shimMap[i].key = nested THEN RETURN shimMap[i].val END;
     END;
 
     IF caps = NIL THEN nCaps := 0 ELSE nCaps := NUMBER(caps^) END;
-    resultT := MSIRType.TranslateResult(ProcType.Result(procType));
-    IF resultT = NIL THEN RETURN NIL END;
-    nRes := ORD(ResultByRef(resultT));
-
-    (* Count explicit formals. *)
-    f := ProcType.Formals(procType);
-    nFormals := 0;
-    WHILE f # NIL DO INC(nFormals); f := f.next END;
+    nRes := ORD(MSIRType.ResultByRef(resultT));
+    nFormals := NUMBER(formals);
 
     (* params: [result,] [ptr %__env, explicit_formals…] *)
     params := NEW(REF ARRAY OF MSIR.Param, nRes + 1 + nFormals);
@@ -1255,16 +1183,7 @@ PROCEDURE GetOrCreateClosureShim(v: Value.T;  nested: MSIR.Proc;
     params[nRes].name := "__env";
     params[nRes].type := ptrT;
     params[nRes].mode := MSIR.ParamMode.ByValue;
-    f := ProcType.Formals(procType);
-    FOR i := 0 TO nFormals - 1 DO
-      Formal.Split(f, info);
-      VAR pt := MSIRType.TranslateVar(info.type);
-      BEGIN
-        IF pt = NIL THEN RETURN NIL END;
-        params[nRes + 1 + i] := FormalParam(info, pt);
-        f := f.next;
-      END;
-    END;
+    FOR i := 0 TO nFormals - 1 DO params[nRes + 1 + i] := formals[i] END;
 
     shimName := MSIR.ProcName(nested) & "__shim";
 
@@ -1362,13 +1281,15 @@ PROCEDURE GetOrCreateClosureShim(v: Value.T;  nested: MSIR.Proc;
       VAR n := NEW (REF ARRAY OF ShimEntry, 2 * shimMapN);
       BEGIN SUBARRAY (n^, 0, shimMapN) := shimMap^;  shimMap := n END;
     END;
-    shimMap[shimMapN].key := v;
+    shimMap[shimMapN].key := nested;
     shimMap[shimMapN].val := shimProc;
     INC(shimMapN);
     RETURN shimProc;
   END GetOrCreateClosureShim;
 
-PROCEDURE BuildClosureValue(v: Value.T; procType: Type.T;
+PROCEDURE BuildClosureValue(v: Value.T;  msirProc: MSIR.Proc;
+                            resultT: MSIR.T;
+                            READONLY formals: ARRAY OF MSIR.Param;
                             caps: REF ARRAY OF CaptureAnalysis.Capture): MSIR.Value =
   VAR
     ptrT     := MSIR.TPtr(MSIR.TVoid());
@@ -1377,19 +1298,16 @@ PROCEDURE BuildClosureValue(v: Value.T; procType: Type.T;
     AP       := Target.Address.bytes;
     clSize   := IP + AP + AP;
     b        : MSIR.Block;
-    msirProc : MSIR.Proc;
     nCaps    : INTEGER;
     shim     : MSIR.Proc;
     envAlloca: MSIR.Value;
     clAlloca : MSIR.Value;
     markerV  : MSIR.Value;
   BEGIN
-    IF NOT InProc() THEN RETURN NIL END;
-    msirProc := LookupOrCreateProc(v, procType);
-    IF msirProc = NIL THEN RETURN NIL END;
+    IF NOT InProc() OR msirProc = NIL THEN RETURN NIL END;
     IF caps = NIL THEN nCaps := 0 ELSE nCaps := NUMBER(caps^) END;
 
-    shim := GetOrCreateClosureShim(v, msirProc, caps, procType);
+    shim := GetOrCreateClosureShim(msirProc, caps, resultT, formals);
     IF shim = NIL THEN
       Abandon("BuildClosureValue: shim creation failed");
       RETURN NIL;
@@ -1583,7 +1501,7 @@ PROCEDURE DirectArgs(callee: MSIR.Proc;
     ca.rt := SourceResultType(callee);
     FOR k := 0 TO LAST(args) DO
       IF IsAggValue(args[k])
-         AND NOT (cabi AND CRecord(MSIR.ValueType(args[k]))) THEN
+         AND NOT (cabi AND MSIRType.CRecord(MSIR.ValueType(args[k]))) THEN
         ca.args[k] := Spill(args[k]);
       END;
     END;
@@ -1594,7 +1512,7 @@ PROCEDURE DirectArgs(callee: MSIR.Proc;
   END DirectArgs;
 
 (* The arguments of an indirect call with result type rtype (the source's,
-   NIL for none) and argument modes (ArgModes; NIL if unknown, when an
+   NIL for none) and argument modes (MSIRType.ArgModes; NIL if unknown, when an
    aggregate value is taken to be Copied).  A procedure value is always
    called with the Modula-3 convention: its type does not say whether it
    is a C function (MSIR-design G7). *)
@@ -1616,7 +1534,7 @@ PROCEDURE IndirectArgs(rtype: MSIR.T;  READONLY args: ARRAY OF MSIR.Value;
         ca.modes[k] := MSIR.ParamMode.Copied;
       END;
     END;
-    IF rtype # NIL AND ResultByRef(rtype) THEN
+    IF rtype # NIL AND MSIRType.ResultByRef(rtype) THEN
       ca.tmp := MSIR.BuildAlloca(CurrentBlock(), "", rtype);
     END;
     RETURN ca;
@@ -1920,7 +1838,7 @@ PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
 
 PROCEDURE EmitAssertFail(faultCond: MSIR.Value;  msgVal: MSIR.Value) =
   VAR
-    assertProc := HookProc(RunTyme.Hook.AssertFailed);  (* RTHooks__AssertFailed *)
+    assertProc := RunTyme.HookProc(RunTyme.Hook.AssertFailed);  (* RTHooks__AssertFailed *)
     faultBlk, contBlk: MSIR.Block;
     f: TEXT;  line: INTEGER;
     ptrT  := MSIR.TPtr(MSIR.TVoid());
@@ -2099,148 +2017,53 @@ PROCEDURE AddRevelation (lhsUID, rhsUID: INTEGER;  partial := FALSE) =
     MSIR.ModuleAddRevelation(m, MSIR.NewRevelation(lhsUID, rhsUID, partial));
   END AddRevelation;
 
-PROCEDURE HookProc (h: RunTyme.Hook): MSIR.Proc =
-  VAR proc: Procedure.T;
-  BEGIN
-    IF NOT MSIREmit.IsEnabled() THEN RETURN NIL END;
-    proc := RunTyme.LookUpProc(h);
-    IF proc = NIL THEN RETURN NIL END;
-    RETURN LookupOrCreateProc(proc, Value.TypeOf(proc));
-  END HookProc;
-
-PROCEDURE RegisterProc(v: Value.T;  p: MSIR.Proc) =
-  BEGIN
-    IF v = NIL OR p = NIL THEN RETURN END;
-    FOR i := 0 TO procMapN - 1 DO
-      IF procMap[i].key = v THEN
-        procMap[i].val  := p;
-        RETURN;
-      END;
-    END;
-    IF procMapN >= NUMBER (procMap^) THEN
-      VAR n := NEW (REF ARRAY OF ProcEntry, 2 * procMapN);
-      BEGIN SUBARRAY (n^, 0, procMapN) := procMap^;  procMap := n END;
-    END;
-    procMap[procMapN].key  := v;
-    procMap[procMapN].val  := p;
-    INC(procMapN);
-  END RegisterProc;
-
-PROCEDURE ProcMapHasBody(v: Value.T): BOOLEAN =
-(* TRUE only if v's MSIR proc already has a compiled body (>= 1 block).  A
-   bodyless forward stub (created when v is CALLED before its body is compiled,
-   e.g. a nested proc called by an earlier-compiled sibling) returns FALSE, so
-   GenBodyMSIR proceeds to fill the stub in (BeginProc reuses it). *)
-  BEGIN
-    FOR i := 0 TO procMapN - 1 DO
-      IF procMap[i].key = v THEN
-        RETURN MSIR.ProcBlockCount(procMap[i].val) > 0;
-      END;
-    END;
-    RETURN FALSE;
-  END ProcMapHasBody;
-
-PROCEDURE CallConvOf(procType: Type.T): MSIR.CallingConvention =
-  VAR cc: Target.CallingConvention := NIL;
-  BEGIN
-    IF procType # NIL THEN cc := ProcType.CallConv(procType) END;
-    IF cc # NIL AND cc.m3cg_id = 1 THEN
-      RETURN MSIR.CallingConvention.WinAPI;
-    END;
-    RETURN MSIR.CallingConvention.M3;
-  END CallConvOf;
-
-PROCEDURE SetCallConv(procType: Type.T) =
+PROCEDURE SetCallConv(cc: MSIR.CallingConvention) =
   BEGIN
     IF curProc # NIL THEN
-      MSIR.ProcSetCallingConvention(curProc, CallConvOf(procType));
+      MSIR.ProcSetCallingConvention(curProc, cc);
     END;
   END SetCallConv;
 
-(* stub is an <*EXTERNAL*> procedure, a C function: say so, with the debug
-   types of the records it takes by value and returns, which a back end
-   needs to pass and return them as C does. *)
-PROCEDURE MarkExternal(stub: MSIR.Proc;  procType: Type.T) =
-  VAR f := ProcType.Formals(procType);  info: Formal.Info;  k := 0;
-      res := ProcType.Result(procType);
+(* Note p, a procedure of the unit, for BeginProc's name scans. *)
+PROCEDURE NoteProc(p: MSIR.Proc) =
   BEGIN
-    MSIR.ProcSetExternal(stub, TRUE);
-    WHILE f # NIL DO
-      Formal.Split(f, info);
-      IF info.mode = Formal.Mode.mVALUE AND IsAggType(info.type) THEN
-        MSIR.SetParamDbgType(stub, k, MSIRType.DbgType(info.type));
-      END;
-      INC(k);  f := f.next;
+    IF procsN >= NUMBER (procs^) THEN
+      VAR n := NEW (REF ARRAY OF MSIR.Proc, 2 * procsN);
+      BEGIN SUBARRAY (n^, 0, procsN) := procs^;  procs := n END;
     END;
-    IF res # NIL AND IsAggType(res) THEN
-      MSIR.ProcSetResultDbg(stub, MSIRType.DbgType(res));
-    END;
-  END MarkExternal;
+    procs[procsN] := p;
+    INC(procsN);
+  END NoteProc;
 
-(* A record or array type, which M3 passes by address. *)
-PROCEDURE IsAggType(t: Type.T): BOOLEAN =
-  VAR mt := MSIRType.TranslateVar(t);
+PROCEDURE ImportProc(name: TEXT;  resultT: MSIR.T;
+                     READONLY formals: ARRAY OF MSIR.Param;
+                     cc: MSIR.CallingConvention;  cabi: BOOLEAN): MSIR.Proc =
+  VAR nRes := ORD(MSIRType.ResultByRef(resultT, cabi));
+      params := NEW(REF ARRAY OF MSIR.Param, nRes + NUMBER(formals));
+      stub: MSIR.Proc;
   BEGIN
-    RETURN mt # NIL AND MSIR.Kind(mt) IN SET OF MSIR.TypeKind {
-             MSIR.TypeKind.Struct, MSIR.TypeKind.FixedArray };
-  END IsAggType;
-
-PROCEDURE LookupOrCreateProc(v: Value.T;  procType: Type.T): MSIR.Proc =
-  VAR
-    f:            Value.T;
-    info:         Formal.Info;
-    nFormals:     INTEGER := 0;
-    resultT:      MSIR.T;
-    cabi:         BOOLEAN;
-    nRes:         INTEGER;
-  BEGIN
-    FOR i := 0 TO procMapN - 1 DO
-      IF procMap[i].key = v THEN RETURN procMap[i].val END;
-    END;
-    (* Not found — build an external stub. *)
-    resultT := MSIRType.TranslateResult(ProcType.Result(procType));
-    IF resultT = NIL THEN
-      Abandon("unsupported result type in callee");
-      RETURN NIL;
-    END;
     (* The signature BeginProc gives a definition: [result,] formals…; a
-       nested procedure's definition widens it with its captures.  A C
-       function (cabi) takes and returns records as C does. *)
-    cabi := Value.IsExternal(v);
-    nRes := ORD(ResultByRef(resultT, cabi));
-    f := ProcType.Formals(procType);
-    WHILE f # NIL DO INC(nFormals);  f := f.next END;
-    VAR params := NEW(REF ARRAY OF MSIR.Param, nRes + nFormals);
-    BEGIN
-      IF nRes = 1 THEN
-        params[0] := ResultParam(resultT);
-        resultT := MSIR.TVoid();
-      END;
-      f := ProcType.Formals(procType);
-      FOR i := 0 TO nFormals - 1 DO
-        Formal.Split(f, info);
-        VAR pt := MSIRType.TranslateVar(info.type);
-        BEGIN
-          IF pt = NIL THEN
-            Abandon("unsupported parameter type in callee");
-            RETURN NIL;
-          END;
-          params[nRes + i] := FormalParam(info, pt, cabi);
-        END;
-        f := f.next;
-      END;
-      (* dots := FALSE → considerExternal = TRUE in NameToPrefix, so
-         <* EXTERNAL ThreadPThread__foo *> pragmas are respected instead
-         of generating "InterfaceName.proc" with the interface's name. *)
-      VAR stub := MSIR.NewProc(Value.GlobalName(v, dots := FALSE), params^, resultT);
-      BEGIN
-        MSIR.ProcSetCallingConvention(stub, CallConvOf(procType));
-        IF cabi THEN MarkExternal(stub, procType) END;
-        RegisterProc(v, stub);
-        RETURN stub;
-      END;
+       nested procedure's definition widens it with its captures. *)
+    IF nRes = 1 THEN
+      params[0] := ResultParam(resultT);
+      resultT := MSIR.TVoid();
     END;
-  END LookupOrCreateProc;
+    SUBARRAY(params^, nRes, NUMBER(formals)) := formals;
+    stub := MSIR.NewProc(name, params^, resultT);
+    MSIR.ProcSetCallingConvention(stub, cc);
+    NoteProc(stub);
+    RETURN stub;
+  END ImportProc;
+
+PROCEDURE HasBody(p: MSIR.Proc): BOOLEAN =
+  BEGIN
+    RETURN MSIR.ProcBlockCount(p) > 0;
+  END HasBody;
+
+PROCEDURE Unit(): INTEGER =
+  BEGIN
+    RETURN unit;
+  END Unit;
 
 PROCEDURE GrowGlobalMap () =
   BEGIN
@@ -2253,7 +2076,8 @@ PROCEDURE GrowGlobalMap () =
 PROCEDURE BeginModule() =
   BEGIN
     globalMapN       := 0;
-    procMapN         := 0;
+    procsN           := 0;
+    INC(unit);
     shimMapN         := 0;
     procContextDepth := 0;
     constArraySeq    := 0;

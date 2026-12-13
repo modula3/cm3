@@ -7,7 +7,7 @@
 
 INTERFACE RunTyme;
 
-IMPORT M3ID, Module, Procedure;
+IMPORT M3ID, Module, Procedure, MSIR;
 
 TYPE
   Hook = {
@@ -32,6 +32,14 @@ PROCEDURE Bind (dest: Module.T;  VAR runtime: Module.T;  VAR id: M3ID.T);
 
 PROCEDURE LookUpProc (h: Hook): Procedure.T;
 (* return a handle on the procedure that implements hook 'h' *)
+
+PROCEDURE HookProc (h: Hook): MSIR.Proc;
+(* MSIR: the procedure that implements hook 'h' (Procedure.CGProc), for a
+   call of it; NIL if it cannot be found or MSIR is not enabled.  Usage in
+   the compileMSIR methods:
+     proc := RunTyme.HookProc (RunTyme.Hook.Foo);
+     IF proc = NIL THEN RETURN NIL END;
+     EVAL MSIRBuilder.EmitCall ("", proc, args); *)
 
 PROCEDURE Reset ();
 

@@ -5,7 +5,7 @@
 MODULE RunTyme;
 
 IMPORT M3ID, Value, ValueRep, Scope, Module, Error, Procedure;
-IMPORT M3;
+IMPORT M3, MSIR, MSIREmit;
 
 CONST
   RunTimeModuleName = "RTHooks";
@@ -58,6 +58,15 @@ PROCEDURE Bind (dest: Module.T;  VAR runtime: Module.T;  VAR id: M3ID.T) =
       ELSE runtime := hooks;  id := hooks_alias;
     END;
   END Bind;
+
+PROCEDURE HookProc (h: Hook): MSIR.Proc =
+  VAR proc: Procedure.T;
+  BEGIN
+    IF NOT MSIREmit.IsEnabled () THEN RETURN NIL END;
+    proc := LookUpProc (h);
+    IF proc = NIL THEN RETURN NIL END;
+    RETURN Procedure.CGProc (proc);
+  END HookProc;
 
 PROCEDURE LookUpProc (h: Hook): Procedure.T =
   VAR p := hook_procs [h];

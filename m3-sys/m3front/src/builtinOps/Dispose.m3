@@ -65,7 +65,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
         MSIR.BuildStore (b, MSIR.ConstNil (MSIR.TPtr (MSIR.TVoid ())), addr);
       END;
     ELSE
-      proc := MSIRBuilder.HookProc (PHook [Type.IsSubtype (t, ObjectAdr.T)]);
+      proc := RunTyme.HookProc (PHook [Type.IsSubtype (t, ObjectAdr.T)]);
       IF proc = NIL THEN
         MSIRBuilder.Abandon ("DISPOSE: hook not available");  RETURN NIL;
       END;

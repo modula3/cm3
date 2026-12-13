@@ -14,7 +14,7 @@ IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage;
 IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal;
 IMPORT Module, Int;
-IMPORT MSIR, MSIRBuilder, CaptureAnalysis, IntRefTbl;
+IMPORT MSIR, MSIRBuilder, MSIRType, MSIREmit, CaptureAnalysis, IntRefTbl;
 IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
@@ -40,7 +40,11 @@ REVEAL
         fails        : ESet.T;
         assignable   : BOOLEAN;
         (* ^Can be assigned to a variable and passed as a parameter. *) 
-        cg_proc      : M3CG.Proc;
+        cg_proc      : MSIR.Proc;
+        next_cg_proc : T;
+        cg_unit      : INTEGER;
+        (* ^MSIR: its procedure (CGProc, or its definition), on cg_procs,
+           and the unit that made it (MSIRBuilder.Unit). *)
         end_origin   : INTEGER;
         captures     : REF ARRAY OF CaptureAnalysis.Capture := NIL;
         (* ^MSIR: a nested procedure's capture list (SetCaptures). *)
@@ -85,6 +89,8 @@ VAR
   declaring: T := NIL;  (* the procedure whose scope is being entered *)
   defined_procs: T := NIL;
   (* interface procedures that are implemented in the current compilation unit *)
+  cg_procs: T := NIL;
+  (* procedures with an MSIR procedure (cg_proc) in the current unit *)
 
 PROCEDURE Reset () =
   VAR t, u: T;
@@ -97,6 +103,14 @@ PROCEDURE Reset () =
       u.next_defn := NIL;
     END;
     defined_procs := NIL;
+    (* forget the MSIR procedures *)
+    t := cg_procs;
+    WHILE (t # NIL) DO
+      u := t;  t := t.next_cg_proc;
+      u.cg_proc      := NIL;
+      u.next_cg_proc := NIL;
+    END;
+    cg_procs := NIL;
     named := NIL;
     declaring := NIL;
   END Reset;
@@ -263,6 +277,7 @@ PROCEDURE Create (name: M3ID.T): T =
     t.needs_raises := TRUE;
     t.fails        := NIL;
     t.cg_proc      := NIL;
+    t.next_cg_proc := NIL;
     t.end_origin   := t.origin;
     RETURN t;
   END Create;
@@ -491,9 +506,23 @@ PROCEDURE Load (t: T): MSIR.Value =
     END;
     NoteUsedMSIR (t);
     IF IsNested (t) THEN
-      RETURN MSIRBuilder.BuildClosureValue (t, procType, Captures (t));
+      IF NOT MSIRBuilder.InProc () THEN RETURN NIL END;
+      VAR msirProc := CGProc (t);
+          resultT: MSIR.T;  formals: REF ARRAY OF MSIR.Param;
+      BEGIN
+        IF msirProc = NIL THEN RETURN NIL END;
+        (* for its closure shim *)
+        resultT := MSIRType.TranslateResult (ProcType.Result (procType));
+        formals := MSIRType.Params (ProcType.Formals (procType));
+        IF resultT = NIL OR formals = NIL THEN
+          MSIRBuilder.Abandon ("BuildClosureValue: shim creation failed");
+          RETURN NIL;
+        END;
+        RETURN MSIRBuilder.BuildClosureValue (t, msirProc, resultT,
+                                              formals^, Captures (t));
+      END;
     END;
-    VAR msirProc := MSIRBuilder.LookupOrCreateProc (t, procType);
+    VAR msirProc := CGProc (t);
     BEGIN
       IF msirProc = NIL THEN
         MSIRBuilder.Abandon ("Procedure.Load: cannot get MSIR proc");
@@ -502,6 +531,69 @@ PROCEDURE Load (t: T): MSIR.Value =
       RETURN MSIR.ConstProcRef (msirProc);
     END;
   END Load;
+
+(* EXPORTED *)
+PROCEDURE CGProc (t: T): MSIR.Proc =
+  VAR procType := Type.Base (Value.TypeOf (t));
+      resultT: MSIR.T;  formals: REF ARRAY OF MSIR.Param;  cabi: BOOLEAN;
+  BEGIN
+    IF t.cg_proc # NIL THEN
+      <*ASSERT t.cg_unit = MSIRBuilder.Unit ()*>
+      RETURN t.cg_proc;
+    END;
+    (* Not compiled yet, or compiled elsewhere: a stub, which a definition
+       in this unit fills in.  A C function (cabi) takes and returns records
+       as C does. *)
+    resultT := MSIRType.TranslateResult (ProcType.Result (procType));
+    IF resultT = NIL THEN
+      MSIRBuilder.Abandon ("unsupported result type in callee");
+      RETURN NIL;
+    END;
+    cabi := Value.IsExternal (t);
+    formals := MSIRType.Params (ProcType.Formals (procType), cabi);
+    IF formals = NIL THEN
+      MSIRBuilder.Abandon ("unsupported parameter type in callee");
+      RETURN NIL;
+    END;
+    (* dots := FALSE: an <*EXTERNAL*> name is the procedure's own *)
+    SetCGProc (t, MSIRBuilder.ImportProc (Value.GlobalName (t, dots := FALSE),
+                                          resultT, formals^,
+                                          MSIRType.CallConv (procType), cabi));
+    IF cabi THEN MSIRType.MarkExternal (t.cg_proc, procType) END;
+    RETURN t.cg_proc;
+  END CGProc;
+
+(* t's MSIR procedure is p: its stub, or the definition BeginProc made or
+   filled in. *)
+PROCEDURE SetCGProc (t: T;  p: MSIR.Proc) =
+  BEGIN
+    IF t.cg_proc = NIL THEN
+      t.next_cg_proc := cg_procs;  cg_procs := t;
+      t.cg_proc := p;
+      t.cg_unit := MSIRBuilder.Unit ();
+    END;
+    <*ASSERT t.cg_proc = p*>
+  END SetCGProc;
+
+(* Begin p's MSIR procedure, called name: its result's type, its captures'
+   (ca) and its formals' are translated in that order (CaptureParams). *)
+PROCEDURE BeginMSIR (p: T;  name: TEXT;  ca: CaptureAnalysis.T): BOOLEAN =
+  VAR result := ProcType.Result (p.signature);
+      resultT: MSIR.T;  caps, formals: REF ARRAY OF MSIR.Param;
+      resultDbg: MSIR.DbgT := NIL;
+  BEGIN
+    IF NOT MSIREmit.IsEnabled () THEN RETURN FALSE END;
+    resultT := MSIRType.TranslateResult (result);
+    IF resultT = NIL THEN RETURN FALSE END;
+    caps := MSIRBuilder.CaptureParams (ca);
+    formals := MSIRType.Params (ProcType.Formals (p.signature));
+    IF formals = NIL THEN RETURN FALSE END;
+    IF MSIRType.ResultByRef (resultT) THEN
+      resultDbg := MSIRType.DbgType (result);
+    END;
+    RETURN MSIRBuilder.BeginProc (name, resultT, resultDbg, caps, formals^,
+                                  isExternal := TRUE, captures := ca);
+  END BeginMSIR;
 
 PROCEDURE CheckValueUse (v: Value.T): BOOLEAN =
   VAR t: T := v;  ok := TRUE;
@@ -726,7 +818,8 @@ PROCEDURE PreRegisterNestedCaptures (v: Value.T) =
     p := v;
     (* Once p's body is compiled its capture parameters are fixed, and its
        call sites must keep passing that list. *)
-    IF p.body # NIL AND NOT MSIRBuilder.ProcMapHasBody (p) THEN
+    IF p.body # NIL
+       AND NOT (p.cg_proc # NIL AND MSIRBuilder.HasBody (p.cg_proc)) THEN
       SetCaptures (p, CaptureAnalysis.GetCaptures (NestedCaptures (p)));
     END;
   END PreRegisterNestedCaptures;
@@ -801,7 +894,7 @@ PROCEDURE PreRegisterScopeCapturesMSIR (syms: Scope.T) =
 (* Scope.ForEachValue visitor (pass 2): compile the MSIR body of a nested
    procedure declared in an enclosing proc's scope.  Non-procedure values
    (formals) and bodyless procs (external/imported) are skipped.  GenBodyMSIR's
-   own ProcMapHasBody guard prevents recompiling an already-emitted body. *)
+   own HasBody guard prevents recompiling an already-emitted body. *)
 (* lang_init_msir: a nested procedure's MSIR body is compiled inline, in the
    enclosing procedure's MSIR context, when Scope.InitValuesMSIR reaches it. *)
 PROCEDURE LangInitMSIR (p: T) =
@@ -837,7 +930,7 @@ PROCEDURE EndBodyMSIR (p: T) =
 PROCEDURE GenBodyMSIR (p: T) =
   VAR ca: CaptureAnalysis.T;  outerTraces: Tracer.Saved;  save: INTEGER;
   BEGIN
-    (* Guard against double compilation: a second call would corrupt procMap
+    (* Guard against double compilation: a second call would bind p again
        with wrong captures (including variables accessible as formals/locals
        in the current proc). *)
     (* Skip only if p's body is ALREADY compiled (>= 1 block).  A bodyless
@@ -845,13 +938,13 @@ PROCEDURE GenBodyMSIR (p: T) =
        skipped — BeginProc reuses the stub and fills it in.  Capture
        pre-registration (PreRegisterNestedCaptures) ensures the sibling's call
        passed the matching capture args, so the reused stub's signature aligns. *)
-    IF MSIRBuilder.ProcMapHasBody (p) THEN RETURN END;
+    IF p.cg_proc # NIL AND MSIRBuilder.HasBody (p.cg_proc) THEN RETURN END;
     (* Scan the nested proc body to collect up-level variable captures, then
        remove p's own formals/locals whose up_level flag was set by nested procs
        referencing them — they live in p's own frame and are not captures of p. *)
     ca := NestedCaptures (p);
     (* Use the canonical Value.GlobalName — the SAME name the call site uses via
-       MSIRBuilder.LookupOrCreateProc (Value.GlobalName(v, dots:=FALSE)).  It is
+       CGProc (Value.GlobalName(v, dots:=FALSE)).  It is
        already fully qualified (module + enclosing procs + a scope number that
        disambiguates shadowed same-named siblings), so the definition and every
        call agree by construction.  The old code passed the short name and let
@@ -864,15 +957,12 @@ PROCEDURE GenBodyMSIR (p: T) =
        for the rest of the enclosing scope. *)
     save := Scanner.offset;
     Scanner.offset := p.origin;
-    IF NOT MSIRBuilder.BeginProc (
-              Value.GlobalName (p, dots := FALSE),
-              ProcType.Formals (p.signature),
-              ProcType.Result (p.signature),
-              isExternal := TRUE,
-              captures := ca) THEN Scanner.offset := save;  RETURN END;
+    IF NOT BeginMSIR (p, Value.GlobalName (p, dots := FALSE), ca) THEN
+      Scanner.offset := save;  RETURN
+    END;
     EmitDeclarations (p);
-    MSIRBuilder.SetCallConv (p.signature);
-    MSIRBuilder.RegisterProc (p, MSIRBuilder.CurrentProc ());
+    MSIRBuilder.SetCallConv (MSIRType.CallConv (p.signature));
+    SetCGProc (p, MSIRBuilder.CurrentProc ());
     SetCaptures (p, CaptureAnalysis.GetCaptures (ca));
     NoteRaisesMSIR (p);
     (* The enclosing procedure's <*TRACE*> calls stay with it. *)
@@ -963,14 +1053,12 @@ PROCEDURE GenBody (p: T) =
     cconv   := ProcType.CallConv (p.signature);
 
     IF NOT msirSkip THEN
-      EVAL MSIRBuilder.BeginProc (Value.GlobalName (p, dots := FALSE, with_module := TRUE),
-                                  ProcType.Formals (p.signature),
-                                  tresult,
-                                  isExternal := TRUE);
+      EVAL BeginMSIR (p, Value.GlobalName (p, dots := FALSE, with_module := TRUE),
+                      NIL);
       IF MSIRBuilder.InProc () THEN
         EmitDeclarations (p);
-        MSIRBuilder.SetCallConv (p.signature);
-        MSIRBuilder.RegisterProc (p, MSIRBuilder.CurrentProc ());
+        MSIRBuilder.SetCallConv (MSIRType.CallConv (p.signature));
+        SetCGProc (p, MSIRBuilder.CurrentProc ());
         NoteRaisesMSIR (p);
       END;
     END;

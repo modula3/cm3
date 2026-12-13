@@ -174,7 +174,7 @@ PROCEDURE EndUnit() =
     BEGIN
       FOR h := FIRST(MSIR.RtHook) TO LAST(MSIR.RtHook) DO
         IF h IN need THEN
-          MSIR.SetModuleRtHook(curModule, h, MSIRBuilder.HookProc(RtHookOf[h]));
+          MSIR.SetModuleRtHook(curModule, h, RunTyme.HookProc (RtHookOf[h]));
         END;
       END;
     END;
