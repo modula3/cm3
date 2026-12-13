@@ -232,7 +232,8 @@ static int IsWhite(c)
     return c == ' ' || c == '\t' || c == '\f' || c == '\n' || c == '\r';
 }
 
-#ifndef __cplusplus
+/* bool, false and true are keywords in C++ and in C23 (gcc 15's default). */
+#if !defined(__cplusplus) && !(defined(__STDC_VERSION__) && __STDC_VERSION__ > 201710L)
 typedef enum {false, true} bool;
 #endif
 
