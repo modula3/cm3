@@ -1291,9 +1291,11 @@ PROCEDURE AtomicRMWOpStr(op: MSIR.AtomicRMWOp): TEXT =
   END AtomicRMWOpStr;
 
 PROCEDURE AtomicAlign(t: MSIR.T): INTEGER =
+  (* An atomic access is aligned to its size: a pointer's is the target's
+     (Target.Address), an integer's its width in bytes. *)
   VAR w := MSIR.BitWidth(t);
   BEGIN
-    IF w <= 0 THEN RETURN 8 END;   (* pointer types → 8 bytes *)
+    IF w <= 0 THEN RETURN Target.Address.bytes END;   (* pointer types *)
     RETURN (w + 7) DIV 8;
   END AtomicAlign;
 
