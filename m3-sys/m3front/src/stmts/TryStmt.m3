@@ -325,7 +325,8 @@ PROCEDURE CompileMSIR (p: P) =
       IF h.scope # NIL THEN
         (* EXCEPT E(v) => ...: bind v, a local of the handler's scope. *)
         Scope.Enter(h.scope);
-        VAR varAddr := MSIRBuilder.LookupVarAddr(h.var);
+        VAR container: MSIR.Value;
+            varAddr := Variable.LoadLValue(h.var, container);
             argVal  : MSIR.Value;
         BEGIN
           IF mt # NIL AND varAddr # NIL THEN

@@ -12,7 +12,7 @@ IMPORT Wr, Fmt, Thread(** , RTCollector, RTCollectorSRC **);
 IMPORT Token, Error, Scanner, Value, Scope, M3String, M3WString, Brand;
 IMPORT Module, Type, BuiltinTypes, Host, Tracer, M3Header, InfoModule;
 IMPORT BuiltinOps, WordModule, LongModule, M3, Time, Coverage, Marker, TypeFP;
-IMPORT Ident, TextExpr, Procedure, SetExpr, TipeDesc, Pathname;
+IMPORT Ident, TextExpr, Procedure, Variable, SetExpr, TipeDesc, Pathname;
 IMPORT ESet, TextWr, ProcBody, RunTyme, M3ID;
 IMPORT Text;
 IMPORT AtomicAddrModule, AtomicBoolModule, AtomicCharrModule, AtomicIntModule;
@@ -142,6 +142,7 @@ PROCEDURE Reset () =
     Ident.Reset ();
     TextExpr.Reset ();
     Procedure.Reset ();
+    Variable.Reset ();
     SetExpr.Init ();
     InfoModule.Reset ();
   END Reset;

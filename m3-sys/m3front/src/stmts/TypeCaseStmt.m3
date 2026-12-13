@@ -237,6 +237,7 @@ PROCEDURE CompileMSIR (p: P) =
     cIdx     : INTEGER;
     cBlk     : MSIR.Block;
     varAddr  : MSIR.Value;
+    container: MSIR.Value;
     narrowed : MSIR.Value;
     mt       : MSIR.T;
     foundForSure := FALSE;  (* a case so far matches every value *)
@@ -309,7 +310,7 @@ PROCEDURE CompileMSIR (p: P) =
 
       (* Bind the narrowed variable if present. *)
       IF c.scope # NIL THEN
-        varAddr := MSIRBuilder.LookupVarAddr (c.var);
+        varAddr := Variable.LoadLValue (c.var, container);
         IF varAddr # NIL THEN
           mt := MSIRType.Translate (c.tags[0]);
           IF mt = NIL THEN mt := MSIR.ValueType (refVal) END;

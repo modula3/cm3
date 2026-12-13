@@ -185,7 +185,7 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
     BEGIN
       IF isNested THEN
         callResult := MSIRBuilder.EmitNestedCall("", msirCallee,
-                                                 Procedure.Captures (v), argVals^);
+                                                 Procedure.CapturesMSIR (v), argVals^);
       ELSE
         callResult := MSIRBuilder.EmitCall("", msirCallee, argVals^);
       END;

@@ -9,6 +9,7 @@
 INTERFACE Variable;
 
 IMPORT M3ID, Type, Value,  Scope, Decl, Target, Tracer, MSIR;
+IMPORT MSIRBitLoc, MSIRBuilder;
 
 TYPE
   T <: Value.T;
@@ -52,6 +53,24 @@ PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value;
    (Expr.BitLocMSIR reaches it); container is the heap object a WITH alias
    over a heap designator keeps, so a store through it dirties the object.
    Neither adds a read barrier: the expression decides it. *)
+
+PROCEDURE CGVar (t: T): MSIRBuilder.Var;
+(* MSIR: t's binding (cg_var), made the first time it is asked for in the
+   unit. *)
+
+PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
+(* MSIR: TRUE, with t's location in loc, if t is a WITH alias bound to a
+   bit location (BindBitField). *)
+
+PROCEDURE BindAddr (t: T;  addr: MSIR.Value;  elemType: MSIR.T;
+                    container: MSIR.Value);
+PROCEDURE BindBitField (t: T;  READONLY loc: MSIRBitLoc.T;  captured: BOOLEAN);
+(* MSIR: bind t, a WITH alias of a designator, to its address addr, of
+   elemType's, in the heap object container (or NIL), or to its bit
+   location loc, captured if a nested procedure uses it
+   (MSIRBuilder.BindAddr, BindBitField). *)
+
+PROCEDURE Reset ();
 
 PROCEDURE BindByValue (t: T);
 (* MSIR: t, a WITH alias of a designator that has no address, holds a copy

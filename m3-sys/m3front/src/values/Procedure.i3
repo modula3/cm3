@@ -9,7 +9,7 @@
 INTERFACE Procedure;
 
 IMPORT Value, Type, CallExpr, Decl, Scope, CaptureAnalysis, Variable, Module;
-IMPORT MSIR;
+IMPORT MSIR, MSIRBuilder;
 
 TYPE T <: Value.T;
 
@@ -79,5 +79,10 @@ PROCEDURE Captures (t: T): REF ARRAY OF CaptureAnalysis.Capture;
 (* For a nested procedure t, the variables of enclosing procedures it uses
    (its lambda-lifted capture parameters under MSIR), as last computed by
    the MSIR walk; NIL if it has none. *)
+
+PROCEDURE CapturesMSIR (t: T): REF ARRAY OF MSIRBuilder.Capture;
+(* t's Captures, as the builder takes them (MSIRBuilder.Capture), for a
+   call of t or a closure of it; NIL if it has none.  Their types are
+   translated in order. *)
 
 END Procedure.

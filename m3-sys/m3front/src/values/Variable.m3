@@ -16,7 +16,7 @@ IMPORT Target, TInt, Token, Ident, Module, CallExpr, Procedure;
 IMPORT Decl, Null, Int, LInt, Fmt, Tracer;
 IMPORT Expr, IntegerExpr, ArrayExpr, TextExpr, NamedExpr;
 IMPORT Type, OpenArrayType, ArrayType, ErrType, TipeMap;
-IMPORT RTIO, RTParams, MSIR, MSIRBuilder, MSIRType, MSIREmit;
+IMPORT RTIO, RTParams, MSIR, MSIRBuilder, MSIRType, MSIREmit, MSIRBitLoc;
 IMPORT Text, Scanner, CaptureAnalysis;
 IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, cur;
@@ -70,6 +70,9 @@ REVEAL
           (* ^Has allocated space in the global variable area. *)
         initAllocated : M3.Flag := FALSE;
           (* ^Static initial value has allocated space in the global constant area. *)
+        cg_var      : MSIRBuilder.Var := NIL; (* MSIR: its binding (CGVar) *)
+        nextTWACGVar: T := NIL; (* Linked list of all Variable.Ts with a
+                                   non-NIL cg_var. *)
       OVERRIDES
         typeCheck   := Check;
         set_globals := AllocGlobalVarSpace;
@@ -98,6 +101,79 @@ TYPE
     min : Target.Int;
     max : Target.Int;
   END;
+
+VAR
+  TsWCGVars: T := NIL;
+  (* Linked list of Variable.Ts that have a non-NIL cg_var. *)
+
+(* EXPORTED *)
+PROCEDURE Reset () =
+(* Toss as garbage, any MSIRBuilder.Var nodes that we've created *)
+  VAR t, u: T;
+  BEGIN
+    t := TsWCGVars;
+    WHILE (t # NIL) DO
+      u := t;  t := t.nextTWACGVar;
+      u.cg_var       := NIL;
+      u.nextTWACGVar := NIL;
+    END;
+    TsWCGVars := NIL;
+  END Reset;
+
+(* EXPORTED *)
+PROCEDURE CGVar (t: T): MSIRBuilder.Var =
+  BEGIN
+    IF t.cg_var = NIL THEN
+      t.cg_var := MSIRBuilder.NewVar (
+                    Value.GlobalName (t, dots := TRUE, with_module := FALSE));
+      t.nextTWACGVar := TsWCGVars;  TsWCGVars := t;
+    END;
+    RETURN t.cg_var;
+  END CGVar;
+
+(* EXPORTED *)
+PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+  BEGIN
+    RETURN MSIRBuilder.BitLoc (t.cg_var, loc);
+  END BitLoc;
+
+(* EXPORTED *)
+PROCEDURE BindAddr (t: T;  addr: MSIR.Value;  elemType: MSIR.T;
+                    container: MSIR.Value) =
+  BEGIN
+    MSIRBuilder.BindAddr (CGVar (t), addr, elemType, container);
+  END BindAddr;
+
+(* EXPORTED *)
+PROCEDURE BindBitField (t: T;  READONLY loc: MSIRBitLoc.T;  captured: BOOLEAN) =
+  BEGIN
+    MSIRBuilder.BindBitField (CGVar (t), loc, captured);
+  END BindBitField;
+
+(* t's slot is val, of MSIR type storageType, its storage width: a read
+   widens an ordinal to its computation width (ZType) by SExt if its lower
+   bound is negative, else by ZExt. *)
+PROCEDURE BindSlot (t: T;  val: MSIR.Value;  storageType: MSIR.T) =
+  VAR wideType    := storageType;
+      signedWiden := FALSE;
+      vType: Type.T;  vg, vi, vlhs: BOOLEAN;
+      lo, hi: Target.Int;
+  BEGIN
+    IF storageType # NIL THEN
+      Split (t, vType, vg, vi, vlhs);
+      (* Widen all ordinal types to their computation width (ZWidth) —
+         including Enums.  TryStmt's exception value binding uses
+         CoerceToMSIR to ZExt the TEnum value to the wide alloca, so ORD(n)
+         works correctly. *)
+      IF Type.IsOrdinal (vType) THEN
+        wideType := MSIR.TI (MSIRType.ZWidth (vType));
+        (* SExt if lower bound is negative (signed subrange), ZExt otherwise.
+           BOOLEAN: lo=0 → ZExt ✓.  Short=[-30..-12]: lo<0 → SExt ✓. *)
+        signedWiden := Type.GetBounds (vType, lo, hi) AND TInt.LT (lo, TInt.Zero);
+      END;
+    END;
+    MSIRBuilder.BindSlot (CGVar (t), val, storageType, wideType, signedWiden);
+  END BindSlot;
 
 (* EXPORTED *)
 PROCEDURE ParseDecl (READONLY att: Decl.Attributes) =
@@ -330,7 +406,7 @@ PROCEDURE EmitGlobal (d: Declaration) =
          This avoids the runtime pointer init and matches the real ABI since
          MSIR only accesses the data via LookupVar, never via the module struct.
          Skip a variable already in the global map. *)
-      IF MSIRBuilder.LookupVarAddr (t) # NIL THEN RETURN END;
+      IF MSIRBuilder.IsGlobal (t.cg_var) THEN RETURN END;
       byteSize  := t.size DIV Target.Char.size;
       byteAlign := MAX(1, t.align DIV Target.Char.size);
       IF byteSize <= 0 THEN byteSize := Target.Address.bytes END;
@@ -347,7 +423,7 @@ PROCEDURE EmitGlobal (d: Declaration) =
         MSIR.GlobalSetStructField(g, -1, addrVal);
       END;
       MSIR.ModuleAddGlobal(m, g);
-      MSIRBuilder.GlobalMapAdd(t, g, m);
+      MSIRBuilder.BindGlobal(CGVar (t), g, m);
       MSIR.ModuleAddDbgGlobal(m, M3ID.ToText(t.name), MSIRType.DbgType(t.type),
                               DeclLine(t), MSIR.GlobalName(g), 0);
       (* The OWNER accesses this indirect global via the backing address directly
@@ -394,7 +470,7 @@ PROCEDURE EmitGlobal (d: Declaration) =
     BEGIN
       IF isTraced THEN fieldType := MSIR.TGcSlot(eltType)
                   ELSE fieldType := MSIR.TPtr(eltType) END;
-      MSIRBuilder.GlobalMapAddStruct(t, g, m, infoName, byteOff, fieldType);
+      MSIRBuilder.BindGlobalStruct(CGVar (t), g, m, infoName, byteOff, fieldType);
     END;
     MSIR.ModuleAddDbgGlobal(m, M3ID.ToText(t.name), MSIRType.DbgType(t.type),
                             DeclLine(t), infoName, byteOff);
@@ -501,14 +577,14 @@ PROCEDURE RegisterExtern (t: T;  imported: BOOLEAN) =
              t.offset.  Register with needsLoad so LookupVar* loads through it.
              (Without this, indirect imported globals were dropped entirely,
              producing "unbound variable reference".) *)
-          MSIRBuilder.GlobalMapAddImport(t, binderName, byteOff,
-                                         MSIR.TPtr(MSIR.TVoid()),
-                                         needsLoad := TRUE, dataType := mt);
+          MSIRBuilder.BindImport(CGVar (t), binderName, byteOff,
+                                 MSIR.TPtr(MSIR.TVoid()),
+                                 needsLoad := TRUE, dataType := mt);
         ELSE
           (* Pass the actual MSIR type (not ptr(void)) so LookupVar returns a
              correctly-typed value for traced references (gc_ref @T) rather than
              a raw ptr that causes a type mismatch at every RETURN site. *)
-          MSIRBuilder.GlobalMapAddImport(t, binderName, byteOff, mt);
+          MSIRBuilder.BindImport(CGVar (t), binderName, byteOff, mt);
         END;
       END;
       RETURN;
@@ -523,7 +599,7 @@ PROCEDURE RegisterExtern (t: T;  imported: BOOLEAN) =
     FOR i := 0 TO MSIR.ModuleGlobalCount(m) - 1 DO
       g := MSIR.ModuleGlobal(m, i);
       IF MSIR.GlobalIsExternal(g) AND Text.Equal(MSIR.GlobalName(g), nm) THEN
-        MSIRBuilder.GlobalMapAdd(t, g, m);
+        MSIRBuilder.BindGlobal(CGVar (t), g, m);
         RETURN;
       END;
     END;
@@ -537,7 +613,7 @@ PROCEDURE RegisterExtern (t: T;  imported: BOOLEAN) =
        the external symbol to its own GC map. *)
     eltType  := mt;
     g := MSIR.NewGlobal(nm, eltType, isTraced := FALSE, isExternal := TRUE);
-    MSIRBuilder.GlobalMapAdd(t, g, m);
+    MSIRBuilder.BindGlobal(CGVar (t), g, m);
   END RegisterExtern;
 
 (* EXPORTED *)
@@ -551,14 +627,14 @@ PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block): BOOLEAN =
       typeInfoForZero : Type.Info;
   BEGIN
     IF b = NIL THEN RETURN FALSE END;
-    IF MSIRBuilder.VarMapContains (t) THEN RETURN TRUE END;
+    IF MSIRBuilder.IsBound (t.cg_var) THEN RETURN TRUE END;
     Type.Compile (t.type);  (* as Declare *)
     IF t.indirect AND NOT t.byValue THEN
       (* A designator alias (WITH x = d) is bound to its designator by
          WithStmt.  One whose designator has no lvalue cannot be held by
          reference: WithStmt marks it (BindByValue) and it gets a plain
-         slot here, where WithStmt stores the value; reads go through the
-         varMap entry as an ordinary local's. *)
+         slot here, where WithStmt stores the value; reads go through its
+         binding as an ordinary local's. *)
       RETURN FALSE;
     END;
     mt := MSIRType.Translate (StorageType (t));
@@ -568,8 +644,8 @@ PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block): BOOLEAN =
        debug information see the variable's own size and type, and an
        external writer through its address (C ftoa writing a Ctypes.int, a
        callee writing a VAR formal's MType) stores exactly that many bytes
-       (p040).  VarMapAdd computes wideType/signedWiden from the M3 type,
-       and LookupVar widens each read; a FOR loop counts in a separate wide
+       (p040).  BindSlot computes wideType/signedWiden from the M3 type,
+       and Load widens each read; a FOR loop counts in a separate wide
        slot when its variable's is narrower (ForStmt, B39), so the count
        can pass the type's range without wrapping. *)
     allocType := mt;
@@ -578,7 +654,7 @@ PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block): BOOLEAN =
                     Value.GlobalName(t, dots:=FALSE, with_module:=FALSE) & ".slot"), allocType);
     IF slotAddr = NIL THEN RETURN FALSE END;
     MSIR.SetAllocaDbg (slotAddr, MSIRType.DbgType (t.type), line := DeclLine (t));
-    MSIRBuilder.VarMapAdd (t, slotAddr, allocType);
+    BindSlot (t, slotAddr, allocType);
     (* Zero-initialize non-solid structured allocas so that padding bytes
        (e.g. after a CHAR field in a RECORD, or in ARRAY elements of records)
        don't contain garbage that breaks byte-wise equality comparisons.
@@ -691,7 +767,7 @@ PROCEDURE ForceInitMSIR (t: T) =
   BEGIN
     IF NOT t.msirInitPending THEN RETURN END;
     t.msirInitPending := FALSE;
-    addr := MSIRBuilder.LookupVarAddr (t);
+    addr := MSIRBuilder.LoadAddr (t.cg_var);
     IF addr # NIL THEN
       (* the language-defined value, as LangInitMSIR stores it *)
       Type.InitValueMSIR (StorageType (t), addr, 0, FALSE);
@@ -705,13 +781,34 @@ PROCEDURE Load (t: T): MSIR.Value =
     t.used := TRUE;
     Value.Declare (t);
     ForceInitMSIR (t);
-    v := MSIRBuilder.LookupVar (t);
+    v := LoadWide (t);
     IF v = NIL THEN
       MSIRBuilder.Abandon ("unbound variable reference: "
                            & Value.GlobalName (t));
     END;
     RETURN v;
   END Load;
+
+(* Centralized ordinal-read widening: every variable VALUE read — local,
+   global, formal, WITH-alias, captured, via VarExpr OR NamedExpr OR a
+   qualified reference — returns the ZType (machine width).  Local allocas
+   already widen internally; globals/captured-by-value return narrow MType, so
+   widen here.  This is the single choke point that lets binops assume uniform
+   machine-width operands (no per-op coercion band-aids). *)
+PROCEDURE LoadWide (t: T): MSIR.Value =
+  VAR res := MSIRBuilder.Load (t.cg_var);
+      tt  := Value.TypeOf (t);
+      zt  : MSIR.T;
+  BEGIN
+    IF res = NIL OR tt = NIL THEN RETURN res END;
+    zt := MSIRType.ComputeType (tt);
+    IF zt # NIL AND MSIR.BitWidth (zt) > 0
+       AND MSIR.BitWidth (MSIR.ValueType (res)) > 0
+       AND NOT MSIR.Equal (zt, MSIR.ValueType (res)) THEN
+      res := MSIRBuilder.CoerceToMSIR (MSIRBuilder.CurrentBlock (), res, zt);
+    END;
+    RETURN res;
+  END LoadWide;
 
 (* EXPORTED *)
 PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value =
@@ -721,14 +818,14 @@ PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value =
     t.used := TRUE;
     Value.Declare (t);
     ForceInitMSIR (t);
-    IF MSIRBuilder.IsBitFieldVar (t) THEN RETURN NIL END;
-    addr := MSIRBuilder.LookupVarAddr (t);
+    IF MSIRBuilder.IsBitField (t.cg_var) THEN RETURN NIL END;
+    addr := MSIRBuilder.LoadAddr (t.cg_var);
     IF addr = NIL THEN
       MSIRBuilder.Abandon ("unbound variable reference: "
                            & Value.GlobalName (t));
       RETURN NIL;
     END;
-    container := MSIRBuilder.VarContainer (t);
+    container := MSIRBuilder.Container (t.cg_var);
     RETURN addr;
   END LoadLValue;
 
@@ -750,7 +847,7 @@ PROCEDURE BindFormalMSIR (t: T;  p: MSIR.Proc;  b: MSIR.Block) =
   BEGIN
     Type.Compile (t.type);  (* as Formal.Compile *)
     IF p = NIL OR b = NIL THEN RETURN END;
-    IF MSIRBuilder.VarMapContains (t) THEN RETURN END;
+    IF MSIRBuilder.IsBound (t.cg_var) THEN RETURN END;
     FOR i := 0 TO n - 1 DO
       IF Text.Equal (MSIR.ProcParamName (p, i), "a." & fName) THEN
         paramVal := MSIR.ProcParam (p, i);
@@ -773,20 +870,20 @@ PROCEDURE BindFormalMSIR (t: T;  p: MSIR.Proc;  b: MSIR.Block) =
                 (info.size + Target.Byte - 1) DIV Target.Byte);
               MSIRBuilder.EmitLoadBlock (slot, t.type);
             END;
-            MSIRBuilder.VarMapAdd (t, slot, allocType);
+            BindSlot (t, slot, allocType);
           END;
         ELSIF t.indirect AND MSIR.Kind(mt) = MSIR.TypeKind.Ptr
               AND MSIR.Kind(MSIR.EltType(mt)) # MSIR.TypeKind.Void THEN
           (* VAR or READONLY aggregate: passed as pointer, load through it.
              t.indirect guards VALUE formals of pointer type (e.g. p: IntPtr) from
              being misclassified here.  TPtr(TVoid()) falls to the else branch. *)
-          MSIRBuilder.VarMapAdd (t, paramVal, MSIR.EltType(mt));
+          BindSlot (t, paramVal, MSIR.EltType(mt));
           MSIR.SetParamDbgType (p, i, MSIRType.DbgType (t.type), DeclLine (t));
         ELSE
           (* VALUE, or READONLY scalar/proc-ref: spill to alloca so ADR works
              and the body can assign (VALUE) or take address (READONLY).
              The slot has the formal's own type and width, as locals'
-             slots do (AddLocalMSIR); VarMapAdd and LookupVar widen reads. *)
+             slots do (AddLocalMSIR); BindSlot and Load widen reads. *)
           VAR allocType := mt;
               storeVal  := paramVal;
           BEGIN
@@ -796,7 +893,7 @@ PROCEDURE BindFormalMSIR (t: T;  p: MSIR.Proc;  b: MSIR.Block) =
             BEGIN
               MSIR.SetAllocaDbg (slot, MSIRType.DbgType (t.type), i + 1, DeclLine (t));
               MSIR.BuildStore (b, storeVal, slot);
-              MSIRBuilder.VarMapAdd (t, slot, allocType);
+              BindSlot (t, slot, allocType);
             END;
           END;
         END;
@@ -1201,7 +1298,7 @@ PROCEDURE LangInitMSIR (t: T) =
       Tracer.Schedule (t.trace);
       RETURN;
     END;
-    IF NOT t.global AND NOT MSIRBuilder.VarMapContains (t) THEN
+    IF NOT t.global AND NOT MSIRBuilder.IsBound (t.cg_var) THEN
       (* no slot: only a type MSIR cannot hold gets none (AddLocalMSIR) *)
       <*ASSERT MSIRType.Translate (StorageType (t)) = NIL*>
       RETURN;
@@ -1214,7 +1311,7 @@ PROCEDURE LangInitMSIR (t: T) =
     END;
     IF ((t.initExpr = NIL) OR t.up_level)
        AND Type.InitCost (t.type, FALSE) > 0 THEN
-      addr := MSIRBuilder.LookupVarAddr (t);
+      addr := MSIRBuilder.LoadAddr (t.cg_var);
       IF addr # NIL THEN
         Type.InitValueMSIR (StorageType (t), addr, 0, FALSE);
       END;
@@ -1244,7 +1341,7 @@ PROCEDURE UserInitMSIR (t: T) =
       ForceInitMSIR (t);
     END;
     Tracer.Schedule (t.trace);  (* emitted after the scope's initializers *)
-    addr := MSIRBuilder.LookupVarAddr (t);
+    addr := MSIRBuilder.LoadAddr (t.cg_var);
     IF addr = NIL THEN RETURN END;
     IF t.initZero THEN
       (* the slot's own type (i64 for ordinals); globals start zeroed *)

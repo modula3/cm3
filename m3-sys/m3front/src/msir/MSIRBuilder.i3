@@ -2,17 +2,20 @@
    counterpart of the CG interface for the MSIR walk.
 
    Per-procedure state: the current procedure, block and EH scope (D26),
-   and varMap, from each Variable.T to its MSIR slot (an alloca, a
-   parameter, a WITH alias, a bit location or a capture).  BeginProc,
-   BeginModuleInit and the closure-shim builder start it; EndProc ends it.
-   A nested BeginProc, and BeginHelperProc (typecell init procedures), save
-   the outer context and their end restores it.
+   and the context the variables' local bindings (Var: an alloca, a
+   parameter, a WITH alias, a bit location or a capture) count in.
+   BeginProc, BeginModuleInit and the closure-shim builder start it;
+   EndProc ends it.  A nested BeginProc, and BeginHelperProc (typecell init
+   procedures), save the outer context and their end restores it, with the
+   bindings the inner one replaced.
 
-   Per-unit state: procMap (Value.T to MSIR.Proc, including stubs for
-   external procedures and hooks), the closure shims, globalMap (module
-   globals, ModuleInfo fields and import-chain variables), the memcpy,
+   Per-unit state: the unit's procedures (definitions and the stubs of
+   ImportProc) for BeginProc's names, the closure shims, the memcpy,
    memset and memcmp stubs, the GC block maps and the constant-array
    counter.  BeginModule resets it; MSIREmit.BeginUnit calls BeginModule.
+   A variable's Var (Variable.T's cg_var) and a procedure's MSIR.Proc
+   (Procedure.T's cg_proc) are the nodes', as master's CG.Var and CG.Proc;
+   Variable.Reset and Procedure.Reset drop them with the unit.
 
    Procedure, Module and Variable open and close bodies and register slots
    through it; expression and statement nodes take the current block, make
@@ -33,7 +36,7 @@
 
 INTERFACE MSIRBuilder;
 
-IMPORT MSIR, MSIRBitLoc, Type, Value, Variable, CaptureAnalysis, Target;
+IMPORT MSIR, MSIRBitLoc, Type, Target;
 IMPORT M3ID;
 
 (* BeginProc: create a fresh MSIR.Proc with the given name and signature,
@@ -49,30 +52,57 @@ PROCEDURE BeginProc(name: TEXT;
                     capParams: REF ARRAY OF MSIR.Param;
                     READONLY formals: ARRAY OF MSIR.Param;
                     isExternal: BOOLEAN;
-                    captures: CaptureAnalysis.T := NIL): BOOLEAN;
+                    caps: REF ARRAY OF Capture := NIL): BOOLEAN;
 (* resultT is the result's type (MSIRType.TranslateResult), resultDbg its
    debug type if it goes through the hidden Result parameter, formals the
-   formals' parameters (MSIRType.Params).  When captures is non-NIL (nested
+   formals' parameters (MSIRType.Params).  When caps is non-NIL (nested
    proc): lambda-lift by generating one param per captured variable,
-   capParams (CaptureParams (captures)), instead of a single %__env frame
-   pointer.  Call sites get the same list from Procedure.Captures to build
-   the capture args. *)
+   capParams (CaptureParams (caps)), instead of a single %__env frame
+   pointer, and bind each capture to its parameter.  Call sites get the
+   same list from Procedure.CapturesMSIR to build the capture args. *)
 
-PROCEDURE CaptureParams(ca: CaptureAnalysis.T): REF ARRAY OF MSIR.Param;
-(* The capture parameters of a nested procedure with the captures in ca,
-   for BeginProc.  The caller translates the result's type, then calls
-   this, then translates the formals' (MSIRType.Params): types are first
-   translated in that order. *)
+(* A capture of a nested procedure (Procedure.CapturesMSIR): its variable,
+   whether it is written (passed by reference), the MSIR type of its
+   storage (NIL if none), its value's ZType if it is a read-only scalar
+   passed by value (else NIL), its parameter's name, and, for BeginProc,
+   the debug type of a capture passed by address. *)
+TYPE
+  Capture = RECORD
+    var:     Var;
+    written: BOOLEAN;
+    storage: MSIR.T;
+    value:   MSIR.T;
+    name:    TEXT;
+    dbg:     MSIR.DbgT := NIL;
+  END;
 
-(* Resolve a Variable.T to its current SSA value.
+PROCEDURE CaptureParams(caps: REF ARRAY OF Capture): REF ARRAY OF MSIR.Param;
+(* The capture parameters of a nested procedure with the captures caps,
+   for BeginProc. *)
+
+PROCEDURE IsScalarType(mt: MSIR.T): BOOLEAN;
+(* TRUE if a read-only capture of storage type mt passes by value. *)
+
+(*------------------------------------------------------------------ Variables *)
+
+(* A variable's binding, as master's CG.Var: Variable.T's cg_var, made by
+   NewVar once per unit.  It has a local binding in the procedure context
+   it was bound in (BindSlot, BindAddr, BindBitField, a nested procedure's
+   capture), and a global one (BindGlobal, BindGlobalStruct, BindImport).
+   name is the variable's, for an abandon. *)
+TYPE Var <: REFANY;
+PROCEDURE NewVar(name: TEXT): Var;
+
+(* v's current SSA value.
    For formals: returns the MSIR Param value directly.
    For locals:  emits a Load from the variable's alloca and returns
                 the loaded value.
+   An ordinal is loaded at its storage width, which Variable.Load widens.
    A traced reference is loaded with no read barrier: the expression that
    reads a global or indirect variable decides one, as master's Prep does,
-   and loads it through LookupVarAddr and LoadTracedRef.
+   and loads it through LoadAddr and LoadTracedRef.
    Returns NIL if not bound; callers should treat NIL as Abandon. *)
-PROCEDURE LookupVar(v: Variable.T): MSIR.Value;
+PROCEDURE Load(v: Var): MSIR.Value;
 
 (* Load the record or array value of MSIR type ty (Modula-3 type t) stored at
    addr, as the front end decided (Expr.CopyNeedsBarrier, #1388): with the
@@ -95,33 +125,46 @@ PROCEDURE LoadCopied(addr: MSIR.Value;  ty: MSIR.T): MSIR.Value;
 PROCEDURE LoadTracedRef(addr: MSIR.Value;  refT: MSIR.T;
                         barrier: BOOLEAN): MSIR.Value;
 
-(* Resolve a Variable.T to its alloca address (for store targets).
+(* v's alloca address (for store targets).
    Returns NIL for formals (cannot store to by-value formal in v0)
    and for unbound variables. *)
-PROCEDURE LookupVarAddr(v: Variable.T): MSIR.Value;
+PROCEDURE LoadAddr(v: Var): MSIR.Value;
 
-(* Bind a Variable.T to an existing address (no alloca emitted).
-   LookupVar(v) will emit a load through addr; LookupVarAddr(v) returns addr.
+(* Bind v to an existing address (no alloca emitted).
+   Load(v) will emit a load through addr; LoadAddr(v) returns addr.
    Used for WITH designator variables, where addr is the target's address. *)
-PROCEDURE BindVarAddr(v: Variable.T; addr: MSIR.Value; elemType: MSIR.T;
-                      container: MSIR.Value := NIL);
+PROCEDURE BindAddr(v: Var; addr: MSIR.Value; elemType: MSIR.T;
+                   container: MSIR.Value := NIL);
 (* container: for a WITH alias over a heap designator, the containing heap
-   object (the designator's Expr.HeapLValueMSIR container); VarContainer
+   object (the designator's Expr.HeapLValueMSIR container); Container
    returns it, so stores through the alias carry the write barrier. *)
+
+(* Bind a local variable or formal v to its slot val, of the narrow MType
+   storageType; a read widens it to wideType (ZType), by SExt if
+   signedWiden, else by ZExt (Variable.BindSlot computes them). *)
+PROCEDURE BindSlot(v: Var;  val: MSIR.Value;  storageType, wideType: MSIR.T;
+                   signedWiden: BOOLEAN);
+
+(* Has v a local binding in the current procedure context? *)
+PROCEDURE IsBound(v: Var): BOOLEAN;
 
 (* Bind a WITH alias over a designator with no byte address (`WITH s =
    rec.bitf`, `WITH e = packed[i]`) to its bit location, whose base was
-   evaluated once at WITH entry.  LookupVar(v) reads through ExtractBitLoc;
-   LookupVarAddr(v) returns NIL; BitLocOfVar gives the location for writes.
+   evaluated once at WITH entry.  Load(v) reads through ExtractBitLoc;
+   LoadAddr(v) returns NIL; BitLoc gives the location for writes.
    Matches the C backend's by-reference alias (writes reach the field). *)
-PROCEDURE BindVarBitField(v: Variable.T; READONLY loc: MSIRBitLoc.T;
-                          captured := FALSE);
+PROCEDURE BindBitField(v: Var; READONLY loc: MSIRBitLoc.T;
+                       captured := FALSE);
 (* Bind the WITH alias v to the bit location loc.  If captured (a nested
    procedure uses v), also store loc's base and idx in a view slot, whose
    address the nested procedure receives as v's capture (B50). *)
-PROCEDURE IsBitFieldVar(v: Variable.T): BOOLEAN;
-PROCEDURE BitLocOfVar(v: Variable.T; VAR loc: MSIRBitLoc.T): BOOLEAN;
-(* TRUE, with v's location in loc, if v is bound by BindVarBitField. *)
+PROCEDURE IsBitField(v: Var): BOOLEAN;
+PROCEDURE BitLoc(v: Var; VAR loc: MSIRBitLoc.T): BOOLEAN;
+(* TRUE, with v's location in loc, if v is bound by BindBitField. *)
+
+(* Is v a bit-field WITH alias that nested procedures capture through a
+   view (B50)? *)
+PROCEDURE CapturedBitField(v: Var): BOOLEAN;
 
 (* EndProc finalizes the current proc. If unsupported was ever
    asserted, the proc is dropped; otherwise it is appended to the
@@ -148,8 +191,8 @@ PROCEDURE InProc(): BOOLEAN;
 PROCEDURE IsAbandoned(): BOOLEAN;
 
 (* The heap object holding the designator a WITH alias v is bound to (see
-   BindVarAddr), which a store through v must dirty; NIL if none. *)
-PROCEDURE VarContainer(v: Variable.T): MSIR.Value;
+   BindAddr), which a store through v must dirty; NIL if none. *)
+PROCEDURE Container(v: Var): MSIR.Value;
 
 (* Accessors for body translators. NIL outside a supported in-progress proc. *)
 PROCEDURE CurrentProc(): MSIR.Proc;
@@ -263,11 +306,11 @@ PROCEDURE EmitAssertFail(faultCond: MSIR.Value;  msgVal: MSIR.Value);
 PROCEDURE CurrentModuleInfoRef(): MSIR.Value;
 
 (* Like EmitCall but prepends the capture arguments for a lambda-lifted nested
-   proc.  caps is the callee's capture list (Procedure.Captures).  For each
-   capture, passes LookupVarAddr(cap.var) from the current (outer) proc's
-   varMap.  A large result as EmitCall's. *)
+   proc.  caps is the callee's capture list (Procedure.CapturesMSIR).  For
+   each capture, passes its value or its address, from the current (outer)
+   proc's bindings.  A large result as EmitCall's. *)
 PROCEDURE EmitNestedCall(name: TEXT;  callee: MSIR.Proc;
-                         caps: REF ARRAY OF CaptureAnalysis.Capture;
+                         caps: REF ARRAY OF Capture;
                          READONLY args: ARRAY OF MSIR.Value): MSIR.Value;
 
 (* Emit a virtual method dispatch on a CM3 object reference.
@@ -306,17 +349,20 @@ PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
    expression. *)
 
 (* Construct a stack-allocated fat-pointer closure for a nested procedure
-   value.  v is the nested Procedure.T, msirProc its MSIR procedure
-   (Procedure.CGProc), resultT and formals its result's type and its
-   formals' parameters (MSIRType.TranslateResult, MSIRType.Params), for
-   its closure shim, made once per msirProc.  Returns a ptr-typed
-   MSIR.Value pointing to the closure struct {CL_marker=-1, CL_proc=shim,
-   CL_frame=env}.  caps is v's capture list (Procedure.Captures).
-   Abandons and returns NIL if captures are unsupported. *)
-PROCEDURE BuildClosureValue(v: Value.T;  msirProc: MSIR.Proc;
+   value.  msirProc is its MSIR procedure (Procedure.CGProc), resultT and
+   formals its result's type and its formals' parameters
+   (MSIRType.TranslateResult, MSIRType.Params), for its closure shim, made
+   once per msirProc.  Returns a ptr-typed MSIR.Value pointing to the
+   closure struct {CL_marker=-1, CL_proc=shim, CL_frame=env}.  caps is its
+   capture list (Procedure.CapturesMSIR); frame, if hasFrame, the frame
+   variable of the scope it is declared in (Procedure.FrameVar), whose
+   address is the environment's first word.  Abandons and returns NIL if
+   captures are unsupported. *)
+PROCEDURE BuildClosureValue(msirProc: MSIR.Proc;
                             resultT: MSIR.T;
                             READONLY formals: ARRAY OF MSIR.Param;
-                            caps: REF ARRAY OF CaptureAnalysis.Capture): MSIR.Value;
+                            caps: REF ARRAY OF Capture;
+                            frame: Var;  hasFrame: BOOLEAN): MSIR.Value;
 
 
 (* The module's descriptor of an exception, as master's Declare_exception:
@@ -582,10 +628,7 @@ PROCEDURE TFixedArrayI   (len: INTEGER;  elt: MSIR.T): MSIR.T;
    (from MSIREmit.BeginUnit). *)
 PROCEDURE BeginModule();
 
-(* Raw map-management helpers.  Variable.m3 calls these after doing its own
-   type translation and condition checks. *)
-
-(* Return rawName if unused in the current proc's varMap; otherwise return
+(* Return rawName if unused by the current proc's bindings; otherwise return
    rawName & "." & N for the smallest N >= 1 that is free.
    M3 identifiers cannot contain '.', so any .<digits> suffix is unambiguous.
    Must only be called inside a BeginProc/EndProc bracket. *)
@@ -597,33 +640,37 @@ PROCEDURE UniqueLocalName(rawName: TEXT): TEXT;
 PROCEDURE NewBlockWithParam(label: TEXT;  paramName: TEXT;  paramType: MSIR.T): MSIR.Block;
 
 
-PROCEDURE GlobalMapAdd(v: Variable.T;  g: MSIR.Global;  m: MSIR.Module);
+(* Global bindings, which Variable.m3 makes after doing its own type
+   translation and condition checks; a variable's first one stays.
+   BindGlobal adds g to module m. *)
+PROCEDURE BindGlobal(v: Var;  g: MSIR.Global;  m: MSIR.Module);
 
-(* Like GlobalMapAdd but for globals embedded in the @Mod_M3_info struct.
+(* Like BindGlobal but for globals embedded in the @Mod_M3_info struct.
    Sets the global's byteOffset and refValue to a StructFieldRef GEP. *)
-PROCEDURE GlobalMapAddStruct(v: Variable.T;  g: MSIR.Global;  m: MSIR.Module;
-                              infoName: TEXT;  byteOff: INTEGER;
-                              fieldType: MSIR.T;  needsLoad: BOOLEAN := FALSE;
-                              dataType: MSIR.T := NIL);
+PROCEDURE BindGlobalStruct(v: Var;  g: MSIR.Global;  m: MSIR.Module;
+                           infoName: TEXT;  byteOff: INTEGER;
+                           fieldType: MSIR.T;  needsLoad: BOOLEAN := FALSE;
+                           dataType: MSIR.T := NIL);
 
-(* Register an imported (non-external) M3 variable for access via the RT0
-   import-chain mechanism.  At code-generation time, LookupVar/LookupVarAddr
+(* Bind an imported (non-external) M3 variable for access via the RT0
+   import-chain mechanism.  At code-generation time, Load/LoadAddr
    loads the II_import pointer from @<curMod>_M3_imp.k (where k is the index
    of ownerBinder in the current module's import binder list) and advances by
    varByteOff bytes to reach the variable's storage in the imported module's
    interface struct.  varMSIRType is the MSIR element type of the stored value
    (use TPtr(TVoid()) for traced GcRef types). *)
-PROCEDURE GlobalMapAddImport(v: Variable.T;
-                              ownerBinder: TEXT;  varByteOff: INTEGER;
-                              varMSIRType: MSIR.T;
-                              needsLoad: BOOLEAN := FALSE;
-                              dataType: MSIR.T := NIL);
-PROCEDURE VarMapAdd(v: Variable.T;  val: MSIR.Value;  elt: MSIR.T);
-PROCEDURE VarMapContains(v: Variable.T): BOOLEAN;
+PROCEDURE BindImport(v: Var;
+                     ownerBinder: TEXT;  varByteOff: INTEGER;
+                     varMSIRType: MSIR.T;
+                     needsLoad: BOOLEAN := FALSE;
+                     dataType: MSIR.T := NIL);
+
+(* Has v a global binding? *)
+PROCEDURE IsGlobal(v: Var): BOOLEAN;
 
 (* Start the module initialisation procedure.  Sets up curProc/curBlock
-   for the init body without walking any scope (globals are already in
-   the globalMap).  Returns FALSE when MSIR is not enabled. *)
+   for the init body without walking any scope (globals are already
+   bound).  Returns FALSE when MSIR is not enabled. *)
 PROCEDURE BeginModuleInit(name: TEXT): BOOLEAN;
 
 (* Record the current unit's source file (from the Scanner's current position)

@@ -181,8 +181,8 @@ PROCEDURE CompileMSIR (p: P) =
         IF bitField THEN
           (* A nested procedure that uses the alias receives it through a
              view of its base and index (B50). *)
-          MSIRBuilder.BindVarBitField (p.var, bfLoc,
-                                       captured := Variable.IsUpLevel (p.var));
+          Variable.BindBitField (p.var, bfLoc,
+                                 captured := Variable.IsUpLevel (p.var));
         ELSIF val # NIL THEN
           IF NOT StoreValue (p, val) THEN
             MSIRBuilder.Abandon ("WITH designator: no local slot");  RETURN
@@ -194,7 +194,7 @@ PROCEDURE CompileMSIR (p: P) =
             MSIRBuilder.Abandon ("WITH designator: unsupported type");
             RETURN;
           END;
-          MSIRBuilder.BindVarAddr (p.var, addr, mt, container);
+          Variable.BindAddr (p.var, addr, mt, container);
           (* The alias to a debugger: a slot holding the designator's
              address, described as the variable one dereference further,
              as the CG walk declares the alias (a pointer local of an
@@ -220,7 +220,7 @@ PROCEDURE CompileMSIR (p: P) =
         IF mt = NIL THEN
           MSIRBuilder.Abandon ("WITH open array: unsupported type");  RETURN
         END;
-        MSIRBuilder.BindVarAddr (p.var, addr, mt, container);
+        Variable.BindAddr (p.var, addr, mt, container);
 
     | Kind.other, Kind.structure =>
         IF NOT StoreValue (p, val) THEN
@@ -235,7 +235,8 @@ PROCEDURE CompileMSIR (p: P) =
 
 (* Store val in the slot p.var's declaration made; FALSE if it has none. *)
 PROCEDURE StoreValue (p: P;  val: MSIR.Value): BOOLEAN =
-  VAR addr := MSIRBuilder.LookupVarAddr (p.var);
+  VAR container: MSIR.Value;
+      addr := Variable.LoadLValue (p.var, container);
   BEGIN
     IF addr = NIL THEN RETURN FALSE END;
     MSIR.BuildStore (MSIRBuilder.CurrentBlock (),

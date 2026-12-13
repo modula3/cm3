@@ -241,7 +241,7 @@ PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   BEGIN
     IF p.value = NIL THEN Resolve (p) END;
     IF Value.ClassOf (p.value) # Value.Class.Var THEN RETURN FALSE END;
-    RETURN MSIRBuilder.BitLocOfVar (p.value, loc);
+    RETURN Variable.BitLoc (p.value, loc);
   END BitLocMSIR;
 
 PROCEDURE Bounder (p: P;  VAR min, max: Target.Int) =

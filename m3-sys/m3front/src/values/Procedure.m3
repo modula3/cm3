@@ -509,6 +509,7 @@ PROCEDURE Load (t: T): MSIR.Value =
       IF NOT MSIRBuilder.InProc () THEN RETURN NIL END;
       VAR msirProc := CGProc (t);
           resultT: MSIR.T;  formals: REF ARRAY OF MSIR.Param;
+          fv := FrameVar (t);  frame: MSIRBuilder.Var := NIL;
       BEGIN
         IF msirProc = NIL THEN RETURN NIL END;
         (* for its closure shim *)
@@ -518,8 +519,10 @@ PROCEDURE Load (t: T): MSIR.Value =
           MSIRBuilder.Abandon ("BuildClosureValue: shim creation failed");
           RETURN NIL;
         END;
-        RETURN MSIRBuilder.BuildClosureValue (t, msirProc, resultT,
-                                              formals^, Captures (t));
+        IF fv # NIL THEN frame := Variable.CGVar (fv) END;
+        RETURN MSIRBuilder.BuildClosureValue (msirProc, resultT, formals^,
+                                              CapturesMSIR (t), frame,
+                                              hasFrame := fv # NIL);
       END;
     END;
     VAR msirProc := CGProc (t);
@@ -579,20 +582,34 @@ PROCEDURE SetCGProc (t: T;  p: MSIR.Proc) =
    (ca) and its formals' are translated in that order (CaptureParams). *)
 PROCEDURE BeginMSIR (p: T;  name: TEXT;  ca: CaptureAnalysis.T): BOOLEAN =
   VAR result := ProcType.Result (p.signature);
-      resultT: MSIR.T;  caps, formals: REF ARRAY OF MSIR.Param;
+      resultT: MSIR.T;  capParams, formals: REF ARRAY OF MSIR.Param;
       resultDbg: MSIR.DbgT := NIL;
+      src: REF ARRAY OF CaptureAnalysis.Capture := NIL;
+      caps: REF ARRAY OF MSIRBuilder.Capture;
   BEGIN
     IF NOT MSIREmit.IsEnabled () THEN RETURN FALSE END;
     resultT := MSIRType.TranslateResult (result);
     IF resultT = NIL THEN RETURN FALSE END;
-    caps := MSIRBuilder.CaptureParams (ca);
+    IF ca # NIL THEN src := CaptureAnalysis.GetCaptures (ca) END;
+    caps := ToMSIR (src);
+    capParams := MSIRBuilder.CaptureParams (caps);
     formals := MSIRType.Params (ProcType.Formals (p.signature));
     IF formals = NIL THEN RETURN FALSE END;
     IF MSIRType.ResultByRef (resultT) THEN
       resultDbg := MSIRType.DbgType (result);
     END;
-    RETURN MSIRBuilder.BeginProc (name, resultT, resultDbg, caps, formals^,
-                                  isExternal := TRUE, captures := ca);
+    (* a capture passed by address is described as a VAR formal is *)
+    FOR i := 0 TO NUMBER (capParams^) - 1 DO
+      WITH t = capParams[i].type DO
+        IF MSIR.Kind (t) = MSIR.TypeKind.Ptr
+           AND MSIR.Kind (MSIR.EltType (t)) # MSIR.TypeKind.Void
+           AND NOT MSIRBuilder.CapturedBitField (caps[i].var) THEN
+          caps[i].dbg := MSIRType.DbgType (Value.TypeOf (src[i].var));
+        END;
+      END;
+    END;
+    RETURN MSIRBuilder.BeginProc (name, resultT, resultDbg, capParams, formals^,
+                                  isExternal := TRUE, caps := caps);
   END BeginMSIR;
 
 PROCEDURE CheckValueUse (v: Value.T): BOOLEAN =
@@ -843,6 +860,38 @@ PROCEDURE Captures (t: T): REF ARRAY OF CaptureAnalysis.Capture =
     IF (t = NIL) THEN RETURN NIL END;
     RETURN t.captures;
   END Captures;
+
+(* EXPORTED *)
+PROCEDURE CapturesMSIR (t: T): REF ARRAY OF MSIRBuilder.Capture =
+  BEGIN
+    RETURN ToMSIR (Captures (t));
+  END CapturesMSIR;
+
+(* The captures caps as the builder takes them: each one's binding, the
+   MSIR type of its storage, then its value's ZType if a read-only scalar
+   passes by value (as the types were first translated, capture by
+   capture), and its parameter's name. *)
+PROCEDURE ToMSIR (caps: REF ARRAY OF CaptureAnalysis.Capture)
+  : REF ARRAY OF MSIRBuilder.Capture =
+  VAR r: REF ARRAY OF MSIRBuilder.Capture;
+  BEGIN
+    IF caps = NIL THEN RETURN NIL END;
+    r := NEW (REF ARRAY OF MSIRBuilder.Capture, NUMBER (caps^));
+    FOR i := 0 TO LAST (caps^) DO
+      WITH c = caps[i], v = c.var, m = r[i] DO
+        m.var     := Variable.CGVar (v);
+        m.written := c.written;
+        m.storage := MSIRType.Translate (Variable.StorageType (v));
+        m.value   := NIL;
+        IF NOT MSIRBuilder.CapturedBitField (m.var) AND NOT c.written
+           AND m.storage # NIL AND MSIRBuilder.IsScalarType (m.storage) THEN
+          m.value := MSIRType.ComputeType (Value.TypeOf (v));
+        END;
+        m.name    := "c." & Value.GlobalName (v, dots := FALSE, with_module := FALSE);
+      END;
+    END;
+    RETURN r;
+  END ToMSIR;
 
 (* Externally dispatched-to: a procedure named from a nested procedure, as
    a value or called: building its closure, or calling it, needs its own

@@ -105,7 +105,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
 (* bitLocMSIR: a bit-field WITH alias's location, bound at WITH entry. *)
 PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   BEGIN
-    RETURN MSIRBuilder.BitLocOfVar (p.v, loc);
+    RETURN Variable.BitLoc (p.v, loc);
   END BitLocMSIR;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =

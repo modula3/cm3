@@ -197,6 +197,7 @@ PROCEDURE CompileMSIR (p: P) =
     stepDyn:    MSIR.Value;
     stepLoaded: MSIR.Value;
     varAddr:    MSIR.Value;
+    container:  MSIR.Value;
     counter:    MSIR.Value;
     cur:        MSIR.Value;
     next:       MSIR.Value;
@@ -247,7 +248,7 @@ PROCEDURE CompileMSIR (p: P) =
 
     (* the loop variable's slot *)
     Scope.Enter (p.scope);
-    varAddr := MSIRBuilder.LookupVarAddr (loopVar);
+    varAddr := Variable.LoadLValue (loopVar, container);
     IF varAddr = NIL THEN
       MSIRBuilder.Abandon ("FOR variable not mapped in MSIR");
       RETURN;
@@ -396,7 +397,7 @@ PROCEDURE LoadCounter (v: Variable.T;  counter, varAddr: MSIR.Value;
                        wideT: MSIR.T): MSIR.Value =
   (* The FOR counter's current value, at the counter's width. *)
   BEGIN
-    IF counter = varAddr THEN RETURN MSIRBuilder.LookupVar (v) END;
+    IF counter = varAddr THEN RETURN Variable.Load (v) END;
     RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "", wideT, counter);
   END LoadCounter;
 

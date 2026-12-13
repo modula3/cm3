@@ -1,41 +1,40 @@
 (* MSIRBuilder; the interface has the overview.  Sections, in order:
    state and context save/restore; CaptureParams and BeginProc; variable
-   access (LookupVar, LoadBlock, LoadTracedRef, LookupVarAddr); varMap
-   registration; procedure lifecycle and the block cursor (EndProc,
+   access (Load, LoadBlock, LoadTracedRef, LoadAddr); local bindings; procedure lifecycle and the block cursor (EndProc,
    Abandon, CurrentBlock, helper procedures); EH scopes, goto and return;
    calls (nested, closures, direct, indirect, CheckCallee); the runtime-op
    emitters (D32-D36) and ASSERT; method calls; exception descriptors;
    type links and revelations; the procedure registry (ImportProc);
    BeginModule; libc stubs, block copies and the GC block maps; value and
-   type utilities; globalMap and import chains; module init; bit fields. *)
+   type utilities; global bindings and import chains; module init; bit
+   fields. *)
 
 MODULE MSIRBuilder;
 
 IMPORT MSIR, MSIRType, MSIREmit, MSIRBitLoc, MSIRPuns;
-IMPORT M3ID, Type, Value, Variable, Fmt, Target, Text, Word;
+IMPORT M3ID, Type, Value, Fmt, Target, Text, Word;
 IMPORT Error;
-IMPORT RunTyme, Procedure, CaptureAnalysis, M3RT;
+IMPORT RunTyme, M3RT;
 IMPORT TInt;
 IMPORT Scanner;
 IMPORT RefType, Host, M3CG, TipeMap, OpenArrayType;
 IMPORT RecordType, ObjectType, Field;
 
-CONST InitVarMap   = 64;   (* initial varMap size; it grows (B55) *)
+CONST InitTrail    = 64;   (* initial trail size; it grows (B55) *)
 (* Initial sizes of the module-wide maps, which grow on demand: a module has
    no procedure to abandon, so an entry must never be dropped. *)
 CONST InitProcMap   = 256;
 CONST InitShimMap   = 64;
-CONST InitGlobalMap = 256;
 CONST InitNestDepth = 16;  (* nested procedures' contexts, to begin with *)
 
-(* Each formal maps to a Param SSA value (elemType = NIL).
-   Each local maps to an alloca ptr (elemType = the allocated type). *)
-TYPE VarEntry = RECORD
-  key:         Variable.T;
-  val:         MSIR.Value;
-  storageType: MSIR.T;     (* MType: narrow memory type; NIL => by-value formal *)
-  wideType:    MSIR.T;     (* ZType: computation type; = TI64 for narrow ordinals *)
-  signedWiden: BOOLEAN;    (* TRUE → SExt on widen; FALSE → ZExt (lo >= 0 or BOOLEAN) *)
+(* A variable's local binding, in one procedure context: a formal's Param
+   SSA value (storageType = NIL), or an address (an alloca, a capture's
+   pointer, a WITH designator's) with the type it holds. *)
+TYPE Local = RECORD
+  val:         MSIR.Value := NIL;
+  storageType: MSIR.T := NIL;  (* MType: narrow memory type; NIL => by-value formal *)
+  wideType:    MSIR.T := NIL;  (* ZType: computation type; = TI64 for narrow ordinals *)
+  signedWiden: BOOLEAN := FALSE;  (* TRUE → SExt on widen; FALSE → ZExt (lo >= 0 or BOOLEAN) *)
   (* Bit-field VIEW binding: a WITH alias over a designator with no byte
      address (`WITH s = rec.bitfield`, `WITH e = packed[i]`).  bfLoc holds
      its location, the base captured once at WITH entry; reads go through
@@ -45,7 +44,7 @@ TYPE VarEntry = RECORD
   bfLoc:       MSIRBitLoc.T;
   (* WITH designator alias over a HEAP lvalue: the containing heap object,
      the designator's container at bind time (Expr.HeapLValueMSIR).  Returned
-     by VarContainer so a store THROUGH the alias carries the
+     by Container so a store THROUGH the alias carries the
      generational/incremental write barrier — Table.mg Put's
      `WITH first = tbl.buckets[h] DO ... first := NEW(...)` emitted gc.store
      with no container, the young EntryList was missed by the minor GC, and
@@ -53,27 +52,46 @@ TYPE VarEntry = RECORD
   container:   MSIR.Value := NIL;
 END;
 
-(* Saved state for one level of proc context (for nested proc compilation). *)
-TYPE VarMapRef = REF ARRAY OF VarEntry;
-
-TYPE ProcContext = RECORD
-  proc:          MSIR.Proc;
-  block:         MSIR.Block;
-  abandoned:     BOOLEAN;
-  blockSeq:      INTEGER;
-  varMapN:       INTEGER;
-  varMap:        VarMapRef;    (* the outer proc's, handed back on pop *)
-  scope:         MSIR.Scope;   (* curScope *)
-END;
-
-TYPE GlobalEntry = RECORD
-  key:         Variable.T;
-  val:         MSIR.Global;
+(* A variable's binding, as master's CG.Var: Variable.T's cg_var, made once
+   per unit (NewVar) and dropped by Variable.Reset.  Its local binding is
+   the one made in procedure context ctx, and counts only while that is
+   the current context; a nested procedure's binding of a variable (its
+   capture) saves the enclosing one on the trail, which the end of the
+   nested procedure's context restores.  Its global binding is the unit's
+   (BindGlobal, BindGlobalStruct, BindImport). *)
+REVEAL Var = BRANDED "MSIRBuilder.Var" REF RECORD
+  unit:        INTEGER;  (* the unit that made it (Unit) *)
+  name:        TEXT;     (* the variable's, for an abandon *)
+  local:       Local;
+  ctx:         INTEGER := 0;  (* the context of local; 0: none *)
+  global:      BOOLEAN := FALSE;
+  g:           MSIR.Global;
   needsLoad:   BOOLEAN := FALSE;  (* TRUE for large indirect globals: struct holds ptr-to-data *)
   dataType:    MSIR.T  := NIL;   (* actual element type for indirect globals; used for typed ptr *)
   importBind:  TEXT    := NIL;   (* non-NIL for import chain entries: owning module binder name *)
   varByteOff:  INTEGER := 0;     (* byte offset of variable in imported module's interface struct *)
   varMSIRType: MSIR.T  := NIL;  (* stored element type for import chain entries *)
+  (* a bit-field WITH alias that nested procedures capture through a view
+     (B50): its static parts *)
+  capturedBF:  BOOLEAN := FALSE;
+  capturedLoc: MSIRBitLoc.T;
+END;
+
+(* A local binding replaced in the current context, for its restoration
+   at the context's end; the entries from trailBase are the current
+   context's bindings. *)
+TYPE TrailEntry = RECORD var: Var;  local: Local;  ctx: INTEGER END;
+
+(* Saved state for one level of proc context (for nested proc compilation). *)
+TYPE ProcContext = RECORD
+  proc:          MSIR.Proc;
+  block:         MSIR.Block;
+  abandoned:     BOOLEAN;
+  blockSeq:      INTEGER;
+  trailN:        INTEGER;      (* the outer proc's trail, *)
+  trailBase:     INTEGER;
+  ctx:           INTEGER;      (* and its context, handed back on pop *)
+  scope:         MSIR.Scope;   (* curScope *)
 END;
 
 VAR
@@ -86,8 +104,14 @@ VAR
   procContextStack := NEW (REF ARRAY OF ProcContext, InitNestDepth);
   procContextDepth: INTEGER := 0;
 
-  varMap:  VarMapRef := NIL;      (* grows with GrowVarMap *)
-  varMapN: INTEGER := 0;
+  (* The local bindings replaced, in order (TrailEntry); grows with
+     GrowTrail.  The current context, which a binding counts in, is curCtx,
+     ctxSeq's latest or a saved one. *)
+  trail     := NEW (REF ARRAY OF TrailEntry, InitTrail);
+  trailN    := 0;
+  trailBase := 0;
+  curCtx    := 0;
+  ctxSeq    := 0;
 
 
   (* The EH scope new blocks go in (D26); NIL: the proc's root. *)
@@ -105,10 +129,6 @@ TYPE ShimEntry = RECORD key: MSIR.Proc; val: MSIR.Proc END;
 VAR
   shimMap:  REF ARRAY OF ShimEntry := NEW (REF ARRAY OF ShimEntry, InitShimMap);
   shimMapN: INTEGER := 0;
-
-VAR globalMap:  REF ARRAY OF GlobalEntry :=
-                  NEW (REF ARRAY OF GlobalEntry, InitGlobalMap);
-  globalMapN: INTEGER := 0;
 
 VAR
   constArraySeq:  INTEGER := 0;
@@ -147,11 +167,51 @@ PROCEDURE PopBeginContext() =
       curBlock         := ctx.block;
       abandoned        := ctx.abandoned;
       blockSeq         := ctx.blockSeq;
-      varMapN          := ctx.varMapN;
       curScope         := ctx.scope;
-      varMap           := ctx.varMap;
+      RestoreContext (ctx);
     END;
   END PopBeginContext;
+
+(* The current context's bindings, saved in ctx when a nested procedure's
+   context is pushed. *)
+PROCEDURE SaveContext (VAR ctx: ProcContext) =
+  BEGIN
+    ctx.trailN    := trailN;
+    ctx.trailBase := trailBase;
+    ctx.ctx       := curCtx;
+  END SaveContext;
+
+(* Back to the context saved in ctx: the bindings the nested procedure's
+   context replaced are restored. *)
+PROCEDURE RestoreContext (READONLY ctx: ProcContext) =
+  BEGIN
+    Unwind (ctx.trailN);
+    trailBase := ctx.trailBase;
+    curCtx    := ctx.ctx;
+  END RestoreContext;
+
+(* A fresh context, with no local bindings: pushed, if the outer one was
+   saved (SaveContext); else in place of the current one, whose bindings
+   go. *)
+PROCEDURE NewContext (pushed: BOOLEAN) =
+  BEGIN
+    IF NOT pushed THEN Unwind (trailBase) END;
+    trailBase := trailN;
+    INC (ctxSeq);
+    curCtx := ctxSeq;
+  END NewContext;
+
+PROCEDURE Unwind (n: INTEGER) =
+  BEGIN
+    WHILE trailN > n DO
+      DEC (trailN);
+      WITH e = trail[trailN] DO
+        e.var.local := e.local;
+        e.var.ctx   := e.ctx;
+        e.var := NIL;
+      END;
+    END;
+  END Unwind;
 
 (* The hidden result parameter of a procedure whose result type is
    resultT: parameter 0, a pointer to the caller's fresh temporary. *)
@@ -185,16 +245,13 @@ PROCEDURE ResultType(): MSIR.T =
   END ResultType;
 
 (* The lambda-lifted capture parameters of a nested procedure with the
-   captures in ca, in order: a read-only scalar capture by value, at its
-   ZType; any other by a pointer to its storage; a bit-field WITH alias
-   by the address of its view slot.  BeginProc takes them, with the
-   formals', in the order the types are first translated in: the
-   result's, the captures', the formals'. *)
-PROCEDURE CaptureParams(ca: CaptureAnalysis.T): REF ARRAY OF MSIR.Param =
-  VAR caps: REF ARRAY OF CaptureAnalysis.Capture;  nCaptures := 0;
+   captures caps, in order: a read-only scalar capture by value, at its
+   ZType (its value); any other by a pointer to its storage; a bit-field
+   WITH alias by the address of its view slot. *)
+PROCEDURE CaptureParams(caps: REF ARRAY OF Capture): REF ARRAY OF MSIR.Param =
+  VAR nCaptures := 0;
       r: REF ARRAY OF MSIR.Param;
   BEGIN
-    IF ca # NIL THEN caps := CaptureAnalysis.GetCaptures(ca) END;
     IF caps # NIL THEN nCaptures := NUMBER(caps^) END;
     r := NEW(REF ARRAY OF MSIR.Param, nCaptures);
     (* Lambda-lifted capture params.
@@ -202,33 +259,28 @@ PROCEDURE CaptureParams(ca: CaptureAnalysis.T): REF ARRAY OF MSIR.Param =
        Written or aggregate captures pass a typed ptr so callers can do
        typed GEP/subscript without needing a fallback retype heuristic. *)
     FOR i := 0 TO nCaptures - 1 DO
-      VAR v:  Variable.T := caps[i].var;
-          vt: Type.T;  vg, vi, vlhs: BOOLEAN;
-          mt: MSIR.T;
-          bfStat: MSIRBitLoc.T;
-      BEGIN
-        Variable.Split(v, vt, vg, vi, vlhs);
-        mt := MSIRType.Translate(Variable.StorageType(v));
+      WITH c = caps[i] DO
         (* "c.x": the captured variable's name, for debuggers (MSIRToLLVM,
            MSIRToM3CG show it as x); unique among the captures *)
-        r[i].name := "c." & Value.GlobalName(v, dots := FALSE, with_module := FALSE);
+        r[i].name := c.name;
         FOR j := 0 TO i - 1 DO
           IF Text.Equal(r[j].name, r[i].name) THEN
             r[i].name := r[i].name & "_" & Fmt.Int(i);  EXIT;
           END;
         END;
         r[i].mode := MSIR.ParamMode.ByValue;
-        IF CapturedBitLoc(v, bfStat) THEN
+        IF CapturedBitField(c.var) THEN
           (* a bit-field WITH alias: the address of its view slot (B50) *)
           r[i].type := MSIR.TPtr(MSIR.TVoid());
-        ELSIF NOT caps[i].written AND mt # NIL AND IsScalarType(mt) THEN
+        ELSIF c.value # NIL THEN
           (* By-value scalar capture: use ZType (computation width), not MType.
-             The value passed in is always ZType (LookupVar widens; the outer
-             var's own slot is ZType), so the param, the closure-env spill
-             slot, and the shim's reload must all be ZType to match (p048). *)
-          r[i].type := MSIRType.ComputeType(vt);  (* by value *)
-        ELSIF mt # NIL THEN
-          r[i].type := MSIR.TPtr(mt); (* typed ptr to storage *)
+             The value passed in is always ZType (Variable.Load widens; the
+             outer var's own slot is ZType), so the param, the closure-env
+             spill slot, and the shim's reload must all be ZType to match
+             (p048). *)
+          r[i].type := c.value;  (* by value *)
+        ELSIF c.storage # NIL THEN
+          r[i].type := MSIR.TPtr(c.storage); (* typed ptr to storage *)
         ELSE
           r[i].type := MSIR.TPtr(MSIR.TVoid()); (* unknown type *)
         END;
@@ -237,20 +289,31 @@ PROCEDURE CaptureParams(ca: CaptureAnalysis.T): REF ARRAY OF MSIR.Param =
     RETURN r;
   END CaptureParams;
 
+(* A capture passed by address is the captured variable, to a debugger as
+   to the code: its parameter p is described as a VAR formal is
+   (Capture.dbg). *)
+PROCEDURE CaptureHasDbg(READONLY c: Capture;  READONLY p: MSIR.Param): BOOLEAN =
+  BEGIN
+    RETURN MSIR.Kind(p.type) = MSIR.TypeKind.Ptr
+           AND MSIR.Kind(MSIR.EltType(p.type)) # MSIR.TypeKind.Void
+           AND NOT CapturedBitField(c.var);
+  END CaptureHasDbg;
+
+
 PROCEDURE BeginProc(name: TEXT;
                     resultT: MSIR.T;
                     resultDbg: MSIR.DbgT;
                     capParams: REF ARRAY OF MSIR.Param;
                     READONLY formals: ARRAY OF MSIR.Param;
                     isExternal: BOOLEAN;
-                    captures: CaptureAnalysis.T := NIL): BOOLEAN =
+                    caps: REF ARRAY OF Capture := NIL): BOOLEAN =
   VAR
     nFormals:      INTEGER := NUMBER(formals);
     nCaptures:     INTEGER := 0;
     pBase:         INTEGER;  (* param index of the first formal *)
     nRes:          INTEGER;  (* 1 if there is a hidden Result parameter *)
-    caps:          REF ARRAY OF CaptureAnalysis.Capture;
     reuseProc:     MSIR.Proc;
+    pushed         := FALSE;
   BEGIN
     IF NOT MSIREmit.IsEnabled() THEN RETURN FALSE END;
     (* Push current state if we're already inside a proc (nested proc). *)
@@ -261,12 +324,11 @@ PROCEDURE BeginProc(name: TEXT;
         ctx.block      := curBlock;
         ctx.abandoned  := abandoned;
         ctx.blockSeq   := blockSeq;
-        ctx.varMapN    := varMapN;
         ctx.scope      := curScope;
-        ctx.varMap     := varMap;
-        varMap         := NIL;   (* the inner proc gets its own *)
+        SaveContext (ctx);   (* the inner proc gets its own *)
       END;
       INC(procContextDepth);
+      pushed := TRUE;
       (* The caller (Procedure.GenBodyMSIR) now passes the canonical
          Value.GlobalName — already fully qualified (module + enclosing procs +
          a scope number for shadowed siblings), matching the call site's
@@ -275,7 +337,7 @@ PROCEDURE BeginProc(name: TEXT;
          call site. *)
     END;
     abandoned      := FALSE;
-    varMapN        := 0;
+    NewContext (pushed);
     curScope       := NIL;
     blockSeq       := 0;
 
@@ -284,9 +346,6 @@ PROCEDURE BeginProc(name: TEXT;
        returns void (MSIR.ParamMode). *)
     nRes := ORD(MSIRType.ResultByRef(resultT));
 
-    IF captures = NIL THEN caps := NIL
-    ELSE caps := CaptureAnalysis.GetCaptures(captures)
-    END;
     IF caps = NIL THEN nCaptures := 0
     ELSE nCaptures := NUMBER(caps^)
     END;
@@ -362,15 +421,8 @@ PROCEDURE BeginProc(name: TEXT;
       (* A capture passed by address is the captured variable, to a
          debugger as to the code: describe it as a VAR formal is. *)
       FOR i := 0 TO nCaptures - 1 DO
-        VAR v: Variable.T := caps[i].var;  vt: Type.T;  vg, vi, vlhs: BOOLEAN;
-            bfStat: MSIRBitLoc.T;  pt := params[nRes + i].type;
-        BEGIN
-          Variable.Split(v, vt, vg, vi, vlhs);
-          IF MSIR.Kind(pt) = MSIR.TypeKind.Ptr
-             AND MSIR.Kind(MSIR.EltType(pt)) # MSIR.TypeKind.Void
-             AND NOT CapturedBitLoc(v, bfStat) THEN
-            MSIR.SetParamDbgType(curProc, nRes + i, MSIRType.DbgType(vt));
-          END;
+        IF CaptureHasDbg(caps[i], params[nRes + i]) THEN
+          MSIR.SetParamDbgType(curProc, nRes + i, caps[i].dbg);
         END;
       END;
       curBlock := MSIR.NewBlock("entry", ARRAY OF MSIR.BlockParam{});
@@ -387,7 +439,7 @@ PROCEDURE BeginProc(name: TEXT;
         END;
       END;
 
-      (* For nested procs: bind capture params in the inner proc's varMap.
+      (* For nested procs: bind capture params in the inner proc's context.
          Read-only scalar captures: param holds the value directly (elemType=NIL).
          Written or aggregate captures: param holds a ptr; loads go through it.
          Use nCaptures > 0 (not isNested) because GenBody may call BeginProc
@@ -395,32 +447,23 @@ PROCEDURE BeginProc(name: TEXT;
          genuinely nested procs that have capture params. *)
       IF nCaptures > 0 THEN
         FOR i := 0 TO nCaptures - 1 DO
-          VAR v:  Variable.T := caps[i].var;
-              vt: Type.T;  vg, vi, vlhs: BOOLEAN;
-              mt: MSIR.T;
-              bfStat: MSIRBitLoc.T;
+          VAR v  := caps[i].var;
+              mt := caps[i].storage;
+              l  : Local;
           BEGIN
-            Variable.Split(v, vt, vg, vi, vlhs);
-            mt := MSIRType.Translate(Variable.StorageType(v));
-            IF CapturedBitLoc(v, bfStat) THEN
-              BindCapturedBitField(v, MSIR.ProcParam(curProc, nRes + i), bfStat);
+            IF CapturedBitField(v) THEN
+              BindCapturedBitField(v, MSIR.ProcParam(curProc, nRes + i),
+                                   v.capturedLoc);
             ELSIF mt # NIL THEN
-              GrowVarMap ();
-              varMap[varMapN].key := v;
-              varMap[varMapN].isBitField := FALSE;  (* slot reused: clear stale flag *)
-              varMap[varMapN].val := MSIR.ProcParam(curProc, nRes + i);
+              l.val := MSIR.ProcParam(curProc, nRes + i);
               IF NOT caps[i].written AND IsScalarType(mt) THEN
-                varMap[varMapN].storageType := NIL;  (* by-value: return param directly *)
-                varMap[varMapN].wideType    := NIL;
-                varMap[varMapN].signedWiden := FALSE;
-                varMap[varMapN].container   := NIL;
+                l.storageType := NIL;  (* by-value: return param directly *)
+                l.wideType    := NIL;
               ELSE
-                varMap[varMapN].storageType := mt;   (* ptr: load through it *)
-                varMap[varMapN].wideType    := mt;
-                varMap[varMapN].signedWiden := FALSE;
-                varMap[varMapN].container   := NIL;
+                l.storageType := mt;   (* ptr: load through it *)
+                l.wideType    := mt;
               END;
-              INC(varMapN);
+              BindLocal(v, l);
             END;
           END;
         END;
@@ -429,51 +472,46 @@ PROCEDURE BeginProc(name: TEXT;
     RETURN TRUE;
   END BeginProc;
 
-PROCEDURE LookupVar(v: Variable.T): MSIR.Value =
-  (* Centralized ordinal-read widening: every variable VALUE read — local,
-     global, formal, WITH-alias, captured, via VarExpr OR NamedExpr OR a
-     qualified reference — returns the ZType (machine width).  Local allocas
-     already widen internally; globals/captured-by-value return narrow MType, so
-     widen here.  This is the single choke point that lets binops assume uniform
-     machine-width operands (no per-op coercion band-aids). *)
-  VAR res := LookupVarRaw(v);
-      t   := Value.TypeOf(v);
-      zt  : MSIR.T;
+(* v's value at its computation type zt (ZType), as Variable.Load widens
+   it: a by-value scalar capture's (Capture.value). *)
+PROCEDURE LoadWide(v: Var;  zt: MSIR.T): MSIR.Value =
+  VAR res := Load(v);
   BEGIN
-    IF res = NIL OR t = NIL THEN RETURN res END;
-    zt := MSIRType.ComputeType(t);
+    IF res = NIL THEN RETURN res END;
     IF zt # NIL AND MSIR.BitWidth(zt) > 0
        AND MSIR.BitWidth(MSIR.ValueType(res)) > 0
        AND NOT MSIR.Equal(zt, MSIR.ValueType(res)) THEN
       res := CoerceToMSIR(CurrentBlock(), res, zt);
     END;
     RETURN res;
-  END LookupVar;
+  END LoadWide;
 
-PROCEDURE LookupVarRaw(v: Variable.T): MSIR.Value =
+PROCEDURE Load(v: Var): MSIR.Value =
   VAR gv: MSIR.Value;  gt: MSIR.T;
   BEGIN
-    FOR i := 0 TO varMapN - 1 DO
-      IF varMap[i].key = v THEN
-        IF varMap[i].isBitField THEN
+    IF v = NIL THEN RETURN NIL END;
+    CheckUnit(v);
+    IF v.ctx = curCtx THEN
+      WITH l = v.local DO
+        IF l.isBitField THEN
           (* Bit-field WITH alias: extract from the captured base each read. *)
-          RETURN ExtractBitLoc(varMap[i].bfLoc);
-        ELSIF varMap[i].storageType = NIL THEN
-          RETURN varMap[i].val;   (* by-value formal: return param directly *)
+          RETURN ExtractBitLoc(l.bfLoc);
+        ELSIF l.storageType = NIL THEN
+          RETURN l.val;   (* by-value formal: return param directly *)
         ELSE
           (* Local alloca: load as storageType (MType), widen to wideType (ZType).
              A traced reference is loaded plainly: the read barrier on a
              global or indirect variable (D30) is the expression's, which
-             loads it through LookupVarAddr and LoadTracedRef, as master's
+             loads it through LoadAddr and LoadTracedRef, as master's
              Prep does (NamedExpr, QualifyExpr). *)
-          VAR slotT := MSIR.ValueType(varMap[i].val);
+          VAR slotT := MSIR.ValueType(l.val);
           BEGIN
             IF MSIR.Kind(slotT) = MSIR.TypeKind.GcSlot THEN
-              RETURN LoadTracedRef(varMap[i].val,
+              RETURN LoadTracedRef(l.val,
                                    MSIR.TGcRef(MSIR.EltType(slotT)),
                                    FALSE);
-            ELSIF MSIR.Kind(varMap[i].storageType) = MSIR.TypeKind.GcRef THEN
-              RETURN LoadTracedRef(varMap[i].val, varMap[i].storageType,
+            ELSIF MSIR.Kind(l.storageType) = MSIR.TypeKind.GcRef THEN
+              RETURN LoadTracedRef(l.val, l.storageType,
                                    FALSE);
             END;
           END;
@@ -481,8 +519,8 @@ PROCEDURE LookupVarRaw(v: Variable.T): MSIR.Value =
              BITS 8 FOR BOOLEAN): the address's element type is the storage
              (i8), narrower or wider than the alias type's (i1).  Load at
              the storage width and fit to the alias's value type (B47). *)
-          VAR pt := MSIR.ValueType(varMap[i].val);
-              st := varMap[i].storageType;
+          VAR pt := MSIR.ValueType(l.val);
+              st := l.storageType;
               et: MSIR.T := NIL;
           BEGIN
             IF MSIR.Kind(pt) = MSIR.TypeKind.Ptr THEN et := MSIR.EltType(pt) END;
@@ -492,45 +530,44 @@ PROCEDURE LookupVarRaw(v: Variable.T): MSIR.Value =
                AND MSIR.Kind(st) >= MSIR.TypeKind.I1
                AND MSIR.Kind(st) <= MSIR.TypeKind.W64
                AND MSIR.BitWidth(et) # MSIR.BitWidth(st) THEN
-              VAR raw := MSIR.BuildLoad(CurrentBlock(), "", et, varMap[i].val);
-                  tgt := varMap[i].wideType;
+              VAR raw := MSIR.BuildLoad(CurrentBlock(), "", et, l.val);
+                  tgt := l.wideType;
               BEGIN
                 IF tgt = NIL THEN tgt := st END;
                 RETURN CoerceToMSIR(CurrentBlock(), raw, tgt);
               END;
             END;
           END;
-          VAR loaded := MSIR.BuildLoad(CurrentBlock(), "", varMap[i].storageType, varMap[i].val);
+          VAR loaded := MSIR.BuildLoad(CurrentBlock(), "", l.storageType, l.val);
           BEGIN
-            IF NOT MSIR.Equal(varMap[i].storageType, varMap[i].wideType) THEN
-              IF varMap[i].signedWiden
-                THEN RETURN MSIR.BuildSExt(CurrentBlock(), "", loaded, varMap[i].wideType)
-                ELSE RETURN MSIR.BuildZExt(CurrentBlock(), "", loaded, varMap[i].wideType)
+            IF NOT MSIR.Equal(l.storageType, l.wideType) THEN
+              IF l.signedWiden
+                THEN RETURN MSIR.BuildSExt(CurrentBlock(), "", loaded, l.wideType)
+                ELSE RETURN MSIR.BuildZExt(CurrentBlock(), "", loaded, l.wideType)
               END;
             END;
             RETURN loaded;
           END;
         END;
       END;
-    END;
-    FOR i := 0 TO globalMapN - 1 DO
-      IF globalMap[i].key = v THEN
-        IF globalMap[i].importBind # NIL THEN
+    ELSIF v.global THEN
+      BEGIN
+        IF v.importBind # NIL THEN
           (* Import chain: load the import ptr, GEP to the var, load the value. *)
-          VAR addr := ImportChainAddr(globalMap[i].importBind, globalMap[i].varByteOff);
-          VAR mt   := globalMap[i].varMSIRType;
+          VAR addr := ImportChainAddr(v.importBind, v.varByteOff);
+          VAR mt   := v.varMSIRType;
           BEGIN
             IF addr = NIL THEN RETURN NIL END;
-            IF globalMap[i].needsLoad THEN
+            IF v.needsLoad THEN
               (* Large indirect imported global: the slot holds a ptr to the
                  storage; load the ptr, then load the value through it. *)
               VAR dataPtr := MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), addr);
               BEGIN
-                IF globalMap[i].dataType # NIL THEN
+                IF v.dataType # NIL THEN
                   VAR typedPtr := MSIR.RetypeValue(dataPtr,
-                                    MSIR.TPtr(globalMap[i].dataType));
+                                    MSIR.TPtr(v.dataType));
                   BEGIN
-                    RETURN MSIR.BuildLoad(CurrentBlock(), "", globalMap[i].dataType, typedPtr);
+                    RETURN MSIR.BuildLoad(CurrentBlock(), "", v.dataType, typedPtr);
                   END;
                 END;
                 RETURN dataPtr;
@@ -544,27 +581,27 @@ PROCEDURE LookupVarRaw(v: Variable.T): MSIR.Value =
             RETURN MSIR.BuildLoad(CurrentBlock(), "", mt, addr);
           END;
         END;
-        gv := MSIR.GlobalValue(globalMap[i].val);
-        IF globalMap[i].needsLoad THEN
+        gv := MSIR.GlobalValue(v.g);
+        IF v.needsLoad THEN
           (* Large indirect global: struct field holds ptr-to-data.
              Load the ptr, then load the value through it. *)
           VAR dataPtr := MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), gv);
           BEGIN
-            IF globalMap[i].dataType # NIL THEN
+            IF v.dataType # NIL THEN
               VAR typedPtr := MSIR.RetypeValue(dataPtr,
-                                MSIR.TPtr(globalMap[i].dataType));
+                                MSIR.TPtr(v.dataType));
               BEGIN
-                RETURN MSIR.BuildLoad(CurrentBlock(), "", globalMap[i].dataType, typedPtr);
+                RETURN MSIR.BuildLoad(CurrentBlock(), "", v.dataType, typedPtr);
               END;
             END;
-            gt := MSIR.GlobalType(globalMap[i].val);
+            gt := MSIR.GlobalType(v.g);
             RETURN MSIR.BuildLoad(CurrentBlock(), "", gt, dataPtr);
           END;
         ELSIF MSIR.Kind(MSIR.ValueType(gv)) = MSIR.TypeKind.GcSlot THEN
           RETURN LoadTracedRef(gv, MSIR.TGcRef(MSIR.EltType(MSIR.ValueType(gv))),
                                FALSE);
         ELSE
-          gt := MSIR.GlobalType(globalMap[i].val);
+          gt := MSIR.GlobalType(v.g);
           (* Traced ref in the module's own globals: the barrier is the
              expression's. *)
           IF MSIR.Kind(gt) = MSIR.TypeKind.GcRef THEN
@@ -575,7 +612,7 @@ PROCEDURE LookupVarRaw(v: Variable.T): MSIR.Value =
       END;
     END;
     RETURN NIL;
-  END LookupVarRaw;
+  END Load;
 
 PROCEDURE LoadBlock(addr: MSIR.Value;  ty: MSIR.T;  t: Type.T;
                     barrier: BOOLEAN): MSIR.Value =
@@ -627,40 +664,41 @@ PROCEDURE LoadTracedRef(addr: MSIR.Value;  refT: MSIR.T;
     RETURN MSIR.BuildUnbarrieredLoad(CurrentBlock(), "", refT, addr);
   END LoadTracedRef;
 
-PROCEDURE LookupVarAddr(v: Variable.T): MSIR.Value =
+PROCEDURE LoadAddr(v: Var): MSIR.Value =
   BEGIN
-    FOR i := 0 TO varMapN - 1 DO
-      IF varMap[i].key = v THEN
-        IF varMap[i].isBitField THEN
+    IF v = NIL THEN RETURN NIL END;
+    CheckUnit(v);
+    IF v.ctx = curCtx THEN
+      WITH l = v.local DO
+        IF l.isBitField THEN
           (* Bit-field WITH alias has no plain lvalue; writes go through
              BitLocOfVar (Expr.BitLocMSIR) and InsertBitLoc. *)
           RETURN NIL;
         END;
-        IF varMap[i].storageType = NIL THEN
+        IF l.storageType = NIL THEN
           Abandon("cannot store to by-value formal in MSIR v0: "
-                  & Value.GlobalName (v, dots := TRUE, with_module := FALSE));
+                  & v.name);
           RETURN NIL;
         END;
-        RETURN varMap[i].val;   (* alloca ptr (typed as ptr(storageType)) *)
+        RETURN l.val;   (* alloca ptr (typed as ptr(storageType)) *)
       END;
-    END;
-    FOR i := 0 TO globalMapN - 1 DO
-      IF globalMap[i].key = v THEN
-        IF globalMap[i].importBind # NIL THEN
+    ELSIF v.global THEN
+      BEGIN
+        IF v.importBind # NIL THEN
           (* Import chain: load the import ptr, GEP to the var's address.
              Retype to Ptr(varMSIRType) so subscript/field accesses get a
              typed pointer instead of ptr void. *)
-          VAR addr := ImportChainAddr(globalMap[i].importBind, globalMap[i].varByteOff);
-              mt   := globalMap[i].varMSIRType;
+          VAR addr := ImportChainAddr(v.importBind, v.varByteOff);
+              mt   := v.varMSIRType;
           BEGIN
             IF addr = NIL THEN RETURN NIL END;
-            IF globalMap[i].needsLoad THEN
+            IF v.needsLoad THEN
               (* Large indirect imported global: the import-chain slot holds a
                  POINTER to the separately-allocated storage; load through it. *)
               VAR dataPtr := MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), addr);
               BEGIN
-                IF globalMap[i].dataType # NIL THEN
-                  RETURN MSIR.RetypeValue(dataPtr, MSIR.TPtr(globalMap[i].dataType));
+                IF v.dataType # NIL THEN
+                  RETURN MSIR.RetypeValue(dataPtr, MSIR.TPtr(v.dataType));
                 END;
                 RETURN dataPtr;
               END;
@@ -669,16 +707,16 @@ PROCEDURE LookupVarAddr(v: Variable.T): MSIR.Value =
             RETURN addr;
           END;
         END;
-        VAR ref := MSIR.GlobalValue(globalMap[i].val);
+        VAR ref := MSIR.GlobalValue(v.g);
         BEGIN
-          IF globalMap[i].needsLoad THEN
+          IF v.needsLoad THEN
             (* Large indirect global: the struct field holds a ptr-to-data.
                Load it to get the address of the actual variable storage.
                Retype to a typed pointer when we know the actual element type. *)
             VAR dataPtr := MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), ref);
             BEGIN
-              IF globalMap[i].dataType # NIL THEN
-                RETURN MSIR.RetypeValue(dataPtr, MSIR.TPtr(globalMap[i].dataType));
+              IF v.dataType # NIL THEN
+                RETURN MSIR.RetypeValue(dataPtr, MSIR.TPtr(v.dataType));
               END;
               RETURN dataPtr;
             END;
@@ -688,10 +726,10 @@ PROCEDURE LookupVarAddr(v: Variable.T): MSIR.Value =
       END;
     END;
     RETURN NIL;
-  END LookupVarAddr;
+  END LoadAddr;
 
 PROCEDURE UniqueLocalName(rawName: TEXT): TEXT =
-  (* Return rawName if no existing varMap entry resolves to the same LLVM SSA
+  (* Return rawName if no local binding of the current context resolves to the same LLVM SSA
      name in the current function.  If there is a clash, append ".<N>" for the
      smallest N >= 1 that is free.  Both alloca values (name = "%foo") and
      param values (name = "foo") are checked by stripping a leading '%'. *)
@@ -702,8 +740,8 @@ PROCEDURE UniqueLocalName(rawName: TEXT): TEXT =
   BEGIN
     LOOP
       clash := FALSE;
-      FOR i := 0 TO varMapN - 1 DO
-        vn := MSIR.ValueName(varMap[i].val);
+      FOR i := trailBase TO trailN - 1 DO
+        vn := MSIR.ValueName(trail[i].var.local.val);
         IF Text.Length(vn) > 0 AND Text.GetChar(vn, 0) = '%' THEN
           vn := Text.Sub(vn, 1);
         END;
@@ -717,7 +755,7 @@ PROCEDURE UniqueLocalName(rawName: TEXT): TEXT =
 
 (* Whether the current procedure already has a slot named "%" & name: one
    out of scope now (an earlier WITH's or block's), or one no variable
-   names (a WITH alias), which varMap does not hold.  An LLVM function's
+   names (a WITH alias), which no binding holds.  An LLVM function's
    local names are one namespace. *)
 PROCEDURE ProcHasSlot(name: TEXT): BOOLEAN =
   VAR b: MSIR.Block;  i: MSIR.Insn;  want := "%" & name;
@@ -736,20 +774,45 @@ PROCEDURE ProcHasSlot(name: TEXT): BOOLEAN =
     RETURN FALSE;
   END ProcHasSlot;
 
-PROCEDURE BindVarAddr(v: Variable.T; addr: MSIR.Value; elemType: MSIR.T;
-                      container: MSIR.Value := NIL) =
+PROCEDURE BindAddr(v: Var; addr: MSIR.Value; elemType: MSIR.T;
+                   container: MSIR.Value := NIL) =
   (* WITH designator: addr is already a pointer to the target; no alloca widening. *)
+  VAR l: Local;
   BEGIN
-    GrowVarMap ();
-    varMap[varMapN].key         := v;
-    varMap[varMapN].isBitField  := FALSE;  (* slot reused: clear stale flag *)
-    varMap[varMapN].val         := addr;
-    varMap[varMapN].storageType := elemType;
-    varMap[varMapN].wideType    := elemType;  (* WITH aliases keep natural type *)
-    varMap[varMapN].signedWiden := FALSE;
-    varMap[varMapN].container   := container;
-    INC(varMapN);
-  END BindVarAddr;
+    l.val         := addr;
+    l.storageType := elemType;
+    l.wideType    := elemType;  (* WITH aliases keep natural type *)
+    l.container   := container;
+    BindLocal(v, l);
+  END BindAddr;
+
+(* v's local binding in the current context is l.  A variable is bound
+   once in a context (#72's probe found no second binding). *)
+PROCEDURE BindLocal(v: Var;  READONLY l: Local) =
+  BEGIN
+    CheckUnit(v);
+    <*ASSERT v.ctx # curCtx*>
+    GrowTrail ();
+    WITH e = trail[trailN] DO
+      e.var   := v;
+      e.local := v.local;
+      e.ctx   := v.ctx;
+    END;
+    INC(trailN);
+    v.local := l;
+    v.ctx   := curCtx;
+  END BindLocal;
+
+(* v was made in this unit: a binding is dropped with its unit. *)
+PROCEDURE CheckUnit(v: Var) =
+  BEGIN
+    <*ASSERT v.unit = unit*>
+  END CheckUnit;
+
+PROCEDURE NewVar(name: TEXT): Var =
+  BEGIN
+    RETURN NEW(Var, unit := unit, name := name);
+  END NewVar;
 
 (* Captured bit-field aliases (B50).  A WITH alias of a designator with no
    byte address is a bit location (base, bitOff, width, type, and for a
@@ -758,56 +821,30 @@ PROCEDURE BindVarAddr(v: Variable.T; addr: MSIR.Value; elemType: MSIR.T;
    idx, in a two-word view slot and passes the slot's address as the
    capture; the nested procedure loads them and rebinds the alias with the
    static parts, which it finds here: it may be compiled when the enclosing
-   procedure's context has already gone (see BeginProc). *)
-VAR
-  capturedBF  : REF ARRAY OF RECORD v: Variable.T;  loc: MSIRBitLoc.T END;
-  capturedBFN : INTEGER := 0;
-
-PROCEDURE NoteCapturedBitField(v: Variable.T;  READONLY loc: MSIRBitLoc.T) =
-  BEGIN
-    IF capturedBF = NIL THEN
-      capturedBF := NEW(REF ARRAY OF RECORD v: Variable.T;  loc: MSIRBitLoc.T END, 8);
-    ELSIF capturedBFN >= NUMBER(capturedBF^) THEN
-      VAR n := NEW(REF ARRAY OF RECORD v: Variable.T;  loc: MSIRBitLoc.T END,
-                   2 * capturedBFN);
-      BEGIN
-        SUBARRAY(n^, 0, capturedBFN) := capturedBF^;
-        capturedBF := n;
-      END;
-    END;
-    capturedBF[capturedBFN].v   := v;
-    capturedBF[capturedBFN].loc := loc;
-    INC(capturedBFN);
-  END NoteCapturedBitField;
-
-PROCEDURE CapturedBitLoc(v: Variable.T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+   procedure's context has already gone (see BeginProc): its handle keeps
+   them (capturedBF, capturedLoc). *)
+PROCEDURE CapturedBitField(v: Var): BOOLEAN =
   (* TRUE if v is a bit-field alias that nested procedures capture through
-     a view; loc gets its static parts. *)
+     a view; its capturedLoc has its static parts. *)
   BEGIN
-    FOR i := capturedBFN - 1 TO 0 BY -1 DO
-      IF capturedBF[i].v = v THEN loc := capturedBF[i].loc;  RETURN TRUE END;
-    END;
-    RETURN FALSE;
-  END CapturedBitLoc;
+    RETURN v # NIL AND v.capturedBF;
+  END CapturedBitField;
 
-PROCEDURE BitFieldView(v: Variable.T): MSIR.Value =
+PROCEDURE BitFieldView(v: Var): MSIR.Value =
   (* The view slot of v in the current procedure, if v is a captured
      bit-field alias here; NIL otherwise. *)
   BEGIN
-    FOR i := 0 TO varMapN - 1 DO
-      IF varMap[i].key = v THEN
-        IF varMap[i].isBitField THEN RETURN varMap[i].bfLoc.view END;
-        RETURN NIL;
-      END;
+    IF v # NIL AND v.ctx = curCtx THEN
+      CheckUnit(v);
+      IF v.local.isBitField THEN RETURN v.local.bfLoc.view END;
     END;
     RETURN NIL;
   END BitFieldView;
 
-PROCEDURE BindVarBitField(v: Variable.T;  READONLY loc: MSIRBitLoc.T;
-                          captured := FALSE) =
-  VAR l := loc;
+PROCEDURE BindBitField(v: Var;  READONLY loc: MSIRBitLoc.T;
+                       captured := FALSE) =
+  VAR l := loc;  lb: Local;
   BEGIN
-    GrowVarMap ();
     IF captured AND l.view = NIL THEN
       VAR b    := CurrentBlock();
           ptrT := MSIR.TPtr(MSIR.TVoid());
@@ -819,21 +856,17 @@ PROCEDURE BindVarBitField(v: Variable.T;  READONLY loc: MSIRBitLoc.T;
             MSIR.BuildPtrAdd(b, "", view, Target.Address.bytes));
         END;
         l.view := view;
-        NoteCapturedBitField(v, l);
+        v.capturedBF  := TRUE;
+        v.capturedLoc := l;
       END;
     END;
-    varMap[varMapN].key         := v;
-    varMap[varMapN].val         := l.base;
-    varMap[varMapN].storageType := NIL;
-    varMap[varMapN].wideType    := NIL;
-    varMap[varMapN].signedWiden := FALSE;
-    varMap[varMapN].container   := NIL;
-    varMap[varMapN].isBitField  := TRUE;
-    varMap[varMapN].bfLoc       := l;
-    INC(varMapN);
-  END BindVarBitField;
+    lb.val        := l.base;
+    lb.isBitField := TRUE;
+    lb.bfLoc      := l;
+    BindLocal(v, lb);
+  END BindBitField;
 
-PROCEDURE BindCapturedBitField(v: Variable.T;  view: MSIR.Value;
+PROCEDURE BindCapturedBitField(v: Var;  view: MSIR.Value;
                                READONLY stat: MSIRBitLoc.T) =
   (* In a nested procedure's prologue: rebind the captured bit-field alias v
      from the view slot its caller passed (B50). *)
@@ -846,7 +879,7 @@ PROCEDURE BindCapturedBitField(v: Variable.T;  view: MSIR.Value;
       l.idx := LoadAs(b, MSIR.ValueType(stat.idx),
                       MSIR.BuildPtrAdd(b, "", view, Target.Address.bytes));
     END;
-    BindVarBitField(v, l);
+    BindBitField(v, l);
   END BindCapturedBitField;
 
 PROCEDURE LoadAs(b: MSIR.Block;  t: MSIR.T;  addr: MSIR.Value): MSIR.Value =
@@ -859,25 +892,25 @@ PROCEDURE LoadAs(b: MSIR.Block;  t: MSIR.T;  addr: MSIR.Value): MSIR.Value =
     RETURN MSIR.BuildLoad(b, "", t, addr);
   END LoadAs;
 
-PROCEDURE IsBitFieldVar(v: Variable.T): BOOLEAN =
+PROCEDURE IsBitField(v: Var): BOOLEAN =
   BEGIN
-    FOR i := 0 TO varMapN - 1 DO
-      IF varMap[i].key = v THEN RETURN varMap[i].isBitField END;
+    IF v # NIL AND v.ctx = curCtx THEN
+      CheckUnit(v);
+      RETURN v.local.isBitField;
     END;
     RETURN FALSE;
-  END IsBitFieldVar;
+  END IsBitField;
 
-PROCEDURE BitLocOfVar(v: Variable.T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+PROCEDURE BitLoc(v: Var;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   BEGIN
-    FOR i := 0 TO varMapN - 1 DO
-      IF varMap[i].key = v THEN
-        IF NOT varMap[i].isBitField THEN RETURN FALSE END;
-        loc := varMap[i].bfLoc;
-        RETURN TRUE;
-      END;
+    IF v # NIL AND v.ctx = curCtx THEN
+      CheckUnit(v);
+      IF NOT v.local.isBitField THEN RETURN FALSE END;
+      loc := v.local.bfLoc;
+      RETURN TRUE;
     END;
     RETURN FALSE;
-  END BitLocOfVar;
+  END BitLoc;
 
 PROCEDURE EndProc() =
   VAR resultT: MSIR.T;
@@ -919,15 +952,14 @@ PROCEDURE EndProc() =
         curBlock         := ctx.block;
         abandoned        := ctx.abandoned;
         blockSeq         := ctx.blockSeq;
-        varMapN          := ctx.varMapN;
         curScope         := ctx.scope;
-        varMap           := ctx.varMap;
+        RestoreContext (ctx);
       END;
     ELSE
       curProc          := NIL;
       curBlock         := NIL;
       abandoned        := FALSE;
-      varMapN          := 0;
+      NewContext (pushed := FALSE);
       curScope         := NIL;
       MSIR.SetCurrentSrcLine(0);
     END;
@@ -971,13 +1003,14 @@ PROCEDURE IsAbandoned(): BOOLEAN =
   BEGIN RETURN abandoned END IsAbandoned;
 
 
-PROCEDURE VarContainer(v: Variable.T): MSIR.Value =
+PROCEDURE Container(v: Var): MSIR.Value =
   BEGIN
-    FOR i := 0 TO varMapN - 1 DO
-      IF varMap[i].key = v THEN RETURN varMap[i].container END;
+    IF v # NIL AND v.ctx = curCtx THEN
+      CheckUnit(v);
+      RETURN v.local.container;
     END;
     RETURN NIL;
-  END VarContainer;
+  END Container;
 
 
 PROCEDURE CurrentProc(): MSIR.Proc =
@@ -1039,17 +1072,15 @@ PROCEDURE BeginHelperProc(p: MSIR.Proc;  entry: MSIR.Block) =
       ctx.block      := curBlock;
       ctx.abandoned  := abandoned;
       ctx.blockSeq   := blockSeq;
-      ctx.varMapN    := varMapN;
       ctx.scope      := curScope;
-      ctx.varMap     := varMap;
-      varMap         := NIL;   (* the inner proc gets its own *)
+      SaveContext (ctx);   (* the inner proc gets its own *)
     END;
     INC(procContextDepth);
     curProc   := p;
     curBlock  := entry;
     curScope  := NIL;
     abandoned := FALSE;
-    varMapN   := 0;
+    NewContext (pushed := TRUE);
   END BeginHelperProc;
 
 PROCEDURE EndHelperProc() =
@@ -1110,30 +1141,25 @@ PROCEDURE EmitRet(v: MSIR.Value) =
   END EmitRet;
 
 PROCEDURE EmitNestedCall(name: TEXT;  callee: MSIR.Proc;
-                         caps: REF ARRAY OF CaptureAnalysis.Capture;
+                         caps: REF ARRAY OF Capture;
                          READONLY args: ARRAY OF MSIR.Value): MSIR.Value =
-  (* Build capture args from the outer proc's varMap, then call.
+  (* Build capture args from the outer proc's bindings, then call.
      Read-only scalar captures are passed by value; others by pointer. *)
   VAR
     nCaps   : INTEGER;
     allArgs : REF ARRAY OF MSIR.Value;
-    v       : Variable.T;
-    vt      : Type.T;  vg, vi, vlhs: BOOLEAN;
-    mt      : MSIR.T;
-    bfStat  : MSIRBitLoc.T;
+    v       : Var;
   BEGIN
     IF caps = NIL THEN nCaps := 0 ELSE nCaps := NUMBER(caps^) END;
     allArgs := NEW(REF ARRAY OF MSIR.Value, nCaps + NUMBER(args));
     FOR i := 0 TO nCaps - 1 DO
       v := caps[i].var;
-      Variable.Split(v, vt, vg, vi, vlhs);
-      mt := MSIRType.Translate(Variable.StorageType(v));
-      IF CapturedBitLoc(v, bfStat) THEN
+      IF CapturedBitField(v) THEN
         allArgs[i] := BitFieldView(v);   (* the alias's view slot (B50) *)
-      ELSIF NOT caps[i].written AND mt # NIL AND IsScalarType(mt) THEN
-        allArgs[i] := LookupVar(v);   (* pass the current value *)
+      ELSIF caps[i].value # NIL THEN
+        allArgs[i] := LoadWide(v, caps[i].value);   (* pass the current value *)
       ELSE
-        allArgs[i] := LookupVarAddr(v);  (* pass the alloca address *)
+        allArgs[i] := LoadAddr(v);  (* pass the alloca address *)
       END;
       IF allArgs[i] = NIL THEN
         Abandon("capture var not found in outer proc varMap");
@@ -1145,7 +1171,7 @@ PROCEDURE EmitNestedCall(name: TEXT;  callee: MSIR.Proc;
   END EmitNestedCall;
 
 PROCEDURE GetOrCreateClosureShim(nested: MSIR.Proc;
-                                   caps: REF ARRAY OF CaptureAnalysis.Capture;
+                                   caps: REF ARRAY OF Capture;
                                    resultT: MSIR.T;
                                    READONLY formals: ARRAY OF MSIR.Param): MSIR.Proc =
   (* Build a shim function  @F__shim([result,] ptr %__env, explicit_params…)
@@ -1165,6 +1191,7 @@ PROCEDURE GetOrCreateClosureShim(nested: MSIR.Proc;
     envP    : MSIR.Value;
     capArgs : REF ARRAY OF MSIR.Value;
     allArgs : REF ARRAY OF MSIR.Value;
+    pushed  := FALSE;
   BEGIN
     FOR i := 0 TO shimMapN - 1 DO
       IF shimMap[i].key = nested THEN RETURN shimMap[i].val END;
@@ -1195,16 +1222,15 @@ PROCEDURE GetOrCreateClosureShim(nested: MSIR.Proc;
         ctx.block      := curBlock;
         ctx.abandoned  := abandoned;
         ctx.blockSeq   := blockSeq;
-        ctx.varMapN    := varMapN;
         ctx.scope      := curScope;
-        ctx.varMap     := varMap;
-        varMap         := NIL;   (* the inner proc gets its own *)
+        SaveContext (ctx);   (* the inner proc gets its own *)
       END;
       INC(procContextDepth);
+      pushed := TRUE;
     END;
 
     abandoned      := FALSE;
-    varMapN        := 0;
+    NewContext (pushed);
     curScope       := NIL;
     blockSeq       := 0;
 
@@ -1219,24 +1245,18 @@ PROCEDURE GetOrCreateClosureShim(nested: MSIR.Proc;
     envP := MSIR.ProcParam(shimProc, nRes);
     capArgs := NEW(REF ARRAY OF MSIR.Value, nCaps);
     FOR k := 0 TO nCaps - 1 DO
-      VAR v_k  := caps[k].var;
-          vt   : Type.T;  vg, vi, vlhs: BOOLEAN;
-          mt   : MSIR.T;
-          slot : MSIR.Value;
+      VAR slot : MSIR.Value;
           ptr  : MSIR.Value;
-          bfStat: MSIRBitLoc.T;
       BEGIN
-        Variable.Split(v_k, vt, vg, vi, vlhs);
-        mt   := MSIRType.Translate(Variable.StorageType(v_k));
         (* slot 0 is the frame variable's address (BuildClosureValue) *)
         slot := MSIR.BuildPtrAdd(CurrentBlock(), "", envP, (k + 1) * AP);
         ptr  := MSIR.BuildLoad(CurrentBlock(), "", ptrT, slot);
-        IF CapturedBitLoc(v_k, bfStat) THEN
+        IF CapturedBitField(caps[k].var) THEN
           capArgs[k] := ptr;   (* the alias's view slot (B50) *)
-        ELSIF NOT caps[k].written AND mt # NIL AND IsScalarType(mt) THEN
+        ELSIF caps[k].value # NIL THEN
           (* Reload the by-value scalar capture at ZType to match the env slot
              and the nested proc's (now ZType) capture param (p048). *)
-          capArgs[k] := MSIR.BuildLoad(CurrentBlock(), "", MSIRType.ComputeType(vt), ptr);
+          capArgs[k] := MSIR.BuildLoad(CurrentBlock(), "", caps[k].value, ptr);
         ELSE
           capArgs[k] := ptr;
         END;
@@ -1268,9 +1288,8 @@ PROCEDURE GetOrCreateClosureShim(nested: MSIR.Proc;
         curBlock         := ctx.block;
         abandoned        := ctx.abandoned;
         blockSeq         := ctx.blockSeq;
-        varMapN          := ctx.varMapN;
         curScope         := ctx.scope;
-        varMap           := ctx.varMap;
+        RestoreContext (ctx);
       END;
     ELSE
       curProc  := NIL;
@@ -1287,10 +1306,11 @@ PROCEDURE GetOrCreateClosureShim(nested: MSIR.Proc;
     RETURN shimProc;
   END GetOrCreateClosureShim;
 
-PROCEDURE BuildClosureValue(v: Value.T;  msirProc: MSIR.Proc;
+PROCEDURE BuildClosureValue(msirProc: MSIR.Proc;
                             resultT: MSIR.T;
                             READONLY formals: ARRAY OF MSIR.Param;
-                            caps: REF ARRAY OF CaptureAnalysis.Capture): MSIR.Value =
+                            caps: REF ARRAY OF Capture;
+                            frame: Var;  hasFrame: BOOLEAN): MSIR.Value =
   VAR
     ptrT     := MSIR.TPtr(MSIR.TVoid());
     intT     := MSIR.TI(Target.Integer.size);
@@ -1317,17 +1337,17 @@ PROCEDURE BuildClosureValue(v: Value.T;  msirProc: MSIR.Proc;
     b := CurrentBlock();
 
     (* The environment: the address of the frame variable of the scope the
-       procedure is declared in (Procedure.FrameVar), which stands for the
+       procedure is declared in (frame, Procedure.FrameVar), which stands for the
        activation the closure is of, then a slot for each capture.  Two
        closures of one procedure are equal if they are of one activation
        (EqualExpr reads slot 0); the capture slots say nothing of that, a
        scalar captured by value being in a temporary of its own at each
        place a closure is built. *)
     envAlloca := MSIR.BuildAlloca(b, "", TFixedArrayI(nCaps + 1, ptrT));
-    VAR fv := Procedure.FrameVar(v);  tok: MSIR.Value := NIL;
+    VAR tok: MSIR.Value := NIL;
     BEGIN
-      IF fv # NIL THEN
-        tok := LookupVarAddr(fv);
+      IF hasFrame THEN
+        tok := LoadAddr(frame);
         IF tok = NIL THEN
           Abandon("BuildClosureValue: the frame variable of the procedure's "
                   & "scope is not in reach");
@@ -1341,26 +1361,21 @@ PROCEDURE BuildClosureValue(v: Value.T;  msirProc: MSIR.Proc;
     IF nCaps > 0 THEN
       FOR k := 0 TO nCaps - 1 DO
         VAR capVar  := caps[k].var;
-            vt      : Type.T;  vg, vi, vlhs: BOOLEAN;
-            mt      : MSIR.T;
             capAddr : MSIR.Value;
-            bfStat  : MSIRBitLoc.T;
         BEGIN
-          Variable.Split(capVar, vt, vg, vi, vlhs);
-          mt := MSIRType.Translate(Variable.StorageType(capVar));
-          IF CapturedBitLoc(capVar, bfStat) THEN
+          IF CapturedBitField(capVar) THEN
             capAddr := BitFieldView(capVar);   (* the alias's view slot (B50) *)
             IF capAddr = NIL THEN
               Abandon("BuildClosureValue: bit-field alias has no view");
               RETURN NIL;
             END;
-          ELSIF NOT caps[k].written AND mt # NIL AND IsScalarType(mt) THEN
+          ELSIF caps[k].value # NIL THEN
             (* Scalar read-only capture: no alloca exists for it (it was passed
                by value).  Spill the current value to a fresh stack slot so the
                closure env can hold a stable pointer.  The shim will reload the
                value through this pointer when invoking the nested proc. *)
-            VAR tmp := MSIR.BuildAlloca(b, "", MSIRType.ComputeType(vt));
-                val := LookupVar(capVar);   (* ZType; slot must match (p048) *)
+            VAR tmp := MSIR.BuildAlloca(b, "", caps[k].value);
+                val := LoadWide(capVar, caps[k].value);   (* ZType; slot must match (p048) *)
             BEGIN
               IF val = NIL THEN
                 Abandon("BuildClosureValue: scalar cap var not found");
@@ -1370,7 +1385,7 @@ PROCEDURE BuildClosureValue(v: Value.T;  msirProc: MSIR.Proc;
               capAddr := tmp;
             END;
           ELSE
-            capAddr := LookupVarAddr(capVar);
+            capAddr := LoadAddr(capVar);
             IF capAddr = NIL THEN
               Abandon("BuildClosureValue: cap var not in outer proc varMap");
               RETURN NIL;
@@ -2044,17 +2059,11 @@ PROCEDURE Unit(): INTEGER =
     RETURN unit;
   END Unit;
 
-PROCEDURE GrowGlobalMap () =
-  BEGIN
-    IF globalMapN >= NUMBER (globalMap^) THEN
-      VAR n := NEW (REF ARRAY OF GlobalEntry, 2 * globalMapN);
-      BEGIN SUBARRAY (n^, 0, globalMapN) := globalMap^;  globalMap := n END;
-    END;
-  END GrowGlobalMap;
-
 PROCEDURE BeginModule() =
   BEGIN
-    globalMapN       := 0;
+    trailN           := 0;  (* Variable.Reset dropped the bindings *)
+    trailBase        := 0;
+    NewContext (pushed := TRUE);
     procsN           := 0;
     INC(unit);
     shimMapN         := 0;
@@ -2452,24 +2461,26 @@ PROCEDURE OpenArrayDataPtr(blk: MSIR.Block;  oa: MSIR.Value): MSIR.Value =
     RETURN MSIR.BuildOpenArrayElemAddr(blk, "", oa, zeros^);
   END OpenArrayDataPtr;
 
-(* ---- raw map-management helpers called from Variable.m3 ---- *)
+(* ---- global bindings, made by Variable.m3 ---- *)
 
-PROCEDURE GlobalMapAdd(v: Variable.T;  g: MSIR.Global;  m: MSIR.Module) =
+PROCEDURE BindGlobal(v: Var;  g: MSIR.Global;  m: MSIR.Module) =
   BEGIN
-    FOR i := 0 TO globalMapN-1 DO
-      IF globalMap[i].key = v THEN RETURN END;
-    END;
-    GrowGlobalMap ();
+    CheckUnit(v);
+    IF v.global THEN RETURN END;
     MSIR.ModuleAddGlobal(m, g);
-    globalMap[globalMapN].key         := v;
-    globalMap[globalMapN].val         := g;
-    globalMap[globalMapN].needsLoad   := FALSE;
-    globalMap[globalMapN].dataType    := NIL;
-    globalMap[globalMapN].importBind  := NIL;
-    globalMap[globalMapN].varByteOff  := 0;
-    globalMap[globalMapN].varMSIRType := NIL;
-    INC(globalMapN);
-  END GlobalMapAdd;
+    v.global      := TRUE;
+    v.g           := g;
+    v.needsLoad   := FALSE;
+    v.dataType    := NIL;
+    v.importBind  := NIL;
+    v.varByteOff  := 0;
+    v.varMSIRType := NIL;
+  END BindGlobal;
+
+PROCEDURE IsGlobal(v: Var): BOOLEAN =
+  BEGIN
+    RETURN v # NIL AND v.global;
+  END IsGlobal;
 
 PROCEDURE ImportChainAddr(binderName: TEXT;  varByteOff: INTEGER): MSIR.Value =
   (* Load the import pointer for the module whose binder is 'binderName',
@@ -2509,55 +2520,49 @@ PROCEDURE ImportChainAddr(binderName: TEXT;  varByteOff: INTEGER): MSIR.Value =
     RETURN MSIR.BuildPtrAdd(CurrentBlock(), "", impPtr, varByteOff);
   END ImportChainAddr;
 
-PROCEDURE GlobalMapAddImport(v: Variable.T;
+PROCEDURE BindImport(v: Var;
                               ownerBinder: TEXT;  varByteOff: INTEGER;
                               varMSIRType: MSIR.T;
                               needsLoad: BOOLEAN := FALSE;
                               dataType: MSIR.T := NIL) =
   (* Register an imported (non-external) M3 variable as an import-chain entry.
-     At code-generation time, LookupVar/LookupVarAddr loads the import pointer
+     At code-generation time, Load/LoadAddr loads the import pointer
      from @<curMod>_M3_imp.k and GEPs to varByteOff to reach the variable.
      needsLoad = TRUE for a large (indirect) global, whose import-chain slot
-     holds a POINTER to separately-allocated storage; LookupVar* loads through
+     holds a POINTER to separately-allocated storage; Load* loads through
      it, returning a Ptr(dataType). *)
   BEGIN
-    FOR i := 0 TO globalMapN - 1 DO
-      IF globalMap[i].key = v THEN RETURN END;
-    END;
-    GrowGlobalMap ();
+    CheckUnit(v);
+    IF v.global THEN RETURN END;
     (* No MSIR.ModuleAddGlobal call — import chain entries have no standalone global. *)
-    globalMap[globalMapN].key         := v;
-    globalMap[globalMapN].val         := NIL;
-    globalMap[globalMapN].needsLoad   := needsLoad;
-    globalMap[globalMapN].dataType    := dataType;
-    globalMap[globalMapN].importBind  := ownerBinder;
-    globalMap[globalMapN].varByteOff  := varByteOff;
-    globalMap[globalMapN].varMSIRType := varMSIRType;
-    INC(globalMapN);
-  END GlobalMapAddImport;
+    v.global      := TRUE;
+    v.g           := NIL;
+    v.needsLoad   := needsLoad;
+    v.dataType    := dataType;
+    v.importBind  := ownerBinder;
+    v.varByteOff  := varByteOff;
+    v.varMSIRType := varMSIRType;
+  END BindImport;
 
-PROCEDURE GlobalMapAddStruct(v: Variable.T;  g: MSIR.Global;  m: MSIR.Module;
+PROCEDURE BindGlobalStruct(v: Var;  g: MSIR.Global;  m: MSIR.Module;
                               infoName: TEXT;  byteOff: INTEGER;
                               fieldType: MSIR.T;  needsLoad: BOOLEAN := FALSE;
                               dataType: MSIR.T := NIL) =
   BEGIN
-    FOR i := 0 TO globalMapN - 1 DO
-      IF globalMap[i].key = v THEN RETURN END;
-    END;
-    GrowGlobalMap ();
+    CheckUnit(v);
+    IF v.global THEN RETURN END;
     (* Patch the global with struct field info and a StructFieldRef value. *)
     MSIR.GlobalSetStructField(g, byteOff,
                               MSIR.StructFieldRef(infoName, byteOff, fieldType));
     MSIR.ModuleAddGlobal(m, g);
-    globalMap[globalMapN].key         := v;
-    globalMap[globalMapN].val         := g;
-    globalMap[globalMapN].needsLoad   := needsLoad;
-    globalMap[globalMapN].dataType    := dataType;
-    globalMap[globalMapN].importBind  := NIL;
-    globalMap[globalMapN].varByteOff  := 0;
-    globalMap[globalMapN].varMSIRType := NIL;
-    INC(globalMapN);
-  END GlobalMapAddStruct;
+    v.global      := TRUE;
+    v.g           := g;
+    v.needsLoad   := needsLoad;
+    v.dataType    := dataType;
+    v.importBind  := NIL;
+    v.varByteOff  := 0;
+    v.varMSIRType := NIL;
+  END BindGlobalStruct;
 
 PROCEDURE GrowContextStack () =
   (* Make room on procContextStack for one more context: procedures nest as
@@ -2572,18 +2577,16 @@ PROCEDURE GrowContextStack () =
     END;
   END GrowContextStack;
 
-PROCEDURE GrowVarMap () =
-  (* Make room in varMap for one more entry (B55). *)
-  VAR n: VarMapRef;
+PROCEDURE GrowTrail () =
+  (* Make room on the trail for one more entry (B55). *)
+  VAR n: REF ARRAY OF TrailEntry;
   BEGIN
-    IF varMap = NIL THEN
-      varMap := NEW (VarMapRef, InitVarMap);
-    ELSIF varMapN >= NUMBER (varMap^) THEN
-      n := NEW (VarMapRef, 2 * NUMBER (varMap^));
-      SUBARRAY (n^, 0, varMapN) := SUBARRAY (varMap^, 0, varMapN);
-      varMap := n;
+    IF trailN >= NUMBER (trail^) THEN
+      n := NEW (REF ARRAY OF TrailEntry, 2 * NUMBER (trail^));
+      SUBARRAY (n^, 0, trailN) := SUBARRAY (trail^, 0, trailN);
+      trail := n;
     END;
-  END GrowVarMap;
+  END GrowTrail;
 
 PROCEDURE IsIntLike(mt: MSIR.T): BOOLEAN =
   (* an integer of a fixed width, BOOLEAN, or an enumeration *)
@@ -2616,49 +2619,26 @@ PROCEDURE FitToSlot(blk: MSIR.Block;  v: MSIR.Value;  slotT: MSIR.T): MSIR.Value
     RETURN v;
   END FitToSlot;
 
-PROCEDURE VarMapAdd(v: Variable.T;  val: MSIR.Value;  storageType: MSIR.T) =
-  (* Register a local variable in the varMap.  storageType is the narrow MType
-     (actual memory layout).  wideType (ZType) and signedWiden are computed
-     here from the M3 type: ordinals narrower than word size get TI64; sign
-     is determined by whether the M3 type's lower bound is negative. *)
-  VAR wideType    := storageType;
-      signedWiden := FALSE;
+PROCEDURE BindSlot(v: Var;  val: MSIR.Value;  storageType, wideType: MSIR.T;
+                   signedWiden: BOOLEAN) =
+  (* Bind a local variable or formal to its slot val, of the narrow MType
+     storageType (its memory layout); a read widens it to wideType (ZType),
+     by SExt if signedWiden, else by ZExt (Variable.BindSlot). *)
+  VAR l: Local;
   BEGIN
-    GrowVarMap ();
-    IF storageType # NIL THEN
-      VAR vType: Type.T;  vg, vi, vlhs: BOOLEAN;
-          lo, hi: Target.Int;
-      BEGIN
-        Variable.Split(v, vType, vg, vi, vlhs);
-        (* Widen all ordinal types to their computation width (ZWidth) —
-           including Enums.  TryStmt's exception value binding uses
-           CoerceToMSIR to ZExt the TEnum value to the wide alloca, so ORD(n)
-           works correctly. *)
-        IF Type.IsOrdinal(vType) THEN
-          wideType := MSIR.TI(MSIRType.ZWidth(vType));
-          (* SExt if lower bound is negative (signed subrange), ZExt otherwise.
-             BOOLEAN: lo=0 → ZExt ✓.  Short=[-30..-12]: lo<0 → SExt ✓. *)
-          signedWiden := Type.GetBounds(vType, lo, hi) AND TInt.LT(lo, TInt.Zero);
-        END;
-      END;
-    END;
-    varMap[varMapN].key         := v;
-    varMap[varMapN].isBitField  := FALSE;  (* slot reused: clear stale flag *)
-    varMap[varMapN].val         := val;
-    varMap[varMapN].storageType := storageType;
-    varMap[varMapN].wideType    := wideType;
-    varMap[varMapN].signedWiden := signedWiden;
-    varMap[varMapN].container   := NIL;
-    INC(varMapN);
-  END VarMapAdd;
+    l.val         := val;
+    l.storageType := storageType;
+    l.wideType    := wideType;
+    l.signedWiden := signedWiden;
+    BindLocal(v, l);
+  END BindSlot;
 
-PROCEDURE VarMapContains(v: Variable.T): BOOLEAN =
+PROCEDURE IsBound(v: Var): BOOLEAN =
   BEGIN
-    FOR i := 0 TO varMapN - 1 DO
-      IF varMap[i].key = v THEN RETURN TRUE END;
-    END;
-    RETURN FALSE;
-  END VarMapContains;
+    IF v = NIL THEN RETURN FALSE END;
+    CheckUnit(v);
+    RETURN v.ctx = curCtx;
+  END IsBound;
 
 PROCEDURE NoteModuleSrcFile() =
   VAR mf: TEXT;  ml: INTEGER;
@@ -2681,7 +2661,7 @@ PROCEDURE BeginModuleInit(name: TEXT): BOOLEAN =
     IF NOT MSIREmit.IsEnabled() THEN RETURN FALSE END;
     <* ASSERT curProc = NIL *>
     abandoned := FALSE;
-    varMapN   := 0;
+    NewContext (pushed := FALSE);
     curScope  := NIL;
     blockSeq  := 0;
     resultT   := MSIR.TVoid();
