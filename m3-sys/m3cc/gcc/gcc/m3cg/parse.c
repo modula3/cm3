@@ -1868,6 +1868,73 @@ sync_builtin (enum built_in_function fncode, tree type, PCSTR name)
   TREE_NOTHROW (decl) = true;
   built_in_decls[fncode] = implicit_built_in_decls[fncode] = decl;
 }
+#else
+
+/* The __atomic builtins the atomic operations use, as sync-builtins.def
+   declares them for C, but with the unsigned integer of each size as the
+   integer type: the n-byte variant of an operation is the _N code plus
+   1 + log2 (n). */
+
+static void
+atomic_builtin (enum built_in_function fncode, tree type, PCSTR name)
+{
+  tree decl = builtin_function (name, type, fncode, BUILT_IN_NORMAL, 0, 0);
+  TREE_NOTHROW (decl) = true;
+  set_builtin_decl (fncode, decl, true);
+}
+
+static void
+declare_atomic_builtins (void)
+{
+  static const struct { enum built_in_function n; PCSTR name; } rmw[] = {
+    { BUILT_IN_ATOMIC_EXCHANGE_N,  "__atomic_exchange_" },
+    { BUILT_IN_ATOMIC_FETCH_ADD_N, "__atomic_fetch_add_" },
+    { BUILT_IN_ATOMIC_FETCH_SUB_N, "__atomic_fetch_sub_" },
+    { BUILT_IN_ATOMIC_FETCH_OR_N,  "__atomic_fetch_or_" },
+    { BUILT_IN_ATOMIC_FETCH_AND_N, "__atomic_fetch_and_" },
+    { BUILT_IN_ATOMIC_FETCH_XOR_N, "__atomic_fetch_xor_" },
+  };
+  tree const sized[] = { t_word_8, t_word_16, t_word_32, t_word_64 };
+  tree const t_order = integer_type_node;
+  char name[64];
+  size_t i, j;
+
+  for (i = 0; i < COUNT_OF (sized); ++i)
+  {
+    tree t = sized[i];
+    int n = 1 << i;
+    enum built_in_function k = (enum built_in_function)(i + 1);
+
+    sprintf (name, "__atomic_load_%d", n);
+    atomic_builtin ((enum built_in_function)(BUILT_IN_ATOMIC_LOAD_N + k),
+                    build_function_type_list (t, t_addr, t_order, NULL_TREE),
+                    name);
+    sprintf (name, "__atomic_store_%d", n);
+    atomic_builtin ((enum built_in_function)(BUILT_IN_ATOMIC_STORE_N + k),
+                    build_function_type_list (t_void, t_addr, t, t_order,
+                                              NULL_TREE),
+                    name);
+    sprintf (name, "__atomic_compare_exchange_%d", n);
+    atomic_builtin ((enum built_in_function)
+                    (BUILT_IN_ATOMIC_COMPARE_EXCHANGE_N + k),
+                    build_function_type_list (boolean_type_node, t_addr,
+                                              t_addr, t, boolean_type_node,
+                                              t_order, t_order, NULL_TREE),
+                    name);
+    for (j = 0; j < COUNT_OF (rmw); ++j)
+    {
+      sprintf (name, "%s%d", rmw[j].name, n);
+      atomic_builtin ((enum built_in_function)(rmw[j].n + k),
+                      build_function_type_list (t, t_addr, t, t_order,
+                                                NULL_TREE),
+                      name);
+    }
+  }
+  atomic_builtin (BUILT_IN_ATOMIC_THREAD_FENCE,
+                  build_function_type_list (t_void, t_order, NULL_TREE),
+                  "__atomic_thread_fence");
+}
+
 #endif
 
 #if 0 /* future? */
@@ -2141,6 +2208,10 @@ m3_init_decl_processing (void)
   sync_builtin (BUILT_IN_LOCK_RELEASE_8,
                 build_function_type_list (t, t_addr, NULL_TREE),
                 "__sync_lock_release_8");
+#endif
+
+#if GCC47
+  declare_atomic_builtins ();
 #endif
 
   t = build_function_type_list (t_void, NULL_TREE);
@@ -6625,138 +6696,175 @@ M3CG_HANDLER (COMMENT)
 {
 }
 
+/* The atomic operations, as GCC's __atomic builtins, each with its memory
+   order.  An operation on memory of type T is the builtin's variant for
+   T's size, on the unsigned integer of that size; an address is operated on
+   as that integer.  An operation that produces a value is a statement, so
+   that it is done where it occurs, exactly once, and its value goes into a
+   temporary. */
+
+#if GCC47
+
 typedef enum { Relaxed, Release, Acquire, AcquireRelease, Sequential } Order;
+
+static tree
+m3_atomic_order (UINT order)
+{
+  static const enum memmodel model[] = { MEMMODEL_RELAXED, MEMMODEL_RELEASE,
+                                         MEMMODEL_ACQUIRE, MEMMODEL_ACQ_REL,
+                                         MEMMODEL_SEQ_CST };
+  gcc_assert (order < COUNT_OF (model));
+  return build_int_cst (integer_type_node, model[order]);
+}
+
+/* The builtin for an operation whose _N code is fncode on memory of type
+   type, and in *word the unsigned integer type of type's size. */
+static tree
+m3_atomic_builtin (enum built_in_function fncode, tree type, tree* word)
+{
+  if (INTEGRAL_TYPE_P (type) || POINTER_TYPE_P (type))
+  {
+    switch (tree_low_cst (TYPE_SIZE_UNIT (type), 1))
+    {
+    case 1: *word = t_word_8;  return builtin_decl_explicit ((enum built_in_function)(fncode + 1));
+    case 2: *word = t_word_16; return builtin_decl_explicit ((enum built_in_function)(fncode + 2));
+    case 4: *word = t_word_32; return builtin_decl_explicit ((enum built_in_function)(fncode + 3));
+    case 8: *word = t_word_64; return builtin_decl_explicit ((enum built_in_function)(fncode + 4));
+    }
+  }
+  fatal_error ("incompatible type for argument to atomic op");
+  return NULL_TREE;
+}
+
+/* The value v, of the stack type, as the integer word. */
+static tree
+m3_atomic_operand (tree word, tree v)
+{
+  return m3_convert (word, v);
+}
+
+/* The value v, a word as in memory of type mem, as the stack type: put in
+   a temporary, and pushed. */
+static void
+m3_atomic_result (tree stack, tree mem, tree v)
+{
+  tree t = declare_temp (stack);
+  v = m3_convert (stack, m3_convert (mem, v));
+  add_stmt (build2 (MODIFY_EXPR, stack, t, v));
+  EXPR_PUSH (t);
+}
 
 M3CG_HANDLER (STORE_ORDERED)
 {
-  tree v = EXPR_REF (-2);
+  /* Mem [s1.A].dst_t := s0.src_t; pop (2) */
+  tree word = NULL_TREE;
+  tree fn = m3_atomic_builtin (BUILT_IN_ATOMIC_STORE_N, dst_t, &word);
+  tree v = m3_cast (src_t, EXPR_REF (-1));
 
-  if (order != Relaxed)
-    warning (0, "only Relaxed memory order for stores is supported");
-
-  v = m3_cast (m3_build_pointer_type (dst_t), v);
-  v = m3_build1 (INDIRECT_REF, dst_t, v);
-  add_stmt (build2 (MODIFY_EXPR, dst_t, v,
-                    m3_convert (dst_t,
-                                m3_cast (src_t, EXPR_REF (-1)))));
+  if (src_T != dst_T)
+    v = m3_convert (dst_t, v);
+  add_stmt (build_call_expr (fn, 3, m3_cast (t_addr, EXPR_REF (-2)),
+                             m3_atomic_operand (word, v),
+                             m3_atomic_order (order)));
   EXPR_POP ();
   EXPR_POP ();
 }
 
 M3CG_HANDLER (LOAD_ORDERED)
 {
-  tree v = EXPR_REF (-1);
-
-  if (order != Relaxed)
-    warning (0, "only Relaxed memory order for loads is supported");
-
-  v = m3_cast (m3_build_pointer_type (src_t), v);
-  v = m3_build1 (INDIRECT_REF, src_t, v);
-  if (src_T != dst_T)
-    v = m3_convert (dst_t, v);
-
-  EXPR_REF (-1) = v;
+  /* s0.dst_t := Mem [s0.A].src_t */
+  tree word = NULL_TREE;
+  tree fn = m3_atomic_builtin (BUILT_IN_ATOMIC_LOAD_N, src_t, &word);
+  tree call = build_call_expr (fn, 2, m3_cast (t_addr, EXPR_REF (-1)),
+                               m3_atomic_order (order));
+  EXPR_POP ();
+  m3_atomic_result (dst_t, src_t, call);
 }
 
 M3CG_HANDLER (EXCHANGE)
 {
-  INT64 size = { 0 };
-  enum built_in_function fncode = BUILT_IN_SYNC_LOCK_TEST_AND_SET_N;
-  /* SYNC_LOCK_TEST_AND_SET is an acquire barrier */
-
-  if (!INTEGRAL_TYPE_P (type1) && !POINTER_TYPE_P (type1))
-    goto incompatible;
-  size = tree_low_cst (TYPE_SIZE_UNIT (type1), 1);
-  if (size != 1 && size != 2 && size != 4 && size != 8)
-    goto incompatible;
-
-  if (order == Sequential || order == AcquireRelease)
-  {
-    /* is this enough to make it Sequential or just AcquireRelease */
-    m3_start_call ();
-    m3_call_direct (builtin_decl_explicit (BUILT_IN_SYNC_SYNCHRONIZE), t_void);
-  }
-  m3_start_call ();
-  m3_pop_param (type2);
-  m3_pop_param (t_addr);
-  CALL_TOP_ARG () = nreverse (CALL_TOP_ARG ());
-  CALL_TOP_TYPE () = nreverse (CALL_TOP_TYPE ());
-  m3_call_direct (builtin_decl_explicit ((enum built_in_function)(fncode + exact_log2 (size) + 1)), type2);
-  return;
-
-incompatible:
-  fatal_error ("incompatible type for argument to atomic op");
+  /* tmp := Mem [s1.A].type1; Mem [s1.A].type1 := s0.type2; s0.type2 := tmp;
+     pop */
+  tree word = NULL_TREE;
+  tree fn = m3_atomic_builtin (BUILT_IN_ATOMIC_EXCHANGE_N, type1, &word);
+  tree call = build_call_expr (fn, 3, m3_cast (t_addr, EXPR_REF (-2)),
+                               m3_atomic_operand (word, EXPR_REF (-1)),
+                               m3_atomic_order (order));
+  EXPR_POP ();
+  EXPR_POP ();
+  m3_atomic_result (type2, type1, call);
 }
 
 M3CG_HANDLER (COMPARE_EXCHANGE)
 {
-  tree v = declare_temp (type2);
-  INT64 size = { 0 };
-  enum built_in_function fncode = BUILT_IN_SYNC_BOOL_COMPARE_AND_SWAP_N;
-
-  if (!INTEGRAL_TYPE_P (type1) && !POINTER_TYPE_P (type1))
-    goto incompatible;
-  size = tree_low_cst (TYPE_SIZE_UNIT (type1), 1);
-  if (size != 1 && size != 2 && size != 4 && size != 8)
-    goto incompatible;
-
-  /* capture "expected" value */
-  /* we will return it unchanged, even if success (i.e., we can fail spuriously) */
-  /* we should really return the actual value seen by the exchange comparison */
-  /* unfortunately, the gcc intrinsic doesn't give both a boolean and the actual value */
-  add_stmt (m3_build2 (MODIFY_EXPR, type2, v, EXPR_REF (-2)));
-  EXPR_REF (-2) = v;
-
-  m3_start_call ();
-  m3_pop_param (type2);
-  m3_pop_param (type2);
-  m3_pop_param (t_addr);
-  CALL_TOP_ARG () = nreverse (CALL_TOP_ARG ());
-  CALL_TOP_TYPE () = nreverse (CALL_TOP_TYPE ());
-  m3_call_direct (builtin_decl_explicit ((enum built_in_function)(fncode + exact_log2 (size) + 1)), return_type);
-
-  EXPR_PUSH (v);
-
-  return;
-
-incompatible:
-  fatal_error ("incompatible type for argument to atomic op");
+  /* s2 is the address of the variable, s1 the address of the expected
+     value, s0 the desired value:
+     tmp := Mem[s2.A].type1;
+     IF tmp = Mem[s1.A].type1
+     THEN Mem[s2.A].type1 := s0.type2; s2.return_type := 1;
+     ELSE Mem[s1.A].type1 := tmp;      s2.return_type := 0;
+     END;
+     pop(2)
+     This is __atomic_compare_exchange_n, strong, as in C11. */
+  tree word = NULL_TREE;
+  tree fn = m3_atomic_builtin (BUILT_IN_ATOMIC_COMPARE_EXCHANGE_N, type1,
+                               &word);
+  tree call = build_call_expr (fn, 6, m3_cast (t_addr, EXPR_REF (-3)),
+                               m3_cast (t_addr, EXPR_REF (-2)),
+                               m3_atomic_operand (word, EXPR_REF (-1)),
+                               boolean_false_node,
+                               m3_atomic_order (success),
+                               m3_atomic_order (failure));
+  EXPR_POP ();
+  EXPR_POP ();
+  EXPR_POP ();
+  m3_atomic_result (return_type, boolean_type_node, call);
 }
 
 M3CG_HANDLER (FENCE)
 {
-  m3_start_call ();
-  m3_call_direct (builtin_decl_explicit (BUILT_IN_SYNC_SYNCHRONIZE), t_void);
+  add_stmt (build_call_expr (builtin_decl_explicit (BUILT_IN_ATOMIC_THREAD_FENCE),
+                             1, m3_atomic_order (order)));
 }
 
 static void
-m3cg_fetch_and_op (tree type1, tree type2, enum built_in_function fncode)
+m3cg_fetch_and_op (tree type1, tree type2, UINT order,
+                   enum built_in_function fncode)
 {
-  INT64 size = { 0 };
-
-  if (!INTEGRAL_TYPE_P (type1) && !POINTER_TYPE_P (type1))
-    goto incompatible;
-  size = tree_low_cst (TYPE_SIZE_UNIT (type1), 1);
-  if (size != 1 && size != 2 && size != 4 && size != 8)
-    goto incompatible;
-
-  m3_start_call ();
-  m3_pop_param (type1);
-  m3_pop_param (t_addr);
-  CALL_TOP_ARG () = nreverse (CALL_TOP_ARG ());
-  CALL_TOP_TYPE () = nreverse (CALL_TOP_TYPE ());
-  m3_call_direct (builtin_decl_explicit ((enum built_in_function)(fncode + exact_log2 (size) + 1)), type2);
-  return;
-
-incompatible:
-  fatal_error ("incompatible type for argument to atomic op");
+  /* tmp := Mem [s1.A].type1; Mem [s1.A].type1 := tmp op s0.type2;
+     s1.type2 := tmp; pop */
+  tree word = NULL_TREE;
+  tree fn = m3_atomic_builtin (fncode, type1, &word);
+  tree call = build_call_expr (fn, 3, m3_cast (t_addr, EXPR_REF (-2)),
+                               m3_atomic_operand (word, EXPR_REF (-1)),
+                               m3_atomic_order (order));
+  EXPR_POP ();
+  EXPR_POP ();
+  m3_atomic_result (type2, type1, call);
 }
 
-M3CG_HANDLER (FETCH_AND_ADD) { m3cg_fetch_and_op (type1, type2, BUILT_IN_SYNC_FETCH_AND_ADD_N); }
-M3CG_HANDLER (FETCH_AND_SUB) { m3cg_fetch_and_op (type1, type2, BUILT_IN_SYNC_FETCH_AND_SUB_N); }
-M3CG_HANDLER (FETCH_AND_OR) { m3cg_fetch_and_op (type1, type2, BUILT_IN_SYNC_FETCH_AND_OR_N); }
-M3CG_HANDLER (FETCH_AND_AND) { m3cg_fetch_and_op (type1, type2, BUILT_IN_SYNC_FETCH_AND_AND_N); }
-M3CG_HANDLER (FETCH_AND_XOR) { m3cg_fetch_and_op (type1, type2, BUILT_IN_SYNC_FETCH_AND_XOR_N); }
+M3CG_HANDLER (FETCH_AND_ADD) { m3cg_fetch_and_op (type1, type2, order, BUILT_IN_ATOMIC_FETCH_ADD_N); }
+M3CG_HANDLER (FETCH_AND_SUB) { m3cg_fetch_and_op (type1, type2, order, BUILT_IN_ATOMIC_FETCH_SUB_N); }
+M3CG_HANDLER (FETCH_AND_OR) { m3cg_fetch_and_op (type1, type2, order, BUILT_IN_ATOMIC_FETCH_OR_N); }
+M3CG_HANDLER (FETCH_AND_AND) { m3cg_fetch_and_op (type1, type2, order, BUILT_IN_ATOMIC_FETCH_AND_N); }
+M3CG_HANDLER (FETCH_AND_XOR) { m3cg_fetch_and_op (type1, type2, order, BUILT_IN_ATOMIC_FETCH_XOR_N); }
+
+#else /* GCC47 */
+
+/* An older gcc has no __atomic builtins. */
+
+M3CG_HANDLER (STORE_ORDERED) { fatal_error ("atomic operations need gcc 4.7"); }
+M3CG_HANDLER (LOAD_ORDERED) { fatal_error ("atomic operations need gcc 4.7"); }
+M3CG_HANDLER (EXCHANGE) { fatal_error ("atomic operations need gcc 4.7"); }
+M3CG_HANDLER (COMPARE_EXCHANGE) { fatal_error ("atomic operations need gcc 4.7"); }
+M3CG_HANDLER (FENCE) { fatal_error ("atomic operations need gcc 4.7"); }
+M3CG_HANDLER (FETCH_AND_ADD) { fatal_error ("atomic operations need gcc 4.7"); }
+M3CG_HANDLER (FETCH_AND_SUB) { fatal_error ("atomic operations need gcc 4.7"); }
+M3CG_HANDLER (FETCH_AND_OR) { fatal_error ("atomic operations need gcc 4.7"); }
+M3CG_HANDLER (FETCH_AND_AND) { fatal_error ("atomic operations need gcc 4.7"); }
+M3CG_HANDLER (FETCH_AND_XOR) { fatal_error ("atomic operations need gcc 4.7"); }
+
+#endif /* GCC47 */
 
 #if 0
 M3CG_HANDLER (LOCK_TEST_AND_SET)

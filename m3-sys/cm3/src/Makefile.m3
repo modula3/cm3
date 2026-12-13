@@ -784,5 +784,6 @@ BEGIN
   EVAL defs.put("CM3_COMPILED", M3toC.StoT(Version.Created())); (* date of compilation *)
   EVAL defs.put("M3_PROFILING", "");           (* no profiling by default *)
   EVAL defs.put("CM3_ATOMICS", "TRUE");        (* the back ends implement the atomic operations *)
+  EVAL defs.put("CM3_ATOMICS_ALL_BACKENDS", "TRUE"); (* and those in m3core's _AtomicBackendModes *)
   EVAL defs.put("EOL", Wr.EOL);
 END Makefile.
