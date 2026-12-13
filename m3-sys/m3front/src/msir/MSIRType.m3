@@ -5,7 +5,7 @@ IMPORT Addr, Reff, Charr, WCharr, Reel, LReel, EReel;
 IMPORT RecordType, Field, M3ID, Value, Text, RefType, ArrayType, TInt;
 IMPORT OpenArrayType, SetType, Method, TipeMap;
 IMPORT EnumType, ObjectType, Fmt, NamedType, ProcType, Formal, ESet;
-IMPORT MSIRBuilder, MSIRPuns, MSIREmit, MSIRBitLoc;
+IMPORT MSIRPuns, MSIREmit, MSIRBitLoc;
 
 (* Per-module translation cache: maps base Type.T pointer → MSIR.T.
    Ensures repeated calls for the same M3 type return the same MSIR.T
@@ -22,7 +22,9 @@ VAR dcache : REF ARRAY OF DbgCacheEntry := NEW(REF ARRAY OF DbgCacheEntry, MaxDb
     dcacheN: INTEGER := 0;
 
 PROCEDURE Reset() =
-  BEGIN cacheN := 0;  dcacheN := 0;  blockMaps := NIL END Reset;
+  BEGIN
+    cacheN := 0;  dcacheN := 0;  blockMaps := NIL;  nTypeNotes := 0;
+  END Reset;
 
 TYPE BlockMapEntry = REF RECORD
     uid : INTEGER;
@@ -337,7 +339,7 @@ PROCEDURE TranslateObject(t: Type.T;  name: TEXT): MSIR.T =
         (* for the type table (O24) *)
         MSIR.SetTypeUID(result, Type.GlobalUID(t));
         MSIR.SetObjectDataOffset(result, bitOff);
-        MSIRBuilder.NoteType(t);
+        NoteType(t);
         IF selfIdx >= 0 THEN
           cache[selfIdx].val := result;  (* update sentinel with real type *)
         END;
@@ -352,7 +354,7 @@ PROCEDURE OpaqueObject(t: Type.T;  name: TEXT): MSIR.T =
     name := ObjectName(t, name);
     r := MSIR.TObject(name, NIL, ARRAY OF MSIR.Field {});
     MSIR.SetTypeUID(r, Type.GlobalUID(t));
-    MSIRBuilder.NoteType(t);  (* for the type table (O24) *)
+    NoteType(t);  (* for the type table (O24) *)
     RETURN r;
   END OpaqueObject;
 
@@ -537,7 +539,7 @@ PROCEDURE TranslateRecord(t: Type.T;  name: TEXT): MSIR.T =
       VAR result := MSIR.TStruct(name, SUBARRAY(msirFields^, 0, nOut));
       BEGIN
         MSIR.SetTypeUID(result, Type.GlobalUID(t));
-        MSIRBuilder.NoteType(t);  (* for the type table (O24) *)
+        NoteType(t);  (* for the type table (O24) *)
         MSIR.SetTypeAlign(result, rti.alignment);
         IF RoomInCache() THEN
           cache[cacheN].key := t;  cache[cacheN].val := result;
@@ -582,7 +584,7 @@ PROCEDURE TranslateOpenArray(t: Type.T): MSIR.T =
          element type does not say (elements packed off a byte) *)
       MSIR.SetTypeUID(r, Type.GlobalUID(t));
       IF eltPack MOD Target.Byte # 0 THEN MSIR.SetArrayStride(r, eltPack) END;
-      MSIRBuilder.NoteType(t);
+      NoteType(t);
       RETURN r;
     END;
   END TranslateOpenArray;
@@ -609,7 +611,7 @@ PROCEDURE ByteArrayFallback(t: Type.T): MSIR.T =
     BEGIN
       MSIR.SetTypeAlign(r, tinfo.alignment);
       (* the type table describes the record or array the bytes hold (O24) *)
-      MSIRBuilder.NoteType(t);
+      NoteType(t);
       RETURN r;
     END;
   END ByteArrayFallback;
@@ -661,7 +663,7 @@ PROCEDURE TranslateFixedArray(t: Type.T): MSIR.T =
     VAR result := MSIR.TFixedArray(nElts, eltMsir);
     BEGIN
       MSIR.SetTypeUID(result, Type.GlobalUID(t));
-      MSIRBuilder.NoteType(t);  (* for the type table (O24) *)
+      NoteType(t);  (* for the type table (O24) *)
       VAR ainfo: Type.Info;
       BEGIN
         EVAL Type.CheckInfo(t, ainfo);
@@ -1282,7 +1284,7 @@ PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
   BEGIN
     IF container # NIL THEN
       uid := Type.GlobalUID (Type.Base (container));
-      MSIRBuilder.NoteType (container);  (* for the type table (O24) *)
+      NoteType (container);  (* for the type table (O24) *)
       (* its field.addrs promise nothing if the module puns it (O25) *)
       IF MSIRPuns.IsPunned (container) AND MSIREmit.CurrentModule () # NIL THEN
         MSIR.ModuleAddPunned (MSIREmit.CurrentModule (), uid);
@@ -1312,6 +1314,41 @@ PROCEDURE FieldTypeOf (container: Type.T;  name: M3ID.T): Type.T =
     Field.Split (v, f);
     RETURN f.type;
   END FieldTypeOf;
+
+(*----------------------------------------------------------- type table *)
+
+(* The types the module's type table must describe (O24), noted while its
+   MSIR is built and described at its end (DescribeTypes), when every
+   translation the code needed has been made: describing a type translates
+   its fields' types, which must not change the order of the translations
+   the code itself asks for (MSIRType's object types break cycles by it). *)
+VAR
+  typeNotes  := NEW (REF ARRAY OF Type.T, 64);
+  nTypeNotes := 0;
+
+PROCEDURE NoteType (t: Type.T) =
+  VAR bigger: REF ARRAY OF Type.T;
+  BEGIN
+    IF t = NIL OR MSIREmit.CurrentModule () = NIL THEN RETURN END;
+    IF nTypeNotes = NUMBER (typeNotes^) THEN
+      bigger := NEW (REF ARRAY OF Type.T, 2 * nTypeNotes);
+      SUBARRAY (bigger^, 0, nTypeNotes) := typeNotes^;
+      typeNotes := bigger;
+    END;
+    typeNotes[nTypeNotes] := t;
+    INC (nTypeNotes);
+  END NoteType;
+
+PROCEDURE DescribeTypes () =
+  VAR k := 0;
+  BEGIN
+    (* describing a type can translate, and so note, more *)
+    WHILE k < nTypeNotes DO
+      Type.DescribeMSIR (typeNotes[k]);
+      INC (k);
+    END;
+    nTypeNotes := 0;
+  END DescribeTypes;
 
 BEGIN
 END MSIRType.

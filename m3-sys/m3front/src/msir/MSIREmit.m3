@@ -1,7 +1,7 @@
 MODULE MSIREmit;
 
 IMPORT MSIR, MSIRPrinter, MSIRVerifier, MSIRToLLVM, MSIRBuilder, M3ID, RTParams, Target, Text, FileWr, Stdio, Wr, Thread, OSError;
-IMPORT RunTyme, Error, Fmt, Host, MSIRRuntime;
+IMPORT RunTyme, Error, Fmt, Host, MSIRRuntime, MSIRType;
 
 <*FATAL Thread.Alerted, Wr.Failure*>
 
@@ -184,7 +184,7 @@ PROCEDURE EndUnit() =
        MSIR is dumped, the only reader for now (and MSIRToC's, later).
        Not by default, where MSIR only feeds M3CG: describing and checking
        it cost the front end some 5%. *)
-    IF dump THEN MSIRBuilder.DescribeTypes() END;
+    IF dump THEN MSIRType.DescribeTypes() END;
 
     IF dump THEN
       path := MSIR.ModuleName(curModule) & ".msir";

@@ -134,9 +134,20 @@ PROCEDURE BuildFieldAddr (b: MSIR.Block;  base: MSIR.Value;  off: INTEGER;
                           fieldT: MSIR.T): MSIR.Value;
 (* The address of field index (named name) of the record or object type
    container, off bytes from base: MSIR.BuildFieldAddr, with container's
-   GlobalUID, noting container for the type table (MSIRBuilder.NoteType)
+   GlobalUID, noting container for the type table (NoteType)
    and, if the module puns it, as punned; and the reference class of the
    field's slot, by its type alone.  (O25: a field access names its
    field.) *)
+
+(*----------------------------------------------------------- type table *)
+
+PROCEDURE NoteType (t: Type.T);
+(* t, a record, object or array type, is to be in the current module's
+   type table (MSIR.ModuleAddType, O24): BuildFieldAddr notes its
+   container, and Translate each type it gives a GlobalUID. *)
+
+PROCEDURE DescribeTypes ();
+(* Describe the noted types in the module's type table (Type.DescribeMSIR),
+   once its code is built: MSIREmit.EndUnit. *)
 
 END MSIRType.

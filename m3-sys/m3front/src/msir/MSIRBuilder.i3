@@ -36,7 +36,7 @@
 
 INTERFACE MSIRBuilder;
 
-IMPORT MSIR, MSIRBitLoc, Type, Target;
+IMPORT MSIR, MSIRBitLoc, Target;
 
 (* BeginProc: create a fresh MSIR.Proc with the given name and signature,
    or fill in the bodyless stub of that name (ImportProc).
@@ -613,15 +613,6 @@ PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
 (* Front-end INTEGER helpers — avoid LONGINT in m3front source files. *)
 PROCEDURE ConstInt       (t: MSIR.T;  READONLY v: Target.Int): MSIR.Value;
 PROCEDURE BuildPtrByteOff(b: MSIR.Block;  name: TEXT;  base: MSIR.Value;  off: INTEGER): MSIR.Value;
-
-PROCEDURE NoteType (t: Type.T);
-(* t, a record, object or array type, is to be in the current module's
-   type table (MSIR.ModuleAddType, O24): MSIRType.BuildFieldAddr notes
-   its container, and MSIRType each type it gives a GlobalUID. *)
-
-PROCEDURE DescribeTypes ();
-(* Describe the noted types in the module's type table (Type.DescribeMSIR),
-   once its code is built: MSIREmit.EndUnit. *)
 
 
 PROCEDURE BuildAddrAdd (b: MSIR.Block;  a, n: MSIR.Value): MSIR.Value;

@@ -12,7 +12,7 @@
 MODULE MSIRBuilder;
 
 IMPORT MSIR, MSIRType, MSIREmit, MSIRBitLoc;
-IMPORT Type, Fmt, Target, Text, Word;
+IMPORT Fmt, Target, Text, Word;
 IMPORT Error;
 IMPORT RunTyme, M3RT;
 IMPORT Scanner;
@@ -2043,42 +2043,8 @@ PROCEDURE BeginModule() =
     memmoveProc      := NIL;
     memcmpProc       := NIL;
     memsetProc       := NIL;
-    nTypeNotes       := 0;
     MSIRType.Reset();
   END BeginModule;
-
-(* The types the module's type table must describe (O24), noted while its
-   MSIR is built and described at its end (DescribeTypes), when every
-   translation the code needed has been made: describing a type translates
-   its fields' types, which must not change the order of the translations
-   the code itself asks for (MSIRType's object types break cycles by it). *)
-VAR
-  typeNotes  := NEW (REF ARRAY OF Type.T, 64);
-  nTypeNotes := 0;
-
-PROCEDURE NoteType (t: Type.T) =
-  VAR bigger: REF ARRAY OF Type.T;
-  BEGIN
-    IF t = NIL OR MSIREmit.CurrentModule () = NIL THEN RETURN END;
-    IF nTypeNotes = NUMBER (typeNotes^) THEN
-      bigger := NEW (REF ARRAY OF Type.T, 2 * nTypeNotes);
-      SUBARRAY (bigger^, 0, nTypeNotes) := typeNotes^;
-      typeNotes := bigger;
-    END;
-    typeNotes[nTypeNotes] := t;
-    INC (nTypeNotes);
-  END NoteType;
-
-PROCEDURE DescribeTypes () =
-  VAR k := 0;
-  BEGIN
-    (* describing a type can translate, and so note, more *)
-    WHILE k < nTypeNotes DO
-      Type.DescribeMSIR (typeNotes[k]);
-      INC (k);
-    END;
-    nTypeNotes := 0;
-  END DescribeTypes;
 
 PROCEDURE GetMemcpyProc(): MSIR.Proc =
   BEGIN
