@@ -52,13 +52,25 @@ include_dir ("word")
 include_dir ("types")
 include_dir ("swap")
 % The Atomic interfaces need a back end that implements the atomic
-% operations: so far, the C back end of a compiler that defines CM3_ATOMICS.
-% An older compiler, such as a release's bootstrap, builds m3core without
-% them, and the upgrade's second pass adds them.  The gcc back end's cm3cg
-% crashes on them, and the integrated and llvm back ends are untested (#39).
-if defined ("CM3_ATOMICS") and defined ("M3_BACKEND_MODE")
+% operations.  The C back end does in a compiler that defines CM3_ATOMICS
+% (from d5.12.3); the back ends whose modes are in _AtomicBackendModes do
+% in one that defines CM3_ATOMICS_ALL_BACKENDS (#39).  An older compiler,
+% such as a release's bootstrap, builds m3core without them, and the
+% upgrade's second pass adds them.
+_AtomicBackendModes = {
+  "ExternalObject", "ExternalAssembly", "2", "3"       % gcc (m3cc)
+}
+if defined ("M3_BACKEND_MODE")
   if equal (M3_BACKEND_MODE, "C")
-    include_dir ("atomic")
+    if defined ("CM3_ATOMICS")
+      include_dir ("atomic")
+    end
+  else
+    if defined ("CM3_ATOMICS_ALL_BACKENDS")
+      if _AtomicBackendModes contains M3_BACKEND_MODE
+        include_dir ("atomic")
+      end
+    end
   end
 end
 
