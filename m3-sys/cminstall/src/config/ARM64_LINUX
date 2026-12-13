@@ -2,9 +2,17 @@ readonly TARGET = "ARM64_LINUX" % code generation target
 readonly GNU_PLATFORM = "arm64-linux" % "cpu-os" string for GNU
 
 SYSTEM_CC = "gcc -fPIC" % C compiler
+readonly SYSTEM_ASM = "as" % Assembler
+
+% C++ EH requires linking with g++
+M3_USE_STACK_WALKER = TRUE
+M3_BACKEND_MODE = "C"
+
+% 2X for compiling _m3main.c and to default SYSTEM_CC if it is not set.
 SYSTEM_CXXC = "g++ -fPIC" % C++ compiler
 
-readonly SYSTEM_ASM = "as" % Assembler
+% 3X for linking, not compiling (part of SYSTEM_LD); defaults to SYSTEM_CC if not set.
+SYSTEM_CXXXC = "g++ -g -fPIC"
 
 include("ARM64.common")
 include("Linux.common")
