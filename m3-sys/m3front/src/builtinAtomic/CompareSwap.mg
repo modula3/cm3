@@ -44,9 +44,9 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
 
 PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
   VAR
-    container : MSIR.Value;
+    container, expContainer : MSIR.Value;
     varPtr    := Expr.HeapLValueMSIR (ce.args[0], container);
-    expPtr    := Expr.LValueMSIR (ce.args[1]);
+    expPtr    := Expr.HeapLValueMSIR (ce.args[1], expContainer);
     desired   := Expr.CompileMSIR (ce.args[2]);
     b         := MSIRBuilder.CurrentBlock ();
     elemT     := MSIRType.TranslateResult (Rep.T);
@@ -54,8 +54,20 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     order     : Target.Int;  t: Type.T;  succZ, failZ: INTEGER;
     succOrd, failOrd: MSIR.MemOrder;
     desVal, ok: MSIR.Value;
+    info      : Type.Info;
   BEGIN
     IF varPtr = NIL OR expPtr = NIL OR desired = NIL THEN RETURN NIL END;
+    (* Both "var" and "expected" may be written, so a heap object holding
+       either is dirtied when the value is traced, as master's
+       PrepLValue (traced := TRUE) does: "var"'s by the cmpxchg's write
+       barrier, "expected"'s here, since the write-back may store a
+       reference into it. *)
+    EVAL Type.CheckInfo (Rep.T, info);
+    IF NOT info.isTraced THEN
+      container := NIL;
+    ELSIF expContainer # NIL THEN
+      MSIR.BuildGcDirty (b, expContainer);
+    END;
     desVal := MSIRBuilder.AtomicWord (b, desired, atomT);
     IF EnumExpr.Split(ce.args[3], order, t) AND TInt.ToInt(order, succZ)
       THEN succOrd := VAL(succZ, MSIR.MemOrder);

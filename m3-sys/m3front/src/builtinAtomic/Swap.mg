@@ -34,10 +34,15 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     elemT     := MSIRType.TranslateResult (Rep.T);
     atomT     := MSIRBuilder.AtomicWordType (elemT, arith := FALSE);
     order     : Target.Int;  t: Type.T;  z: INTEGER;  ord: MSIR.MemOrder;
+    info      : Type.Info;
     old       : MSIR.Value;
   BEGIN
     IF ptr = NIL OR val = NIL THEN RETURN NIL END;
     val := MSIRBuilder.AtomicWord (b, val, atomT);
+    (* The heap object holding "var" gets the write barrier only for a
+       traced value, as master's PrepLValue (traced := TRUE). *)
+    EVAL Type.CheckInfo (Rep.T, info);
+    IF NOT info.isTraced THEN container := NIL END;
     IF EnumExpr.Split(ce.args[2], order, t) AND TInt.ToInt(order, z)
       THEN ord := VAL(z, MSIR.MemOrder);
       ELSE ord := MSIR.MemOrder.SeqCst;
