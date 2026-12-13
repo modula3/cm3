@@ -1936,31 +1936,32 @@ PROCEDURE SetProcRaises (READONLY excs: ARRAY OF MSIR.ExcDesc) =
   END SetProcRaises;
 
 PROCEDURE TypeLinkValueForRef(t: Type.T): MSIR.Value =
+  VAR addr := TypeLinkForRef(t);
+  BEGIN
+    IF addr = NIL THEN RETURN NIL END;
+    RETURN MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), addr);
+  END TypeLinkValueForRef;
+
+PROCEDURE TypeLinkForRef(t: Type.T): MSIR.Value =
   VAR m    := MSIREmit.CurrentModule();
       (* Resolve opaque types to their revealed REF type so the TypeLink UID
          matches the TypeCell UID registered by RefType.InitTypecellMSIR. *)
       tRef := RefType.ReduceToRef(t);
       uid  : INTEGER;
       nm   : TEXT;
-      tl   : MSIR.TypeLink;
-      addr : MSIR.Value;
   BEGIN
     IF m = NIL THEN RETURN NIL END;
     IF tRef # NIL THEN t := tRef END;
     uid := Type.GlobalUID(t);
     nm  := "tl_ref_" & Fmt.Int(uid);
     FOR i := 0 TO MSIR.ModuleTypeLinkCount(m) - 1 DO
-      tl := MSIR.ModuleTypeLink(m, i);
-      IF Text.Equal(MSIR.TypeLinkName(tl), nm) THEN
-        addr := MSIR.TypeCellRef(nm);
-        RETURN MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), addr);
+      IF Text.Equal(MSIR.TypeLinkName(MSIR.ModuleTypeLink(m, i)), nm) THEN
+        RETURN MSIR.TypeCellRef(nm);
       END;
     END;
-    tl := MSIR.NewTypeLink(nm, uid);
-    MSIR.ModuleAddTypeLink(m, tl);
-    addr := MSIR.TypeCellRef(nm);
-    RETURN MSIR.BuildLoad(CurrentBlock(), "", MSIR.TPtr(MSIR.TVoid()), addr);
-  END TypeLinkValueForRef;
+    MSIR.ModuleAddTypeLink(m, MSIR.NewTypeLink(nm, uid));
+    RETURN MSIR.TypeCellRef(nm);
+  END TypeLinkForRef;
 
 PROCEDURE TypeLinkValueForRefArray(t: Type.T): MSIR.Value =
   VAR m    := MSIREmit.CurrentModule();

@@ -206,11 +206,17 @@ PROCEDURE Raise (m: MSIR.Module;  b: MSIR.Block;  i: MSIR.Insn) =
       arg := MSIR.ConstNil (ptrT);
     ELSIF MSIR.ExcDescArgByRef (exc) THEN
       VAR
-        t   := MSIR.ExcDescArgType (exc);
-        val := MSIR.BuildLoad (b, "", t, MSIR.InsnOperand (i, 0));
-        box := MSIR.BuildCall (b, "", Hook (m, MSIR.RtHook.NewTracedRef),
-                               ARRAY OF MSIR.Value {MSIR.ExcDescBoxCell (exc)});
+        t    := MSIR.ExcDescArgType (exc);
+        val  := MSIR.BuildLoad (b, "", t, MSIR.InsnOperand (i, 0));
+        cell := MSIR.ExcDescBoxCell (exc);
+        box  : MSIR.Value;
       BEGIN
+        (* another unit's typecell: through the module's link to it, here *)
+        IF MSIR.ExcDescBoxLinked (exc) THEN
+          cell := MSIR.BuildLoad (b, "", ptrT, cell);
+        END;
+        box := MSIR.BuildCall (b, "", Hook (m, MSIR.RtHook.NewTracedRef),
+                               ARRAY OF MSIR.Value {cell});
         box := MSIR.BuildConvert (b, "", box, ptrT);
         MSIR.BuildStore (b, val, box);
         arg := box;

@@ -388,6 +388,11 @@ PROCEDURE TypeLinkValueForRef      (t: Type.T): MSIR.Value;
 PROCEDURE TypeLinkValueForRefArray (t: Type.T): MSIR.Value;
 PROCEDURE TypeLinkValueForObject   (t: Type.T): MSIR.Value;
 
+(* The TypeLink entry for REF type t, created on first use: its address,
+   a module-level value that any procedure can load the TypeCell pointer
+   from (TypeLinkValueForRef is that load, in the current block). *)
+PROCEDURE TypeLinkForRef           (t: Type.T): MSIR.Value;
+
 (* Record a REVEAL entry (lhs=opaque UID, rhs=revealed UID) for this module,
    a full one (T = U) or a partial one (T <: U).  Called from
    Revelation.GenList, for the module's full_rev and partial_rev arrays. *)

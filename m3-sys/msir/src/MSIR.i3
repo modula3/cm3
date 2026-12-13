@@ -647,9 +647,14 @@ PROCEDURE ExcDescArgByRef (d: ExcDesc): BOOLEAN;
 PROCEDURE SetExcDescArg (d: ExcDesc;  argType: T;  argByRef: BOOLEAN);
 (* For an argument passed by reference: the typecell of a REF to the
    argument's type, for the heap box a RAISE copies it into (D35).  Set by
-   the front end when it first raises the exception in a module. *)
-PROCEDURE SetExcDescBoxCell (d: ExcDesc;  cell: Value);
+   the front end when it first raises the exception in a module.  The
+   descriptor is the module's, so cell is a module-level value, never a
+   procedure's: the typecell's address or, if linked, the address of the
+   type link whose first word the linker sets to the typecell (another
+   unit's cell), which the lowering loads at each raise. *)
+PROCEDURE SetExcDescBoxCell (d: ExcDesc;  cell: Value;  linked: BOOLEAN);
 PROCEDURE ExcDescBoxCell (d: ExcDesc): Value;
+PROCEDURE ExcDescBoxLinked (d: ExcDesc): BOOLEAN;
 PROCEDURE ExcDescName (d: ExcDesc): TEXT;    (* LLVM global symbol *)
 PROCEDURE ExcDescUID  (d: ExcDesc): INTEGER;
 PROCEDURE ExcDescDisplay (d: ExcDesc): TEXT; (* qualified name, e.g. "Main.a"; NIL if none *)

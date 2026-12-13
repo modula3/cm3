@@ -38,6 +38,12 @@ PROCEDURE TypecellAddrMSIR (t: Type.T): MSIR.Value;
    another unit owns the cell (Type.IsForeignCell), reach it through a
    TypeLink; otherwise use this module's own descriptor. *)
 
+PROCEDURE TypecellRefMSIR (t: Type.T;  VAR linked: BOOLEAN): MSIR.Value;
+(* The typecell of REF type t as a module-level value that any procedure
+   may use, for module-level state (an exception's box cell): this module's
+   own descriptor or, if linked, the TypeLink whose first word holds the
+   cell at run time.  TypecellAddrMSIR is it, loaded when linked. *)
+
 PROCEDURE InitTypecellMSIR (t: Type.T);
 
 END RefType.

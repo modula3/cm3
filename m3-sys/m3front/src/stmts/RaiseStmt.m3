@@ -122,16 +122,19 @@ PROCEDURE CompileMSIR (p: P) =
              records (the frame does not survive the unwinding), as the C
              backend's raiser procedure does. *)
           IF MSIR.ExcDescBoxCell(desc) = NIL THEN
+            (* The descriptor is the module's and outlives this procedure:
+               the cell as a module-level value, not one loaded here. *)
             VAR refT := RefType.New(Type.StripPacked(argType), TRUE, NIL);
                 cell : MSIR.Value;
+                linked: BOOLEAN;
             BEGIN
               refT := Type.Check(refT);
-              cell := RefType.TypecellAddrMSIR(refT);
+              cell := RefType.TypecellRefMSIR(refT, linked);
               IF cell = NIL THEN
                 MSIRBuilder.Abandon("raise: no typecell for the argument's box");
                 RETURN;
               END;
-              MSIR.SetExcDescBoxCell(desc, cell);
+              MSIR.SetExcDescBoxCell(desc, cell, linked);
             END;
           END;
           IF ArrayType.Is(Type.Base(argType))

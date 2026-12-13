@@ -1451,6 +1451,7 @@ REVEAL ExcDesc = BRANDED "MSIR.ExcDesc" REF RECORD
   argType : T := NIL;      (* the argument's type; NIL if none *)
   argByRef: BOOLEAN := FALSE;
   boxCell:  Value := NIL;     (* by reference: the box's typecell (D35) *)
+  boxLinked: BOOLEAN := FALSE; (* boxCell is a type link to the typecell *)
   implicit: BOOLEAN := FALSE; (* declared <*IMPLICIT*> *)
 END;
 
@@ -1481,10 +1482,12 @@ PROCEDURE ExcDescImplicit (d: ExcDesc): BOOLEAN = BEGIN RETURN d.implicit END Ex
 PROCEDURE ExcDescValue(d: ExcDesc): Value   = BEGIN RETURN d.ptrVal END ExcDescValue;
 PROCEDURE ExcDescArgType(d: ExcDesc): T     = BEGIN RETURN d.argType END ExcDescArgType;
 PROCEDURE ExcDescArgByRef(d: ExcDesc): BOOLEAN = BEGIN RETURN d.argByRef END ExcDescArgByRef;
-PROCEDURE SetExcDescBoxCell(d: ExcDesc;  cell: Value) =
-  BEGIN d.boxCell := cell END SetExcDescBoxCell;
+PROCEDURE SetExcDescBoxCell(d: ExcDesc;  cell: Value;  linked: BOOLEAN) =
+  BEGIN d.boxCell := cell;  d.boxLinked := linked END SetExcDescBoxCell;
 PROCEDURE ExcDescBoxCell(d: ExcDesc): Value =
   BEGIN RETURN d.boxCell END ExcDescBoxCell;
+PROCEDURE ExcDescBoxLinked(d: ExcDesc): BOOLEAN =
+  BEGIN RETURN d.boxLinked END ExcDescBoxLinked;
 PROCEDURE SetExcDescArg(d: ExcDesc;  argType: T;  argByRef: BOOLEAN) =
   BEGIN
     d.argType := argType;

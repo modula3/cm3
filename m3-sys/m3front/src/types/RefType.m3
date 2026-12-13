@@ -292,6 +292,14 @@ PROCEDURE TypecellAddrMSIR (t: Type.T): MSIR.Value =
   END TypecellAddrMSIR;
 
 (* EXPORTED *)
+PROCEDURE TypecellRefMSIR (t: Type.T;  VAR linked: BOOLEAN): MSIR.Value =
+  BEGIN
+    linked := Type.IsForeignCell (t);
+    IF linked THEN RETURN MSIRBuilder.TypeLinkForRef (t) END;
+    RETURN TypecellDescMSIR (t);
+  END TypecellRefMSIR;
+
+(* EXPORTED *)
 PROCEDURE InitTypecellMSIR (t: Type.T) =
   BEGIN
     IF NOT MSIREmit.IsEnabled () THEN RETURN END;

@@ -894,6 +894,11 @@ PROCEDURE CheckBlockScope(c: Ctx;  b: MSIR.Block) =
             ELSIF MSIR.ExcDescBoxCell(exc) = NIL THEN
               Err(c, "raise " & MSIR.ExcDescName(exc)
                        & ": no box typecell for the by-reference argument");
+            ELSIF MSIR.ValueDefInsn(MSIR.ExcDescBoxCell(exc)) # NIL THEN
+              (* the descriptor is the module's: its cell may not be a
+                 value some procedure computes *)
+              Err(c, "raise " & MSIR.ExcDescName(exc)
+                       & ": the box typecell is a procedure's value");
             ELSIF MSIR.Kind(MSIR.ValueType(MSIR.InsnOperand(i, 0))) # MSIR.TypeKind.Ptr THEN
               Err(c, "raise " & MSIR.ExcDescName(exc)
                        & ": a by-reference argument is passed by its address");
