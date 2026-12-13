@@ -53,7 +53,7 @@ proc compile_c(source, object, options, optimize, debug) is
     source = cpp
   end
 
-% return try_exec ("gpp -c", source, "-o", object)
+% return try_exec ("gpp -c", source)
 
   % -remap handles filenames like c++config vs. cxxconfig
   % User might want to edit these paths.

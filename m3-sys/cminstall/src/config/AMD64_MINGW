@@ -41,7 +41,7 @@ proc compile_c(source, object, options, optimize, debug) is
   % clang probably works too
   local g = [ ]
   if debug g += "-g" end
-  exec ("@x86_64-w64-mingw32-g++", g, "-xc++", "-c", options, source, "-o", object)
+  exec ("@x86_64-w64-mingw32-g++", g, "-xc++", "-c", options, source)
   return 0
 end
 

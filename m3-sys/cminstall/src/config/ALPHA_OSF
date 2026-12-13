@@ -77,7 +77,7 @@ m3back_optimize = ""
 % "compile_c" is called to compile C source files.
 
 proc compile_c (source, object, options, optimize, debug) is
-  return try_exec ("@" & SYSTEM_CC, options, "-c", source, "-o", object)
+  return try_exec ("@" & SYSTEM_CC, options, "-c", source)
 end
 
 %---------------------------------------------------------------- assembler ---
