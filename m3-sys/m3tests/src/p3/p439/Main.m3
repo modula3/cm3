@@ -6,18 +6,26 @@
    atomic operation and then reads the node's leaf.  Without the barrier
    the node is still gray, its leaf field still holds the leaf's old
    address, and once the collection finishes that address is stale: it
-   no longer matches the leaf reached through the plain field. *)
+   no longer matches the leaf reached through the plain field.
+
+   The nodes are large, so the collector promotes their pages in place
+   instead of copying them: a promoted page stays gray until something
+   cleans it, where a small node copied beside the holder that refers to
+   it is cleaned along with it.  The leaves are small and are copied.
+   With incremental collection off (@M3noincremental) nothing is gray
+   between StartCollection and FinishCollection, and the test passes
+   either way. *)
 
 MODULE Main;
 
 IMPORT IO, Fmt, RTCollectorSRC;
 IMPORT AtomicRefany AS AR;
 
-CONST N = 500;
+CONST N = 100;
 
 TYPE
   Leaf = REF RECORD v: INTEGER END;
-  Node = REF RECORD leaf: Leaf END;
+  Node = REF RECORD leaf: Leaf;  pad: ARRAY [0 .. 4095] OF INTEGER END;
   Holder = REF RECORD a: AR.T;  b: REFANY END;
   Holders = REF ARRAY OF Holder;
 
@@ -33,8 +41,8 @@ PROCEDURE Build () =
       hs[i] := NEW (Holder, b := n);
       AR.Store (hs[i].a, n);
     END;
-    (* Fill the pages in use, so that none of the nodes or leaves stays put
-       for being on the current allocation page. *)
+    (* Fill the pages in use, so that none of the leaves stays put for
+       being on the current allocation page. *)
     FOR i := 1 TO 10000 DO EVAL NEW (Leaf) END;
   END Build;
 
