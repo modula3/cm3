@@ -2647,8 +2647,11 @@ CONST
   MB = 16_100000;
   MinNewFactor = 0.2;			 (* grow the heap by at least 20% *)
 
-  InitialPages = 4;			 (* 4 * 64K = 256K *)
-  MinNewPages  = 4;			 (* 4 * 64K = 256K *)
+  (* In bytes, so that a change of page size does not change them. *)
+  InitialBytes = 16_40000;		 (* 256K *)
+  MinNewBytes  = 16_40000;		 (* 256K *)
+  InitialPages = MAX(1, InitialBytes DIV BytesPerPage);
+  MinNewPages  = MAX(1, MinNewBytes DIV BytesPerPage);
 
 VAR
   heap_stats := FALSE;
