@@ -227,18 +227,37 @@ end
 % 20 reads -fno-strict-overflow only when -fwrapv is absent (it is a synonym
 % there), so with both it warns that the argument is unused, and Darwin
 % compiles with -Werror.
+%
+% The probe compiles an empty file of its own, in the build directory, not
+% /dev/null: a target that includes this file can be built by a Windows cm3
+% (Emscripten), whose commands run under cmd.exe, which has no /dev/null and
+% fails every such probe.  Only the redirection depends on the host's shell.
+% The files are deleted at once; if the probe was only recorded, to run
+% later with the parallel back end, it then finds no source and writes
+% nothing.
 m3back_c_semantics_checked = FALSE
 proc check_c_semantics() is
   if m3back_c_semantics_checked
     return
   end
   m3back_c_semantics_checked = TRUE
+  local src = "_m3_c_semantics.c"
+  local obj = "_m3_c_semantics.o"
+  local quiet = ">/dev/null 2>&1"
+  if equal(HOST_OS_TYPE, "WIN32")
+    quiet = ">NUL 2>&1"
+  end
+  > src in
+    write("")
+  end
   local ok = [ ]
   foreach a in m3back_c_semantics
-    if equal(try_exec("@" & SYSTEM_CC, "-Werror", ok, a, "-c -x c /dev/null -o /dev/null >/dev/null 2>&1"), 0)
+    if equal(try_exec("@" & SYSTEM_CC, "-Werror", ok, a, "-c -x c", src, "-o", obj, quiet), 0)
       ok += a
     end
+    DeleteFile(obj)
   end
+  DeleteFile(src)
   m3back_c_semantics = ok
 end
 
