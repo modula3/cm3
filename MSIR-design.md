@@ -5598,7 +5598,7 @@ The audit's two lists, as they stand (2026-12-01).
   (B102).
   **Open:** SUBARRAY of an array of elements under a byte (master's
   compiler fails an assertion on it).  (The atomic operations on ADDRESS
-  were listed here.  No program can reach them: see "The atomic
+  were listed here; they are word arithmetic now: see "The atomic
   interfaces" below.)
 - **B83. Imports only the CG walk records** (the full tree): `RTHooks.
   CheckStoreTraced` in kyacclib's `Sym`; `AllocateOpenArray` in m3tk's
@@ -5931,29 +5931,36 @@ All fifteen now compile, and give master's output where master is right.
   fields at bit offsets on which master has an internal error or a failed
   assertion.
 
-- **The atomic interfaces: not built, and to follow up (Tony,
-  2026-12-02).**  `AtomicInteger`, `AtomicAddress`, `AtomicRefany` and
-  the rest are instances of `m3core/src/atomic/Atomic.ig`, and m3core
-  does not build them: its m3makefile has had `include_dir ("atomic")`
-  commented out since 2010-09-25 (`05dd431bc9`, "Disable building of
-  atomic until I fix the compiler front-end").  A program that imports
-  one compiles and does not link ("missing export: AtomicAddress.T"), on
-  master and here.  So the five audit probes that use them fail both
-  ways, and what MSIR refuses in them no program can reach: they do not
-  count against deleting the CG walk.  What there is, for whoever takes
-  it up:
-  the front end's built-in operations (`m3front/src/builtinAtomic`:
-  Load, Store, Swap, CompareSwap, Fence, IsLockFree, FetchInc, FetchDec,
-  FetchOr, FetchAnd, FetchXor); M3CG's `load_ordered`, `store_ordered`,
-  `exchange`, `compare_exchange`, `fence` and `fetch_and_op`, which M3x86
-  implements and M3C has in some form, neither exercised by any test;
-  MSIR's `atomic.*` operations, which MSIRToLLVM lowers and MSIRToM3CG
-  does not ("fallback: op atomic.store"); and in the MSIR walk FetchOr,
-  FetchAnd and FetchXor on ADDRESS are refused.  To do: build the
-  package and see what the front end makes of `Atomic.mg` today; lower
-  the operations in MSIRToM3CG; the three on ADDRESS; the probes as
-  m3tests (`A-atomic01` to `04`, `A-cap01`); and LONGINT atomics on
-  32-bit targets, which the package's m3makefile doubts.
+- **The atomic interfaces (updated 2026-12-13).**  Built again since
+  #1624 (master, 2026-12-08): m3core includes `atomic/` when the compiler
+  defines `CM3_ATOMICS` and the back end is C, MSIRObj or MSIRAsm (the
+  last two here only, `c05e3113e9`).  The interfaces are built-ins, as
+  Word is: `M3Front` predefines each `AtomicX`, and the m3core module from
+  `Atomic.mg` only satisfies the linker.  M3C implements the six M3CG
+  operations with the `__atomic_*_n` builtins (the `_Interlocked`
+  intrinsics under MSVC), honouring the order; `compare_exchange` takes
+  the expected value by address and writes it back on failure, which is
+  what the front end always pushed and what `M3CG_Ops` now says (#1704).
+  MSIRToLLVM and MSIRToM3CG both lower `atomic.*` (`c87c196164`), and
+  FetchOr, FetchAnd and FetchXor on ADDRESS are word arithmetic
+  (`MSIRBuilder.AtomicWord`).  m3tests p418 covers every operation, order
+  and instance; p439 (#1704) the read barrier.
+  **On master, #1704:** AtomicRefany's Load, Swap and CompareSwap's
+  write-back had no read barrier; fixed there, with p439.
+  **Open here** (survey 2026-12-13, `tmp/atomics/`): MSIRToM3CG's
+  CmpXchg has no read barrier on the write-back (MSIRToLLVM has one);
+  `expected` is taken with `LValueMSIR` and no container, so an expected
+  in the heap is not dirtied (master dirties it); Fence always emits
+  SeqCst (`Fence.mg`), where master honours the order (Relaxed must be
+  omitted for LLVM, whose `fence monotonic` is invalid); `AtomicAlign`
+  (MSIRToLLVM) assumes 8-byte pointers; and for AtomicRefany's Fetch*,
+  which no client can reach, master aborts and MSIR does word arithmetic.
+  **Other back ends:** the integrated x86 back end's operations are wrong
+  as written (#39: compare_exchange takes the expected address as the
+  value and never writes back, the 64-bit exchange has no retry loop,
+  fence asserts outside a call), the gcc back end's cm3cg crashes on
+  them, and 32-bit targets other than x86 may need libatomic for 8-byte
+  operations.
 
 - **B105. Floats in records and arrays; a REAL packed at a bit offset.**
   Described above, under "Floats in records and arrays".
