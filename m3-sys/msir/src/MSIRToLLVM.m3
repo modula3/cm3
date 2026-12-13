@@ -1619,7 +1619,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           LLOpVal(wr, ptr);
           Wr.PutText(wr, " " & MemOrderStr(MSIR.InsnMemOrder(i)));
           Wr.PutText(wr, ", align " & Fmt.Int(align) & "\n");
-          IF MSIR.Kind(elemT) = MSIR.TypeKind.GcRef THEN
+          IF MSIR.InsnAtomicBarrier(i) THEN  (* the front end's (D30) *)
             EmitGcReadBarrier(wr, MSIR.ValueName(res), locIdx);
           END;
         END;
@@ -1646,7 +1646,6 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         VAR
           ptr    := MSIR.InsnOperand(i, 0);
           val    := MSIR.InsnOperand(i, 1);
-          elemT  := MSIR.InsnTargetType(i);
         BEGIN
           IF nOps = 3 THEN
             EmitGcWriteBarrier(wr, LLOpValStr(MSIR.InsnOperand(i, 2)), locIdx);
@@ -1657,7 +1656,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, ", ");
           LLTypedVal(wr, val);
           Wr.PutText(wr, " " & MemOrderStr(MSIR.InsnMemOrder(i)) & "\n");
-          IF MSIR.Kind(elemT) = MSIR.TypeKind.GcRef THEN
+          IF MSIR.InsnAtomicBarrier(i) THEN  (* the front end's (D30) *)
             EmitGcReadBarrier(wr, MSIR.ValueName(res), locIdx);
           END;
         END;
@@ -6126,11 +6125,10 @@ PROCEDURE ProcHasGcOp(p: MSIR.Proc): BOOLEAN =
                OR op = MSIR.Op.GcDirty OR op = MSIR.Op.GcLoadBlock THEN
               RETURN TRUE;
             END;
-            (* an atomic op on a traced reference, or into a traced
-               container, has the barriers too *)
-            IF op IN SET OF MSIR.Op {MSIR.Op.AtomicLoad, MSIR.Op.AtomicRMW,
-                                     MSIR.Op.AtomicCmpXchg}
-               AND MSIR.Kind(MSIR.InsnTargetType(i)) = MSIR.TypeKind.GcRef THEN
+            (* an atomic read the front end gave the read barrier, or an
+               atomic store into a traced container, has the barriers too *)
+            IF op IN SET OF MSIR.Op {MSIR.Op.AtomicLoad, MSIR.Op.AtomicRMW}
+               AND MSIR.InsnAtomicBarrier(i) THEN
               RETURN TRUE;
             END;
             IF (op = MSIR.Op.AtomicStore OR op = MSIR.Op.AtomicRMW)

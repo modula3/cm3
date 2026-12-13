@@ -191,6 +191,12 @@ PROCEDURE FCmpPredText(p: MSIR.FCmpPred): TEXT =
     END;
   END FCmpPredText;
 
+CONST
+  OrderText = ARRAY MSIR.MemOrder OF TEXT {
+    "relaxed", "release", "acquire", "acq_rel", "seq_cst" };
+  RMWText = ARRAY MSIR.AtomicRMWOp OF TEXT {
+    "xchg", "add", "sub", "and", "or", "xor" };
+
 PROCEDURE OpText(op: MSIR.Op): TEXT =
   BEGIN
     CASE op OF
@@ -680,11 +686,14 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, MSIR.BlockLabel(MSIR.InsnBrTarget(i, 1)));
         END;
     | MSIR.Op.AtomicFence =>
-        (* no operands; ordering is implicit in the op *)
+        Wr.PutText(wr, " " & OrderText[MSIR.InsnMemOrder(i)]);
     | MSIR.Op.AtomicLoad =>
+        Wr.PutText(wr, " " & OrderText[MSIR.InsnMemOrder(i)]);
+        IF MSIR.InsnAtomicBarrier(i) THEN Wr.PutText(wr, " barrier") END;
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
     | MSIR.Op.AtomicStore =>
+        Wr.PutText(wr, " " & OrderText[MSIR.InsnMemOrder(i)]);
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, ", ");
@@ -695,6 +704,9 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, "]");
         END;
     | MSIR.Op.AtomicRMW =>
+        Wr.PutText(wr, " " & RMWText[MSIR.InsnAtomicOp(i)]
+                         & " " & OrderText[MSIR.InsnMemOrder(i)]);
+        IF MSIR.InsnAtomicBarrier(i) THEN Wr.PutText(wr, " barrier") END;
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, ", ");
@@ -705,6 +717,8 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, "]");
         END;
     | MSIR.Op.AtomicCmpXchg =>
+        Wr.PutText(wr, " " & OrderText[MSIR.InsnMemOrder(i)]
+                         & " " & OrderText[MSIR.InsnMemOrder2(i)]);
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, ", ");

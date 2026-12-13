@@ -5015,7 +5015,9 @@ CONST
 PROCEDURE GenAtomic (i: MSIR.Insn) =
   (* The atomic operations, as M3CG's: an operation's operands are pushed
      in the order M3CG_Ops gives, and a traced store's object (the last
-     operand, when there is one) gets the write barrier first, as GcStore. *)
+     operand, when there is one) gets the write barrier first, as GcStore.
+     A traced reference read gets the read barrier after it only where the
+     front end decided so (InsnAtomicBarrier, D30). *)
   VAR op := MSIR.InsnOp (i);  nOps := MSIR.InsnOperandCount (i);
       res := MSIR.InsnResult (i);  rt: MSIR.T := NIL;
       ord := MemOrd (MSIR.InsnMemOrder (i));
@@ -5028,7 +5030,7 @@ PROCEDURE GenAtomic (i: MSIR.Insn) =
         Push (MSIR.InsnOperand (i, 0));
         cg.load_ordered (MType (rt), ZType (rt), ord);
         Def (res);
-        IF MSIR.Kind (rt) = TypeKind.GcRef THEN ReadBarrier (res) END;
+        IF MSIR.InsnAtomicBarrier (i) THEN ReadBarrier (res) END;
     | Op.AtomicStore =>
         VAR val := MSIR.InsnOperand (i, 0);  vt := MSIR.ValueType (val);
         BEGIN
@@ -5048,7 +5050,7 @@ PROCEDURE GenAtomic (i: MSIR.Insn) =
                            ZType (rt), ord);
         END;
         Def (res);
-        IF MSIR.Kind (rt) = TypeKind.GcRef THEN ReadBarrier (res) END;
+        IF MSIR.InsnAtomicBarrier (i) THEN ReadBarrier (res) END;
     | Op.AtomicCmpXchg =>
         VAR et := MSIR.InsnTargetType (i);
         BEGIN

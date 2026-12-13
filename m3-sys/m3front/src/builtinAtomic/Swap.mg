@@ -42,8 +42,12 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
       THEN ord := VAL(z, MSIR.MemOrder);
       ELSE ord := MSIR.MemOrder.SeqCst;
     END;
+    (* The old value, a traced reference loaded from global, heap or
+       indirect storage, gets the read barrier, as an ordinary load does
+       (D30). *)
     old := MSIR.BuildAtomicRMW(b, "", MSIR.AtomicRMWOp.Xchg, ptr, val, ord,
-                                container);
+                               container,
+                 barrier := Expr.LoadNeedsBarrier (ce.args[0], Rep.T));
     RETURN MSIRBuilder.AtomicUnword (b, old, elemT,
                                      MSIRType.ComputeType (Rep.T));
   END CompileMSIR;

@@ -87,11 +87,11 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
           | Op.GcLoadBlock =>
               s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckLoadTracedBlock};
           | Op.AtomicLoad, Op.AtomicStore, Op.AtomicRMW, Op.AtomicCmpXchg =>
-              (* a traced reference read gets the read barrier; a store
-                 into a traced container (its last operand) the write
-                 barrier *)
-              IF op # Op.AtomicStore
-                 AND MSIR.Kind (MSIR.InsnTargetType (i)) = MSIR.TypeKind.GcRef THEN
+              (* a traced reference read gets the read barrier where the
+                 front end decided so; a store into a traced container (its
+                 last operand) the write barrier *)
+              IF op IN SET OF Op {Op.AtomicLoad, Op.AtomicRMW}
+                 AND MSIR.InsnAtomicBarrier (i) THEN
                 s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckLoadTracedRef};
               END;
               IF MSIR.InsnOperandCount (i) = AtomicBarrieredOps[op] THEN

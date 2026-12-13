@@ -1070,6 +1070,10 @@ PROCEDURE InsnIsCopy(i: Insn): BOOLEAN;      (* Alloca: marked by MarkCopy *)
 PROCEDURE InsnMemOrder(i: Insn): MemOrder;   (* Atomic ops *)
 PROCEDURE InsnMemOrder2(i: Insn): MemOrder;  (* AtomicCmpXchg failure ordering *)
 PROCEDURE InsnAtomicOp(i: Insn): AtomicRMWOp; (* AtomicRMW op code *)
+PROCEDURE InsnAtomicBarrier(i: Insn): BOOLEAN;
+(* AtomicLoad, AtomicRMW (Xchg): the front end's decision (D30) that the
+   traced reference read, the result, gets the read barrier.  Built with
+   barrier := TRUE; the lowerings carry it out and decide nothing. *)
 
 (*---------------------------------------------------------------- Builders *)
 
@@ -1108,12 +1112,19 @@ PROCEDURE BuildFNeg(b: Block;  name: TEXT;  x: Value): Value;
 PROCEDURE BuildFCmp(b: Block;  name: TEXT;  pred: FCmpPred;  x, y: Value): Value;
 
 PROCEDURE BuildAtomicFence(b: Block; order: MemOrder);
-PROCEDURE BuildAtomicLoad(b: Block; name: TEXT; elemType: T; ptr: Value; order: MemOrder): Value;
+(* barrier: the result, a gc_ref read from global, heap or indirect
+   storage, gets the read barrier, as the front end decided
+   (Expr.LoadNeedsBarrier, D30); see InsnAtomicBarrier.  Only for a gc_ref
+   result, and for AtomicRMW only with op Xchg.  container: the heap
+   object that holds *ptr, for a traced store's write barrier (NIL for
+   none). *)
+PROCEDURE BuildAtomicLoad(b: Block; name: TEXT; elemType: T; ptr: Value;
+                          order: MemOrder;  barrier := FALSE): Value;
 PROCEDURE BuildAtomicStore(b: Block; value: Value; ptr: Value; order: MemOrder;
                             container: Value := NIL);
 PROCEDURE BuildAtomicRMW(b: Block; name: TEXT; op: AtomicRMWOp; ptr: Value;
                           val: Value; order: MemOrder;
-                          container: Value := NIL): Value;
+                          container: Value := NIL;  barrier := FALSE): Value;
 PROCEDURE BuildAtomicCmpXchg(b: Block; name: TEXT; elemType: T; varPtr: Value;
                               expectedPtr: Value; desired: Value;
                               succOrder: MemOrder; failOrder: MemOrder;
