@@ -15,7 +15,7 @@ SYSTEM_LIBS =
 SYSTEM_LIBORDER = ["TCP", "LIBC"]
 
 proc compile_c(source, object, options, optimize, debug) is
-  exec ("@", gxx, gcc_m3264, "-g -fPIC -xc++ -c", options, source, "-o", object)
+  exec ("@", gxx, gcc_m3264, "-g -fPIC -xc++ -c", options, source)
   return 0
 end
 
