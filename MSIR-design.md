@@ -2709,6 +2709,28 @@ llvm18 did (#1661) (Tony, 2026-12-11).
   - **So:** the attributed call plus late expansion is worth doing as a
     contained step after O25, but is not urgent.  Write barriers follow
     the same pattern if they ever matter.
+- **Initializing stores (part of the safepoint work, not on its own).**
+  A store into a freshly allocated object needs no write barrier only if
+  no collection can run between the `NEW` and the store.
+  - **Why it's nearly free today:** objects are born dirty
+    (`RTAllocator` packs `dirty := TRUE`), so the inline barrier is a
+    header load and a predicted branch, and never takes the slow path.
+  - **Why the front end can't drop it now:** the collector clears the
+    dirty bit when it copies or cleans an object (`RTCollector`), and a
+    collection can start between the `NEW` and the store, either through
+    this thread's own allocation in between (`n.left := Make (d-1)`) or
+    through another thread's, since threads are preemptive and the world
+    stops at arbitrary instructions.  A cleaned object then takes a
+    pointer unrecorded: the generational collector misses an old-to-young
+    pointer, the incremental one can lose a white object.
+  - **When it becomes possible:** with safepoint polls and statepoints
+    (A3, D11), "no safepoint between this allocation and this store" can
+    be checked.  The front end could skip such stores, or, with the opaque
+    barrier above, the allocation could be described as returning a dirty
+    object so that LLVM deletes the barriers before the next safepoint.
+  - **A partial route without safepoints:** `NEW (T, f := x)`'s
+    initializers passed to the allocator and stored under the heap lock.
+    It covers constructor-style initialization only.
 
 ## Cross-references
 
