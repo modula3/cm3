@@ -834,7 +834,8 @@ PROCEDURE CompileMSIR (p: P) =
                      AND Expr.CopyNeedsBarrier (p.rhs) THEN
                     MSIRBuilder.EmitLoadBlock (
                       dstDataPtr,
-                      OpenArrayType.NonopenEltType (Expr.TypeOf (p.rhs)),
+                      MSIRType.BlockMap (
+                        OpenArrayType.NonopenEltType (Expr.TypeOf (p.rhs))),
                       totalElts, packBits DIV Target.Byte);
                   END;
                 END;
@@ -888,7 +889,8 @@ PROCEDURE BarrierAfterCopy (p: P;  lhsPtr: MSIR.Value) =
   BEGIN
     IF OpenArrayType.Is (Expr.TypeOf (p.rhs))
        AND Expr.CopyNeedsBarrier (p.rhs) THEN
-      MSIRBuilder.EmitLoadBlock (lhsPtr, Expr.TypeOf (p.lhs));
+      MSIRBuilder.EmitLoadBlock (lhsPtr,
+                                 MSIRType.BlockMap (Expr.TypeOf (p.lhs)));
     END;
   END BarrierAfterCopy;
 

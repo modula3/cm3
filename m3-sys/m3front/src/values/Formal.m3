@@ -748,7 +748,8 @@ PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
         (* The block read barrier on the copy where the front end decides
            (#1388). *)
         IF Expr.CopyNeedsBarrier (actual) THEN
-          MSIRBuilder.EmitLoadBlock (slot, TypeOf (form));
+          MSIRBuilder.EmitLoadBlock (slot,
+                                     MSIRType.BlockMap (TypeOf (form)));
         END;
         RETURN slot;
       END;
@@ -1013,7 +1014,8 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
           IF eltPackBits MOD Target.Byte = 0 AND totalElts > 0
              AND Expr.CopyNeedsBarrier (actual) THEN
             MSIRBuilder.EmitLoadBlock (
-              copyA, OpenArrayType.NonopenEltType (formType),
+              copyA,
+              MSIRType.BlockMap (OpenArrayType.NonopenEltType (formType)),
               MSIR.ConstInt (MSIR.TI (Target.Integer.size), totalElts),
               eltPackBits DIV Target.Byte);
           END;
@@ -1145,7 +1147,7 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
     MSIRBuilder.EmitMemcpy (copyA, dataPtr, totalBytes);
     IF eltPackBits MOD Target.Byte = 0 AND Expr.CopyNeedsBarrier (actual) THEN
       MSIRBuilder.EmitLoadBlock (
-        copyA, OpenArrayType.NonopenEltType (formType),
+        copyA, MSIRType.BlockMap (OpenArrayType.NonopenEltType (formType)),
         MSIR.ConstInt (MSIR.TI (Target.Integer.size), totalElts),
         eltPackBits DIV Target.Byte);
     END;

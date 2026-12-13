@@ -146,8 +146,13 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     (* A record or array referent holding traced references: its copy out
        of the heap takes the block read barrier (#1388). *)
     IF Type.IsStructured (p.type) THEN
-      RETURN MSIRBuilder.LoadBlock (addr, ty, p.type,
-                                    Expr.CopyNeedsBarrier (p));
+      VAR bytes := 0;  map: MSIR.GcMapBytes := NIL;
+      BEGIN
+        IF Expr.CopyNeedsBarrier (p) THEN
+          map := MSIRType.LoadBarrier (p.type, bytes);
+        END;
+        RETURN MSIRBuilder.LoadBlock (addr, ty, map, bytes);
+      END;
     END;
     (* Load at the referent's MType (storage width), then widen to its ZType
        (machine/computation width) so the produced value is uniform machine

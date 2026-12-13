@@ -1515,7 +1515,7 @@ PROCEDURE DynOpenConstructorMSIR (p: T;  innerT: Type.T;
              AND Expr.CopyNeedsBarrier (arg) THEN
             blk := MSIRBuilder.CurrentBlock ();
             MSIRBuilder.EmitLoadBlock (
-              dstI, Type.Base (deepest),
+              dstI, MSIRType.BlockMap (Type.Base (deepest)),
               MSIR.BuildIDiv (blk, "", elemBytes,
                 MSIR.ConstInt (intT, packBits DIV Target.Byte)),
               packBits DIV Target.Byte);
@@ -1885,7 +1885,8 @@ BEGIN
                  front end decides (#1388). *)
               IF NOT OpenArrayType.Is (Expr.TypeOf (arg))
                  AND Expr.CopyNeedsBarrier (arg) THEN
-                MSIRBuilder.EmitLoadBlock (elemAddr, Expr.TypeOf (arg));
+                MSIRBuilder.EmitLoadBlock (elemAddr,
+                                          MSIRType.BlockMap (Expr.TypeOf (arg)));
               END;
             END;
             fillAddr := elemAddr;

@@ -868,7 +868,7 @@ PROCEDURE BindFormalMSIR (t: T;  p: MSIR.Proc;  b: MSIR.Block) =
             IF info.size > 0 THEN
               MSIRBuilder.EmitMemcpy (slot, paramVal,
                 (info.size + Target.Byte - 1) DIV Target.Byte);
-              MSIRBuilder.EmitLoadBlock (slot, t.type);
+              MSIRBuilder.EmitLoadBlock (slot, MSIRType.BlockMap (t.type));
             END;
             BindSlot (t, slot, allocType);
           END;
@@ -1398,7 +1398,9 @@ PROCEDURE StoreInitMSIR (t: T;  addr, initVal: MSIR.Value) =
       AssignStmt.CopyPaddedMSIR (t.type, Expr.TypeOf (t.initExpr), addr, initVal);
     ELSIF MSIR.Kind (MSIR.ValueType (addr)) = MSIR.TypeKind.GcSlot THEN
       MSIR.BuildGcStore (MSIRBuilder.CurrentBlock (), addr, initVal);
-    ELSIF NOT MSIRBuilder.OpenArrayToFixedStore (addr, initVal, t.type) THEN
+    ELSIF NOT MSIRBuilder.OpenArrayToFixedStore (addr, initVal,
+                                                 MSIRType.ByteSize (t.type),
+                                                 MSIRType.BlockMap (t.type)) THEN
       (* Fit the value to the slot, extending by the value's own sign. *)
       VAR blk := MSIRBuilder.CurrentBlock ();
       BEGIN

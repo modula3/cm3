@@ -17,7 +17,7 @@ IMPORT Error;
 IMPORT RunTyme, M3RT;
 IMPORT TInt;
 IMPORT Scanner;
-IMPORT RefType, Host, M3CG, TipeMap, OpenArrayType;
+IMPORT RefType, Host, M3CG;
 IMPORT RecordType, ObjectType, Field;
 
 CONST InitTrail    = 64;   (* initial trail size; it grows (B55) *)
@@ -614,21 +614,16 @@ PROCEDURE Load(v: Var): MSIR.Value =
     RETURN NIL;
   END Load;
 
-PROCEDURE LoadBlock(addr: MSIR.Value;  ty: MSIR.T;  t: Type.T;
-                    barrier: BOOLEAN): MSIR.Value =
-  VAR info: Type.Info;  tmp: MSIR.Value;
+PROCEDURE LoadBlock(addr: MSIR.Value;  ty: MSIR.T;  map: MSIR.GcMapBytes;
+                    bytes: INTEGER): MSIR.Value =
+  VAR tmp: MSIR.Value;
   BEGIN
     IF curBlock = NIL OR abandoned THEN RETURN NIL END;
-    (* An open array's value is its dope, not its elements: no block. *)
-    IF barrier AND NOT OpenArrayType.Is(t) THEN
-      EVAL Type.CheckInfo(t, info);
-      IF info.size > 0 AND info.size MOD Target.Byte = 0
-         AND BlockMapFor(t) # NIL THEN
-        tmp := MSIR.BuildAlloca(CurrentBlock(), "", ty);
-        EmitMemcpy(tmp, addr, info.size DIV Target.Byte);
-        EmitLoadBlock(tmp, t);
-        RETURN MSIR.BuildLoad(CurrentBlock(), "", ty, tmp);
-      END;
+    IF map # NIL THEN
+      tmp := MSIR.BuildAlloca(CurrentBlock(), "", ty);
+      EmitMemcpy(tmp, addr, bytes);
+      EmitLoadBlock(tmp, map);
+      RETURN MSIR.BuildLoad(CurrentBlock(), "", ty, tmp);
     END;
     (* No barrier, as the front end decided: a load that records it. *)
     IF MSIR.HoldsGcRef(ty) THEN
@@ -2072,7 +2067,6 @@ PROCEDURE BeginModule() =
     constArraySeq    := 0;
     memcpyProc       := NIL;
     memmoveProc      := NIL;
-    blockMaps        := NIL;
     memcmpProc       := NIL;
     memsetProc       := NIL;
     nTypeNotes       := 0;
@@ -2129,38 +2123,11 @@ PROCEDURE GetMemcpyProc(): MSIR.Proc =
     RETURN memcpyProc;
   END GetMemcpyProc;
 
-TYPE BlockMap = REF RECORD
-    uid : INTEGER;
-    map : MSIR.GcMapBytes;  (* NIL: no traced references *)
-    next: BlockMap;
-  END;
-
-VAR blockMaps: BlockMap := NIL;  (* the unit's element maps, by type *)
-
-PROCEDURE BlockMapFor(t: Type.T): MSIR.GcMapBytes =
-  (* The garbage collector's map of type t (refs only), as RunTyme makes for
-     the C payload's block barrier. *)
-  VAR uid := Type.GlobalUID(t);  m := blockMaps;
-  BEGIN
-    WHILE m # NIL DO
-      IF m.uid = uid THEN RETURN m.map END;
-      m := m.next;
-    END;
-    TipeMap.Start();
-    Type.GenMap(t, 0, -1, refs_only := TRUE);
-    m := NEW(BlockMap, uid := uid, map := TipeMap.FinishBytes(),
-             next := blockMaps);
-    blockMaps := m;
-    RETURN m.map;
-  END BlockMapFor;
-
-PROCEDURE EmitLoadBlock(dst: MSIR.Value;  t: Type.T;
+PROCEDURE EmitLoadBlock(dst: MSIR.Value;  map: MSIR.GcMapBytes;
                         n: MSIR.Value := NIL;  stride: INTEGER := 0) =
-  VAR map: MSIR.GcMapBytes;
   BEGIN
     IF curBlock = NIL OR abandoned OR dst = NIL THEN RETURN END;
     IF NOT Host.doIncGC THEN RETURN END;
-    map := BlockMapFor(t);
     IF map = NIL THEN RETURN END;
     MSIR.BuildGcLoadBlock(CurrentBlock(), dst, n, map, stride);
   END EmitLoadBlock;
@@ -2279,13 +2246,13 @@ PROCEDURE BuildMemcmp(b: MSIR.Block;  a, bb: MSIR.Value;
   END BuildMemcmp;
 
 PROCEDURE OpenArrayToFixedStore (lhsPtr, rhsVal: MSIR.Value;
-                                  lhsType: Type.T): BOOLEAN =
+                                  lhsBytes: INTEGER;
+                                  lhsMap: MSIR.GcMapBytes): BOOLEAN =
   VAR
     slotT  := MSIR.ValueType (lhsPtr);
     eltT   := MSIR.EltType (slotT);
     rhsT   := MSIR.ValueType (rhsVal);
     srcPtr : MSIR.Value;
-    info   : Type.Info;
   BEGIN
     IF MSIR.Kind (eltT) # MSIR.TypeKind.FixedArray OR
        MSIR.Kind (rhsT) # MSIR.TypeKind.OpenArray THEN
@@ -2301,13 +2268,12 @@ PROCEDURE OpenArrayToFixedStore (lhsPtr, rhsVal: MSIR.Value;
         MSIR.BuildStore (curBlock, arr, lhsPtr);
       END;
     ELSE
-      EVAL Type.CheckInfo (lhsType, info);
-      EmitMemcpy (lhsPtr, srcPtr, info.size DIV Target.Char.size);
+      EmitMemcpy (lhsPtr, srcPtr, lhsBytes);
     END;
     (* The elements came from the open array's storage, outside the frame
        but for a VALUE formal's copy: the block read barrier (#1388).  On
        frame storage it is only a needless call. *)
-    EmitLoadBlock (lhsPtr, lhsType);
+    EmitLoadBlock (lhsPtr, lhsMap);
     RETURN TRUE;
   END OpenArrayToFixedStore;
 

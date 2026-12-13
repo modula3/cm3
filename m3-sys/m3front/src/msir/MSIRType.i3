@@ -70,9 +70,25 @@ PROCEDURE OpaqueObject(t: Type.T;  name: TEXT): MSIR.T;
    type table (O24). *)
 
 PROCEDURE Reset();
-(* Clear the per-module type-translation cache.  Must be called at the
-   start of each module so stale MSIR.T pointers from a prior module
-   are not confused with new ones. *)
+(* Clear the per-module type-translation cache and block maps.  Must be
+   called at the start of each module so stale MSIR.T pointers from a
+   prior module are not confused with new ones. *)
+
+(*-------------------------------------------------------- block barriers *)
+
+PROCEDURE BlockMap(t: Type.T): MSIR.GcMapBytes;
+(* The garbage collector's map of t (refs only), as RunTyme makes for the C
+   payload's block barrier (#1388), made once per module; NIL if t holds
+   no traced references. *)
+
+PROCEDURE ByteSize(t: Type.T): INTEGER;
+(* t's size in bytes, rounded down. *)
+
+PROCEDURE LoadBarrier(t: Type.T;  VAR bytes: INTEGER): MSIR.GcMapBytes;
+(* For a load of a t value with the block read barrier: BlockMap (t), and
+   t's size in bytes.  NIL, for a load with none, if t is an open array (its
+   value is its dope, not its elements), is not of whole bytes, or holds no
+   traced references. *)
 
 (*------------------------------------------------- procedure signatures *)
 

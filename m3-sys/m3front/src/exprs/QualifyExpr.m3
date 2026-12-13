@@ -936,8 +936,13 @@ PROCEDURE LoadFieldValue (addr: MSIR.Value;  naturalT: MSIR.T;
     (* A record or array field holding traced references: its copy takes
        the block read barrier where the front end decided (#1388). *)
     IF Type.IsStructured (rawFieldType) THEN
-      RETURN MSIRBuilder.LoadBlock (addr, addrEltT, rawFieldType,
-                                    blockBarrier);
+      VAR bytes := 0;  map: MSIR.GcMapBytes := NIL;
+      BEGIN
+        IF blockBarrier THEN
+          map := MSIRType.LoadBarrier (rawFieldType, bytes);
+        END;
+        RETURN MSIRBuilder.LoadBlock (addr, addrEltT, map, bytes);
+      END;
     END;
     VAR loaded := MSIR.BuildLoad (blk, "", addrEltT, addr);
     BEGIN
@@ -1000,8 +1005,12 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
               ty   := MSIRType.Translate (Value.TypeOf (p.rhsValue));
           BEGIN
             IF addr # NIL AND ty # NIL THEN
-              RETURN MSIRBuilder.LoadBlock (addr, ty, Value.TypeOf (p.rhsValue),
-                                            TRUE);
+              VAR bytes: INTEGER;
+                  map := MSIRType.LoadBarrier (Value.TypeOf (p.rhsValue),
+                                               bytes);
+              BEGIN
+                RETURN MSIRBuilder.LoadBlock (addr, ty, map, bytes);
+              END;
             END;
           END;
         END;

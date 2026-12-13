@@ -344,7 +344,7 @@ PROCEDURE CompileMSIR (p: P) =
             VAR argT := Exceptionz.ArgType(h.tags.obj);
             BEGIN
               IF Type.IsStructured(argT) THEN
-                MSIRBuilder.EmitLoadBlock(varAddr, argT);
+                MSIRBuilder.EmitLoadBlock(varAddr, MSIRType.BlockMap (argT));
               END;
             END;
           END;

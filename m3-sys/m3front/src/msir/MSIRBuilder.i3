@@ -104,14 +104,15 @@ PROCEDURE NewVar(name: TEXT): Var;
    Returns NIL if not bound; callers should treat NIL as Abandon. *)
 PROCEDURE Load(v: Var): MSIR.Value;
 
-(* Load the record or array value of MSIR type ty (Modula-3 type t) stored at
-   addr, as the front end decided (Expr.CopyNeedsBarrier, #1388): with the
-   barrier, the block is copied into a frame temporary, gc.load_block is
-   applied to the temporary, and the value is loaded from it, so whatever
-   consumes the value holds only barriered references; without, a plain
-   load.  Decides nothing itself. *)
-PROCEDURE LoadBlock(addr: MSIR.Value;  ty: MSIR.T;  t: Type.T;
-                    barrier: BOOLEAN): MSIR.Value;
+(* Load the record or array value of MSIR type ty stored at addr, as the
+   front end decided (Expr.CopyNeedsBarrier, #1388): with the barrier (map,
+   its traced references, not NIL: MSIRType.LoadBarrier), the bytes of the
+   block are copied into a frame temporary, gc.load_block is applied to the
+   temporary, and the value is loaded from it, so whatever consumes the
+   value holds only barriered references; without, a plain load.  Decides
+   nothing itself. *)
+PROCEDURE LoadBlock(addr: MSIR.Value;  ty: MSIR.T;  map: MSIR.GcMapBytes;
+                    bytes: INTEGER): MSIR.Value;
 
 (* Load the aggregate of MSIR type ty at addr for a copy whose block read
    barrier the caller applies to the destination after the store
@@ -522,9 +523,10 @@ PROCEDURE EmitMemmoveDyn(dst, src, byteCount: MSIR.Value);
 
 (* The read barrier on a block copy (#1388): after a copy whose source needs
    it (Expr.CopyNeedsBarrier, the front end's decision), gc.load_block on
-   the destination 'dst' for 'n' values of type 't' (n = NIL: one),
-   'stride' bytes apart.  No-op when 't' holds no traced references. *)
-PROCEDURE EmitLoadBlock(dst: MSIR.Value;  t: Type.T;
+   the destination 'dst' for 'n' values (n = NIL: one) whose traced
+   references 'map' gives (MSIRType.BlockMap), 'stride' bytes apart.  No-op
+   when 'map' is NIL, the values holding no traced references. *)
+PROCEDURE EmitLoadBlock(dst: MSIR.Value;  map: MSIR.GcMapBytes;
                         n: MSIR.Value := NIL;  stride: INTEGER := 0);
 
 (* Emit memset(dst, 0, byteCount) in the current block. *)
@@ -553,10 +555,12 @@ PROCEDURE BuildMemcmp(b: MSIR.Block;  a, bb: MSIR.Value;
    emit the appropriate element copy (typed load+store for rank-1 matching
    elements, memcpy otherwise) and return TRUE.
    Returns FALSE when no special handling is needed (types compatible for
-   a plain BuildStore).  lhsType is the Modula-3 type of the destination
-   (used to compute the byte size for the memcpy branch). *)
+   a plain BuildStore).  lhsBytes is the destination's size in bytes (for
+   the memcpy branch), lhsMap its traced references (MSIRType.BlockMap,
+   for the block read barrier). *)
 PROCEDURE OpenArrayToFixedStore(lhsPtr, rhsVal: MSIR.Value;
-                                lhsType: Type.T): BOOLEAN;
+                                lhsBytes: INTEGER;
+                                lhsMap: MSIR.GcMapBytes): BOOLEAN;
 
 (* TRUE if t, a set's MSIR type, is wider than a word.  Such sets use the
    D19 set intrinsics (MSIR.BuildSetUnion etc.); a single-word set uses

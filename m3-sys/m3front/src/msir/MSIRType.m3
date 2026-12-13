@@ -3,7 +3,7 @@ MODULE MSIRType;
 IMPORT MSIR, Type, Int, LInt, Bool, Target;
 IMPORT Addr, Reff, Charr, WCharr, Reel, LReel, EReel;
 IMPORT RecordType, Field, M3ID, Value, Text, RefType, ArrayType, TInt;
-IMPORT OpenArrayType, SetType, Method;
+IMPORT OpenArrayType, SetType, Method, TipeMap;
 IMPORT EnumType, ObjectType, Fmt, NamedType, ProcType, Formal, ESet;
 IMPORT MSIRBuilder;
 
@@ -22,7 +22,48 @@ VAR dcache : REF ARRAY OF DbgCacheEntry := NEW(REF ARRAY OF DbgCacheEntry, MaxDb
     dcacheN: INTEGER := 0;
 
 PROCEDURE Reset() =
-  BEGIN cacheN := 0;  dcacheN := 0 END Reset;
+  BEGIN cacheN := 0;  dcacheN := 0;  blockMaps := NIL END Reset;
+
+TYPE BlockMapEntry = REF RECORD
+    uid : INTEGER;
+    map : MSIR.GcMapBytes;  (* NIL: no traced references *)
+    next: BlockMapEntry;
+  END;
+
+VAR blockMaps: BlockMapEntry := NIL;  (* the module's element maps, by type *)
+
+PROCEDURE BlockMap(t: Type.T): MSIR.GcMapBytes =
+  VAR uid := Type.GlobalUID(t);  m := blockMaps;
+  BEGIN
+    WHILE m # NIL DO
+      IF m.uid = uid THEN RETURN m.map END;
+      m := m.next;
+    END;
+    TipeMap.Start();
+    Type.GenMap(t, 0, -1, refs_only := TRUE);
+    m := NEW(BlockMapEntry, uid := uid, map := TipeMap.FinishBytes(),
+             next := blockMaps);
+    blockMaps := m;
+    RETURN m.map;
+  END BlockMap;
+
+PROCEDURE ByteSize(t: Type.T): INTEGER =
+  VAR info: Type.Info;
+  BEGIN
+    EVAL Type.CheckInfo(t, info);
+    RETURN info.size DIV Target.Byte;
+  END ByteSize;
+
+PROCEDURE LoadBarrier(t: Type.T;  VAR bytes: INTEGER): MSIR.GcMapBytes =
+  VAR info: Type.Info;
+  BEGIN
+    bytes := 0;
+    IF OpenArrayType.Is(t) THEN RETURN NIL END;
+    EVAL Type.CheckInfo(t, info);
+    IF info.size <= 0 OR info.size MOD Target.Byte # 0 THEN RETURN NIL END;
+    bytes := info.size DIV Target.Byte;
+    RETURN BlockMap(t);
+  END LoadBarrier;
 
 (* The caches grow as a module needs (MaxTypeCache and MaxDbgCache are
    only their first sizes): a translation that missed the cache would be

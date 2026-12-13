@@ -214,8 +214,11 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
           ty   := MSIRType.Translate (Value.TypeOf (p.value));
       BEGIN
         IF addr # NIL AND ty # NIL THEN
-          RETURN MSIRBuilder.LoadBlock (addr, ty, Value.TypeOf (p.value),
-                                        TRUE);
+          VAR bytes: INTEGER;
+              map := MSIRType.LoadBarrier (Value.TypeOf (p.value), bytes);
+          BEGIN
+            RETURN MSIRBuilder.LoadBlock (addr, ty, map, bytes);
+          END;
         END;
       END;
     END;

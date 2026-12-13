@@ -969,8 +969,13 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     (* A record or array element holding traced references, from storage
        outside the frame: the block read barrier on its copy (#1388). *)
     IF Type.IsStructured (p.type) THEN
-      RETURN MSIRBuilder.LoadBlock (addr, ty, p.type,
-                                    Expr.CopyNeedsBarrier (p));
+      VAR bytes := 0;  map: MSIR.GcMapBytes := NIL;
+      BEGIN
+        IF Expr.CopyNeedsBarrier (p) THEN
+          map := MSIRType.LoadBarrier (p.type, bytes);
+        END;
+        RETURN MSIRBuilder.LoadBlock (addr, ty, map, bytes);
+      END;
     END;
     blk := MSIRBuilder.CurrentBlock ();
     (* When the array's actual element storage width differs from the natural
