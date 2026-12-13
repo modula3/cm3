@@ -58,7 +58,8 @@ include_dir ("swap")
 % such as a release's bootstrap, builds m3core without them, and the
 % upgrade's second pass adds them.
 _AtomicBackendModes = {
-  "ExternalObject", "ExternalAssembly", "2", "3"       % gcc (m3cc)
+  "ExternalObject", "ExternalAssembly", "2", "3",      % gcc (m3cc)
+  "StAloneLlvmObj", "StAloneLlvmAsm"                   % llvm
 }
 if defined ("M3_BACKEND_MODE")
   if equal (M3_BACKEND_MODE, "C")

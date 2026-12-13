@@ -5582,73 +5582,108 @@ PROCEDURE load_ordered (self: U; t: MType; u: ZType; order: MemoryOrder) =
     Pop(self.exprStack);
   END load_ordered;
 
-PROCEDURE exchange
-  (self: U; <* UNUSED *> t: MType; u: ZType; order: MemoryOrder) =
+PROCEDURE AtomicOperand (val: LLVM.ValueRef; t: MType; u: ZType):
+  LLVM.ValueRef =
+  (* The value s0.u as an operand of an atomic operation on memory of type t:
+     an address as an integer of its size, a value wider than t truncated to
+     t, as "store" does. *)
+  BEGIN
+    IF u = Type.Addr THEN
+      RETURN LLVM.BuildPtrToInt(builderIR, val, IntPtrTy, "atomic_int");
+    ELSIF TypeSize(t) < TypeSize(u) THEN
+      RETURN LLVM.BuildTrunc(builderIR, val, LLvmType(t), "atomic_trunc");
+    ELSE
+      RETURN val;
+    END;
+  END AtomicOperand;
+
+PROCEDURE AtomicValue (val: LLVM.ValueRef; t: MType; u: ZType):
+  LLVM.ValueRef =
+  (* The value an atomic operation on memory of type t yields, as a u on the
+     stack: the inverse of AtomicOperand, and an extension as "load" does. *)
+  BEGIN
+    IF u = Type.Addr THEN
+      RETURN LLVM.BuildIntToPtr(builderIR, val, PtrTy, "atomic_adr");
+    ELSE
+      RETURN LoadExtend(val, t, u);
+    END;
+  END AtomicValue;
+
+PROCEDURE exchange (self: U; t: MType; u: ZType; order: MemoryOrder) =
   (* tmp := Mem [s1.A].t; Mem [s1.A].t := s0.u; s0.u := tmp; pop *)
   VAR
-    s0                              := Get(self.exprStack, 0);
-    s1                              := Get(self.exprStack, 1);
-    atomicOp  : LLVM.AtomicRMWBinOp;
-    ordering  : LLVM.AtomicOrdering;
+    s0              := Get(self.exprStack, 0);
+    s1              := Get(self.exprStack, 1);
     a, b, lVal: LLVM.ValueRef;
   BEGIN
-    a := NARROW(s0, LvExpr).lVal;
+    a := AtomicOperand(NARROW(s0, LvExpr).lVal, t, u);
     b := NARROW(s1, LvExpr).lVal;
-
-    ordering := GetOrder(order);
-    atomicOp := LLVM.AtomicRMWBinOp.LLVMAtomicRMWBinOpXchg;
-
-    IF u = Type.Addr THEN
-      a := LLVM.BuildPtrToInt(builderIR, a, IntPtrTy, "exchange");
-    END;
-    lVal := LLVM.BuildAtomicRMW(builderIR, atomicOp, b, a, ordering, FALSE);
-    IF u = Type.Addr THEN
-      lVal := LLVM.BuildIntToPtr(builderIR, lVal, PtrTy, "exchange");
-    END;
-    NARROW(s1, LvExpr).lVal := lVal;
+    lVal := LLVM.BuildAtomicRMW(builderIR,
+                                LLVM.AtomicRMWBinOp.LLVMAtomicRMWBinOpXchg,
+                                b, a, GetOrder(order), FALSE);
+    NARROW(s1, LvExpr).lVal := AtomicValue(lVal, t, u);
     Pop(self.exprStack);
   END exchange;
 
-PROCEDURE compare_exchange (             self            : U;
-                                         t               : MType;
-                                         u               : ZType;
-                            <* UNUSED *> r               : IType;
-                                         success, failure: MemoryOrder) =
-  (* tmp := Mem[s2.A].t; IF (tmp = s1.u) THEN Mem[s2.A].t := s0.u; s2.r := 1;
-     pop(1); ELSE s1.u := tmp; s2.r := 0; pop(1); END; This is permitted to fail
-     spuriously, leaving s1 unchanged. *)
+PROCEDURE compare_exchange (self            : U;
+                            t               : MType;
+                            u               : ZType;
+                            r               : IType;
+                            success, failure: MemoryOrder) =
+  (* s2 is the address of the variable, s1 the address of the expected value,
+     s0 the desired value:
+     tmp := Mem[s2.A].t;
+     IF (tmp = Mem[s1.A].t)
+     THEN Mem[s2.A].t := s0.u; s2.r := 1; pop(2);
+     ELSE Mem[s1.A].t := tmp;  s2.r := 0; pop(2);
+     END;
+     As clang lowers C11's atomic_compare_exchange_strong: load the expected
+     value, cmpxchg, and on failure store the value seen into the expected
+     value. *)
   VAR
-    s0                                 := Get(self.exprStack, 0);
-    s1                                 := Get(self.exprStack, 1);
-    s2                                 := Get(self.exprStack, 2);
-    destTy             : LLVM.TypeRef;
-    ptr, cmp, new, lVal: LLVM.ValueRef;
-    successOrdering, failureOrdering: LLVM.AtomicOrdering;
+    s0 := Get(self.exprStack, 0);
+    s1 := Get(self.exprStack, 1);
+    s2 := Get(self.exprStack, 2);
+    memTy: LLVM.TypeRef;
+    ptr, expPtr, cmp, new, pair, old, ok: LLVM.ValueRef;
+    curBB, failBB, doneBB: LLVM.BasicBlockRef;
   BEGIN
     <* ASSERT (failure # MemoryOrder.Release)
                 AND (failure # MemoryOrder.AcquireRelease) *>
 
-    new := NARROW(s0, LvExpr).lVal;
-    cmp := NARROW(s1, LvExpr).lVal;
     ptr := NARROW(s2, LvExpr).lVal;
+    expPtr := NARROW(s1, LvExpr).lVal;
+    new := NARROW(s0, LvExpr).lVal;
 
-    successOrdering := GetOrder(success);
-    failureOrdering := GetOrder(failure);
+    (* cmpxchg operates on t itself, an address as an address *)
+    memTy := LLvmType(t);
+    IF u # Type.Addr AND TypeSize(t) < TypeSize(u) THEN
+      new := LLVM.BuildTrunc(builderIR, new, memTy, "cmpxchg_trunc");
+    END;
+    cmp := LLVM.BuildLoad2(builderIR, memTy, expPtr, "cmpxchg_expected");
 
-    destTy := LLvmType(u);
-    cmp := LLVM.BuildLoad2(builderIR, destTy, cmp, "cmp");
-    cmp := LoadExtend(cmp, t, u);
+    pair := LLVM.BuildAtomicCmpXchg(builderIR, ptr, cmp, new,
+                                    GetOrder(success), GetOrder(failure),
+                                    FALSE);
+    old := LLVM.BuildExtractValue(builderIR, pair, 0, "cmpxchg_old");
+    ok := LLVM.BuildExtractValue(builderIR, pair, 1, "cmpxchg_ok");
 
-    lVal :=
-      LLVM.BuildAtomicCmpXchg(
-        builderIR, ptr, cmp, new, successOrdering, failureOrdering, FALSE);
+    (* on failure, the value seen goes into the expected value *)
+    curBB := LLVM.GetInsertBlock(builderIR);
+    failBB := LLVM.AppendBasicBlockInContext(
+                ctx, self.curProc.lvProc, "cmpxchg_fail");
+    doneBB := LLVM.AppendBasicBlockInContext(
+                ctx, self.curProc.lvProc, "cmpxchg_done");
+    LLVM.PositionBuilderAtEnd(builderIR, curBB);
+    EVAL LLVM.BuildCondBr(builderIR, ok, doneBB, failBB);
+    LLVM.PositionBuilderAtEnd(builderIR, failBB);
+    EVAL LLVM.BuildStore(builderIR, old, expPtr);
+    EVAL LLVM.BuildBr(builderIR, doneBB);
+    LLVM.PositionBuilderAtEnd(builderIR, doneBB);
 
-    lVal := LLVM.BuildExtractValue(builderIR, lVal, 1, "extract_value");
-    (* the extract value is i1 which we need to extend for the store.  The
-       result of Atomic CompareSwap is BOOLEAN which we know is i8 *)
-    lVal := LLVM.BuildZExt(builderIR, lVal, I8Type, "zext");
-
-    NARROW(s2, LvExpr).lVal := lVal;
+    (* the BOOLEAN result, as an r, as "compare" yields *)
+    NARROW(s2, LvExpr).lVal :=
+      LLVM.BuildZExt(builderIR, ok, LLvmType(r), "cmpxchg_result");
     Pop(self.exprStack, 2);
   END compare_exchange;
 
@@ -5666,16 +5701,15 @@ PROCEDURE fence (<* UNUSED *> self: U; order: MemoryOrder) =
   END fence;
 
 PROCEDURE fetch_and_op
-  (self: U; op: AtomicOp; <* UNUSED *> t: MType; u: ZType; order: MemoryOrder) =
+  (self: U; op: AtomicOp; t: MType; u: ZType; order: MemoryOrder) =
   (* tmp := Mem [s1.A].t; Mem [s1.A].t := tmp op s0.u; s1.u := tmp; pop *)
   VAR
     s0                              := Get(self.exprStack, 0);
     s1                              := Get(self.exprStack, 1);
     atomicOp  : LLVM.AtomicRMWBinOp;
-    ordering  : LLVM.AtomicOrdering;
     a, b, lVal: LLVM.ValueRef;
   BEGIN
-    a := NARROW(s0, LvExpr).lVal;
+    a := AtomicOperand(NARROW(s0, LvExpr).lVal, t, u);
     b := NARROW(s1, LvExpr).lVal;
 
     CASE op OF
@@ -5686,16 +5720,9 @@ PROCEDURE fetch_and_op
     | AtomicOp.Xor => atomicOp := LLVM.AtomicRMWBinOp.LLVMAtomicRMWBinOpXor;
     END;
 
-    ordering := GetOrder(order);
-
-    IF u = Type.Addr THEN
-      a := LLVM.BuildPtrToInt(builderIR, a, IntPtrTy, "fetch");
-    END;
-    lVal := LLVM.BuildAtomicRMW(builderIR, atomicOp, b, a, ordering, FALSE);
-    IF u = Type.Addr THEN
-      lVal := LLVM.BuildIntToPtr(builderIR, lVal, PtrTy, "fetch");
-    END;
-    NARROW(s1, LvExpr).lVal := lVal;
+    lVal := LLVM.BuildAtomicRMW(builderIR, atomicOp, b, a, GetOrder(order),
+                                FALSE);
+    NARROW(s1, LvExpr).lVal := AtomicValue(lVal, t, u);
     Pop(self.exprStack);
   END fetch_and_op;
 
