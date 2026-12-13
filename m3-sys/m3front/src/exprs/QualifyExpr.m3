@@ -749,8 +749,9 @@ PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
       IF fn = NIL THEN RETURN TRUE END;
       explicit := args.compile ();
       IF explicit = NIL THEN RETURN TRUE END;
-      result := MSIRBuilder.EmitClosureCall ("", fn, rtype, explicit^,
-                                             modes := args.modes);
+      (* A method is a top-level procedure, never a closure (2.2.9). *)
+      result := MSIRBuilder.EmitCallIndirect ("", fn, rtype, explicit^,
+                                              modes := args.modes);
       RETURN TRUE;
     END;
 

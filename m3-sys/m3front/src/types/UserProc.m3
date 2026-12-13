@@ -125,7 +125,11 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
         END;
       END;
       (* Indirect call through a procedure-typed variable or expression.
-         EmitClosureCall handles the closure-vs-plain-pointer dispatch. *)
+         Only a value formal of procedure type can hold a closure (a nested
+         procedure passed as an actual), so only a call through one needs
+         EmitClosureCall's CL_marker dispatch, as on master (CouldBeClosure,
+         GenClosureCall).  Any other value, a constant (NIL included), a
+         variable, a field or an element, is a plain procedure pointer. *)
       VAR
         fnVal   : MSIR.Value;
         rtype   : MSIR.T;
@@ -146,11 +150,19 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
           END;
         END;
         rtype := MSIRType.TranslateResult(procResult);
-        RETURN MSIRBuilder.WidenCallResult(
-          MSIRBuilder.EmitClosureCall("", fnVal, rtype, iArgVals^,
-                                        MSIRBuilder.CallConvOf(procType),
-                                        MSIRBuilder.ArgModes(ProcType.Formals(procType), n)),
-          procResult);
+        IF CouldBeClosure (p.proc) THEN
+          RETURN MSIRBuilder.WidenCallResult(
+            MSIRBuilder.EmitClosureCall("", fnVal, rtype, iArgVals^,
+                                          MSIRBuilder.CallConvOf(procType),
+                                          MSIRBuilder.ArgModes(ProcType.Formals(procType), n)),
+            procResult);
+        ELSE
+          RETURN MSIRBuilder.WidenCallResult(
+            MSIRBuilder.EmitCallIndirect("", fnVal, rtype, iArgVals^,
+                                           MSIRBuilder.CallConvOf(procType),
+                                           MSIRBuilder.ArgModes(ProcType.Formals(procType), n)),
+            procResult);
+        END;
       END;
     END;
     Procedure.NoteUsedMSIR (v);
@@ -180,6 +192,16 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
       RETURN MSIRBuilder.WidenCallResult(callResult, ProcType.Result(procType));
     END;
   END CompileMSIR;
+
+(* Master's CouldBeClosure: a call through e may reach a closure only if e
+   names a value formal of procedure type (Formal.HasClosure). *)
+PROCEDURE CouldBeClosure (proc: Expr.T): BOOLEAN =
+  VAR name: M3ID.T;  value: Value.T;
+  BEGIN
+    RETURN (NamedExpr.Split (proc, name, value))
+        AND (Value.ClassOf (value) = Value.Class.Var)
+        AND (Variable.HasClosure (value));
+  END CouldBeClosure;
 
 PROCEDURE LValueMSIR (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
   (* Return the address of the call result so it can be passed READONLY by-ref. *)
