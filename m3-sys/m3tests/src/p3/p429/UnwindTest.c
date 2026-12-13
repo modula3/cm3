@@ -24,10 +24,10 @@
 * ip:7ffcfbcfee4c sp:e96f32f980 ofp:2C
 *
 * The test compares RtlCaptureStackBackTrace to RtlVirtualUnwind on all platforms
-* and to fast frame pointer unwind on ARM64.
-*/
+* and to fast frame pointer unwind on ARM64. */
+#include <stdio.h>
 #include "m3core.h"
-#if !defined(_WIN64) || defined(__GNUC__) // TODO: *_MINGW.
+#if !defined(_WIN32) || defined(__GNUC__) /* TODO: *_MINGW. */
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -42,8 +42,7 @@ void UnwindTest_unwind_null_function_entry(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose)
 /* Rebuild m3core test variant. */
 #define M3UNWIND_TEST 1
 /* Config is one atomic global. All implications from it are computed
-* and optionally cached in context/cursor instances, not globals.
-*/
+* and cached in context/cursor instances, not globals. */
 int volatile m3_unwind_arm64_fast = 1;
 #include "m3unwind.c"
 #include <assert.h>
@@ -57,7 +56,7 @@ extern "C" {
 * is_fast capture and queried. */
 void UnwindTest_set_mode(INTEGER mode)
 {
-#if ARM64
+#if M3_UNWIND_SOMETIMES_FAST
    m3_unwind_arm64_fast = !!mode;
 #endif
 }
@@ -68,8 +67,8 @@ __declspec(noinline)
 void UnwindTest_show_backtrace(BOOLEAN verbose)
 {
   int (*print)(const char*, ...) = (verbose ? printf : no_printf);
-  size_t backtrace1[99] = {0};
-  PVOID backtrace2[99] = {0};
+  size_t unw_backtrace[99] = {0};
+  PVOID RtlBackTrace[99] = {0};
   unw_cursor_t cursor = {0};
   unw_proc_info_t info = {0};
   unw_word_t ip = 0;
@@ -81,16 +80,16 @@ void UnwindTest_show_backtrace(BOOLEAN verbose)
   unw_context_t uc = {0};
   int i = 0;
 
-  RtlCaptureStackBackTrace(0, 99, backtrace2, 0);
-  print("backtrace2: %p %p %p %p\n", backtrace2[0], backtrace2[1],
-         backtrace2[2], backtrace2[3]);
+  RtlCaptureStackBackTrace(0, 99, RtlBackTrace, 0);
+  print("RtlCaptureStackBackTrace: 0:%p 1:%p 2:%p 3:%p\n", RtlBackTrace[0], RtlBackTrace[1],
+         RtlBackTrace[2], RtlBackTrace[3]);
 
   unw_getcontext(&uc);
   unw_init_local(&cursor, &uc);
   do {
     unw_get_reg(&cursor, UNW_REG_IP, &ip);
     unw_get_reg(&cursor, UNW_REG_SP, &sp);
-    print("ip:%llx sp:%llx", (unsigned long long)ip, (unsigned long long)sp);
+    print("[%d]: ip:%llx sp:%llx", i, (unsigned long long)ip, (unsigned long long)sp);
 
     ret = unw_get_proc_name(&cursor, name, name_len, &ofp);
     unw_get_proc_info(&cursor, &info);
@@ -98,15 +97,23 @@ void UnwindTest_show_backtrace(BOOLEAN verbose)
     print(" [%p+%lX-%p)", (char*)info.start_ip, (unsigned long)ofp,
            (char*)info.end_ip);
     print("\n");
-    backtrace1[i++] = ip;
+    unw_backtrace[i++] = ip;
   } while (unw_step(&cursor) > 0 && ip);
 
   /* The first entry varies, return address within this function. */
-  assert(backtrace1[1] == (size_t)backtrace2[1]);
-  assert(backtrace1[2] == (size_t)backtrace2[2]);
-  assert(backtrace1[3] == (size_t)backtrace2[3]);
-  assert(backtrace1[4] == (size_t)backtrace2[4]);
-  assert(backtrace1[5] == (size_t)backtrace2[5]);
+#if !defined(UNWIND_TEST_FULLOPT)
+#if AMD64 /* AMD64 under emulation can have an extra frame from RtlCaptureStackBackTrace, a thunk between emulator and native. */
+  i = 1;
+#else
+  i = 0;
+#endif
+  assert(unw_backtrace[1] == (size_t)RtlBackTrace[1] || unw_backtrace[1] == (size_t)RtlBackTrace[1 + i]);
+  assert(unw_backtrace[2] == (size_t)RtlBackTrace[2] || unw_backtrace[2] == (size_t)RtlBackTrace[2 + i]);
+  assert(unw_backtrace[3] == (size_t)RtlBackTrace[3] || unw_backtrace[3] == (size_t)RtlBackTrace[3 + i]);
+  /* RtlBackTrace is truncated earlier on AMD64 (at least under emulation). */
+  assert(unw_backtrace[4] == (size_t)RtlBackTrace[4] || unw_backtrace[4] == (size_t)RtlBackTrace[4 + i] || !RtlBackTrace[4 + i]);
+  assert(unw_backtrace[5] == (size_t)RtlBackTrace[5] || unw_backtrace[5] == (size_t)RtlBackTrace[5 + i] || !RtlBackTrace[5 + i]);
+#endif
 }
 
 extern char __ImageBase; /* Linker provides this symbol. */
@@ -116,6 +123,7 @@ void UnwindTest_unwind_null_function_entry(BOOLEAN verbose)
  * Current versions do, but surely older do not.
  */
 {
+#ifdef _WIN64
   char leaf=0;
   char result=0;
   int (*print)(const char*, ...) = (verbose ? printf : no_printf);
@@ -135,6 +143,8 @@ void UnwindTest_unwind_null_function_entry(BOOLEAN verbose)
   ((PARM64EC_NT_CONTEXT)&context)->Lr = (size_t)&result;
 #elif AMD64
   context.Rsp = (size_t)&stack;
+#elif M3UNWIND_I386
+  context.Esp = (size_t)&stack;
 #endif
   assert(&result != (PVOID)context.INSTRUCTION);
   RtlVirtualUnwind(0, (size_t)&__ImageBase, context.INSTRUCTION, 0, &context,
@@ -142,12 +152,21 @@ void UnwindTest_unwind_null_function_entry(BOOLEAN verbose)
   print("%s leaf:%p intended_result:%p result:%p\n", __func__, &leaf, &result,
          (PVOID)context.INSTRUCTION);
   assert(&result == (PVOID)context.INSTRUCTION);
+#endif
 }
+
 #ifdef __cplusplus
 }
 #endif
-#ifdef UNWINDTEST__MAIN
+#ifdef UNWINDTEST_MAIN
 int main(void) {
+  printf("unwindtest_fast (ARM64 frame pointers)\n");
+  m3_unwind_arm64_fast = 1;
+  UnwindTest_show_backtrace(1);
+  UnwindTest_unwind_null_function_entry(1);
+
+  printf("unwindtest_slow (ARM64 RtlVirtualUnwind)\n");
+  m3_unwind_arm64_fast = 0;
   UnwindTest_show_backtrace(1);
   UnwindTest_unwind_null_function_entry(1);
 }

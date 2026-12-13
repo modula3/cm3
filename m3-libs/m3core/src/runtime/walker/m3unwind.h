@@ -6,37 +6,45 @@
  * or gcc/clang similar. */
 #ifndef _WIN32
 #include <libunwind.h>
-#elif defined(_WIN64)
+#else
 #include <stddef.h>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN 1
 #endif
 #include "windows.h"
-#ifdef _ARM64EC_
+#if defined(_ARM64EC_) || defined(_M_ARM64EC)
 #define ARM64EC 1
 #else
 #define ARM64EC 0
 #endif
-#ifdef _ARM64_
+#if defined(_ARM_) || defined(_M_ARM)
+#define ARM 1
+#else
+#define ARM 0
+#endif
+#if defined(_ARM64_) || defined(_M_ARM64)
 #define ARM64 1
 #else
 #define ARM64 0
 #endif
-#ifdef _AMD64_
+#if defined(_AMD64_) || defined(_M_AMD64)
 #define AMD64 1
 #else
 #define AMD64 0
 #endif
-#ifdef _X86_
-#define X86 1
+#if defined(_X86_) || defined(_M_IX86)
+#define M3UNWIND_I386 1
 #else
-#define X86 0
+#define M3UNWIND_I386 0
 #endif
-#if ARM64
+#if (ARM + ARM64 + AMD64 + M3UNWIND_I386) != 1
+#error unknown target
+#endif
+#if ARM || ARM64
 #define INSTRUCTION Pc
 #elif AMD64 || ARM64EC
 #define INSTRUCTION Rip
-#elif X86
+#elif M3UNWIND_I386
 #define INSTRUCTION Eip
 #else
 #error unknown target
@@ -55,22 +63,39 @@ typedef struct _unw_proc_info_t {
   size_t handler;
 } unw_proc_info_t;
 
+#if defined(_WIN64) || ARM
+#define M3_UNWIND_HAS_FUNCTION_ENTRY 1 /* has RtlLookupFunctionEntry, context, RtlVirtualUnwind, sometimes or always slow */
+#else
+#define M3_UNWIND_HAS_FUNCTION_ENTRY 0
+#endif
+
+#define M3_UNWIND_ALWAYS_FAST    M3UNWIND_I386
+#define M3_UNWIND_SOMETIMES_FAST ARM || ARM64
+
+
 /* This is ARM64 ABI-mandated, what frame pointer register points to.
 * This is a thread local linked list on the stack, for fast
-* stackwalk to recover return addresses and frame pointer and no other registers. */
+* stackwalk to recover return addresses and frame pointer and no other registers.
+* Also repurposed for 32bit x86. */
 typedef struct _unw_context_fast_t {
-  size_t Fp;
-  size_t Pc; /* Lr */
+  size_t Fp; /* Ebp */
+  size_t Pc; /* Lr, Eip */
 } unw_context_fast_t;
 
 /* This is allocated with an allocator that does not honor 16byte alignment,
  * therefore, it is oversized and dynamically aligned. */
 typedef struct _unw_context_t {
+#if M3_UNWIND_HAS_FUNCTION_ENTRY
   UINT8 contextBytes[sizeof(CONTEXT) + 16];
-  unw_context_fast_t fast;
   CONTEXT* pcontext; /* Points into contextBytes, for debugging convenience. */
-  int is_fast;
-  size_t stack_aligned; /* frame 7, stack 15, switched with is_fast */
+#endif
+#if M3_UNWIND_ALWAYS_FAST || M3_UNWIND_SOMETIMES_FAST
+  unw_context_fast_t fast;
+#endif
+#if M3_UNWIND_SOMETIMES_FAST
+  BOOL is_fast;
+#endif
+  UCHAR stack_aligned; /* frame 7, stack 15, switched with is_fast */
 } unw_context_t;
 
 /* Cursor is conceptually just context, but it
@@ -79,13 +104,16 @@ typedef struct _unw_context_t {
  * where init_local produces the first result, not step. */
 typedef struct _unw_cursor_t {
   unw_context_t unw_context;
-  size_t StackLow;         /* to terminate/sanitize unwind at end of stack */
-  size_t StackHigh;        /* to terminate unwind at end of stack */
+  SIZE_T StackLow;         /* to terminate/sanitize unwind at end of stack */
+  SIZE_T StackHigh;        /* to terminate unwind at end of stack */
+#if M3_UNWIND_HAS_FUNCTION_ENTRY
   PRUNTIME_FUNCTION FunctionEntry;
   size_t ImageBase;
-  size_t OffsetInFunction;
-  int is_fast;
-  size_t stack_aligned; /* frame 7, stack 15, switched with is_fast */
+#endif
+#if M3_UNWIND_SOMETIMES_FAST
+  BOOL is_fast;
+#endif
+  UCHAR stack_aligned; /* frame 7, stack 15, switched with is_fast */
 } unw_cursor_t;
 
 /* unw_getcontext must be a tailcall OR it must unwind its context.
