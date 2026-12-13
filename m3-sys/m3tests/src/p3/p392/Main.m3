@@ -3,8 +3,9 @@
    fields and elements, and whole values of them, read and written through
    every form of designator.  Each is checked against a plain copy, and
    against the bytes it is held in: element i of an array is at bit i times
-   the element's size and a field at its offset, least significant bit
-   first.  No scalar crosses a 32-bit word, so the types are legal on every
+   the element's size and a field at its offset, bits numbered from the
+   least significant bit of the first byte on a little-endian target and
+   from the most significant on a big-endian one.  No scalar crosses a 32-bit word, so the types are legal on every
    target. *)
 UNSAFE MODULE Main;
 IMPORT IO, Fmt, Word;
@@ -62,6 +63,7 @@ VAR
   shp, shq, shz: ARRAY [0 .. 2] OF INTEGER;
   seed: INTEGER;
   errs, sum: INTEGER;
+  big: BOOLEAN;  (* the target is big-endian *)
 
 PROCEDURE Rnd (n: INTEGER): INTEGER =
   BEGIN
@@ -78,9 +80,16 @@ PROCEDURE Is (got, want: INTEGER) =
 PROCEDURE Raw (a: ADDRESS;  pos, width: INTEGER): INTEGER =
   VAR v := 0;  p: UNTRACED REF [0 .. 255];
   BEGIN
-    FOR k := width - 1 TO 0 BY -1 DO
-      p := a + (pos + k) DIV 8;
-      v := v * 2 + Word.Extract (p^, (pos + k) MOD 8, 1);
+    IF big THEN
+      FOR k := 0 TO width - 1 DO
+        p := a + (pos + k) DIV 8;
+        v := v * 2 + Word.Extract (p^, 7 - (pos + k) MOD 8, 1);
+      END;
+    ELSE
+      FOR k := width - 1 TO 0 BY -1 DO
+        p := a + (pos + k) DIV 8;
+        v := v * 2 + Word.Extract (p^, (pos + k) MOD 8, 1);
+      END;
     END;
     RETURN v;
   END Raw;
@@ -302,7 +311,9 @@ PROCEDURE Run (VAR b: Box;  name: TEXT) =
     IO.Put (name & ": " & Fmt.Int (errs) & " wrong, sum " & Fmt.Int (sum) & "\n");
   END Run;
 
+VAR one := 1;
 BEGIN
+  big := LOOPHOLE (ADR (one), UNTRACED REF [0 .. 255])^ = 0;
   Run (box, "global");
   Run (hp^, "heap");
 END Main.
