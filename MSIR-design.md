@@ -1638,7 +1638,10 @@ one hidden dependency inside (B):
   CG walk ever marks a variable that no lookup did, an MSIR-only walk
   would drop that import's version stamp, and the linker's consistency
   check would no longer cover it.  Probably rare (a variable reached
-  without a name lookup), but not yet measured.
+  without a name lookup), but not yet measured.  **Closed (2026-12-13,
+  #70):** `Variable.Load` and `LoadLValue` are master's again and set
+  `used`, as `Value.Load` does for every value, and the package builds
+  record the same version stamps for every unit as before.
 - Consequence for B: `Value.Declare` does two jobs, the link note
   (`note_version_stamp`) and the CG import declaration.  Decoupling needs
   them split, with the link note driven by `used` marks that both walks
@@ -4544,6 +4547,55 @@ fallback** (Tony chose full lowering over a hybrid that kept CG's data).
       collection, median of three C-mode runs against the step-1
       compiler) is within noise: m3core +0.1%, libm3 -2.1%, m3front
       -1.1%.
+  - **Step 2 done (2026-12-13, #70): the `load` method restored**, under
+    master's names.  `ValueRep.load (): MSIR.Value` is back in master's
+    place with `NoLoader` (ASSERT FALSE), and `Value.Load` is master's
+    body returning the value, as MSIR has no evaluation stack.  The
+    overrides: `Variable.Load` and the exported `Variable.LoadLValue`
+    (each notes the variable used, declares it through `Value.Declare`,
+    which replaces the lazy `RegisterExternMSIR`, and stores a deferred
+    default first; neither adds a read barrier), `Constant.Load` (an
+    array constant read from its image, anything else compiled in place),
+    `EnumElt.Load`, `External.Load` and `Procedure.Load` (ProcExpr's
+    body; `ProcExpr.CompileMSIR` is now `Value.Load`).  `Exceptionz` and
+    `Formal` keep `NoLoader`, as no MSIR path loads them by name.  The
+    callers are master's shape: `NamedExpr` and `QualifyExpr` decide the
+    block barrier on a copied structure in the expression, as master's
+    `Prep` does, then call `Value.Load`; both `LValueMSIR`s take a
+    variable's address from `Variable.LoadLValue` (`CASE
+    Value.ClassOf`); `VarExpr` calls `Variable.Load`.  Gone: the
+    TYPECASEs on `Variable.T` in `NamedExpr.CompileMSIR`,
+    `LValueMSIR`, `BitLocMSIR` and `QualifyExpr`'s `importDecl`,
+    QualifyExpr's fold of an imported constant or enumeration literal,
+    and the exports of `RegisterExternMSIR` and `ForceInitMSIR`.
+    A named constant whose address is needed has its own lvalue path,
+    `Constant.LoadLValue`, the counterpart of `Variable.LoadLValue`
+    (NamedExpr's constant-lvalue code, moved): master's `CompileLV` calls
+    `Value.Load` there, which in M3CG pushes a structured constant's
+    address, but MSIR keeps values and addresses apart.
+    `Value.NoteUsedMSIR` is gone.
+    - *Output.*  Across m3core, libm3 and m3front, 18 m3front units'
+      `.msir` differ in C and MSIRObj modes, all by Q4: an imported
+      constant array read through `QualifyExpr` (`TInt.Zero`,
+      `TInt.One`, ...) is loaded from this unit's constant image, as a
+      named one already was, instead of being built in a stack temporary
+      element by element.  Two more units differ only in their C (the
+      order of C typedefs, Module and ObjectType), as an imported
+      variable's type is now compiled when the variable is first loaded.
+      The `.m3x` of all three packages lists the same version stamps for
+      every unit; only the order in which they are recorded changed.  m3core
+      and libm3 code is otherwise identical.
+    - *Checks.*  No MSIR abandon in the package builds or m3tests, so
+      `NoLoader`'s ASSERT stands.  m3tests 589/589 in C and MSIRObj
+      modes.  p104 counts `<*OBSOLETE*>` warnings: master's last comes
+      from `CheckExpr.EmitChecks`, which folds the right-hand side before
+      compiling it and so looks the name up again.  `EmitChecksMSIR`
+      folded only when a range check was needed, and MSIR matched master
+      only because QualifyExpr folded the constant itself; it now folds
+      unconditionally, as master does (Tony, 2026-12-13), using the
+      folded value only for the bounds.  `run-llvm-link-test.sh`
+      181/181.  Front-end time (as for step 1, against the step-1
+      compiler) within noise: m3core +1.7%, libm3 +1.2%, m3front -2.2%.
 - **2b, cell ownership done; B1 fixed** (`cd64dbadc6`).  As in CG, a
   module emits typecells only for REF/OBJECT types whose cells no other
   unit owns: `Type.IsForeignCell` (predefined, or an imported unit's full

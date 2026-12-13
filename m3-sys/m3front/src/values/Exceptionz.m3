@@ -24,6 +24,8 @@ TYPE
       OVERRIDES
         typeCheck   := Check;
         set_globals := SetGlobals;
+        (* load: NoLoader.  No MSIR path loads an exception by name (master's
+           Load is not restored until one does). *)
         declare     := Declarer;
         const_init  := ValueRep.NoInit;
         need_init   := ValueRep.Never;

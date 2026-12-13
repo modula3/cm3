@@ -577,10 +577,9 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
     Resolve (p);
     CASE p.class OF
     | Class.importDecl =>
-        TYPECASE p.rhsValue OF
-        | Variable.T (v) =>
-            Variable.RegisterExternMSIR (v);
-            RETURN MSIRBuilder.LookupVarAddr (v);
+        CASE Value.ClassOf (p.rhsValue) OF
+        | Value.Class.Var =>
+          RETURN Variable.LoadLValue (p.rhsValue, container);
         ELSE
           (* Constant import: fold, then try LValueMSIR first — ArrayExpr and
              RecordExpr implement it and return their own alloca. Scalars return
@@ -973,38 +972,22 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     Resolve (p);
     CASE p.class OF
     | Class.importDecl =>
-        (* Module.X: look up the exported entity in its owning module.
-           For Variable: register as extern global on demand, then look up. *)
-        TYPECASE p.rhsValue OF
-        | Variable.T (v) =>
-            Variable.RegisterExternMSIR (v);
-            (* An imported record or array variable holding traced
-               references: the block read barrier on its copy (#1388). *)
-            IF Type.IsStructured (Value.TypeOf (v))
-               AND Expr.CopyNeedsBarrier (p) THEN
-              VAR addr2 := MSIRBuilder.LookupVarAddr (v);
-                  ty2   := MSIRType.Translate (Value.TypeOf (v));
-              BEGIN
-                IF addr2 # NIL AND ty2 # NIL THEN
-                  RETURN MSIRBuilder.LoadBlock (addr2, ty2, Value.TypeOf (v),
-                                                TRUE);
-                END;
-              END;
+        (* Module.X: the exported entity, loaded as NamedExpr loads one. *)
+        IF Value.ClassOf (p.rhsValue) = Value.Class.Var
+           AND Expr.CopyNeedsBarrier (p) THEN
+          (* An imported record or array variable holding traced
+             references: the block read barrier on its copy (#1388). *)
+          VAR container: MSIR.Value;
+              addr := Variable.LoadLValue (p.rhsValue, container);
+              ty   := MSIRType.Translate (Value.TypeOf (p.rhsValue));
+          BEGIN
+            IF addr # NIL AND ty # NIL THEN
+              RETURN MSIRBuilder.LoadBlock (addr, ty, Value.TypeOf (p.rhsValue),
+                                            TRUE);
             END;
-            VAR val := MSIRBuilder.LookupVar (v);
-            BEGIN
-              IF val = NIL THEN
-                MSIRBuilder.Abandon ("importDecl: variable not in global map");
-                RETURN NIL;
-              END;
-              RETURN val;
-            END;
-        ELSE
-            folded := Fold (p);
-            IF folded # NIL THEN RETURN Expr.CompileMSIR (folded) END;
-            MSIRBuilder.Abandon ("importDecl: unsupported value class");
-            RETURN NIL;
+          END;
         END;
+        RETURN Value.Load (p.rhsValue);
     | Class.recField =>
         (* Fold CONST record field access: e.g. EVAL OK.rank where OK is a CONST.
            StripNamedCons pierces the NamedExpr+ConsExpr wrapper to get the
@@ -1067,12 +1050,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
                  Expr.LoadNeedsBarrier (NIL, fieldInfo.type),
                  Expr.CopyNeedsBarrier (p));
     | Class.enumLit =>
-        folded := Fold (p);
-        IF folded = NIL THEN
-          MSIRBuilder.Abandon ("enum literal fold failed");
-          RETURN NIL;
-        END;
-        RETURN Expr.CompileMSIR (folded);
+        RETURN Value.Load (p.rhsValue);
     | Class.objTypeMethod =>
         RETURN MethodExpr.LoadMSIR (p.objType, p.rhsValue, p.holder);
     ELSE

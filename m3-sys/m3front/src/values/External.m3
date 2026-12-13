@@ -8,7 +8,7 @@
 MODULE External;
 
 IMPORT M3ID, Value, ValueRep, Token, Scope, Module, Error;
-IMPORT Type, Expr, Ident, Scanner, RunTyme, Host, WebInfo, MSIREmit;
+IMPORT Type, Expr, Ident, Scanner, RunTyme, Host, WebInfo, MSIR, MSIREmit;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 FROM M3 IMPORT QID;
 
@@ -41,6 +41,7 @@ TYPE
   OVERRIDES
     typeCheck   := Check;
     set_globals := ValueRep.NoInit;
+    load        := Load;
     declare     := Declare;
     const_init  := ConstInit;
     need_init   := NeedInit;
@@ -389,6 +390,11 @@ PROCEDURE Check (t: T;  VAR cs: Value.CheckState) =
   BEGIN
     Value.TypeCheck (t.obj, cs);
   END Check;
+
+PROCEDURE Load (t: T): MSIR.Value =
+  BEGIN
+    RETURN Value.Load (t.obj);
+  END Load;
 
 PROCEDURE Declare (t: T): BOOLEAN =
   VAR i, e, u: BOOLEAN;  o: Value.T;

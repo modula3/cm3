@@ -34,6 +34,8 @@ TYPE
       OVERRIDES
         typeCheck   := Check;
         set_globals := SetGlobals;
+        (* load: NoLoader.  No MSIR path loads a formal by name (master's
+           Load is not restored until one does). *)
         declare     := ValueRep.Never;
         const_init  := ValueRep.NoInit;
         need_init   := ValueRep.Never;

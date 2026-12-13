@@ -9,7 +9,7 @@
 MODULE Value EXPORTS Value, ValueRep;
 
 IMPORT M3, M3ID, Type, Expr, Error, M3Buf, Scope, M3FP;
-IMPORT Scanner, Host, ErrType, TypeFP, Procedure;
+IMPORT Scanner, Host, ErrType, TypeFP, Procedure, MSIR;
 
 CONST NOT_CHECKED = -1;
 CONST CHECKED     = 0;
@@ -66,12 +66,13 @@ PROCEDURE SetGlobals (t: T) =
     t.set_globals ();
   END SetGlobals;
 
-PROCEDURE NoteUsedMSIR (t: T) =
+PROCEDURE Load (t: T): MSIR.Value =
   BEGIN
-    IF (t = NIL) THEN RETURN END;
+    IF (t = NIL) THEN RETURN NIL END;
     <* ASSERT t.checked *>
     t.used := TRUE;
-  END NoteUsedMSIR;
+    RETURN t.load ();
+  END Load;
 
 PROCEDURE ToExpr (t: T): Expr.T =
   VAR e: Expr.T;
@@ -310,6 +311,12 @@ PROCEDURE NoType (<*UNUSED*> t: T): Type.T =
     <* ASSERT FALSE *>
     RETURN NIL; <*NOWARN*>
   END NoType;
+
+PROCEDURE NoLoader (<*UNUSED*> t: T): MSIR.Value =
+  BEGIN
+    <* ASSERT FALSE *>
+    RETURN NIL; <*NOWARN*>
+  END NoLoader;
 
 PROCEDURE Never (<*UNUSED*> t: T): BOOLEAN =
   BEGIN

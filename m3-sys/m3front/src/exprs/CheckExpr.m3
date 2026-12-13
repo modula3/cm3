@@ -214,24 +214,19 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
 PROCEDURE EmitChecksMSIR (v: MSIR.Value;  e: Expr.T;
                           READONLY min, max: Target.Int;
                           err: M3CG.RuntimeError): MSIR.Value =
-  VAR minE, maxE: Target.Int;  doLo, doHi: BOOLEAN;  x: Expr.T;
+  VAR minE, maxE: Target.Int;  doLo, doHi: BOOLEAN;  x, b: Expr.T;
   BEGIN
+    (* e folded first, as master's EmitChecks folds it before compiling
+       it: a constant's bounds are its value (RETURN -1 needs no check
+       against [-1..1]).  Folding a name looks it up again, which repeats
+       its <*OBSOLETE*> warning, as master does (p104). *)
+    b := e;
+    x := Expr.ConstValue (e);
+    IF (x # NIL) THEN b := x END;
     IF NOT Host.doRangeChk OR NOT Checkable (v) THEN RETURN v END;
-    Expr.GetBounds (e, minE, maxE);
+    Expr.GetBounds (b, minE, maxE);
     doLo := TInt.LT (minE, min);   (* e's range can fall below min *)
     doHi := TInt.LT (max, maxE);   (* e's range can rise above max *)
-    IF doLo OR doHi THEN
-      (* A constant's bounds are its value (RETURN -1 needs no check
-         against [-1..1]).  Folded only when a check is otherwise needed:
-         folding a name looks it up again, which repeats its <*OBSOLETE*>
-         warning (p104). *)
-      x := Expr.ConstValue (e);
-      IF (x # NIL) THEN
-        Expr.GetBounds (x, minE, maxE);
-        doLo := TInt.LT (minE, min);
-        doHi := TInt.LT (max, maxE);
-      END;
-    END;
     IF doLo OR doHi THEN
       (* Warn of a value statically out of range (p333). *)
       IF doLo AND NOT doHi AND TInt.LT (maxE, min) THEN

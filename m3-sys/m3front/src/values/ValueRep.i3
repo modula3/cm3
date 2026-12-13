@@ -8,7 +8,7 @@
 
 INTERFACE ValueRep;
 
-IMPORT M3, M3ID, Value;
+IMPORT M3, M3ID, Value, MSIR;
 
 REVEAL
   M3.Value = M3.ValueNode BRANDED "Value.T" OBJECT
@@ -43,6 +43,7 @@ REVEAL
   METHODS
     typeCheck   (VAR cs: M3.CheckState);
     set_globals ()                        := NoInit;
+    load        (): MSIR.Value            := NoLoader;
     declare     (): BOOLEAN               := Never;
     const_init  ()                        := NoInit;
     need_init   (): BOOLEAN               := Never;
@@ -70,6 +71,7 @@ PROCEDURE NoExpr (v: M3.Value): M3.Expr;
 PROCEDURE NoType (v: M3.Value): M3.Type;
 (* == ASSERT (FALSE) *)
 
+PROCEDURE NoLoader (v: M3.Value): MSIR.Value;
 (* == ASSERT (FALSE) *)
 
 PROCEDURE Never (v: M3.Value): BOOLEAN;

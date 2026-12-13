@@ -10,7 +10,7 @@ MODULE ProcExpr;
 (* A PROCEDURE constant. *)
 
 IMPORT M3, Expr, ExprRep, Type, Value, Procedure, M3Buf;
-IMPORT Scope, MSIR, MSIRBuilder, CaptureAnalysis, Variable;
+IMPORT Scope, MSIR, CaptureAnalysis, Variable;
 
 TYPE
   P = Expr.T OBJECT
@@ -128,25 +128,8 @@ PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   END Capture;
 
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
-  VAR procType := Type.Base (Expr.TypeOf (p));
   BEGIN
-    IF NOT Procedure.CheckValueUse (p.proc) THEN
-      (* reported; NIL in its place, as the CG walk loaded *)
-      RETURN MSIR.ConstNil (MSIR.TPtr (MSIR.TVoid ()));
-    END;
-    Procedure.NoteUsedMSIR (p.proc);
-    IF Procedure.IsNested (p.proc) THEN
-      RETURN MSIRBuilder.BuildClosureValue (p.proc, procType,
-                                            Procedure.Captures (p.proc));
-    END;
-    VAR msirProc := MSIRBuilder.LookupOrCreateProc (p.proc, procType);
-    BEGIN
-      IF msirProc = NIL THEN
-        MSIRBuilder.Abandon ("ProcExpr: cannot get MSIR proc");
-        RETURN NIL;
-      END;
-      RETURN MSIR.ConstProcRef (msirProc);
-    END;
+    RETURN Value.Load (p.proc);
   END CompileMSIR;
 
 BEGIN

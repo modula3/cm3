@@ -900,7 +900,7 @@ PROCEDURE CompileModule (t: T) =
     External.GenImports (t.externals);
     (* we deferred the import declarations until all the code
        has been generated to pick up imports that are used
-       via "Value.NoteUsedMSIR", but not "Scope.LookUp". *)
+       via "Value.Load", but not "Scope.LookUp". *)
 
     GenLinkerInfo ();
 

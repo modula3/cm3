@@ -12,7 +12,7 @@ IMPORT M3, M3ID, Expr, ExprRep, Value, Target;
 IMPORT Type, Variable, VarExpr, ProcExpr, Scanner;
 IMPORT Scope, Error, ErrType, TInt;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis;
-IMPORT ArrayExpr, Procedure;
+IMPORT Procedure, Constant;
 
 TYPE
   P = Expr.T BRANDED "Named Expr" OBJECT
@@ -189,148 +189,46 @@ PROCEDURE InFrame (p: P): BOOLEAN =
   END InFrame;
 
 PROCEDURE CompileMSIR (p: P): MSIR.Value =
-  VAR constExpr: Expr.T;  folded: Expr.T;
   BEGIN
     IF p.value = NIL THEN Resolve (p) END;
-    TYPECASE p.value OF
-    | Variable.T(vv) =>
-        Variable.ForceInitMSIR (vv);
-        (* A global or indirect record or array variable holding traced
-           references: the block read barrier on its copy (#1388). *)
-        IF Type.IsStructured (Value.TypeOf (vv))
-           AND Expr.CopyNeedsBarrier (p) THEN
-          VAR addr := MSIRBuilder.LookupVarAddr (vv);
-              ty   := MSIRType.Translate (Value.TypeOf (vv));
-          BEGIN
-            IF addr = NIL THEN
-              Variable.RegisterExternMSIR (vv);
-              addr := MSIRBuilder.LookupVarAddr (vv);
-            END;
-            IF addr # NIL AND ty # NIL THEN
-              RETURN MSIRBuilder.LoadBlock (addr, ty, Value.TypeOf (vv), TRUE);
-            END;
-          END;
+    IF Value.ClassOf (p.value) = Value.Class.Var
+       AND Expr.CopyNeedsBarrier (p) THEN
+      (* A global or indirect record or array variable holding traced
+         references: the block read barrier on its copy (#1388), decided
+         here as master's Prep decides a load's. *)
+      VAR container: MSIR.Value;
+          addr := Variable.LoadLValue (p.value, container);
+          ty   := MSIRType.Translate (Value.TypeOf (p.value));
+      BEGIN
+        IF addr # NIL AND ty # NIL THEN
+          RETURN MSIRBuilder.LoadBlock (addr, ty, Value.TypeOf (p.value),
+                                        TRUE);
         END;
-        VAR v := MSIRBuilder.LookupVar (vv);
-        BEGIN
-          IF v = NIL THEN
-            Variable.RegisterExternMSIR (vv);
-            v := MSIRBuilder.LookupVar (vv);
-          END;
-          IF v = NIL THEN
-            MSIRBuilder.Abandon ("unbound variable reference: "
-                                 & Value.GlobalName (vv));
-            RETURN NIL;
-          END;
-          RETURN v;
-        END;
-    ELSE
-      CASE Value.ClassOf (p.value) OF
-      | Value.Class.Expr =>
-          Value.NoteUsedMSIR (p.value);
-          constExpr := Value.ToExpr (p.value);
-          IF constExpr # NIL THEN
-            (* For CONST arrays, try LValueMSIR (→ ArrayExpr.ConstArrayMSIR) first so
-               open-typed nested array constants (b = ARRAY OF ARRAY OF INTEGER {c,...})
-               produce const globals rather than abandoning.  p081. *)
-            IF ArrayExpr.ArrayConstrExpr (constExpr) # NIL THEN
-              VAR lv := Expr.LValueMSIR (p);
-              BEGIN
-                IF lv # NIL THEN
-                  RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "",
-                                        MSIR.EltType (MSIR.ValueType (lv)), lv);
-                END;
-              END;
-              IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
-            END;
-            RETURN Expr.CompileMSIR (constExpr);
-          END;
-      | Value.Class.Procedure =>
-          folded := Fold (p);
-          IF folded # NIL THEN RETURN Expr.CompileMSIR (folded) END;
-      ELSE (* skip *)
       END;
-      MSIRBuilder.Abandon ("named-expr value is not a Variable");
-      RETURN NIL;
     END;
+    RETURN Value.Load (p.value);
   END CompileMSIR;
 
 PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN
     IF p.value = NIL THEN Resolve (p) END;
-    TYPECASE p.value OF
-    | Variable.T(vv) =>
-        Variable.ForceInitMSIR (vv);
-        (* Bit-field WITH alias has no plain lvalue; callers reach it
-           through Expr.BitLocMSIR first. *)
-        IF MSIRBuilder.IsBitFieldVar (vv) THEN RETURN NIL END;
-        VAR addr := MSIRBuilder.LookupVarAddr (vv);
-        BEGIN
-          IF addr = NIL THEN
-            Variable.RegisterExternMSIR (vv);
-            addr := MSIRBuilder.LookupVarAddr (vv);
-          END;
-          IF addr = NIL THEN
-            MSIRBuilder.Abandon ("named lvalue: unbound variable reference: "
-                                 & Value.GlobalName (vv));
-            RETURN NIL;
-          END;
-          (* a WITH alias over a heap designator keeps that designator's
-             container, so a store through the alias dirties the object *)
-          container := MSIRBuilder.VarContainer (vv);
-          RETURN addr;
-        END;
-    ELSE
-      IF Value.ClassOf (p.value) = Value.Class.Expr THEN
-        VAR constExpr := Value.ToExpr (p.value);
-        BEGIN
-          Value.NoteUsedMSIR (p.value);
-          IF constExpr # NIL THEN
-            (* CONST ARRAY OF T — materialise as a private constant global. *)
-            IF ArrayExpr.ArrayConstrExpr (constExpr) # NIL THEN
-              (* Using a const array with a statically out-of-range element is a
-                 CT-warned RT error; ArrayExpr.ConstArrayMSIR skips the fault the
-                 inline path emits, so raise it here at the use site (p270). *)
-              EVAL Expr.CheckUseFailureMSIR (constExpr);
-              RETURN ArrayExpr.ConstArrayMSIR (p.value, constExpr);
-            END;
-            (* Other named constants (record, set, scalar) referenced where an
-               lvalue is needed (e.g. an aggregate passed by reference, or a
-               record-field default): use the constructor's own lvalue when it
-               has one (RecordExpr does), otherwise compile the value and spill
-               it to a temp.  Returning a real address here — rather than
-               abandoning — keeps the enclosing procedure intact. *)
-            VAR lv := Expr.LValueMSIR (constExpr);
-            BEGIN
-              IF lv # NIL THEN RETURN lv END;
-            END;
-            VAR v := Expr.CompileMSIR (constExpr);
-            BEGIN
-              IF v # NIL THEN
-                VAR b    := MSIRBuilder.CurrentBlock ();
-                    slot := MSIR.BuildAlloca (b, "", MSIR.ValueType (v));
-                BEGIN
-                  MSIR.BuildStore (b, v, slot);
-                  RETURN slot;
-                END;
-              END;
-            END;
-          END;
-        END;
-      END;
-      MSIRBuilder.Abandon ("named lvalue is not a Variable or CONST array");
-      RETURN NIL;
+    CASE Value.ClassOf (p.value) OF
+    | Value.Class.Var =>
+        RETURN Variable.LoadLValue (p.value, container);
+    | Value.Class.Expr =>
+        RETURN Constant.LoadLValue (p.value);
+    ELSE (* skip *)
     END;
+    MSIRBuilder.Abandon ("named lvalue is not a Variable or CONST array");
+    RETURN NIL;
   END LValueMSIR;
 
 (* bitLocMSIR: a bit-field WITH alias's location, bound at WITH entry. *)
 PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   BEGIN
     IF p.value = NIL THEN Resolve (p) END;
-    TYPECASE p.value OF
-    | Variable.T (vv) => RETURN MSIRBuilder.BitLocOfVar (vv, loc);
-    ELSE                 RETURN FALSE;
-    END;
+    IF Value.ClassOf (p.value) # Value.Class.Var THEN RETURN FALSE END;
+    RETURN MSIRBuilder.BitLocOfVar (p.value, loc);
   END BitLocMSIR;
 
 PROCEDURE Bounder (p: P;  VAR min, max: Target.Int) =

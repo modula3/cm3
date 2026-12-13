@@ -73,6 +73,7 @@ REVEAL
       OVERRIDES
         typeCheck   := Check;
         set_globals := AllocGlobalVarSpace;
+        load        := Load;
         declare     := Declare;
         const_init  := ConstInit;
         need_init   := NeedInit;
@@ -341,7 +342,7 @@ PROCEDURE EmitGlobal (d: Declaration) =
       (* The OWNER accesses this indirect global via the backing address directly
          (above), but an IMPORTER reads it through the RT0 import chain, which
          loads the pointer from this module's info struct at t.offset
-         (RegisterExternMSIR's needsLoad path).  That slot is otherwise zero, so
+         (RegisterExtern's needsLoad path).  That slot is otherwise zero, so
          the importer would load NULL (e.g. RTCollector writing RTHeapRep.align,
          a 2KB > Max_zero_global array → NULL base → SIGSEGV).  Initialise the
          slot to the backing address via the early global constructor. *)
@@ -366,7 +367,7 @@ PROCEDURE EmitGlobal (d: Declaration) =
     byteAlign := MAX(1, t.align DIV Target.Char.size);
     IF byteSize <= 0 THEN byteSize := Target.Address.bytes END;
     (* Place the global at the front-end's canonical byte offset (t.offset), the
-       SAME offset importing modules use to read it (RegisterExternMSIR below).
+       SAME offset importing modules use to read it (RegisterExtern below).
        MSIR's own dense ModuleAllocGlobal packing disagreed with t.offset
        whenever the front-end reserved extra module-record space, so a global
        written here landed at a different offset than an importer read it from
@@ -454,12 +455,6 @@ PROCEDURE EmitLocal (d: Declaration) =
   BEGIN
     EVAL AddLocalMSIR (d.var, MSIRBuilder.CurrentBlock ());
   END EmitLocal;
-
-(* EXPORTED *)
-PROCEDURE RegisterExternMSIR (t: T) =
-  BEGIN
-    RegisterExtern (t, imported := t.imported AND NOT t.external);
-  END RegisterExternMSIR;
 
 (* t's reference: through the import chain, if it is imported from another
    Modula-3 unit; otherwise as an external symbol *)
@@ -675,7 +670,11 @@ PROCEDURE NoteUse (t: T) =
     IF (t.checkingInit) THEN t.initReadsSelf := TRUE END;
   END NoteUse;
 
-(* EXPORTED *)
+(* t is about to be read, or its address taken: if its language-defined
+   value was deferred to its initializer (Declare for a local; LangInitMSIR
+   for a global), and that has not stored yet, store the default now.
+   Master's ForceInit, with the test of initPending that master makes in
+   Load and LoadLValue. *)
 PROCEDURE ForceInitMSIR (t: T) =
   VAR addr: MSIR.Value;
   BEGIN
@@ -687,6 +686,40 @@ PROCEDURE ForceInitMSIR (t: T) =
       Type.InitValueMSIR (StorageType (t), addr, 0, FALSE);
     END;
   END ForceInitMSIR;
+
+(* EXPORTED *)
+PROCEDURE Load (t: T): MSIR.Value =
+  VAR v: MSIR.Value;
+  BEGIN
+    t.used := TRUE;
+    Value.Declare (t);
+    ForceInitMSIR (t);
+    v := MSIRBuilder.LookupVar (t);
+    IF v = NIL THEN
+      MSIRBuilder.Abandon ("unbound variable reference: "
+                           & Value.GlobalName (t));
+    END;
+    RETURN v;
+  END Load;
+
+(* EXPORTED *)
+PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value =
+  VAR addr: MSIR.Value;
+  BEGIN
+    container := NIL;
+    t.used := TRUE;
+    Value.Declare (t);
+    ForceInitMSIR (t);
+    IF MSIRBuilder.IsBitFieldVar (t) THEN RETURN NIL END;
+    addr := MSIRBuilder.LookupVarAddr (t);
+    IF addr = NIL THEN
+      MSIRBuilder.Abandon ("unbound variable reference: "
+                           & Value.GlobalName (t));
+      RETURN NIL;
+    END;
+    container := MSIRBuilder.VarContainer (t);
+    RETURN addr;
+  END LoadLValue;
 
 (* The line t is declared on, for its debug information. *)
 PROCEDURE DeclLine (t: T): INTEGER =

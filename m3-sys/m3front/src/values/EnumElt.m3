@@ -8,7 +8,7 @@
 
 MODULE EnumElt;
 
-IMPORT M3, M3ID, Type, Value, ValueRep, Expr, EnumExpr, Target, TInt;
+IMPORT M3, M3ID, Type, Value, ValueRep, Expr, EnumExpr, Target, TInt, MSIR;
 
 TYPE
   T = Value.T BRANDED OBJECT
@@ -17,6 +17,7 @@ TYPE
       OVERRIDES
         typeCheck   := Check;
         set_globals := ValueRep.NoInit;
+        load        := Load;
         declare     := ValueRep.Never;
         const_init  := ValueRep.NoInit;
         need_init   := ValueRep.Never;
@@ -50,6 +51,11 @@ PROCEDURE Check (<*UNUSED*> t: T;  <*UNUSED*> VAR cs: Value.CheckState) =
   BEGIN
     (* no checking needed *)
   END Check;
+
+PROCEDURE Load (t: T): MSIR.Value =
+  BEGIN
+    RETURN Expr.CompileMSIR (ToExpr (t));
+  END Load;
 
 PROCEDURE ToExpr (t: T): Expr.T =
   BEGIN

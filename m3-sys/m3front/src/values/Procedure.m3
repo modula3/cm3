@@ -14,7 +14,7 @@ IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage;
 IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal;
 IMPORT Module, Int;
-IMPORT MSIRBuilder, CaptureAnalysis, IntRefTbl;
+IMPORT MSIR, MSIRBuilder, CaptureAnalysis, IntRefTbl;
 IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
@@ -53,6 +53,7 @@ REVEAL
       OVERRIDES
         typeCheck   := Check;
         set_globals := ValueRep.NoInit;
+        load        := Load;
         declare     := Declarer;
         const_init  := ValueRep.NoInit;
         need_init   := NeedInit;
@@ -481,6 +482,29 @@ PROCEDURE NoteUsedMSIR (v: Value.T) =
     t.used := TRUE;
     Value.Declare (t);
   END NoteUsedMSIR;
+
+(* Externally dispatched-to: t as a procedure value, a closure if it is
+   nested. *)
+PROCEDURE Load (t: T): MSIR.Value =
+  VAR procType := Type.Base (Value.TypeOf (t));
+  BEGIN
+    IF NOT CheckValueUse (t) THEN
+      (* reported; NIL in its place, as master loads *)
+      RETURN MSIR.ConstNil (MSIR.TPtr (MSIR.TVoid ()));
+    END;
+    NoteUsedMSIR (t);
+    IF IsNested (t) THEN
+      RETURN MSIRBuilder.BuildClosureValue (t, procType, Captures (t));
+    END;
+    VAR msirProc := MSIRBuilder.LookupOrCreateProc (t, procType);
+    BEGIN
+      IF msirProc = NIL THEN
+        MSIRBuilder.Abandon ("Procedure.Load: cannot get MSIR proc");
+        RETURN NIL;
+      END;
+      RETURN MSIR.ConstProcRef (msirProc);
+    END;
+  END Load;
 
 PROCEDURE CheckValueUse (v: Value.T): BOOLEAN =
   VAR t: T := v;  ok := TRUE;

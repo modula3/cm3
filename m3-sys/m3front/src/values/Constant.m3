@@ -10,7 +10,7 @@ MODULE Constant;
 IMPORT M3, M3ID, Value, ValueRep, Type, Expr, Scope, Error;
 IMPORT Token, AssignStmt, Scanner, UserProc, M3Buf;
 IMPORT Decl, ProcType, Procedure, OpenArrayType, Module, ErrType;
-IMPORT ArrayExpr, ExprRep, MSIR, MSIREmit, MSIRType;
+IMPORT ArrayExpr, ExprRep, MSIR, MSIRBuilder, MSIREmit, MSIRType;
 IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
@@ -26,6 +26,7 @@ REVEAL
            is laid out by MSIRToM3CG or MSIRToLLVM. *)
       OVERRIDES
         typeCheck   := Check;
+        load        := Load;
         declare     := Declarer;
         need_init   := ValueRep.Never;
         toExpr      := ToExpr;
@@ -172,6 +173,68 @@ PROCEDURE Declarer (t: T): BOOLEAN =
     END;
     RETURN TRUE;
   END Declarer;
+
+(* Externally dispatched-to: t's value.  An array constant is read from
+   its image (ArrayExpr.ConstArrayMSIR, one per constant and unit, whether
+   the constant is this unit's or imported), so that open-typed nested
+   array constants (b = ARRAY OF ARRAY OF INTEGER {c,...}) are constant
+   globals rather than abandoning (p081).  Any other constant is compiled
+   where it is used. *)
+PROCEDURE Load (t: T): MSIR.Value =
+  VAR image: MSIR.Value;
+  BEGIN
+    IF ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL THEN
+      Type.Compile (TypeOf (t));  (* as Expr.LValueMSIR *)
+      (* Using a const array with a statically out-of-range element is a
+         CT-warned RT error; ConstArrayMSIR skips the fault the inline path
+         emits, so raise it here at the use site (p270). *)
+      EVAL Expr.CheckUseFailureMSIR (t.valExpr);
+      image := ArrayExpr.ConstArrayMSIR (t, t.valExpr);
+      IF image # NIL THEN
+        RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "",
+                               MSIR.EltType (MSIR.ValueType (image)), image);
+      END;
+      IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
+    END;
+    RETURN Expr.CompileMSIR (t.valExpr);
+  END Load;
+
+(* EXPORTED *)
+PROCEDURE LoadLValue (v: Value.T): MSIR.Value =
+  VAR t: T := v;  (* not an EnumElt: none is named unqualified *)
+      lv, val: MSIR.Value;
+  BEGIN
+    t.used := TRUE;
+    IF t.valExpr # NIL THEN
+      (* CONST ARRAY OF T — materialise as a private constant global. *)
+      IF ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL THEN
+        (* Using a const array with a statically out-of-range element is a
+           CT-warned RT error; ArrayExpr.ConstArrayMSIR skips the fault the
+           inline path emits, so raise it here at the use site (p270). *)
+        EVAL Expr.CheckUseFailureMSIR (t.valExpr);
+        RETURN ArrayExpr.ConstArrayMSIR (t, t.valExpr);
+      END;
+      (* Other named constants (record, set, scalar) referenced where an
+         lvalue is needed (e.g. an aggregate passed by reference, or a
+         record-field default): use the constructor's own lvalue when it
+         has one (RecordExpr does), otherwise compile the value and spill
+         it to a temp.  Returning a real address here — rather than
+         abandoning — keeps the enclosing procedure intact. *)
+      lv := Expr.LValueMSIR (t.valExpr);
+      IF lv # NIL THEN RETURN lv END;
+      val := Expr.CompileMSIR (t.valExpr);
+      IF val # NIL THEN
+        VAR b    := MSIRBuilder.CurrentBlock ();
+            slot := MSIR.BuildAlloca (b, "", MSIR.ValueType (val));
+        BEGIN
+          MSIR.BuildStore (b, val, slot);
+          RETURN slot;
+        END;
+      END;
+    END;
+    MSIRBuilder.Abandon ("named lvalue is not a Variable or CONST array");
+    RETURN NIL;
+  END LoadLValue;
 
 (* MSIR: what Declarer emits for a structured constant this unit declares:
    its image, which an array constant's uses share (ArrayExpr.ConstArrayMSIR).

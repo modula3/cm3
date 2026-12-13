@@ -8,7 +8,7 @@
 
 INTERFACE Value;
 
-IMPORT M3, M3ID;
+IMPORT M3, M3ID, MSIR;
 
 TYPE
   T = M3.Value;
@@ -29,9 +29,9 @@ PROCEDURE RepTypeOf (t: T): M3.Type;
 PROCEDURE SetGlobals (t: T);
 (* assign offsets to any needed global data. *)
 
-PROCEDURE NoteUsedMSIR (t: T);
-(* As Load, minus the code: note that 't' is used, so the unit declares it
-   (and an imported 't' gets its version stamp). *)
+PROCEDURE Load (t: T): MSIR.Value;
+(* generate code to load 't'; MSIR has no evaluation stack, so the value
+   is returned *)
 
 PROCEDURE Declare (t: T);
 (* generate the C declaration for t *)

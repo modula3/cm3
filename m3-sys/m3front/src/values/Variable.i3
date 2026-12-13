@@ -50,22 +50,20 @@ PROCEDURE InitExpr   (t: T): M3.Expr;  (* t's initializer expression, or NIL.
    emitter instead of being emitted into the CG global segment. *)
 PROCEDURE GenGlobalMapMSIR (s: Scope.T): MSIR.GcMapBytes;
 
-PROCEDURE RegisterExternMSIR (t: T);
-(* MSIR: t, an imported or external variable, is reached through the import
-   chain or as an external symbol; as Declare arranges for one it declares. *)
+PROCEDURE Load       (t: T): MSIR.Value;
+PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value;
+(* t's value, and its address, as master's Load and LoadLValue: each notes
+   t used, declares it and stores a deferred default first.  LoadLValue
+   returns NIL for a bit-field WITH alias, which has no plain lvalue
+   (Expr.BitLocMSIR reaches it); container is the heap object a WITH alias
+   over a heap designator keeps, so a store through it dirties the object.
+   Neither adds a read barrier: the expression decides it. *)
 
 PROCEDURE BindByValue (t: T);
 (* MSIR: t, a WITH alias of a designator that has no address, holds a copy
    of the designator's value: Declare gives it a slot, as it does a local,
    where WithStmt stores the value. *)
 
-PROCEDURE ForceInitMSIR      (t: T);
-(* t is about to be read, or its address taken: if its language-defined
-   value was deferred to its initializer (Declare for a local; LangInitMSIR
-   for a global), and that has not stored yet, store the default now.  Master's
-   ForceInit, with the test of initPending that master makes in
-   Variable.Load and LoadLValue: the MSIR walk loads a variable in
-   NamedExpr, which calls this. *)
 PROCEDURE HasClosure (t: T): BOOLEAN;
 
 PROCEDURE NeedsAddress (t: T);
