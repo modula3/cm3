@@ -172,11 +172,12 @@ Every back end on a target meets these six items.
    - *What the protocol fixes:* the thrown object, the personality, and
      the m3core runtime that raises and dispatches.  Every back end on
      the target emits for that one protocol.
-   - *Today there are two `ex_stack` runtimes:*
+   - *There were two `ex_stack` runtimes (one since #1682):*
      - `m3core/src/runtime/ex_stack/`: C++ `throw _M3Exc{act}` and
        `__gxx_personality_v0`, used by M3C and MSIRToLLVM;
      - `ex_stack_llvm/`: Peter's LSDA scan of uids, with no C++ runtime.
-       It does not build (O22).
+       It did not build (O22), and master retired it (#1682, merged
+       2026-12-13); `RTEHScan` is in its history.
    - *"`ex_stack` on T" must become one protocol.*  O22 chooses its end
      state, and the change is made on all of T's back ends at once.
    - *`ex_frame`* is the setjmp protocol of `ex_frame/`, the same for
@@ -6012,8 +6013,14 @@ All fifteen now compile, and give master's output where master is right.
   and instance; p439 (#1704) the read barrier.
   **On master, #1704:** AtomicRefany's Load, Swap and CompareSwap's
   write-back had no read barrier; fixed there, with p439.
-  **Open here** (survey 2026-12-13, `tmp/atomics/`): MSIRToM3CG's
-  CmpXchg has no read barrier on the write-back (MSIRToLLVM has one);
+  **Merged with #1704 (2026-12-13):** CompareSwap's write-back gets the
+  read barrier as master's does: the front end decides
+  (`Expr.LoadNeedsBarrier`, D30) and emits a `gc.load` of `expected`
+  after the cmpxchg, which both lowerings carry out; MSIRToLLVM's own
+  barrier on the write-back, by type, is gone.  Load's and Swap's
+  results still get theirs in the lowerings, by type (every `gc_ref`
+  result, a local `AtomicRefany.T` too), not by the front end's decision.
+  **Open here** (survey 2026-12-13, `tmp/atomics/`):
   `expected` is taken with `LValueMSIR` and no container, so an expected
   in the heap is not dirtied (master dirties it); Fence always emits
   SeqCst (`Fence.mg`), where master honours the order (Relaxed must be

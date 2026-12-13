@@ -30,6 +30,9 @@ if defined("M3_USE_STACK_WALKER")
   SYSTEM_CXXXC = "g++ -g -m64 -fPIC"
 end
 
+% EXTENDED is IEEE binary128 (_Float128) here; binary64 elsewhere.
+EXTENDED_FORMAT = "binary128"
+
 include("AMD64.common")
 include("Linux.common")
 

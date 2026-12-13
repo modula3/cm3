@@ -64,8 +64,9 @@ TYPE
     landingPad : ADDRESS; (* libunwind landing pad - the IP of the handler *)
   END;
 (* A stack frame, as the walker reports it.  Callers use only "pc" and
-   "sp"; the rest is the walker's state.  "sp" is the frame's stack
-   pointer, which places it on the stack; a walker that cannot give it
+   "sp"; the rest is the walker's state.  "sp" is an address in the frame (its
+   stack pointer, or its frame pointer where that is what the walker has),
+   which places it on the stack; a walker that cannot give it
    leaves it NIL.  The layout must match "Frame" in walker/RTStackC.c and
    unwind_walker/RTStackC.c.  It used to be RTMachine.FrameInfo, from a
    time when it differed between targets; it no longer does. *)

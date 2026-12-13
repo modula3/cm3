@@ -146,7 +146,8 @@ LIBGL_DYLIB = OPENGL_FRAMEWORK & "/Versions/A/Libraries/libGL.dylib"
 SYSTEM_LIBS = {
 % "LIBC"       : [ "-lSystem" ],
   "LEX-YACC"   : [ "-ll" ],
-  "FLEX-BISON" : [ "-lfl" ],
+  % macOS has no libfl; its libl has the yywrap a flex scanner needs.
+  "FLEX-BISON" : [ "-ll" ],
   "TCP"        : [ ],
   % libunwind is always available in libSystem.B.dylib on macOS, no extra link flags needed.
   % Tested only on AMD64 and ARM64 (not I386, PPC, PPC64, ARM).

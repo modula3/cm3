@@ -13,7 +13,11 @@
 #include <string.h>
 #include <setjmp.h>
 #include <signal.h>
+#ifdef _WIN64
+#include "m3unwind.h"
+#else
 #include <libunwind.h>
+#endif
 #include "m3core.h"
 
 #ifdef __cplusplus
@@ -24,16 +28,6 @@ INTEGER __cdecl RTStack_Has_walker (void)
 {
     return TRUE;
 }
-
-/* Exception handling register numbers per the System V AMD64 ABI.
-   Register 0 carries the exception object pointer; register 1 the
-   selector (tTypeIndex).  __builtin_eh_return_data_regno() maps these
-   abstract indices to the concrete DWARF register numbers for the target. */
-#define EHObjRegNo  0
-#define EHTypeRegNo 1
-
-/* Personality function stub, the real dispatch is done in RTEHScan. */
-void * __m3_personality_v0();
 
 /* External M3 allocator, avoids a memory leak in CurFrame. */
 char * RTException__AllocBuf (INTEGER size);
@@ -55,11 +49,6 @@ typedef struct {
 
 #define FrameLock ((INTEGER)((sizeof(size_t) >= 8) ? 0x1234567890 : 0x12345678))
 
-void * __m3_personality_v0() {
-  printf("m3 personality\n");
-  return NULL;
-}
-
 /*---------------------------------------------------------------------------*/
 /*
  * Populate proc_info fields (start_ip, end_ip, lsda, persFn) for the
@@ -67,8 +56,8 @@ void * __m3_personality_v0() {
  */
 
 void RTStack__GetProcInfo(Frame *f) {
-  int res;
-  unw_proc_info_t info;
+  int res = 0;
+  unw_proc_info_t info = {0};
 
   res = unw_get_proc_info(f->cursor, &info);
   if (res < 0) {
@@ -89,10 +78,10 @@ void RTStack__GetProcInfo(Frame *f) {
 
 char* RTStack__ProcName (Frame *f)
 {
-  int res;
-  char *name;
+  int res = 0;
+  char *name = 0;
   long name_len = 50;
-  unw_word_t ofp;
+  unw_word_t ofp = 0;
 
   /* Small leak is acceptable, only called for debug/diagnostic output. */
   name = (char *) calloc (1, name_len);
@@ -124,9 +113,9 @@ void RTStack__GetThreadFrame (Frame *f, char *start, int len)
 
 void RTStack__CurFrame (Frame *f)
 {
-  unw_context_t *uc;
-  unw_cursor_t *cursor;
-  unw_word_t ip, sp = 0;
+  unw_context_t *uc = 0;
+  unw_cursor_t *cursor = 0;
+  unw_word_t ip = 0, sp = 0;
 
   /* Allocate from the M3 heap so the cursor lifetime is managed there. */
   uc     = (unw_context_t *) RTException__AllocBuf(sizeof(unw_context_t));
@@ -135,6 +124,10 @@ void RTStack__CurFrame (Frame *f)
   f->lock = FrameLock;
   unw_getcontext(uc);
   unw_init_local(cursor, uc);
+
+  /* Step out of this frame so cursor remains valid. */
+  unw_step(cursor);
+
   unw_get_reg(cursor, UNW_REG_IP, &ip);
   unw_get_reg(cursor, UNW_REG_SP, &sp);
 
@@ -154,8 +147,8 @@ void RTStack__CurFrame (Frame *f)
 
 void RTStack__PrevFrame (Frame* callee, Frame* caller)
 {
-  unw_word_t ip, sp = 0;
-  int res;
+  unw_word_t ip = 0, sp = 0;
+  int res = 0;
 
   if (!callee->cursor)           abort();
   if (callee->lock != FrameLock) abort();

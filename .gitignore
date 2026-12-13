@@ -105,3 +105,7 @@ scripts/python/cm3-boot-
 
 # Editor backup files (e.g. *.~<sha>~)
 *.~*~
+
+# Python byte code
+__pycache__/
+*.pyc

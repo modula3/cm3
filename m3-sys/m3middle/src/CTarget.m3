@@ -349,6 +349,25 @@ CONST PrefixLines = ARRAY OF TEXT {
 "template<class T, class U> inline T m3_loophole(U u) { return *(T*)&u; }",
 "#endif",
 
+(* m3_vload_T reads a volatile automatic (Var_Volatile) of scalar type T
+ * through a call.  Each read of a volatile object is a side effect, and
+ * two unsequenced side effects on one object are undefined (C11 6.5p2;
+ * C++ [intro.execution]), so an expression that names such a variable
+ * twice is undefined, and a recent clang says so (-Wunsequenced-volatile,
+ * #1683).  A called function's body is indeterminately sequenced with the
+ * rest of the expression, not unsequenced, so reads through m3_vload_T
+ * are defined.  It inlines to the same single load.  Plain C, one function
+ * per scalar type, made by M3_VLOAD after EXTENDED's typedef (Prefix_Print).
+ *)
+(* A unit uses few or none of them, so gcc and clang are told not to warn
+ * of the rest (-Wunused-function, an error under Darwin's -Werror).  MSVC
+ * does not warn of an unused inline function. *)
+"#if defined(__GNUC__) || defined(__clang__)",
+"#define M3_VLOAD(T) __attribute__((unused)) static inline T m3_vload_##T(const volatile T* p) { return *p; }",
+"#else",
+"#define M3_VLOAD(T) static inline T m3_vload_##T(const volatile T* p) { return *p; }",
+"#endif",
+
 "#ifdef _MSC_VER",
 "#define _CRT_SECURE_NO_DEPRECATE 1",
 "#define _CRT_NONSTDC_NO_DEPRECATE 1",
@@ -526,7 +545,7 @@ PROCEDURE Suffix (): REF ARRAY OF TEXT =
 
 PROCEDURE ExtendedIsFloat128 (): BOOLEAN =
   BEGIN
-    RETURN Text.Equal (Target.System_name, "AMD64_LINUX");
+    RETURN Target.Extended.size = 128;
   END ExtendedIsFloat128;
 
 PROCEDURE ExtendedTypedef (): REF ARRAY OF TEXT =

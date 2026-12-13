@@ -45,11 +45,6 @@ TYPE T = RECORD
        a bit-field to compute the alignment of the struct *)
   structure_size_boundary: CARDINAL;
     (* every structure size must be a multiple of this *)
-  allow_packed_byte_aligned: BOOLEAN;
-    (* Allow the compiler to align scalar types on byte boundaries when packing.
-       The target processor must support byte alignment of scalar store and
-       loads. This does not remove the restriction that bitfields may not cross
-       word boundaries. *)
 
   (* NIL checking *)
   first_readable_addr: CARDINAL;

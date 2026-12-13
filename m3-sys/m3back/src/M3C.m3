@@ -2926,6 +2926,13 @@ END set_error_handler;
 
 (*----------------------------------------------------- compilation units ---*)
 
+
+PROCEDURE CheckScalar (self: T;  name: TEXT;  t: CGType;  size, align: CARDINAL) =
+  BEGIN
+    print (self, "M3_CHECK_SCALAR(" & name & ", " & cgtypeToText[t] & ", "
+                 & IntToDec (size DIV 8) & ", " & IntToDec (align DIV 8) & ")\n");
+  END CheckScalar;
+
 PROCEDURE Prefix_Print(self: T; multipass: Multipass_t) =
 BEGIN
     self.comment("begin unit");
@@ -2965,6 +2972,27 @@ BEGIN
     IF Target.Has_stack_walker THEN
       print(self, CTarget.AbiGuard());
     END;
+    (* The front end lays out every record and every module's data from
+       Target's sizes and alignments; the C compiler lays out the same
+       structs from its own.  Say so where they differ, at compile time,
+       naming the type, rather than at run time (#1665).  The alignment is
+       a struct member's (the offset after a char), as records use: on i386
+       gcc's alignof(double) is 8 but a double member is 4-aligned. *)
+    print(self, "#define M3_CHECK_SCALAR(N, T, s, a) "
+      & "typedef struct { char c; T t; } m3_align_##N; "
+      & "typedef char m3_size_##N[sizeof(T) == (s) ? 1 : -1]; "
+      & "typedef char m3_alignment_##N[M3_OFFSETOF(m3_align_##N, t) == (a) ? 1 : -1];\n");
+    CheckScalar (self, "INTEGER", Target.Integer.cg_type, Target.Integer.size, Target.Integer.align);
+    CheckScalar (self, "LONGINT", Target.Longint.cg_type, Target.Longint.size, Target.Longint.align);
+    CheckScalar (self, "REAL", Target.Real.cg_type, Target.Real.size, Target.Real.align);
+    CheckScalar (self, "LONGREAL", Target.Longreal.cg_type, Target.Longreal.size, Target.Longreal.align);
+    CheckScalar (self, "EXTENDED", Target.Extended.cg_type, Target.Extended.size, Target.Extended.align);
+    CheckScalar (self, "ADDRESS", Target.Address.cg_type, Target.Address.size, Target.Address.align);
+    (* m3_vload_T for each scalar type (VLoad), now that EXTENDED is declared *)
+    FOR t := FIRST(CGType) TO CGType.Addr DO
+        print(self, "M3_VLOAD(" & cgtypeToText[t] & ")");
+    END;
+    print(self, "\n");
 END Prefix_Print;
 
 PROCEDURE multipass_end_unit(self: Multipass_t) =
@@ -6620,6 +6648,24 @@ BEGIN
     RETURN static_link;
 END follow_static_link;
 
+PROCEDURE VLoad(address: Expr_t; mtype: MType; type_text: TEXT := NIL): Expr_t =
+(* The mtype value at address, a volatile automatic or part of one, read
+   once through m3_vload_T (#1683), and cast to type_text if given (the
+   variable's own C type, when the whole variable is read).  Struct values
+   are not read this way: a volatile struct can't be copied by value in
+   C++. *)
+VAR t := cgtypeToText[mtype];
+    c_text := "m3_vload_" & t & "((volatile " & t & "*)" & address.CText() & ")";
+    expr: Expr_t;
+BEGIN
+    IF type_text # NIL THEN
+        c_text := "((" & type_text & ")" & c_text & ")";
+    END;
+    expr := CTextToExpr(c_text);
+    expr.cgtype := mtype;
+    RETURN expr;
+END VLoad;
+
 PROCEDURE load(self: T; v: M3CG.Var; offset: ByteOffset; in_mtype: MType; out_ztype: ZType) =
 (* push; s0.ztype := Mem [ ADR(var) + offset ].mtype; The only allowed (mtype->ztype) conversions
    are {Int,Word}{8,16} -> {Int,Word}{32,64} and {Int,Word}32 -> {Int,Word}64.
@@ -6627,6 +6673,7 @@ PROCEDURE load(self: T; v: M3CG.Var; offset: ByteOffset; in_mtype: MType; out_zt
    zero-extended. *)
 VAR var := NARROW(v, Var_t);
     expr := Variable(self, var);
+    volatile: BOOLEAN;
 BEGIN
     IF debug_verbose THEN
       self.comment("load var:", Var_Name(var),
@@ -6644,6 +6691,7 @@ BEGIN
             <* ASSERT in_mtype = var.cgtype *>
         END;
     END;
+    volatile := Text.Length(Var_Volatile(var)) > 0 AND in_mtype # CGType.Struct;
     IF offset # 0 OR var.cgtype # in_mtype THEN
         expr := AddressOf(expr);
         IF offset # 0 THEN
@@ -6652,7 +6700,17 @@ BEGIN
         expr := paren(NEW(Expr_t, right := expr, left := IntToExpr(self, offset), c_binop_text := "+"));
         END;
         expr := cast(expr, type := CGType.Addr, type_text := Var_Volatile(var) & cgtypeToText[in_mtype] & "*");
-        expr := Deref(expr);
+        IF volatile THEN
+            expr := VLoad(expr, in_mtype);
+        ELSE
+            expr := Deref(expr);
+        END;
+    ELSIF volatile THEN
+        IF var.type_text # NIL THEN
+            expr := VLoad(AddressOf(expr), in_mtype, var.type_text);
+        ELSE
+            expr := VLoad(AddressOf(expr), in_mtype);
+        END;
     END;
     IF in_mtype # out_ztype THEN
         expr := cast(expr, out_ztype);
@@ -7923,8 +7981,11 @@ BEGIN
     var.used := TRUE;
 END Locals_pop_static_link;
 
-PROCEDURE call_helper(self: T; type: CGType; proc: TEXT) =
+PROCEDURE call_helper(self: T; type: CGType; proc: TEXT; alt: TEXT := NIL) =
+(* 'alt', for an indirect call whose last parameter is a static link, is
+   the callee cast to the type without it: see call_indirect. *)
 VAR comma, t1, t2, t3, t4 := "";
+    link: TEXT := NIL;
     index := 0;
     direct := NOT self.in_call_indirect;
     types := self.proc_being_called.params;
@@ -7954,8 +8015,10 @@ BEGIN
    *)
   IF abort_in_call THEN
     proc := " /* abort_in_call */ ";
+    alt := NIL;
   ELSE
     proc := proc & "(";
+    IF alt # NIL THEN alt := alt & "(" END;
   END;
 
   WHILE values.size() > 0 DO
@@ -7998,7 +8061,16 @@ BEGIN
       (* an external's record result: assigned from the call, not passed *)
       c_dest := NARROW (values.remlo(), Expr_t).CText ();
     ELSE
-      proc := proc & comma & t1 & t2 & t3 & NARROW (values.remlo(), Expr_t).CText () & t4;
+      WITH text = NARROW (values.remlo(), Expr_t).CText () DO
+        IF alt # NIL THEN
+          IF values.size () = 0 THEN
+            link := text;
+          ELSE
+            alt := alt & comma & t1 & t2 & t3 & text & t4;
+          END;
+        END;
+        proc := proc & comma & t1 & t2 & t3 & text & t4;
+      END;
       IF abort_in_call THEN
         comma := "; ";
       ELSE
@@ -8008,14 +8080,21 @@ BEGIN
   END;
   self.proc_being_called := self.dummy_proc;
   self.in_proc_call := FALSE; (* call cannot be nested *)
+  IF NOT abort_in_call THEN
+    proc := proc & ")";
+    IF alt # NIL THEN
+      <* ASSERT link # NIL *>
+      proc := "(" & link & " ? " & proc & " : " & alt & "))";
+    END;
+  END;
   IF abort_in_call THEN
     print(self, proc & ";\n");
   ELSIF c_dest # NIL THEN
-    print(self, "*(" & result_text & "*)(" & c_dest & ") = " & proc & ");\n");
+    print(self, "*(" & result_text & "*)(" & c_dest & ") = " & proc & ";\n");
   ELSIF type = CGType.Void THEN
-    print(self, proc & ");\n"); (* print, do not push *)
+    print(self, proc & ";\n"); (* print, do not push *)
   ELSE
-    push(self, type, CTextToExpr(proc & ")"));
+    push(self, type, CTextToExpr(proc));
   END;
 END call_helper;
 
@@ -8074,6 +8153,8 @@ PROCEDURE call_indirect(self: T; type: CGType; <*UNUSED*>callingConvention: Call
 VAR s0 := get(self, 0);
     static_link := self.static_link;
     param_types: TEXT := NIL;
+    alt_types: TEXT := NIL;  (* param_types without the static link *)
+    alt: TEXT := NIL;
 BEGIN
     IF debug_verbose THEN
         self.comment("call_indirect type:", cgtypeToText [type]);
@@ -8123,6 +8204,9 @@ BEGIN
       * Longer term: assert expr.type # NIL
       *)
       FOR i := 0 TO self.params.size () - 1 DO
+        IF static_link # NIL AND i = self.params.size () - 1 THEN
+          alt_types := param_types;
+        END;
         IF param_types = NIL THEN
           param_types := cgtypeToParamText [NARROW(self.params.get (i), Expr_t).cgtype];
         ELSE
@@ -8131,7 +8215,20 @@ BEGIN
       END;
     END;
 
-    call_helper (self, type, "((" & cgtypeToText[type] & " (__cdecl*)(" & param_types & "))" & s0.CText() & ")");
+    (* With a static link, the callee is either a nested procedure, which
+       takes it as its last parameter, or a top-level one, which takes no
+       such parameter (UserProc.GenClosureCall passes NIL then).  Calling
+       a top-level procedure with the extra argument is undefined in C,
+       and a target that checks an indirect call's type against the
+       callee's (WebAssembly; Klaus Preschern, #1513) traps.  So call it
+       through the type that matches: one of two calls, chosen by the
+       link, each argument evaluated once.  A nested procedure's frame,
+       its static link, is never NIL. *)
+    IF static_link # NIL THEN
+      IF alt_types = NIL THEN alt_types := "void" END;
+      alt := "((" & cgtypeToText[type] & " (__cdecl*)(" & alt_types & "))" & s0.CText() & ")";
+    END;
+    call_helper (self, type, "((" & cgtypeToText[type] & " (__cdecl*)(" & param_types & "))" & s0.CText() & ")", alt);
 
 END call_indirect;
 

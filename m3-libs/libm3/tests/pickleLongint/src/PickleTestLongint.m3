@@ -34,7 +34,7 @@ MODULE PickleTestLongint EXPORTS Main
 
   CONST FileName = "A.pickle" 
 
-; TYPE <* STRICTALIGN *> T 
+; TYPE T 
   = RECORD 
       A : BITS 8 FOR [ 0 .. 255 ] 
     ; B : (* BITS 32 FOR *) INTEGER 

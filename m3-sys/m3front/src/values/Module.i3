@@ -48,8 +48,6 @@ PROCEDURE Puns (t: T): PunList;
 (* The types noted by NotePun while t was the current module. *)
 PROCEDURE IsInterface (): BOOLEAN;
 PROCEDURE IsExternal (): BOOLEAN;
-PROCEDURE LazyAlignmentOn (): BOOLEAN;
-PROCEDURE SetLazyAlignment (on: BOOLEAN);
 
 PROCEDURE ExportScope (t: T): Scope.T;
 

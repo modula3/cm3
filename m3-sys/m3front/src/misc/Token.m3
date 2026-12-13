@@ -24,7 +24,7 @@ CONST
     "}", "|", "<:", "=>", "*>",
 
     "INLINE", "EXTERNAL", "ASSERT", "UNUSED", "OBSOLETE", "TRACE",
-    "*CALLCONV*", "IMPLICIT", "DEBUG", "LAZYALIGN", "STRICTALIGN", "FATAL",
+    "*CALLCONV*", "IMPLICIT", "DEBUG", "FATAL",
 
     "AND", "ANY", "ARRAY", "AS",
     "BEGIN", "BITS", "BRANDED", "BY",

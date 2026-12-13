@@ -26,7 +26,8 @@ PROCEDURE Suffix (): REF ARRAY OF TEXT;
 
 PROCEDURE ExtendedIsFloat128 (): BOOLEAN;
 (* TRUE if EXTENDED is IEEE binary128 (_Float128) on the target, FALSE if
-   it is double. *)
+   it is double: Target.Extended, as the configuration's EXTENDED_FORMAT
+   sets it (Target.SetExtended). *)
 
 PROCEDURE ExtendedTypedef (): REF ARRAY OF TEXT;
 (* The declarations of EXTENDED, one per element, each ending in a

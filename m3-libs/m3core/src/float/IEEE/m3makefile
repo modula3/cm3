@@ -11,9 +11,18 @@ Interface ("LongReal")
 implementation ("RealFloat")
 implementation ("LongFloat")
 
-%Extended interface and ExtendedFloat implementation 
-if equal (TARGET, "AMD64_LINUX")
+% Extended interface and ExtendedFloat implementation, by EXTENDED's
+% format as the configuration states it (#1665).  An older installed
+% configuration does not state it; the compiler then uses binary128 on
+% AMD64_LINUX and binary64 elsewhere, and so does this.
+if defined ("EXTENDED_FORMAT")
+  if equal (EXTENDED_FORMAT, "binary128")
+    include_dir ("ext128")
+  else
+    include_dir ("ext64")
+  end
+else if equal (TARGET, "AMD64_LINUX")
   include_dir ("ext128")
 else
   include_dir ("ext64")
-end
+end end

@@ -1698,15 +1698,14 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, "  " & rn & " = extractvalue {");
           LLType(wr, elemT);
           Wr.PutText(wr, ", i1} " & rn & ".cx, 1\n");
-          (* Store old value back to expected_ptr; apply read barrier if traced ref *)
+          (* Store old value back to expected_ptr.  Its read barrier, for
+             a traced reference, is the front end's gc.load of expected
+             after this (CompareSwap.mg, D30). *)
           Wr.PutText(wr, "  store ");
           LLType(wr, elemT);
           Wr.PutText(wr, " " & rn & ".old, ptr ");
           LLOpVal(wr, expPtr);
           Wr.PutText(wr, ", align " & Fmt.Int(align) & "\n");
-          IF MSIR.Kind(elemT) = MSIR.TypeKind.GcRef THEN
-            EmitGcReadBarrier(wr, rn & ".old", locIdx);
-          END;
         END;
 
     | MSIR.Op.FAdd => EmitBinop(wr, "fadd", res, MSIR.InsnOperand(i,0), MSIR.InsnOperand(i,1));

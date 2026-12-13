@@ -97,6 +97,10 @@ echo %_cm3_ThisOS_Long% | (find /I "Windows Server 2008" >NUL:) && ((set _cm3_Th
 ver | (find /I "Version 5.2"   >NUL:) && ((set _cm3_ThisOS=XP)    & goto ver_XP)
 ver | (find /I "Version 6.0.6" >NUL:) && ((set _cm3_ThisOS=Vista) & goto ver_Vista)
 ver | (find /I "Version 6.1.7" >NUL:) && ((set _cm3_ThisOS=Win7)  & goto ver_7)
+rem Windows 8 and later; also reached when systeminfo is localized and has no "OS Name".
+ver | (find /I "Version 6.2" >NUL:) && ((set _cm3_ThisOS=Win7)  & goto ver_7)
+ver | (find /I "Version 6.3" >NUL:) && ((set _cm3_ThisOS=Win7)  & goto ver_7)
+ver | (find /I "Version 10." >NUL:) && ((set _cm3_ThisOS=Win7)  & goto ver_7)
 
 :UnsupportedOS
 echo.

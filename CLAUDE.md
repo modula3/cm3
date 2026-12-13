@@ -123,7 +123,7 @@ CM3 has two EH implementations, selected by the platform config's `M3_USE_STACK_
 
 Which configs ask for `ex_stack` (`M3_USE_STACK_WALKER = TRUE`): ARM64_DARWIN, AMD64_DARWIN, ARM64_NT; AMD64_LINUX with the C or MSIR back ends; AMD64_NT, NT386 and I386_LINUX with the C back end when the compiler has the `cpp_source` builtin. The setting must come **before** the `include(...)` calls.
 
-m3core then picks its runtime in `m3-libs/m3core/src/runtime/m3makefile`: `M3CORE_EX_STACK` is TRUE when the config asks for it and the back end is C (`ex_stack/`) or LLVM (`ex_stack_llvm/`); otherwise `ex_frame/`. The native x86 assembler back end does not implement `Start_try`/`End_try`/`Landing_pad`, so it is always `ex_frame`.
+m3core then picks its runtime in `m3-libs/m3core/src/runtime/m3makefile`: `M3CORE_EX_STACK` is TRUE when the config asks for it and the back end is C or MSIR's LLVM lowering (MSIRObj, MSIRAsm), and then `ex_stack/` is built; otherwise `ex_frame/` (master retired `ex_stack_llvm/` in #1682). The native x86 assembler back end does not implement `Start_try`/`End_try`/`Landing_pad`, so it is always `ex_frame`.
 
 `HAS_STACK_WALKER` in the same m3makefile no longer selects the EH model. It selects the stack walker used for stack dumps (`RTStack`): `walker/RTStackC.c` (libunwind) on AMD64_LINUX, AMD64_DARWIN and ARM64_DARWIN under `ex_stack`; `unwind_walker/` (`_Unwind_Backtrace`) on other POSIX targets; `no_walker/` stubs elsewhere. On Darwin, libunwind is part of `libSystem.B.dylib` (no extra link flags); AMD64_LINUX links libunwind (`HAS_LIBUNWIND`), so `libunwind-dev` must be installed.
 

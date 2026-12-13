@@ -53,7 +53,6 @@
 % rejects units of the other model.  A compiler from before M3_EH_MODEL
 % (d5.12.3 and earlier, used to bootstrap) gets the rule below.
 M3CORE_EX_STACK = FALSE
-M3CORE_EX_STACK_LLVM = FALSE
 if defined ("M3_EH_MODEL")
   M3CORE_EX_STACK = equal (M3_EH_MODEL, "ex_stack")
 else
@@ -63,14 +62,6 @@ else
          or equal (M3_BACKEND_MODE, "MSIRObj")
          or equal (M3_BACKEND_MODE, "MSIRAsm")
         M3CORE_EX_STACK = TRUE
-      end
-      % The old LLVM back ends' own EH runtime; not MSIR's lowering, which
-      % IsBackendLlvm also covers but which uses ex_stack (above).
-      if IsBackendLlvm()
-         and not equal (M3_BACKEND_MODE, "MSIRObj")
-         and not equal (M3_BACKEND_MODE, "MSIRAsm")
-        M3CORE_EX_STACK = TRUE
-        M3CORE_EX_STACK_LLVM = TRUE
       end
     end
   end
@@ -98,18 +89,20 @@ readonly HAS_STACK_WALKER = {
  "AMD64_LINUX"   : TRUE,
  "AMD64_DARWIN"  : TRUE,
  "ARM64_DARWIN"  : TRUE,
+ "AMD64_NT"      : TRUE,
+ "ARM64_NT"      : TRUE,
+% TODO: *_MINGW
 }
 M3CORE_TARGET_WALKER = M3CORE_EX_STACK and HAS_STACK_WALKER contains TARGET
 
 % Elsewhere on POSIX, the walker over the base ABI's _Unwind_Backtrace
 % (unwind_walker/), which the C compiler's runtime provides (libgcc_s with
 % gcc, LLVM's libunwind with clang) and which needs nothing in SYSTEM_LIBS.
-% It gives pc and sp only, so not under ex_stack_llvm, whose RTEHScan reads
-% the libunwind walker's LSDA.  Where the C compiler or the stack cannot
+% It gives pc and sp only.  Where the C compiler or the stack cannot
 % support it (a vendor cc, HPPA), its RTStackC.c gives no_walker's stubs.
 % Windows has no walker yet.
 M3CORE_UNWIND_WALKER = FALSE
-if not M3CORE_EX_STACK_LLVM and equal (OS_TYPE, "POSIX")
+if equal (OS_TYPE, "POSIX")
   if not equal (TARGET_OS, "CYGWIN")
     M3CORE_UNWIND_WALKER = TRUE
   end
@@ -144,11 +137,7 @@ end
 %end
 
 if M3CORE_EX_STACK
-  if M3CORE_EX_STACK_LLVM
-    include_dir ("ex_stack_llvm")
-  else
-    include_dir ("ex_stack")
-  end
+  include_dir ("ex_stack")
 else
   include_dir ("ex_frame")
 end

@@ -53,7 +53,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     atomT     := MSIRBuilder.AtomicWordType (elemT, arith := FALSE);
     order     : Target.Int;  t: Type.T;  succZ, failZ: INTEGER;
     succOrd, failOrd: MSIR.MemOrder;
-    desVal    : MSIR.Value;
+    desVal, ok: MSIR.Value;
   BEGIN
     IF varPtr = NIL OR expPtr = NIL OR desired = NIL THEN RETURN NIL END;
     desVal := MSIRBuilder.AtomicWord (b, desired, atomT);
@@ -65,8 +65,17 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
       THEN failOrd := VAL(failZ, MSIR.MemOrder);
       ELSE failOrd := MSIR.MemOrder.SeqCst;
     END;
-    RETURN MSIR.BuildAtomicCmpXchg(b, "", atomT, varPtr, expPtr, desVal,
-                                   succOrd, failOrd, container);
+    ok := MSIR.BuildAtomicCmpXchg(b, "", atomT, varPtr, expPtr, desVal,
+                                  succOrd, failOrd, container);
+    IF Expr.LoadNeedsBarrier (ce.args[0], Rep.T) THEN
+      (* On failure the value in "var", a traced reference from global,
+         heap or indirect storage, is written to "expected", so it gets
+         the read barrier, as an ordinary load does (D30).  On success
+         "expected" still holds the caller's own reference, and the
+         barrier passes it at once. *)
+      EVAL MSIRBuilder.LoadTracedRef (expPtr, elemT, barrier := TRUE);
+    END;
+    RETURN ok;
   END CompileMSIR;
 
 PROCEDURE Initialize () =

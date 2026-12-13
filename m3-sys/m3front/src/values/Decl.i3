@@ -19,7 +19,6 @@ TYPE
       isObsolete:  BOOLEAN  := FALSE;
       isImplicit:  BOOLEAN  := FALSE;
       callingConv: M3CG.CallingConvention := NIL;
-      isLazyAligned: BOOLEAN  := FALSE;
     END;
 
 

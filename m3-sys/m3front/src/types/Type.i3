@@ -44,7 +44,6 @@ TYPE
     isSolid   : M3.Flag;
     (* ^Two values of the type are equal exactly when their bits are: the
        type has no padding, and no floating-point part. *)
-    lazyAligned: M3.Flag;
   END;
 
 (*** phase 0 ***)
@@ -95,10 +94,6 @@ PROCEDURE CGType (t: T;  in_memory: BOOLEAN := FALSE): M3CG.Type;
 PROCEDURE IsStructured (t: T): BOOLEAN;
 (* Always represented as an address on the CG stack (record, array, or large set) *)
 (* PRE: t need not be checked. *) 
-
-PROCEDURE IsLazyAligned (t: T): BOOLEAN;
-
-PROCEDURE SetLazyAlignment (t: T; on: BOOLEAN);
 
 PROCEDURE Typename (t: T; VAR typename: M3ID.T);
 

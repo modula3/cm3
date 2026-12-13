@@ -10,4 +10,6 @@
 p172 p185
 p411  # records to and from C by value (EXTERNAL): the CG walk passes it since #1664; through MSIRToM3CG, as p434
 p418  # the Atomic interfaces: m3core builds them only for the C back end (#39), as I386_NT-integrated; and M3x86's fence asserts u.call # NIL
+p439  # AtomicRefany read barriers: m3core builds the Atomic interfaces only for the C back end (#39), as I386_NT-integrated
+p440  # the Atomic interfaces' memory orders: m3core builds the Atomic interfaces only for the C back end (#39), as I386_NT-integrated
 p434  # records from C (#1664): MSIRToM3CG imports an EXTERNAL procedure with a record result with a Void result and no result typeid, so M3x86 counts the hidden pointer in __stdcall's "@n" (_XP_mkp4s@12, C's @8); the call-convention step

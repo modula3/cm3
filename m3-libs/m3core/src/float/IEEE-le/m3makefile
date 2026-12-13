@@ -8,16 +8,18 @@
 Interface ("RealRep")
 Interface ("LongRealRep")
 
-%ExtendedRep interface is one of these dirs depending on backend
-/*
- *    If the target is windows and any backend except llvm we have
- *    to keep the definition of extended as longreal 
-      if equal (TARGET_OS, "NT") and not IsBackendLlvm ()
-   No - we only allow the AMD64_LINUX target to have 128 bit floats.
-   Others can be added when proven.
-*/
-if equal (TARGET, "AMD64_LINUX")
+% ExtendedRep interface, by EXTENDED's
+% format as the configuration states it (#1665).  An older installed
+% configuration does not state it; the compiler then uses binary128 on
+% AMD64_LINUX and binary64 elsewhere, and so does this.
+if defined ("EXTENDED_FORMAT")
+  if equal (EXTENDED_FORMAT, "binary128")
+    include_dir ("ext128")
+  else
+    include_dir ("ext64")
+  end
+else if equal (TARGET, "AMD64_LINUX")
   include_dir ("ext128")
 else
   include_dir ("ext64")
-end
+end end
