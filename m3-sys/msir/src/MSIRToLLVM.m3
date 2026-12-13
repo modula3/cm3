@@ -1605,7 +1605,11 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         END;
 
     | MSIR.Op.AtomicFence =>
-        Wr.PutText(wr, "  fence " & MemOrderStr(MSIR.InsnMemOrder(i)) & "\n");
+        (* A Relaxed fence orders nothing, and LLVM has no "fence
+           monotonic": it is no instruction. *)
+        IF MSIR.InsnMemOrder(i) # MSIR.MemOrder.Relaxed THEN
+          Wr.PutText(wr, "  fence " & MemOrderStr(MSIR.InsnMemOrder(i)) & "\n");
+        END;
 
     | MSIR.Op.AtomicLoad =>
         VAR

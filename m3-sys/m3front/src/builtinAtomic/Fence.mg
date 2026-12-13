@@ -25,9 +25,14 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := NIL;
   END Check;
 
-PROCEDURE CompileMSIR (<*UNUSED*> ce: CallExpr.T): MSIR.Value =
+PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+  VAR order: Target.Int;  t: Type.T;  z: INTEGER;  ord: MSIR.MemOrder;
   BEGIN
-    MSIR.BuildAtomicFence(MSIRBuilder.CurrentBlock(), MSIR.MemOrder.SeqCst);
+    IF EnumExpr.Split (ce.args[0], order, t) AND TInt.ToInt (order, z)
+      THEN ord := VAL (z, MSIR.MemOrder);
+      ELSE ord := MSIR.MemOrder.SeqCst;
+    END;
+    MSIR.BuildAtomicFence (MSIRBuilder.CurrentBlock (), ord);
     RETURN NIL;
   END CompileMSIR;
 
