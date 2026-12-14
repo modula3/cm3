@@ -120,8 +120,8 @@ log "m3tests under the stage-2 cm3 (MSIRObj)"
   if command -v timeout >/dev/null; then T=timeout
   elif command -v gtimeout >/dev/null; then T=gtimeout
   else T=""; fi
-  ${T:+$T $M3TESTS_TIMEOUT} cm3 -DHTML
-) || echo "cm3 -DHTML exited non-zero (checking results file)"
+  ${T:+$T $M3TESTS_TIMEOUT} python3 "$ROOT/scripts/m3tests-shard.py"
+) || echo "m3tests exited non-zero (checking results file)"
 RES=$ROOT/m3-sys/m3tests/m3tests-results.xml
 if [ -f "$RES" ]; then
   head -c 2000 "$RES" | grep -m1 -oE '<testsuite[^>]*>' || true

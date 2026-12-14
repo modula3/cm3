@@ -59,7 +59,7 @@ log "m3tests through MSIRToM3CG"
 (
   export PATH=$WORK/bin:$PATH
   cd "$ROOT/m3-sys/m3tests"
-  cm3 -DHTML
+  python3 "$ROOT/scripts/m3tests-shard.py"
 ) || true
 RES=$ROOT/m3-sys/m3tests/m3tests-results.xml
 if [ -f "$RES" ]; then
