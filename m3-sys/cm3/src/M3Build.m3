@@ -1499,7 +1499,7 @@ PROCEDURE DoProgramX (m: QMachine.T;  <*UNUSED*> n_args: INTEGER) RAISES {Quake.
 
 PROCEDURE BuildProgram (t: T;  nm: M3ID.T)
   RAISES {Quake.Error} =
-  CONST Extras = ARRAY OF TEXT { "_m3main.c","_m3main.o","_m3main.obj", "_m3responsefile0.txt", M3Web, M3TFile };
+  CONST Extras = ARRAY OF TEXT { "_m3main.c", "_m3main.cpp", "_m3main.o","_m3main.obj", "_m3responsefile0.txt", M3Web, M3TFile };
   CONST Junk = ARRAY OF TEXT { ".map", ".lst", ".pdb" };
   VAR name := M3ID.ToText (nm);
   BEGIN
