@@ -1,0 +1,67 @@
+---
+name: scheduled
+# Slow, emulated and heavier targets (#1693): weekly, if master has changed
+# since the last successful scheduled run, and by hand (workflow_dispatch),
+# for example to test a PR before it merges.  Never required for merging.
+#
+# Each target is a reusable workflow with its own known-failures file, as
+# in integration.yml, so a target moves between the two in one line.  A
+# failure adds a comment to the target's open scheduled-ci issue, or opens
+# one (scheduled-report.yml).
+
+on:
+  schedule:
+  # Saturdays 16:00 UTC: Sunday early morning in Australia.
+  - cron: '0 16 * * 6'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: >-
+          Commit, branch, tag or PR ref (refs/pull/N/head) to test; empty for
+          the branch chosen above.  Failures are filed only for master itself.
+        default: ''
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-${{ github.ref }}-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    permissions: {actions: read}
+    uses: ./.github/workflows/scheduled-gate.yml
+
+  AMD64_LINUX-tools:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    permissions: {contents: read, checks: write}
+    uses: ./.github/workflows/amd64_linux_tools.yml
+    with: {ref: '${{ inputs.ref }}'}
+
+  AMD64_FREEBSD:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    permissions: {contents: read, checks: write}
+    uses: ./.github/workflows/amd64_freebsd.yml
+    with: {ref: '${{ inputs.ref }}'}
+
+  S390X_LINUX:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    permissions: {contents: read, checks: write}
+    uses: ./.github/workflows/s390x_linux.yml
+    with: {ref: '${{ inputs.ref }}'}
+
+  report:
+    needs: [gate, AMD64_LINUX-tools, AMD64_FREEBSD, S390X_LINUX]
+    if: always() && needs.gate.outputs.run == 'true' && contains(needs.*.result, 'failure')
+    permissions: {issues: write}
+    uses: ./.github/workflows/scheduled-report.yml
+    with:
+      results: ${{ toJSON(needs) }}
+      last: ${{ needs.gate.outputs.last }}
+      tested-ref: ${{ inputs.ref }}

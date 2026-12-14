@@ -2,6 +2,7 @@
 #define __stdcall
 #endif
 /* C side of p434: records to and from C with __cdecl and __stdcall. */
+#include <stddef.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -28,7 +29,12 @@ long XP_small(B1 a, B2 b, B3 c, S6 d, int k)
 double XP_sumid(int k, ID r, int m) { return k + r.i * 10 + r.j * 100 + r.d + m * 1000; }
 double XP_sumd(D1 a, F2 b) { return a.d + b.a * 10 + b.b * 100; }
 long XP_sump4(P4 p) { return p.x * 1000 + p.y; }
-long XP_suma(int k, const int a[4], const unsigned char *s) { return k + a[0] + a[3] * 10 + s[0] * 100 + s[8] * 1000; }
+/* A set is an array of words, its element i the bit i MOD n of word i DIV n,
+   n the bits in a word, numbered as Word numbers them, whatever the byte
+   order.  Elements first..first+7. */
+static long SetByte(const size_t *s, unsigned first)
+{ const unsigned n = 8 * sizeof (size_t); return (long)((s[first / n] >> (first % n)) & 0xFF); }
+long XP_suma(int k, const int a[4], const size_t *s) { return k + a[0] + a[3] * 10 + SetByte(s, 0) * 100 + SetByte(s, 64) * 1000; }
 P4 __stdcall XP_mkp4s(int x, int y) { P4 r; r.x = x; r.y = y; return r; }
 B1 __stdcall XP_mk1s(int a) { B1 r; r.a = (unsigned char)a; return r; }
 long __stdcall XP_sumas(const int a[4], int k) { return a[0] + a[1] * 10 + a[2] * 100 + a[3] * 1000 + k; }

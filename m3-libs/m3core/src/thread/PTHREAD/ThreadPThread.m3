@@ -252,6 +252,7 @@ PROCEDURE XWait (self: Activation; m: Mutex; c: Condition; alertable: BOOLEAN)
   RAISES {Alerted} =
   (* LL = m *)
   VAR next, prev, tail: Activation;
+      found: BOOLEAN;
   BEGIN
     IF perfOn THEN PerfChanged(State.waiting) END;
     IF c.mutex = NIL THEN InitMutex(c.mutex, c, CleanCondition) END;
@@ -283,23 +284,42 @@ PROCEDURE XWait (self: Activation; m: Mutex; c: Condition; alertable: BOOLEAN)
           <*ASSERT self.waitingOn = c.mutex*>
           WITH r = pthread_mutex_lock(c.mutex) DO <*ASSERT r=0*> END;
           (* When alerted, we have no choice but to search the condition's
-             waiters for this thread. *)
-          prev := c.waiters; (* prev # NIL. *)
-          next := prev.nextWaiter;
-          IF next = prev THEN (* Singleton list.  Make it empty. *)
-            c.waiters := NIL;
-          ELSE
-            WHILE next # self DO
-              prev := next; next := next.nextWaiter;
+             waiters for this thread.  It may not be there: Signal and
+             Broadcast take a thread off the queue under c.mutex but clear
+             its waitingOn only later, under its own mutex, which we hold. *)
+          found := FALSE;
+          prev := c.waiters;
+          IF prev # NIL THEN
+            LOOP
+              next := prev.nextWaiter;
+              IF next = self THEN found := TRUE; EXIT END;
+              prev := next;
+              IF prev = c.waiters THEN EXIT END;
             END;
-            prev.nextWaiter := self.nextWaiter;
-            IF c.waiters = self THEN
-               c.waiters := prev
+          END;
+          IF found THEN
+            IF prev = self THEN (* Singleton list.  Make it empty. *)
+              c.waiters := NIL;
+            ELSE
+              prev.nextWaiter := self.nextWaiter;
+              IF c.waiters = self THEN
+                c.waiters := prev
+              END;
             END;
           END;
           WITH r = pthread_mutex_unlock(c.mutex) DO <*ASSERT r=0*> END;
-          self.nextWaiter := NIL;
-          self.waitingOn := NIL;
+          IF found THEN
+            self.nextWaiter := NIL;
+            self.waitingOn := NIL;
+          ELSE
+            (* Both an Alert and a (Signal or Broadcast) have happened, and
+               the signaller has yet to clear waitingOn.  Let it, so that it
+               cannot clear them after this thread has waited again. *)
+            REPEAT
+              WITH r = pthread_cond_wait(self.cond, self.mutex) DO <*ASSERT r=0*> END;
+            UNTIL self.waitingOn = NIL;
+            <*ASSERT self.nextWaiter = NIL*>
+          END;
         ELSE (* Both an Alert and a (Signal or Broadcast) have happened. *)
           <*ASSERT self.nextWaiter = NIL*>
         END;

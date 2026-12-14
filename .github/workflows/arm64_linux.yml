@@ -69,7 +69,7 @@ jobs:
     - name: Run compiler validation suite
       continue-on-error: true
       run: |
-        cm3 -DHTML
+        python3 ../../scripts/m3tests-shard.py
       working-directory: m3-sys/m3tests
 
     - name: Generate test report

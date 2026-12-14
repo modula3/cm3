@@ -57,10 +57,21 @@ FROM RT0 IMPORT Typecode;
    to machines with more or less memory (e.g. more memory => larger pages).
    (note that memory can be added/removed to some running systems!
    not to mention overall system memory pressure..)
+
+   Larger pages are not cheaper for the collector.  An ambiguous root
+   (a word on a thread stack that might be a pointer) pins its whole page,
+   and the flip cleans every pinned page in full, so both the memory a
+   collection keeps and its longest pause grow with the page size.  Pinned
+   pages also count as survivors, which raises the next collection's
+   threshold without saving work.  Measured on AMD64_LINUX (compiling
+   m3core, libm3 and m3front, and two allocation benchmarks), 256K pages
+   took 8-14% more CPU than 64K, with pauses two to three times as long and
+   three times the pinned memory; 16K was a few percent better than 64K, but is
+   below the Windows granularity above.
 *)
 
 CONST
-  LogBytesPerPage = 18;
+  LogBytesPerPage = 16;
   (*16 -> 65536, 18 -> 262144, 20 -> 1048576*)
   BytesPerPage    = Word.LeftShift(1, LogBytesPerPage);
   AdrPerPage      = BytesPerPage;

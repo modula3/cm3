@@ -1,6 +1,3 @@
 # AMD64_LINUX through MSIRToM3CG and the gcc backend (m3cc).  p313 and p331,
 # failures of the CG walk through m3cc (AMD64_LINUX-gcc), pass this way
 # (magpie, 2026-11-30, at B72); p411 and p426 pass since master's #1663.
-p418  # the Atomic interfaces: m3core builds them only for the C back end (#39), as AMD64_LINUX-gcc
-p439  # AtomicRefany read barriers: m3core builds the Atomic interfaces only for the C back end (#39), as AMD64_LINUX-gcc
-p440  # the Atomic interfaces' memory orders: m3core builds the Atomic interfaces only for the C back end (#39), as AMD64_LINUX-gcc

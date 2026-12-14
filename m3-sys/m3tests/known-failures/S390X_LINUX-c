@@ -1,0 +1,4 @@
+# S390X_LINUX, C backend, under qemu-user (scheduled.yml)
+p005  # qemu-user only: pthread_kill with real-time signals 62-64 returns EINVAL (#1627)
+p006  # qemu-user only: as p005
+p007  # qemu-user only: as p005

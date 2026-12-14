@@ -84,7 +84,7 @@ jobs:
     - name: Run compiler validation suite
       continue-on-error: true
       run: |
-        cm3 -DHTML ${{ matrix.optimize && format('-DM3TESTS_OPT={0}', matrix.optimize) || '' }}
+        python3 ../../scripts/m3tests-shard.py ${{ matrix.optimize && format('-DM3TESTS_OPT={0}', matrix.optimize) || '' }}
       working-directory: m3-sys/m3tests
 
     - name: Generate test report

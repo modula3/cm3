@@ -1,0 +1,97 @@
+---
+name: AMD64_FREEBSD
+# FreeBSD in a VM (vmactions/freebsd-vm) on an Ubuntu runner, with the C
+# back end.  There is no released FreeBSD bootstrap, so one is made first on
+# AMD64_LINUX (cross-bootstrap.yml).  Run from scheduled.yml.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to test; empty for the caller's
+        default: ''
+        required: false
+        type: string
+      freebsd:
+        description: FreeBSD release; a leading part ("15") picks the newest
+        default: '15'
+        required: false
+        type: string
+
+jobs:
+  bootstrap:
+    uses: ./.github/workflows/cross-bootstrap.yml
+    with:
+      target: AMD64_FREEBSD
+      ref: ${{ inputs.ref }}
+
+  build-and-test:
+    name: build-and-test (c)
+    needs: bootstrap
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+
+    env:
+      CM3_TARGET: AMD64_FREEBSD
+
+    steps:
+    - name: Fetch sources
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.ref }}
+
+    - name: Download bootstrap
+      uses: actions/download-artifact@v7
+      with:
+        name: cm3-boot-AMD64_FREEBSD
+        path: boot
+
+    # The VM gets a copy of the workspace (rsync) and copies it back at the
+    # end.  The build is done in a copy outside the workspace, so that only
+    # the m3tests results come back.
+    - name: Build and test in FreeBSD
+      uses: vmactions/freebsd-vm@v1
+      with:
+        release: ${{ inputs.freebsd }}
+        mem: 12288
+        envs: CM3_TARGET
+        # unixODBC and libpq for m3-db's odbc and postgres95.
+        prepare: |
+          pkg install -y cmake ninja python3 rsync unixODBC postgresql17-client
+        run: |
+          set -ex
+          freebsd-version; uname -a; sysctl hw.ncpu hw.physmem
+          W="$GITHUB_WORKSPACE"
+          S="$HOME/cm3"
+          export CM3_INSTALL="$HOME/install"
+          rsync -a --exclude /boot --exclude /m3-sys/m3cc --exclude /m3-sys/m3gdb "$W/" "$S/"
+          mkdir -p "$HOME/bootstrap" "$HOME/build"
+          tar -xJf "$W/boot/cm3-boot-$CM3_TARGET.tar.xz" -C "$HOME/bootstrap" --strip-components=1
+          cmake -S "$HOME/bootstrap" -B "$HOME/build" -G Ninja -DCMAKE_INSTALL_PREFIX="$CM3_INSTALL"
+          cmake --build "$HOME/build"
+          cmake --install "$HOME/build"
+          export PATH="$CM3_INSTALL/bin:$PATH"
+          cm3 -version
+          T0=$(date +%s)
+          python3 "$S/scripts/concierge.py" full-upgrade
+          T1=$(date +%s)
+          cd "$S/m3-sys/m3tests"
+          cm3 -DHTML || echo "m3tests exited with status $?"
+          T2=$(date +%s)
+          echo "full-upgrade $(( (T1 - T0) / 60 )) min, m3tests $(( (T2 - T1) / 60 )) min"
+          cp m3tests-results.xml "$W/m3-sys/m3tests/m3tests-results.xml"
+
+    - name: Generate test report
+      if: ${{ !cancelled() && hashFiles('m3-sys/m3tests/m3tests-results.xml') != '' }}
+      uses: dorny/test-reporter@v3
+      with:
+        name: m3tests (AMD64_FREEBSD, c)
+        fail-on-error: false
+        max-annotations: 49
+        path: m3-sys/m3tests/m3tests-results.xml
+        reporter: java-junit
+
+    - name: Check m3tests against known failures
+      if: ${{ !cancelled() }}
+      run: |
+        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${CM3_TARGET}-c"

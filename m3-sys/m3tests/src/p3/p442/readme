@@ -1,0 +1,8 @@
+Thread.Condition: Signal, Broadcast, Wait and AlertWait, with alerts
+arriving at waiting threads.  No signal may be lost (a waiter left
+blocked with a token for it shows as a hang, which a watchdog reports),
+Alerted is raised only in a thread that was alerted, and every alert is
+either raised or still pending at the end.  A waiter alerted and
+signalled at once must raise Alerted, as Thread.i3 says.  Checks
+ThreadWin32's per-waiter queue (the generation-count scheme it replaced
+spent 15.6 ms in Sleep(1) on most waits).

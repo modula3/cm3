@@ -39,7 +39,9 @@ EXTERN_C_BEGIN
 int HandleSpaces (void);
 int HandleCommentPragma (void);
 void BufferLexeme (int addLength);
+#ifdef __cplusplus
 int input (void);
+#endif
 EXTERN_C_END
 #endif
 

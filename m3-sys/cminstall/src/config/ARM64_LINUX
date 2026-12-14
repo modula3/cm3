@@ -8,7 +8,7 @@ readonly SYSTEM_ASM = "as" % Assembler
 M3_USE_STACK_WALKER = TRUE
 M3_BACKEND_MODE = "C"
 
-% 2X for compiling _m3main.c and to default SYSTEM_CC if it is not set.
+% 2X to default SYSTEM_CC if it is not set.
 SYSTEM_CXXC = "g++ -fPIC" % C++ compiler
 
 % 3X for linking, not compiling (part of SYSTEM_LD); defaults to SYSTEM_CC if not set.
