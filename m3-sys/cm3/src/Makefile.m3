@@ -5,7 +5,7 @@ UNSAFE MODULE Makefile;
 
 IMPORT FS, M3File, M3Timers, OSError, Params, Process, Text, Thread, Wr;
 IMPORT Arg, M3Build, M3Options, M3Path, Msg, Utils, TextSeq, TextTextTbl;
-IMPORT MxConfig, Dirs, Version, M3toC, TextUtils;
+IMPORT MxConfig, Dirs, Version, M3toC, TextUtils, Quake, QMachine;
 
 TYPE
   NK = M3Path.Kind;
@@ -560,11 +560,12 @@ PROCEDURE ScanCommandLine () : TextTextTbl.T RAISES {Wr.Failure, Thread.Alerted}
       IF Text.Length (arg) > 1 AND Text.GetChar (arg, 1) = '-' THEN
         arg := Text.Sub (arg, 1);
       END;
-      IF    Text.Equal (arg, "-?")         THEN  PrintHelp ();
-      ELSIF Text.Equal (arg, "-help")      THEN  PrintHelp ();
-      ELSIF Text.Equal (arg, "-config")    THEN  PrintVersion (TRUE);
-      ELSIF Text.Equal (arg, "-version")   THEN  PrintVersion (TRUE);
+      IF    Text.Equal (arg, "-?")         THEN  info := Info.Help;
+      ELSIF Text.Equal (arg, "-help")      THEN  info := Info.Help;
+      ELSIF Text.Equal (arg, "-config")    THEN  info := Info.Version;
+      ELSIF Text.Equal (arg, "-version")   THEN  info := Info.Version;
       END;
+      IF info # Info.None THEN EXIT END;
     END;
 
     FOR i := 1 TO Params.Count-1 DO
@@ -625,31 +626,36 @@ PROCEDURE SetMode (VAR got_mode: BOOLEAN;  mode: MM) =
     END;
   END SetMode;
 
-PROCEDURE PrintVersion (exit: BOOLEAN) =
-  VAR gitInfo := Version.GitInfo;
+PROCEDURE InfoRequested (): BOOLEAN =
   BEGIN
-    IF traceQuake THEN MxConfig.EnableQuakeTrace() END;
+    RETURN info # Info.None;
+  END InfoRequested;
+
+PROCEDURE StartInfo (mach: Quake.Machine;  config: TEXT) =
+  VAR gitInfo := Version.GitInfo;  m: QMachine.T := mach;
+  BEGIN
+    IF traceQuake THEN m.trace (TRUE) END;
     Msg.Out ("Critical Mass Modula-3 version ", Val("CM3_RELEASE"), Wr.EOL);
     gitInfo := TextUtils.Substitute(Version.GitInfo, "\n", "\n           ");
     gitInfo := TextUtils.SkipRight(gitInfo);
     Msg.Out ("  GitInfo: ", gitInfo, Wr.EOL);
     Msg.Out ("  last updated: ", Val("CM3_CHANGED"), Wr.EOL);
     Msg.Out ("  compiled: ", Val("CM3_COMPILED"), Wr.EOL);
-    Msg.Out ("  configuration: ", MxConfig.FindFile(), Wr.EOL);
+    Msg.Out ("  configuration: ", config, Wr.EOL);
     Msg.Out ("  host: ", MxConfig.HOST(), Wr.EOL);
-    Msg.Out ("  target: ", MxConfig.Get("TARGET"), Wr.EOL);
-    Msg.Out (Wr.EOL);
-    IF exit THEN Process.Exit (0); END;
-  END PrintVersion;
+  END StartInfo;
 
-PROCEDURE PrintHelp () =
+PROCEDURE PrintInfo (target: TEXT) =
   BEGIN
-    PrintVersion (FALSE);
-    FOR i := FIRST (HelpMsg) TO LAST (HelpMsg) DO
-      Msg.Out (HelpMsg[i], Wr.EOL);
+    Msg.Out ("  target: ", target, Wr.EOL);
+    Msg.Out (Wr.EOL);
+    IF info = Info.Help THEN
+      FOR i := FIRST (HelpMsg) TO LAST (HelpMsg) DO
+        Msg.Out (HelpMsg[i], Wr.EOL);
+      END;
     END;
     Process.Exit (0);
-  END PrintHelp;
+  END PrintInfo;
 
 CONST
   HelpMsg = ARRAY OF TEXT {
@@ -773,9 +779,13 @@ PROCEDURE Val(name: TEXT) : TEXT =
     RETURN res;
   END Val;
 
+TYPE
+  Info = {None, Version, Help};
+
 VAR
   defs := NEW(TextTextTbl.Default).init();
   traceQuake := FALSE;
+  info := Info.None;  (* help or version information requested *)
 BEGIN
   EVAL defs.put("CM3_RELEASE", Version.Text);  (* readable release version *)
   EVAL defs.put("CM3_VERSION", Version.Number);(* version as number *)
