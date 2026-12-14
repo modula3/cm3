@@ -1639,7 +1639,12 @@ PROCEDURE SimpleLoad
       x.old_align := Target.Byte;
       x.base_align:= base_align;
       x.base_value_align := addr_align;
-      x.addr_align:= GCD (addr_align, o);
+      (* addr_align is where the loaded value points, if it is an address
+         (Load, Load_addr).  The offset o is where that value is stored in
+         v, which says nothing about it.  (#1717: an import link at an
+         offset of 4 MOD 8 made the address of the interface it points to,
+         and so of every variable in it, only 4-aligned.) *)
+      x.addr_align:= addr_align;
       x.base      := v;
       x.bits      := NIL;
       x.offset    := o;
