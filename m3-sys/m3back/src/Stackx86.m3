@@ -686,7 +686,10 @@ PROCEDURE get_temp (t: T; stackp: CARDINAL) =
     t.vstack[stackp].mvar.var.stack_temp := TRUE;
     CASE op.loc OF
       | OLoc.imm =>
-        t.cg.movImmT(t.vstack[stackp], op.imm);
+        (* movOp stores an immediate of a 64-bit type a 32-bit half at a
+           time; there is no MOV of an 8-byte immediate to memory (#1709,
+           #1716). *)
+        t.cg.movOp(t.vstack[stackp], op);
       | OLoc.register =>
         mvar := t.vstack[stackp].mvar;                  (* temporarily save away *)
         t.vstack[stackp].mvar.mvar_type := Type.Word32; (* temporarily make it register sized *)
