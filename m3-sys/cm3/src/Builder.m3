@@ -140,6 +140,7 @@ REVEAL
     parallelback  : INTEGER;            (* back-end parallelism *)
     
     delayBackend  := FALSE;             (* delay back-end? *)
+    cc_prepared   := FALSE;             (* PrepareCCompiler done? *)
   END;
 
 TYPE
@@ -1115,6 +1116,49 @@ PROCEDURE ForceAllPromisesInParallel(promises : QPromiseSeq.T;
     EVAL promises.init(); (* empty promises *)
   END ForceAllPromisesInParallel;
 
+(* In record mode the quake machine's try_exec only records its command,
+   to run later in parallel, and returns 0.  So a probe of the C compiler
+   that compile_c makes once, the first time it is called, would take every
+   check as passed if that first call came from a recorded back end, and
+   would run its own commands later, alongside the compiles that depend on
+   its answer.  The config procs that compile_c calls for this are
+   configure_c_compiler (which may set SYSTEM_CC) and check_c_semantics
+   (Unix.common: which of m3back_c_semantics SYSTEM_CC accepts).  Before the
+   first C compile is recorded, call them, in compile_c's order, with the
+   machine not recording, so that the probes run now; both do their work
+   once, and compile_c's own calls of them then do nothing.  A config that
+   lacks either proc is not affected.  Neither a serial back end nor a
+   parallel one that compiles no C comes here. *)
+PROCEDURE PrepareCCompiler (s: State) =
+  BEGIN
+    IF s.cc_prepared THEN RETURN; END;
+    s.cc_prepared := TRUE;
+    CallHook (s, "configure_c_compiler");
+    CallHook (s, "check_c_semantics");
+  END PrepareCCompiler;
+
+(* Call the config's procedure "name", without arguments or result, if it
+   defines one. *)
+PROCEDURE CallHook (s: State;  name: TEXT) =
+  VAR b := GetDefn (s, name);  sav: BOOLEAN;
+  BEGIN
+    IF b = NIL THEN RETURN; END;
+    TRY
+      sav := s.machine.exec_echo (Msg.level >= Msg.Level.Commands);
+      s.machine.start_call (b.value);
+      s.machine.call_proc (0, FALSE);
+      EVAL s.machine.exec_echo (sav);
+    EXCEPT
+    | Quake.Error (msg) =>
+        Msg.Out (msg, Wr.EOL);
+        Msg.FatalError (NIL, "procedure \"", name,
+                        "\" defined in \"" & s.config_file, "\" failed.");
+    | Thread.Alerted =>
+        Msg.FatalError (NIL, "interrupted while calling \"", name,
+                        "\" defined in \"" & s.config_file, "\"");
+    END;
+  END CallHook;
+
 PROCEDURE CompileEverything (s: State;  schedule: SourceList) =
   VAR u: M3Unit.T;
       backend : TEXT;
@@ -1750,6 +1794,7 @@ PROCEDURE PushOneM3 (s: State;  u: M3Unit.T): BOOLEAN =
     ELSE (* Front succeeded. *) 
       IF NOT s.compile_only THEN
         IF s.delayBackend THEN (* parallel/delayed version of back-end code *)
+          IF DoRunC THEN PrepareCCompiler (s) END;
           s.machine.record(TRUE);
         END;
         TRY

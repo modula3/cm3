@@ -58,6 +58,15 @@ VAR defs: TextTextTbl.T;
         END;
 
         config := MxConfig.FindFile ();
+
+        (* -version, -config, -help and -? report the target the
+           configuration file chooses, so evaluate it as a build does,
+           with the command-line definitions. *)
+        IF Makefile.InfoRequested () THEN
+          Makefile.StartInfo (mach, config);
+          IF (config = NIL) THEN Makefile.PrintInfo (NIL); END;
+        END;
+
         IF (config = NIL) THEN
           Msg.FatalError (NIL, "unable to locate configuration file, \"",
                           MxConfig.Filename, "\"");
@@ -83,6 +92,10 @@ VAR defs: TextTextTbl.T;
         (* define the site configuration *)
         Msg.Verbose ("EVAL (\"", config, "\")");
         Quake.Run (mach, config);
+
+        IF Makefile.InfoRequested () THEN
+          Makefile.PrintInfo (Quake.LookUp (mach, "TARGET"));
+        END;
 
         (* -- disabled
         CheckExpire (Quake.LookUp (mach, "INSTALL_KEY"));
@@ -131,7 +144,7 @@ VAR defs: TextTextTbl.T;
         Msg.FatalError (NIL, "interrupted");
     END;
 
-    IF M3Options.exit_code # 0 THEN
+    IF M3Options.exit_code # 0 AND NOT Makefile.InfoRequested () THEN
       Msg.Out("Fatal Error: package build failed", Wr.EOL);
     END;
     Process.Exit (M3Options.exit_code);
