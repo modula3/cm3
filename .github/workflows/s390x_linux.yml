@@ -4,7 +4,9 @@ name: S390X_LINUX
 # container on an Ubuntu runner, with the C back end (#1627).  There is no
 # released S390X_LINUX bootstrap, so one is made first on AMD64_LINUX
 # (cross-bootstrap.yml).  Everything after that, the compiler included,
-# runs emulated.  Run from scheduled.yml.
+# runs emulated.  Run from scheduled.yml.  The same target runs natively
+# every night on IBM's s390x runner (s390x_linux_native.yml); this job's
+# known failures are its own (S390X_LINUX-c-qemu).
 
 on:
   workflow_call:
@@ -99,4 +101,4 @@ jobs:
     - name: Check m3tests against known failures
       if: ${{ !cancelled() }}
       run: |
-        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${CM3_TARGET}-c"
+        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${CM3_TARGET}-c-qemu"
