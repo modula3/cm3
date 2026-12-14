@@ -1,0 +1,45 @@
+---
+name: scheduled gate
+# For scheduled.yml: should this run build anything?  A scheduled run does
+# only if master has moved since the last successful scheduled run; any
+# other run (workflow_dispatch) always does.  Also reports that run's
+# commit, the start of the range a failure report names.
+# Needs actions: read.
+
+on:
+  workflow_call:
+    outputs:
+      run:
+        description: '"true" if the targets should run'
+        value: ${{ jobs.gate.outputs.run }}
+      last:
+        description: Head commit of the last successful scheduled run, or empty
+        value: ${{ jobs.gate.outputs.last }}
+
+jobs:
+  gate:
+    name: Changed since the last run?
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      last: ${{ steps.gate.outputs.last }}
+    steps:
+    - id: gate
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        EVENT: ${{ github.event_name }}
+        HEAD: ${{ github.sha }}
+      run: |
+        # The workflow is named by its file, whichever workflow calls this.
+        file=$(basename "${GITHUB_WORKFLOW_REF%@*}")
+        last=$(gh api "repos/$REPO/actions/workflows/$file/runs?branch=master&event=schedule&status=success&per_page=1" \
+                 --jq '.workflow_runs[0].head_sha // ""')
+        echo "last=$last" >> "$GITHUB_OUTPUT"
+        echo "last successful scheduled run of $file on master: ${last:-none}; this run: $EVENT at $HEAD"
+        if [ "$EVENT" = schedule ] && [ "$last" = "$HEAD" ]; then
+          echo "master has not changed since then: nothing to do"
+          echo "run=false" >> "$GITHUB_OUTPUT"
+        else
+          echo "run=true" >> "$GITHUB_OUTPUT"
+        fi
