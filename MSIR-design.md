@@ -6002,7 +6002,13 @@ All fifteen now compile, and give master's output where master is right.
 - **The atomic interfaces (updated 2026-12-13).**  Built again since
   #1624 (master, 2026-12-08): m3core includes `atomic/` when the compiler
   defines `CM3_ATOMICS` and the back end is C, MSIRObj or MSIRAsm (the
-  last two here only, `c05e3113e9`).  The interfaces are built-ins, as
+  last two here only, `c05e3113e9`).  Since master's #1710, #1711 and
+  #1712 (merged into msir 2026-12-14) the gcc, llvm and integrated x86
+  back ends implement them too: m3core includes `atomic/` for the modes
+  in its `_AtomicBackendModes` when the compiler defines
+  `CM3_ATOMICS_ALL_BACKENDS`; on msir those back ends get the operations
+  from MSIRToM3CG, and C, MSIRObj and MSIRAsm stay under `CM3_ATOMICS`.
+  The interfaces are built-ins, as
   Word is: `M3Front` predefines each `AtomicX`, and the m3core module from
   `Atomic.mg` only satisfies the linker.  M3C implements the six M3CG
   operations with the `__atomic_*_n` builtins (the `_Interlocked`
