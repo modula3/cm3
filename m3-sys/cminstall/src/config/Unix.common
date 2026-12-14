@@ -274,6 +274,9 @@ proc compile_c(source, object, options, optimize, debug) is
         return assemble(source, object)
     end
 
+    % The parallel back end runs compile_c in quake's record mode, where
+    % try_exec only records, so cm3 calls these two itself first, outside
+    % it (Builder.m3, PrepareCCompiler): they are part of its interface.
     configure_c_compiler()
     check_c_semantics()
 
