@@ -36,7 +36,9 @@ REVEAL
   END;
 
   T = BRANDED "Thread.T Pthread-1.6" OBJECT
-    act: Activation := NIL;         (* live untraced thread data *)
+    act: Activation := NIL;         (* LL = slotsMu; live untraced thread data,
+                                       NIL once the thread is unslotted (see
+                                       FreeActivation) *)
     closure: Closure := NIL;        (* our work and its result *)
     result: REFANY := NIL;          (* our work and its result *)
     join: Condition;                (* wait here to join; NIL when done *)
@@ -406,12 +408,19 @@ PROCEDURE Broadcast (c: Condition) =
   END Broadcast;
 
 PROCEDURE Alert (thread: T) =
-  VAR t := thread.act;
+  VAR t: Activation;
   BEGIN
-    WITH r = pthread_mutex_lock(t.mutex) DO <*ASSERT r=0*> END;
-    t.alerted := TRUE;
-    WITH r = pthread_cond_signal(t.cond) DO <*ASSERT r=0*> END;
-    WITH r = pthread_mutex_unlock(t.mutex) DO <*ASSERT r=0*> END;
+    (* slotsMu keeps the thread from finishing and freeing its Activation
+       while we use it; a finished thread has no Activation to alert. *)
+    WITH r = pthread_mutex_lock(slotsMu) DO <*ASSERT r=0*> END;
+    t := thread.act;
+    IF t # NIL THEN
+      WITH r = pthread_mutex_lock(t.mutex) DO <*ASSERT r=0*> END;
+      t.alerted := TRUE;
+      WITH r = pthread_cond_signal(t.cond) DO <*ASSERT r=0*> END;
+      WITH r = pthread_mutex_unlock(t.mutex) DO <*ASSERT r=0*> END;
+    END;
+    WITH r = pthread_mutex_unlock(slotsMu) DO <*ASSERT r=0*> END;
   END Alert;
 
 PROCEDURE XTestAlert (self: Activation): BOOLEAN =
@@ -534,6 +543,7 @@ PROCEDURE FreeSlot (self: T) =
         z := NIL;
       END;
       self.act.slot := 0;
+      self.act := NIL;  (* the T no longer reaches the Activation *)
     WITH r = pthread_mutex_unlock(slotsMu) DO <*ASSERT r=0*> END;
   END FreeSlot;
 
@@ -604,14 +614,25 @@ PROCEDURE DisposeStacks(act : Activation) =
     END
   END DisposeStacks;
   
-PROCEDURE CleanThread (r: REFANY) =
-  VAR t := NARROW(r, T);
+(* Ownership of a forked thread's Activation: it has one owner at a time,
+   and the collector is never one of them.
+   - Fork owns it until thread_create succeeds, and frees it if Fork fails.
+   - Then the thread owns it.  Other threads reach it only through
+     allThreads (LL = activeMu) and, while the thread is slotted, through
+     its T (LL = slotsMu).  FreeSlot sets the T's act to NIL, and ThreadBase
+     unlinks the Activation from allThreads under activeMu; after that
+     nothing else can reach it, and ThreadBase frees it.
+   So an Activation on allThreads is alive, and a T, which may outlive its
+   thread, never frees the Activation (as a cleanup on the T once did,
+   while the thread was still using it: issue #1736). *)
+
+PROCEDURE FreeActivation (act: Activation) =
   BEGIN
-    pthread_mutex_delete(t.act.mutex);
-    pthread_cond_delete(t.act.cond);
-    DisposeStacks(t.act);
-    DISPOSE(t.act);
-  END CleanThread;
+    pthread_mutex_delete(act.mutex);
+    pthread_cond_delete(act.cond);
+    DisposeStacks(act);
+    DISPOSE(act);
+  END FreeActivation;
 
 (* ThreadBase calls RunThread after finding (approximately) where
    its stack begins.  This dance ensures that all of ThreadMain's
@@ -647,8 +668,7 @@ PROCEDURE ThreadBase (param: ADDRESS): ADDRESS =
       me.prev.next := me.next;
       WITH r = pthread_detach_self(me.handle) DO <*ASSERT r=0*> END;
     WITH r = pthread_mutex_unlock(activeMu) DO <*ASSERT r=0*> END;
-    me.next := NIL;
-    me.prev := NIL;
+    FreeActivation(me);  (* unreachable now; see FreeActivation *)
     RETURN NIL;
   END ThreadBase;
 
@@ -704,15 +724,11 @@ PROCEDURE Fork (closure: Closure): T =
         RTE.Raise(RTE.T.OutOfMemory);
       END;
       t := NEW(T, act := act, closure := closure, join := NEW(Condition));
-      RTHeapRep.RegisterFinalCleanup(t, CleanThread);
       act.slot := AssignSlot(t);
     FINALLY
       IF act.slot = 0 THEN
-        (* we failed, cleanup *)
-        pthread_mutex_delete(act.mutex);
-        pthread_cond_delete(act.cond);
-        DisposeStacks(act);
-        DISPOSE(act);
+        (* we failed, cleanup; t, if any, is unreachable *)
+        FreeActivation(act);
       END;
     END;
     (* determine the initial size of the stack for this thread *)
@@ -723,7 +739,8 @@ PROCEDURE Fork (closure: Closure): T =
     WITH r = thread_create(size * ADRSIZE(Word.T), ThreadBase, act, act.stacks.regbottom) DO
       IF r # 0 THEN DieI(ThisLine(), r) END;
     END;
-    (* regbottom cannot be asserted here as the thread can already exit *)
+    (* regbottom cannot be asserted here as the thread can already exit;
+       nor can act be used: the thread now owns it, and frees it on exit *)
     RETURN t;
   END Fork;
 
@@ -1801,13 +1818,26 @@ VAR MSDEBUG := RTParams.IsPresent("debugmultistackgc");
   
 (* SchedulerPThread support *)
 
+PROCEDURE Handle (thread: T): pthread_t RAISES {SchedE} =
+  (* LL = slotsMu, which keeps the thread from finishing, and its handle
+     valid, while the caller uses the handle *)
+  BEGIN
+    IF thread.act = NIL THEN RAISE SchedE(Uerror.ESRCH) END;
+    RETURN thread.act.handle;
+  END Handle;
+
 PROCEDURE SetSchedParams(thread : T; policy : PolicyT; priority : PriorityT) RAISES {SchedE} =
   VAR  
     param : sched_param_t;
     ret : INTEGER;
   BEGIN
     param.sched_priority := priority;
-    ret := pthread_setschedparam(thread.act.handle, ORD(policy), param);
+    WITH r = pthread_mutex_lock(slotsMu) DO <*ASSERT r=0*> END;
+    TRY
+      ret := pthread_setschedparam(Handle(thread), ORD(policy), param);
+    FINALLY
+      WITH r = pthread_mutex_unlock(slotsMu) DO <*ASSERT r=0*> END;
+    END;
     IF ret # 0 THEN
       RAISE SchedE(ret);
     END;
@@ -1818,7 +1848,12 @@ PROCEDURE GetSchedParams(thread : T; VAR policy : PolicyT; VAR priority : Priori
    apolicy,ret : int;
    param : sched_param_t; 
   BEGIN
-    ret := pthread_getschedparam(thread.act.handle, apolicy, param);
+    WITH r = pthread_mutex_lock(slotsMu) DO <*ASSERT r=0*> END;
+    TRY
+      ret := pthread_getschedparam(Handle(thread), apolicy, param);
+    FINALLY
+      WITH r = pthread_mutex_unlock(slotsMu) DO <*ASSERT r=0*> END;
+    END;
     IF ret # 0 THEN
       RAISE SchedE(ret);
     END;  
@@ -1829,7 +1864,12 @@ PROCEDURE GetSchedParams(thread : T; VAR policy : PolicyT; VAR priority : Priori
 PROCEDURE SetSchedPriority(thread : T; priority : PriorityT) RAISES {SchedE} =
   VAR ret : INTEGER;
   BEGIN
-    ret := pthread_setschedprio(thread.act.handle, priority);  
+    WITH r = pthread_mutex_lock(slotsMu) DO <*ASSERT r=0*> END;
+    TRY
+      ret := pthread_setschedprio(Handle(thread), priority);
+    FINALLY
+      WITH r = pthread_mutex_unlock(slotsMu) DO <*ASSERT r=0*> END;
+    END;
     IF ret # 0 THEN
       RAISE SchedE(ret);
     END;  
@@ -1879,7 +1919,12 @@ PROCEDURE SetAffinity(thread : T; cpuSet : CpuSetT) RAISES {SchedE} =
       END;
     END;
     
-    ret := pthread_setaffinity_np(thread.act.handle, allocSize, cpus);
+    WITH r = pthread_mutex_lock(slotsMu) DO <*ASSERT r=0*> END;
+    TRY
+      ret := pthread_setaffinity_np(Handle(thread), allocSize, cpus);
+    FINALLY
+      WITH r = pthread_mutex_unlock(slotsMu) DO <*ASSERT r=0*> END;
+    END;
     IF ret # 0 THEN
       RAISE SchedE(ret);
     END;  
@@ -1897,7 +1942,12 @@ PROCEDURE GetAffinity(thread : T) : CpuSetT RAISES{SchedE} =
     cpus := alloc_cpuset(numCores, allocSize);
     zero_cpuset(allocSize, cpus);
  
-    ret := pthread_getaffinity_np(thread.act.handle, allocSize, cpus);
+    WITH r = pthread_mutex_lock(slotsMu) DO <*ASSERT r=0*> END;
+    TRY
+      ret := pthread_getaffinity_np(Handle(thread), allocSize, cpus);
+    FINALLY
+      WITH r = pthread_mutex_unlock(slotsMu) DO <*ASSERT r=0*> END;
+    END;
     IF ret # 0 THEN
       RAISE SchedE(ret);
     END;
