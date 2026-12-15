@@ -704,18 +704,25 @@ VAR joinMu: MUTEX;  (* protects every T's join and joined *)
 
 PROCEDURE XJoin (t: T; self: Activation; alertable: BOOLEAN): REFANY RAISES {Alerted} =
   (* Waits until t's closure has returned and t.result is set; t may
-     still be finishing in ThreadBase. *)
+     still be finishing in ThreadBase.
+     t.joined is TRUE while a join waits and once one has returned t's
+     result.  An AlertJoin that raises Alerted has not joined t, and the
+     result stays in t.result, so t.joined goes back to FALSE and t can be
+     joined again.  That holds even if t finished as the alert came: XWait
+     then raises Alerted with t.join already NIL (the alert wins, as in
+     AlertWait), and the result must not be lost.  (Thread.lm3: AlertJoin
+     either returns the result, setting t.joined, or raises Alerted,
+     leaving t.joined UNCHANGED.) *)
   VAR result: REFANY;
   BEGIN
     <* ASSERT self # NIL *>
     LOCK joinMu DO
       IF t.joined THEN Die(ThisLine(), "attempt to join with thread twice") END;
+      t.joined := TRUE;
       TRY
-        t.joined := TRUE;
         WHILE t.join # NIL DO XWait(joinMu, t.join, self, alertable) END;
-      FINALLY
-        (* Alerted: not joined, so it may be joined again. *)
-        IF t.join # NIL THEN t.joined := FALSE END;
+      EXCEPT
+      | Alerted => t.joined := FALSE; RAISE Alerted;
       END;
       result := t.result;
     END;
