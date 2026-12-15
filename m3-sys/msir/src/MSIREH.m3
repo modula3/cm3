@@ -84,11 +84,13 @@ PROCEDURE Unwind (s: MSIR.Scope): MSIR.Block =
     RETURN raisesPad;
   END Unwind;
 
-(* The Except scope whose handler code s is in, for handler.activation. *)
+(* The protected scope whose handler or FINALLY code s is in, the nearest
+   if several enclose s, for handler.activation (MSIREHPlan.HandlerOwner). *)
 PROCEDURE HandlerOwner (s: MSIR.Scope): MSIR.Scope =
   BEGIN
     WHILE s # NIL DO
-      IF MSIR.ScopeKindOf (s) = ScopeKind.Handler THEN
+      IF MSIR.ScopeKindOf (s) IN SET OF ScopeKind {ScopeKind.Handler,
+                                                   ScopeKind.FinallyCode} THEN
         RETURN MSIR.ScopeOwner (s);
       END;
       s := MSIR.ScopeParent (s);
@@ -306,6 +308,19 @@ PROCEDURE ArgSlotOf (entry: MSIR.Block;  t: MSIR.T): MSIR.Value =
     RETURN a.slot;
   END ArgSlotOf;
 
+(* For handler.activation in block b: the activation of the exception
+   handled by o's handler code, or, for o a Finally scope, the activation
+   that entered its FINALLY code if an exception did, else NIL: an
+   RT0.ActivationPtr or NIL, as Compiler.ThisException promises. *)
+PROCEDURE Activation (b: MSIR.Block;  o: MSIR.Scope): MSIR.Value =
+  VAR fi := Info (o);
+  BEGIN
+    IF MSIR.ScopeKindOf (o) = ScopeKind.Except THEN RETURN fi.act END;
+    RETURN MSIR.BuildSelect (b, "", Is (b, MSIR.BuildLoad (b, "", i32, fi.selector), Sel_Exc),
+                             MSIR.BuildLoad (b, "", ptrT, fi.actSlot),
+                             MSIR.ConstNil (ptrT));
+  END Activation;
+
 (*------------------------------------------------------------ end_finally *)
 
 (* After FINALLY code: continue the outcome its selector records. *)
@@ -438,7 +453,7 @@ PROCEDURE LowerProc (m: MSIR.Module;  p: MSIR.Proc) =
                   END;
                 END;
             | Op.HandlerActivation =>
-                MSIR.InsnMakeCopy (i, Info (HandlerOwner (sc)).act);
+                MSIR.InsnMakeCopy (i, Activation (cur, HandlerOwner (sc)));
                 MSIR.BlockAppendInsn (cur, i);
             | Op.UnwindTo =>
                 Leave (cur, sc, MSIR.InsnBrTarget (i, 0), Args (i)^, FALSE, NIL);

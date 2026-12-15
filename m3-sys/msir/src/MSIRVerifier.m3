@@ -850,7 +850,7 @@ PROCEDURE CheckBlockScope(c: Ctx;  b: MSIR.Block) =
           END;
       | MSIR.Op.HandlerActivation =>
           IF NOT InHandler(MSIR.BlockScope(b)) THEN
-            Err(c, "handler.activation outside handler code");
+            Err(c, "handler.activation outside handler or FINALLY code");
           END;
       ELSE
       END;
@@ -917,10 +917,14 @@ PROCEDURE CheckBlockScope(c: Ctx;  b: MSIR.Block) =
     END;
   END CheckBlockScope;
 
+(* s is in handler or FINALLY code, where handler.activation is valid. *)
 PROCEDURE InHandler(s: MSIR.Scope): BOOLEAN =
   BEGIN
     WHILE s # NIL DO
-      IF MSIR.ScopeKindOf(s) = MSIR.ScopeKind.Handler THEN RETURN TRUE END;
+      IF MSIR.ScopeKindOf(s) IN SET OF MSIR.ScopeKind {
+           MSIR.ScopeKind.Handler, MSIR.ScopeKind.FinallyCode} THEN
+        RETURN TRUE;
+      END;
       s := MSIR.ScopeParent(s);
     END;
     RETURN FALSE;

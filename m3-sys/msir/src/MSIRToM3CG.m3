@@ -5448,8 +5448,24 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
         END;
     | Op.EndFinally => EndFinally (curScope);
     | Op.HandlerActivation =>
-        cg.load (EHOf (HandlerOwner (curScope)).act, 0, Addr, Addr);
-        Def (res);
+        (* the handled exception's activation; in FINALLY code, the one
+           that entered it, or NIL if no exception did *)
+        VAR e := EHOf (HandlerOwner (curScope));  nil, done: M3CG.Label;
+        BEGIN
+          IF MSIR.ScopeKindOf (e.s) = MSIR.ScopeKind.Except THEN
+            cg.load (e.act, 0, Addr, Addr);  Def (res);
+          ELSE
+            nil := cg.next_label ();  done := cg.next_label ();
+            cg.load (e.sel, 0, Int, Int);
+            PushInt (Sel_Exc);
+            cg.if_compare (Int, M3CG.CompareOp.NE, nil, M3CG.Maybe);
+            cg.load (e.act, 0, Addr, Addr);  Def (res);
+            cg.jump (done);
+            cg.set_label (nil);
+            cg.load_nil ();  Def (res);
+            cg.set_label (done);
+          END;
+        END;
     | Op.Unreachable =>
         cg.abort (M3CG.RuntimeError.UnhandledException);
 

@@ -1399,7 +1399,9 @@ PROCEDURE BuildEndFinally(b: Block);
 
 (* `handler.activation` is the activation record (RT0.RaiseActivation, as an
    address) of the exception being handled by the nearest enclosing Handler
-   scope; valid only in blocks with such a scope (Compiler.ThisException). *)
+   or FinallyCode scope: for FINALLY code, the exception that entered it,
+   or NIL if it was entered otherwise (normal completion, EXIT, RETURN).
+   Valid only in blocks with such a scope (Compiler.ThisException). *)
 PROCEDURE BuildHandlerActivation(b: Block;  name: TEXT): Value;
 
 (*-------------------------------------------------- rewriting (passes) *)

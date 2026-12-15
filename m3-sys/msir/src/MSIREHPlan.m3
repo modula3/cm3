@@ -28,7 +28,8 @@ PROCEDURE IsProtected (s: MSIR.Scope): BOOLEAN =
 PROCEDURE HandlerOwner (s: MSIR.Scope): MSIR.Scope =
   BEGIN
     WHILE s # NIL DO
-      IF MSIR.ScopeKindOf (s) = MSIR.ScopeKind.Handler THEN
+      IF MSIR.ScopeKindOf (s) IN SET OF MSIR.ScopeKind {
+           MSIR.ScopeKind.Handler, MSIR.ScopeKind.FinallyCode } THEN
         RETURN MSIR.ScopeOwner (s);
       END;
       s := MSIR.ScopeParent (s);

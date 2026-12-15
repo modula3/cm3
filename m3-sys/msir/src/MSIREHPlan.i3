@@ -41,7 +41,10 @@ PROCEDURE IsProtected (s: MSIR.Scope): BOOLEAN;
 (* An Except or Finally scope. *)
 
 PROCEDURE HandlerOwner (s: MSIR.Scope): MSIR.Scope;
-(* The Except scope whose handler code s is in, or NIL. *)
+(* The protected scope whose handler or FINALLY code s is in, the nearest
+   if several enclose s: an Except scope for handler code, a Finally scope
+   for FINALLY code; NIL if neither encloses s.  handler.activation reads
+   its activation. *)
 
 PROCEDURE Depth (s: MSIR.Scope): INTEGER;
 (* The number of scopes from s out, s included. *)

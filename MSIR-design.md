@@ -3447,6 +3447,23 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     - `handler.activation` yields the activation record of the exception
       being handled by the nearest enclosing handler code
       (`Compiler.ThisException`); the verifier allows it only there.
+      *Amended 2026-12-16:* FINALLY code counts as handler code, as the
+      front end's check (`TryFinStmt.Check` pushes a handler) and
+      `Compiler.i3` ("inside an active TRY-FINALLY or TRY-EXCEPT handler")
+      already said.  Until then the check passed, the verifier rejected
+      the call, and the lowering crashed (`HandlerOwner` was NIL).  In
+      FINALLY code `handler.activation` is the activation that entered it
+      if an exception did, and NIL otherwise: both lowerings test the
+      scope's selector for `Sel_Exc` (`MSIREHPlan.HandlerOwner` now
+      returns the Finally scope for FINALLY code).  Master under
+      `ex_stack` returns NIL after normal completion and the activation
+      after an exception, as MSIR does, but after EXIT or RETURN it
+      returns `Marker`'s outcome codes -2 and -1 as addresses, which are
+      not the `RT0.ActivationPtr` the interface promises; under
+      `ex_frame` (`TryFinStmt.Compile3`) it returns the frame's info
+      field, never NIL, whose `exception` word is NIL, one of those
+      codes, or the exception.  MSIR gives NIL for every entry that is not an exception,
+      on both models (p448).
     - `ExcDesc` records whether the raise passes the argument by reference
       (the front end's `Exceptionz.ArgByReference`), so the lowering reads
       the argument word correctly without recomputing the convention.
