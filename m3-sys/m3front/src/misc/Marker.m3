@@ -246,11 +246,17 @@ PROCEDURE SetLock (acquire: BOOLEAN;  var: CG.Var;  offset: INTEGER) =
 PROCEDURE CallFinallyHandler (info: CG.Var;
                               handler: CG.Proc;  h_level: INTEGER) =
   BEGIN
+    (* The handler's parameter is the activation of the exception that
+       entered the FINALLY code: none does here. *)
     IF (handler # NIL) THEN
       CG.Start_call_direct (handler, h_level, CG.Type.Void);
+      CG.Load_nil ();
+      CG.Pop_param (CG.Type.Addr);
       CG.Call_direct (handler, CG.Type.Void);
     ELSE
       CG.Start_call_indirect (CG.Type.Void, Target.DefaultCall);
+      CG.Load_nil ();
+      CG.Pop_param (CG.Type.Addr);
       CG.Load_addr (info, M3RT.EF2_frame, Target.Address.align);
       CG.Pop_static_link ();
       CG.Load_addr (info, M3RT.EF2_handler, Target.Address.align);

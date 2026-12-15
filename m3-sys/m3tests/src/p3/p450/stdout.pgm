@@ -1,0 +1,14 @@
+ELSE after RAISE: exception 1
+handler in ELSE: exception 6
+ELSE after RAISE, again: exception 1
+ELSE after RAISE, with handlers: exception 2
+ELSE after EXIT: NIL
+handler in ELSE: exception 3
+ELSE after EXIT, again: NIL
+ELSE after EXIT, with handlers: NIL
+ELSE after RETURN: NIL
+ELSE after RETURN, with handlers: NIL
+ReturnsValue: 2
+ELSE after RAISE or RETURN: exception 5
+ELSE after RAISE or RETURN: NIL
+handler: exception 4

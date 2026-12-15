@@ -400,14 +400,13 @@ TYPE
          begin_procedure, also includes those of all static ancestor procs as
          well. *)
       staticLinkFormal: LvVar := NIL; (* ptr *)
-      (* ^For most procedures, CG emits neither a static link formal nor an
-         actual for it in a call.  We provide these, for a nested procedure.
-         For an internally-generated FINALLY procedure, CG emits an explicit
-         formal for a static link, which we just use, but CG does not emit an
-         actual parameter for in it a call, so we provide that too.  CG does,
-         however, explicitly pass a SL value to the runtime, when pushing a
-         FINALLY frame, and this SL will be passed by the runtime when it calls
-         the FINALLY procedure.  This really would be more consistend as i8**,
+      (* ^CG emits neither a static link formal nor an actual for it in a
+         call.  We provide these, for a nested procedure, including an
+         internally-generated FINALLY procedure, whose one formal is the
+         activation that entered the FINALLY code.  CG does, however,
+         explicitly pass a SL value to the runtime, when pushing a FINALLY
+         frame, and this SL will be passed by the runtime when it calls the
+         FINALLY procedure.  This really would be more consistend as i8**,
          but CG makes assignments between this and things CG types as Addr, that
          are not easily identifiable as static link values.  So we have to type
          static links as i8* *)
@@ -1208,24 +1207,6 @@ PROCEDURE IntrinsicFuncCall (m3Id      : M3Intrinsic;
     RETURN res;
   END IntrinsicFuncCall;
 
-PROCEDURE CGProvidedStaticLinkFormal (proc: LvProc): LvVar =
-  (* Return the LvVar of the front-end-generated static link formal parameter of
-     proc, if it has one, otherwise NIL.  This happens only for an internally
-     generated FINALLY procedure, by CG.  Making a pretty big assumption here.
-     The criterion is proc is nested, has exactly one formal, and the formal is
-     nameless. *)
-  VAR
-    arg  : REFANY;
-    param: LvVar;
-  BEGIN
-    IF proc.lev > 0 AND proc.paramStack.size() = 1 THEN
-      arg := Get(proc.paramStack);
-      param := NARROW(arg, LvVar);
-      IF param.name = M3ID.NoID THEN RETURN param; END;
-    END;
-    RETURN NIL;
-  END CGProvidedStaticLinkFormal;
-
 (* Create Llvm declarations for this procedure and all its parameters.  This is
    enough to handle calls and assignments of it, without requiring that its body
    have been seen. *)
@@ -1251,25 +1232,19 @@ PROCEDURE BuildFunc (self: U; p: Proc) =
       (* Always give a nested proc a static link.  We won't know whether it will
          be used until we finish its body, but there can be calls on it before
          that.  Besides, decent debugger behavour needs it, even if generated
-         code does not.*)
-      param := CGProvidedStaticLinkFormal(mlProc);
-      IF param # NIL THEN        (* CG already provided it.  Give it a name and
-                                    note its identity. *)
-        paramTextName := "__CG_StaticLinkFormal";
-        param.name := M3ID.Add(paramTextName);
-        mlProc.staticLinkFormal := param
-      ELSE                       (* Create a static link formal. *)
-        paramTextName := "__m3llvm_StaticLinkFormal";
-        name := M3ID.Add(paramTextName);
-        mlProc.staticLinkFormal  (* ptr *)
-          := NewVar(self, name, ptrBytes, ptrBytes, Type.Addr, isConst := TRUE,
-                    m3t := UID_ADDR, in_memory := TRUE, up_level := FALSE,
-                    exported := FALSE, inited := FALSE, frequency := M3CG.Maybe,
-                    varType := VarType.Param);
-        Push(mlProc.paramStack, mlProc.staticLinkFormal); (* Make it leftmost
-                                                             formal. *)
-        INC(mlProc.numParams);
-      END;
+         code does not.  This holds for a FINALLY procedure too: its one
+         formal, which has no name, is the activation of the exception that
+         entered the FINALLY code, or NIL, not a static link. *)
+      paramTextName := "__m3llvm_StaticLinkFormal";
+      name := M3ID.Add(paramTextName);
+      mlProc.staticLinkFormal  (* ptr *)
+        := NewVar(self, name, ptrBytes, ptrBytes, Type.Addr, isConst := TRUE,
+                  m3t := UID_ADDR, in_memory := TRUE, up_level := FALSE,
+                  exported := FALSE, inited := FALSE, frequency := M3CG.Maybe,
+                  varType := VarType.Param);
+      Push(mlProc.paramStack, mlProc.staticLinkFormal); (* Make it leftmost
+                                                           formal. *)
+      INC(mlProc.numParams);
       (* Here, we have not necessarily seen mlProc's body, thus don't know the
          display size or the true type of the static link.  We just make all
          static link formals i8** and bitcast uses, as needed. *)

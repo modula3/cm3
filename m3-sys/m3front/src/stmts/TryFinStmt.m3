@@ -162,7 +162,7 @@ PROCEDURE Compile1 (p: P): Stmt.Outcomes =
     CG.Set_label (lab+2);
 
     (* set the "Compiler.ThisException()" globals *)
-    TryStmt.PushHandler (info, 0, direct := FALSE);
+    TryStmt.PushHandler (info, 0, direct := FALSE, maybeCode := TRUE);
 
     (* compile the handler *)
     Scanner.offset := p.forigin;
@@ -248,8 +248,8 @@ PROCEDURE Compile2 (p: P): Stmt.Outcomes =
     IF (Outcome.FallThrough IN oc) THEN
       Marker.PopFrame (frame);
       CG.Start_call_direct (p.handler.cg_proc, p.handler.level, CG.Type.Void);
-      (* Shouldn't we pass the activation parameter here?
-         What value do we pass? *)
+      CG.Load_nil ();  (* no exception *)
+      CG.Pop_param (CG.Type.Addr);
       CG.Call_direct (p.handler.cg_proc, CG.Type.Void);
     END;
     CG.Set_label (lab+1, barrier := TRUE);
@@ -351,7 +351,7 @@ PROCEDURE Compile3 (p: P): Stmt.Outcomes =
     CG.Set_label (lab+1, barrier := TRUE);
 
     (* set the "Compiler.ThisException()" globals *)
-    TryStmt.PushHandler (frame, M3RT.EF1_info, direct := TRUE);
+    TryStmt.PushHandler (frame, M3RT.EF1_info, direct := TRUE, maybeCode := TRUE);
 
     (* compile the handler *)
     Scanner.offset := p.forigin;

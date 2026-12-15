@@ -38,7 +38,11 @@ readonly Compiler_i3 = [
   "(* Returns a description of the exception currently being",
   "   handled.  This procedure may only be called inside an",
   "   active TRY-FINALLY or TRY-EXCEPT handler. The returned",
-  "   value is an \"RT0.ActivationPtr\". *)",
+  "   value is an \"RT0.ActivationPtr\".  It is NIL in FINALLY",
+  "   code, and in an ELSE clause of a TRY-EXCEPT, that no",
+  "   exception entered: a FINALLY clause reached by normal",
+  "   completion, EXIT or RETURN, or an ELSE clause reached by",
+  "   EXIT or RETURN. *)",
   "",
   "END Compiler."
 ]
