@@ -78,6 +78,7 @@ PROCEDURE pthread_kill(t: pthread_t; sig: int): int;
 <*EXTERNAL "ThreadPThread__initMu"*>   VAR initMu: const_pthread_mutex_t;
 <*EXTERNAL "ThreadPThread__perfMu"*>   VAR perfMu: const_pthread_mutex_t;
 <*EXTERNAL "ThreadPThread__heapMu"*>   VAR heapMu: const_pthread_mutex_t;
+<*EXTERNAL "ThreadPThread__joinCondMu"*> VAR joinCondMu: const_pthread_mutex_t;
 <*EXTERNAL "ThreadPThread__heapCond"*> VAR heapCond: const_pthread_cond_t;
 
 (* thread local "activation" *)
