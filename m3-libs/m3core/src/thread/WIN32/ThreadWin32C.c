@@ -106,6 +106,53 @@ PCONTEXT ThreadWin32__NewContext(void)
     return context;
 }
 
+/* The registers of a suspended thread, for the collector (#1742).
+
+   A 32-bit thread under WOW64 can be stopped while it runs WOW64's 64-bit
+   code, for instance on its way into a system call after it has left
+   32-bit code but before its 32-bit registers have been saved.
+   GetThreadContext then returns the 32-bit registers saved the previous
+   time: a traced reference that the thread holds only in EBX, ESI, EDI or
+   EBP is missed, and the collector moves or frees its referent.
+
+   With CONTEXT_EXCEPTION_REQUEST, Windows says whether the context can be
+   trusted: it sets CONTEXT_EXCEPTION_REPORTING, and also
+   CONTEXT_EXCEPTION_ACTIVE when the thread was stopped in such a place.
+   In 1.77 million suspensions of a thread calling SetEvent in a loop
+   (Windows 11, x64), 23,076 contexts were stale, and every one came with
+   CONTEXT_EXCEPTION_ACTIVE; with CONTEXT_SERVICE_ACTIVE alone (in a
+   system call, including a thread blocked in one indefinitely) or no flag
+   (in 32-bit code) the registers were current.  So the collector resumes
+   a thread stopped with CONTEXT_EXCEPTION_ACTIVE and tries again, as it
+   does for one that is allocating (SuspendOthers).  The stale registers
+   are not on the thread's 32-bit stack either, so scanning more of the
+   stack would not find them.
+
+   ContextFlags is set for every call: GetThreadContext writes it back. */
+
+BOOL ThreadWin32__GetContext(HANDLE thread, CONTEXT* context)
+{
+    /* Only WOW64 gives stale registers, so the flag is asked for only on
+       x86.  Elsewhere it would add a retry that nothing needs, and a
+       thread that stayed in exception dispatch (under a debugger, say)
+       could keep the collector retrying. */
+    context->ContextFlags = (CONTEXT_CONTROL | CONTEXT_INTEGER
+#ifdef _X86_
+                             | CONTEXT_EXCEPTION_REQUEST
+#endif
+                             );
+    return GetThreadContext(thread, context);
+}
+
+/* Whether the registers from ThreadWin32__GetContext are the thread's
+   current ones (see above). */
+
+BOOL ThreadWin32__ContextIsCurrent(CONTEXT* context)
+{
+    const DWORD stale = CONTEXT_EXCEPTION_REPORTING | CONTEXT_EXCEPTION_ACTIVE;
+    return (context->ContextFlags & stale) != stale;
+}
+
 void ThreadWin32__DeleteContext(void** p)
 {
 	void* q = *p;

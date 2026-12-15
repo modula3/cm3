@@ -15,7 +15,7 @@ FROM Compiler IMPORT ThisFile, ThisLine;
 FROM WinNT IMPORT DWORD, HANDLE, SIZE_T;
 FROM WinBase IMPORT CloseHandle, CreateEvent, CreateThread,
     DuplicateHandle, EnterCriticalSection, GetCurrentProcess, GetCurrentThread,
-    GetCurrentThreadId, GetLastError, GetThreadContext,
+    GetCurrentThreadId, GetLastError,
     LeaveCriticalSection, PCRITICAL_SECTION, ResumeThread, SetEvent,
     Sleep, SuspendThread, TlsAlloc, TlsGetValue, TlsSetValue,
     WaitForMultipleObjects, WaitForSingleObject;
@@ -866,9 +866,13 @@ PROCEDURE SuspendOthers () =
              *     ResumeThread(thread1)
              *   }
              *)
-            IF GetThreadContext(act.handle, act.context) = 0 THEN Choke(ThisLine()) END;
+            IF GetContext(act.handle, act.context) = 0 THEN Choke(ThisLine()) END;
             act.stackPointer := StackPointerFromContext(act.context);
-            IF act.heapState.inCritical # 0 THEN
+            (* Not while it is allocating, nor where Windows cannot give
+               its current registers (ContextIsCurrent): let it go on, and
+               try again. *)
+            IF act.heapState.inCritical # 0
+              OR ContextIsCurrent(act.context) = 0 THEN
               IF ResumeThread(act.handle) = -1 THEN Choke(ThisLine()) END;
               retry := TRUE;
               SetState(act, ActState.Started);
