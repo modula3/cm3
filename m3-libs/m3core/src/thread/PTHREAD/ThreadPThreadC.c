@@ -344,13 +344,14 @@ static pthread_cond_t name##Cond = PTHREAD_COND_INITIALIZER; \
 extern pthread_cond_t * const ThreadPThread__##name##Cond; \
 pthread_cond_t * const ThreadPThread__##name##Cond = &name##Cond; \
 
-/* activeMu slotMu initMu perfMu heapMu heapCond */
+/* activeMu slotMu initMu perfMu heapMu joinCondMu heapCond */
 
 MUTEX2(active)                  /* global lock for list of active threads */
 MUTEX2(slots)                   /* global lock for thread slots table */
 MUTEX2(init)                    /* global lock for initializers */
 MUTEX2(perf)                    /* global lock for thread state tracing */
 MUTEX2(heap)                    /* global lock for heap atomicity */
+MUTEX2(joinCond)                /* the mutex of every T's join Condition */
 CONDITION_VARIABLE(heap)        /* CV for heap waiters */
 
 /*
