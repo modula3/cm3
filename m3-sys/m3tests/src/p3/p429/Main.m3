@@ -32,10 +32,10 @@ PROCEDURE Walk () =
     WHILE f.pc # NIL AND n < 100 DO
 
     IF debug THEN
-      RTIO.PutText("pc:");
-      RTIO.PutAddr(f.pc);
-      RTIO.PutText(" sp:");
-      RTIO.PutAddr(f.sp);
+      RTIO.PutText("pc:"); RTIO.PutAddr(f.pc);
+      RTIO.PutText(" sp:"); RTIO.PutAddr(f.sp);
+      RTIO.PutText(" startIP:"); RTIO.PutAddr(f.startIP);
+      RTIO.PutText(" endIP:"); RTIO.PutAddr(f.endIP);
       RTIO.PutText("\n");
       RTIO.Flush();
     END;

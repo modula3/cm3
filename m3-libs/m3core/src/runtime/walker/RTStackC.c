@@ -13,7 +13,7 @@
 #include <string.h>
 #include <setjmp.h>
 #include <signal.h>
-#ifdef _WIN64
+#ifdef _WIN32
 #include "m3unwind.h"
 #else
 #include <libunwind.h>
