@@ -376,6 +376,21 @@ ThreadWin32__DelCriticalSection(
 
 #endif
 
+/* A thread that has made no GDI or USER call is not a GUI thread and has
+ * no GDI batch to flush.  Calling GdiFlush would make it a GUI thread
+ * (a win32k system call converts the caller), and a GUI thread is much
+ * slower to exit: with Join returning once the closure has returned, a
+ * loop of Fork and Join then ran ahead of the exiting threads, and
+ * thousands piled up (on I386, until Fork failed).  IsGUIThread(FALSE)
+ * only reads the thread's state. */
+void
+__cdecl
+ThreadWin32__GdiFlushIfGUI(void)
+{
+    if (IsGUIThread(FALSE))
+        GdiFlush();
+}
+
 void
 __cdecl
 ThreadWin32__GetStackBounds(

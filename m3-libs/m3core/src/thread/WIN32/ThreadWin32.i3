@@ -68,6 +68,12 @@ PROCEDURE DeleteContext(VAR a: PCONTEXT);
 <*EXTERNAL ThreadWin32__GetStackBounds*>
 PROCEDURE GetStackBounds(VAR start: ADDRESS; VAR end: ADDRESS);
 
+<*EXTERNAL ThreadWin32__GdiFlushIfGUI*>
+PROCEDURE GdiFlushIfGUI();
+(* Flush the calling thread's GDI batch if it is a GUI thread (one that has
+   used GDI or USER).  GdiFlush itself would make any thread a GUI thread,
+   and a GUI thread is much slower to exit. *)
+
 <*EXTERNAL ThreadWin32__NewCriticalSection*>
 PROCEDURE NewCriticalSection(): PCRITICAL_SECTION;
 

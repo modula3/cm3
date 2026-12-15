@@ -8,7 +8,7 @@
 UNSAFE MODULE ThreadWin32 EXPORTS
 Thread, ThreadF, Scheduler, RTThread, RTOS, RTHooks, ThreadWin32;
 
-IMPORT RTError, WinGDI, RTParams, FloatMode, RuntimeError;
+IMPORT RTError, RTParams, FloatMode, RuntimeError;
 IMPORT MutexRep, RTHeapRep, RTCollectorSRC, RTIO, WinBase, WinBaseTypes;
 IMPORT ThreadEvent, RTPerfTool, RTProcess, ThreadDebug;
 FROM Compiler IMPORT ThisFile, ThisLine;
@@ -647,7 +647,7 @@ PROCEDURE ThreadBase (param: ADDRESS): DWORD =
       me.prev.next := me.next;
     LeaveCriticalSection(ADR(activeLock));
 
-    EVAL WinGDI.GdiFlush ();  (* help out Trestle *)
+    GdiFlushIfGUI();  (* help out Trestle *)
 
     FreeActivation(me);  (* unreachable now; see FreeActivation *)
     SetActivation(NIL);
