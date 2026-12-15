@@ -1,2 +1,0 @@
-# AMD64_LINUX, C backend, -O2
-?p442  # crashes sometimes (glibc heap abort): ThreadPThread frees an exiting thread's Activation too early (#1736)
