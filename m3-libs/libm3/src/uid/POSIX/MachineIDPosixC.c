@@ -170,7 +170,6 @@ get_ipv4_address(void)
 #endif
 
 int/*boolean*/
-__cdecl
 MachineIDC__CanGet(unsigned char *id)
 {
 #if defined (__DJGPP__)

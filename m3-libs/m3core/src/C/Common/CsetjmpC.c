@@ -36,12 +36,12 @@ extern "C" {
 //
 // Wrapper for longjmp / siglongjmp specifically for use by Modula-3 exception handling.
 #if defined (__sun) || defined (__DJGPP__)
-void __cdecl Csetjmp__m3_longjmp(Csetjmp__jmp_buf env, int val)
+void Csetjmp__m3_longjmp(Csetjmp__jmp_buf env, int val)
 {
     siglongjmp(*env, val);
 }
 #else
-void __cdecl Csetjmp__m3_longjmp(Csetjmp__jmp_buf env, int val)
+void Csetjmp__m3_longjmp(Csetjmp__jmp_buf env, int val)
 {
 #if defined(_WIN32) || defined(__CYGWIN__) || defined(__MINGW__)
     // No signal mask to save/restore, longjmp is the only longjmp.

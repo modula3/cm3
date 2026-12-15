@@ -2890,7 +2890,7 @@ CONST Prefix = ARRAY OF TEXT {
 "extern \"C\" {",
 "#endif",
 
-"   void * __cdecl _alloca(size_t size);",
+"   void * _alloca(size_t size);",
 
 "#ifdef __cplusplus",
 "} /* extern \"C\" */",
@@ -2946,10 +2946,10 @@ CONST Prefix = ARRAY OF TEXT {
 "#define STRUCT4(n) typedef struct { volatile int a[n/4]; }    STRUCT(n);", (* TODO prune if not used *)
 "#define STRUCT8(n) typedef struct { volatile UINT64 a[n/8]; } STRUCT(n);", (* TODO prune if not used *)
 
-"void __cdecl m3_memcpy(void* dest, const void* source, size_t n);",
-"void __cdecl m3_memmove(void* dest, const void* source, size_t n);",
-"void __cdecl m3_memset(void* dest, int fill, size_t count);",
-"int  __cdecl m3_memcmp(const void* a, const void* b, size_t n);",
+"void m3_memcpy(void* dest, const void* source, size_t n);",
+"void m3_memmove(void* dest, const void* source, size_t n);",
+"void m3_memset(void* dest, int fill, size_t count);",
+"int  m3_memcmp(const void* a, const void* b, size_t n);",
 "} /* extern \"C\" */",
 "struct _M3Exc { void* act; };",
 "extern \"C\" {",
@@ -5209,7 +5209,7 @@ BEGIN
     IF Target.Extended.size = 128 THEN
       text[ConvertOp.Round] :=
         "#ifndef m3_round\n#define m3_round m3_round\n" &
-        "_Float128 __cdecl truncq(_Float128);\n" &
+        "_Float128 truncq(_Float128);\n" &
         "static INT64 __stdcall m3_round(EXTENDED f) {\n" &
         " EXTENDED t = truncq(f), d = f - t;\n" &
         " int odd = t != 2 * truncq(t / 2);\n" &
@@ -5219,26 +5219,26 @@ BEGIN
         "#endif";
       text[ConvertOp.Trunc] :=
         "#ifndef m3_trunc\n#define m3_trunc m3_trunc\n" &
-        "_Float128 __cdecl truncq(_Float128);\n" &
+        "_Float128 truncq(_Float128);\n" &
         "static INT64 __stdcall m3_trunc(EXTENDED f) {\n" &
         " return (INT64)truncq(f); }\n" &
         "#endif";
       text[ConvertOp.Floor] :=
         "#ifndef m3_floor\n#define m3_floor m3_floor\n" &
-        "_Float128 __cdecl floorq(_Float128);\n" &
+        "_Float128 floorq(_Float128);\n" &
         "static INT64 __stdcall m3_floor(EXTENDED f) {\n" &
         " return (INT64)floorq(f); }\n" &
         "#endif";
       text[ConvertOp.Ceiling] :=
         "#ifndef m3_ceil\n#define m3_ceil m3_ceil\n" &
-        "_Float128 __cdecl ceilq(_Float128);\n" &
+        "_Float128 ceilq(_Float128);\n" &
         "static INT64 __stdcall m3_ceil(EXTENDED f) {\n" &
         " return (INT64)ceilq(f); }\n" &
         "#endif";
     ELSE
       text[ConvertOp.Round] :=
         "#ifndef m3_round\n#define m3_round m3_round\n" &
-        "double __cdecl trunc(double);\n" &
+        "double trunc(double);\n" &
         "static INT64 __stdcall m3_round(EXTENDED f) {\n" &
         " EXTENDED t = trunc(f), d = f - t;\n" &
         " int odd = t != 2 * trunc(t / 2);\n" &
@@ -5248,19 +5248,19 @@ BEGIN
         "#endif";
       text[ConvertOp.Trunc] :=
         "#ifndef m3_trunc\n#define m3_trunc m3_trunc\n" &
-        "double __cdecl trunc(double);\n" &
+        "double trunc(double);\n" &
         "static INT64 __stdcall m3_trunc(EXTENDED f) {\n" &
         " return (INT64)trunc(f); }\n" &
         "#endif";
       text[ConvertOp.Floor] :=
         "#ifndef m3_floor\n#define m3_floor m3_floor\n" &
-        "double __cdecl floor(double);\n" &
+        "double floor(double);\n" &
         "static INT64 __stdcall m3_floor(EXTENDED f) {\n" &
         " return (INT64)floor(f); }\n" &
         "#endif";
       text[ConvertOp.Ceiling] :=
         "#ifndef m3_ceil\n#define m3_ceil m3_ceil\n" &
-        "double __cdecl ceil(double);\n" &
+        "double ceil(double);\n" &
         "static INT64 __stdcall m3_ceil(EXTENDED f) {\n" &
         " return (INT64)ceil(f); }\n" &
         "#endif";
@@ -6384,10 +6384,10 @@ BEGIN
         no_return(self);
         self.report_fault := NameT(var.name) & "_CRASH";
         IF NOT self.RTHooks_ReportFault_imported_or_declared THEN
-            print(self, "void __cdecl RTHooks__ReportFault(ADDRESS, WORD_T) M3_ATTRIBUTE_NO_RETURN;\n");
+            print(self, "void RTHooks__ReportFault(ADDRESS, WORD_T) M3_ATTRIBUTE_NO_RETURN;\n");
         END;
-        print(self, "static void __cdecl " & self.report_fault & "(WORD_T code) M3_ATTRIBUTE_NO_RETURN;\n");
-        print(self, "static void __cdecl " & self.report_fault & "(WORD_T code){RTHooks__ReportFault((ADDRESS)&" & NameT(var.name) & ",code);}");
+        print(self, "static void " & self.report_fault & "(WORD_T code) M3_ATTRIBUTE_NO_RETURN;\n");
+        print(self, "static void " & self.report_fault & "(WORD_T code){RTHooks__ReportFault((ADDRESS)&" & NameT(var.name) & ",code);}");
     END;
 
     SuppressLineDirective(self, -1, "end_init");

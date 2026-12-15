@@ -45,7 +45,6 @@ union SockAddrUnionAll
 
 static
 int
-__cdecl
 GetAddress(hostent* ent)
 // The first address from a host entry, presumed to be IP4.
 {
@@ -66,7 +65,6 @@ WSAGetLastError(void)
 #endif
 
 int
-__cdecl
 GetHostByName(const char* s, int* res, hostent** h)
 // Get the IP4 address of a host, given its name.
 {
@@ -98,7 +96,6 @@ GetHostByName(const char* s, int* res, hostent** h)
 }
 
 int
-__cdecl
 GetCanonicalByName(const char* s, TEXT* text, hostent** h)
 {
 #ifdef _WIN32
@@ -131,7 +128,6 @@ GetCanonicalByName(const char* s, TEXT* text, hostent** h)
 }
 
 int
-__cdecl
 GetCanonicalByAddr(const int* addr, TEXT* result, hostent** h)
 {
     struct in_addr ua;
@@ -152,7 +148,6 @@ GetCanonicalByAddr(const int* addr, TEXT* result, hostent** h)
 }
 
 int
-__cdecl
 GetHostAddr(int* address, hostent** h)
 // Get the IP4 address of the current system.
 // TODO Getting the name first seems silly.
@@ -181,7 +176,6 @@ EXTERN_CONST int IPInternal__AF_INET6 = AF_INET6;
 
 // Return the first usable address - there could be many - and more likely an IP4 address.
 int
-__cdecl
 IPInternal__GetAddrInfo(IP__Endpoint** endpoint, const char* node, const char* port)
 {
     M3_STATIC_ASSERT(AF_INET);
@@ -219,7 +213,6 @@ IPInternal__GetAddrInfo(IP__Endpoint** endpoint, const char* node, const char* p
 }
 
 int
-__cdecl
 IPInternal__GetNameInfo(int family, int port, const void* addr, TEXT* hostText, TEXT* serviceText)
 {
     char host[NI_MAXHOST];
@@ -273,7 +266,6 @@ IPInternal__GetNameInfo(int family, int port, const void* addr, TEXT* hostText, 
 
 static
 void
-__cdecl
 IPInternal__Exitor(void)
 {
     WSACleanup();
@@ -282,7 +274,6 @@ IPInternal__Exitor(void)
 #endif
 
 void
-__cdecl
 IPInternal__Init(void)
 {
 #ifdef _WIN32
@@ -301,7 +292,6 @@ IPInternal__Init(void)
 #ifndef _WIN32
 
 INTEGER
-__cdecl
 IPInternal__getsockname_in(INTEGER fd, char* address, INTEGER* port)
 {
     INTEGER err;
@@ -322,7 +312,6 @@ IPInternal__getsockname_in(INTEGER fd, char* address, INTEGER* port)
 }
 
 INTEGER
-__cdecl
 IPInternal__bind_in(INTEGER fd, const char* address, INTEGER port)
 {
     struct sockaddr_in sa;

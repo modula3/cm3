@@ -33,7 +33,6 @@ void (* volatile mctx_create_func)(void);
 sigset_t mctx_create_sigs;
 
 void
-__cdecl
 mctx_create_boot(void)
 {
     void (*volatile mctx_start_func)(void) = { 0 };
@@ -48,7 +47,6 @@ mctx_create_boot(void)
 }
 
 void
-__cdecl
 mctx_create_trampoline(int sig)
 {
     fprintf(stderr, "mctx_create_trampoline\n");
@@ -62,7 +60,6 @@ mctx_create_trampoline(int sig)
 }
 
 void
-__cdecl
 xMakeContext( 
     Context *context, 
     void (*function)(void),
@@ -121,7 +118,6 @@ xMakeContext(
 }
 
 void *
-__cdecl
 MakeContext (void (*p)(void), size_t  words)
 {
   Context *c = (Context *)calloc (1, sizeof(*c));
@@ -163,14 +159,12 @@ Error:
 }
 
 void
-__cdecl
 F1(void)
 {
   fprintf(stderr, "F1\n");
 }
 
 int
-__cdecl
 main()
 {
   MakeContext(F1, 1000);

@@ -20,7 +20,6 @@ RTLinker__GetEnvironmentStrings here matches M3C output (subject to change).
 That is why "ADDRESS" and not e.g. "void*".
 */
 ADDRESS
-__cdecl
 RTLinker__GetEnvironmentStrings (ADDRESS EnvFromMain)
 {
 #ifdef _WIN32
@@ -52,10 +51,10 @@ enum Trace_t
 
 static int RTLinker__traceInit /* = Trace_C */;
 
-void __cdecl RTIO__PutString(const char*);
-void __cdecl RTIO__PutText(Text_t*);
-void __cdecl RTIO__PutInt(INTEGER i, INTEGER width /* = 0 */);
-void __cdecl RTIO__Flush(void);
+void RTIO__PutString(const char*);
+void RTIO__PutText(Text_t*);
+void RTIO__PutInt(INTEGER i, INTEGER width /* = 0 */);
+void RTIO__Flush(void);
 
 static
 void
@@ -123,7 +122,6 @@ RTLinker__PrintInt(INTEGER a)
 #endif
 
 void
-__cdecl
 RTLinker__PrintModule(RT0__Module* module)
 {
     RT0__Import* imports;

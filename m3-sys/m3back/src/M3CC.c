@@ -8,7 +8,6 @@ extern "C" {
 
 
 TEXT
-__cdecl
 M3CC__IntToText(UINT64 a, WORD_T base, BOOL neg);
 
 #if 0
@@ -28,7 +27,6 @@ int main()
 #endif
 
 TEXT
-__cdecl
 M3CC__IntToText(UINT64 a, WORD_T base, BOOL neg)
 {
     base &= 0xFF;
@@ -57,23 +55,23 @@ M3CC__IntToText(UINT64 a, WORD_T base, BOOL neg)
     }
 }
 
-UINT64 __cdecl M3CC__Abs(INTEGER a)
+UINT64 M3CC__Abs(INTEGER a)
 {
     if (a < 0)
       return ((UINT64)(-(a + 1))) + 1;
     return (UINT64)a;
 }
-TEXT __cdecl M3CC__IntToDec(INTEGER a)
+TEXT M3CC__IntToDec(INTEGER a)
 {
     return M3CC__IntToText(M3CC__Abs(a), 10, a < 0);
 }
 
-TEXT __cdecl M3CC__IntToHex(INTEGER a)
+TEXT M3CC__IntToHex(INTEGER a)
 {
     return M3CC__IntToText(M3CC__Abs(a), 16, a < 0);
 }
 
-TEXT __cdecl M3CC__UIntToHex(INTEGER a)
+TEXT M3CC__UIntToHex(INTEGER a)
 {
     return M3CC__IntToText((UINT64)(size_t)a, 16, FALSE);
 }

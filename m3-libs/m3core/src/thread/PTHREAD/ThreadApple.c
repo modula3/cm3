@@ -17,12 +17,11 @@ M3_EXTERNC_BEGIN
 
 #ifndef __APPLE__
 
-void __cdecl ThreadApple__Dummy(void) { } /* avoid empty file */
+void ThreadApple__Dummy(void) { } /* avoid empty file */
 
 #else /* Apple */
 
 BOOLEAN
-__cdecl
 ThreadPThread__SuspendThread (m3_pthread_t mt)
 {
   kern_return_t status = { 0 };
@@ -52,7 +51,6 @@ ThreadPThread__SuspendThread (m3_pthread_t mt)
 }
 
 BOOLEAN
-__cdecl
 ThreadPThread__RestartThread (m3_pthread_t mt)
 {
   mach_port_t mach_thread = PTHREAD_FROM_M3(mt);
@@ -107,7 +105,6 @@ typedef _STRUCT_ARM_THREAD_STATE64 m3_thread_state_t;
 #endif /* arm64 */
 
 void
-__cdecl
 ThreadPThread__ProcessStopped (m3_pthread_t mt, ADDRESS top, ADDRESS context,
                                ADDRESS regbottom, ADDRESS bsp, void (*p)(void *start, void *limit))
 {

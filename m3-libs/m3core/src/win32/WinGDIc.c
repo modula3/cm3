@@ -6,7 +6,6 @@ extern "C" {
 #endif
 
 void
-__cdecl
 WinGDI__MAKEPOINTS(LPARAM lParam, POINTS* points) // s is for 16bit signed short, not plural
 {
       // #define MAKEPOINTS(l) (*((POINTS*)&(l)))
@@ -14,7 +13,6 @@ WinGDI__MAKEPOINTS(LPARAM lParam, POINTS* points) // s is for 16bit signed short
 }
 
 LPARAM
-__cdecl
 WinGDI__PointsToLParam(const POINTS* points) // s is for 16bit signed short, not plural
 // This is not in windows.h but follows from previous.
 // LPARAM is more aligned than points so use union,
@@ -31,14 +29,12 @@ WinGDI__PointsToLParam(const POINTS* points) // s is for 16bit signed short, not
 }
 
 int
-__cdecl
 WinGDI__GET_X_LPARAM(LPARAM lParam)
 {
     return GET_X_LPARAM(lParam);
 }
 
 int
-__cdecl
 WinGDI__GET_Y_LPARAM(LPARAM lParam)
 {
     return GET_Y_LPARAM(lParam);

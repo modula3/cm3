@@ -14,7 +14,6 @@ extern "C" {
 #define MILLION (1000 * 1000)
 
 int
-__cdecl
 OS__UTimes(TEXT tpath, LONGREAL/*Time.T*/ m3time)
 {
     int result;

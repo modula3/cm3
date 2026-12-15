@@ -85,14 +85,14 @@ extern "C" {
 #error unknown architecture
 #endif
 
-void* __cdecl ThreadWin32__StackPointerFromContext(CONTEXT* context)
+void* ThreadWin32__StackPointerFromContext(CONTEXT* context)
 {
   assert(context);
   assert(context->STACK_REGISTER);
   return (void*)context->STACK_REGISTER;
 }
 
-PCONTEXT __cdecl ThreadWin32__NewContext(void)
+PCONTEXT ThreadWin32__NewContext(void)
 {
     /* 0x300 to workaround Windows 7 pre-SP1 bug
        GetThreadContext fails when using pageheap due to buffer overrun */
@@ -106,7 +106,7 @@ PCONTEXT __cdecl ThreadWin32__NewContext(void)
     return context;
 }
 
-void __cdecl ThreadWin32__DeleteContext(void** p)
+void ThreadWin32__DeleteContext(void** p)
 {
 	void* q = *p;
 	*p = 0;
@@ -241,7 +241,7 @@ static void ThreadWin32__CheckStackRange(
   abort();
 }
 
-void __cdecl ThreadWin32__ProcessStopped(
+void ThreadWin32__ProcessStopped(
     char* stackStart,
     char* stackEnd,
     CONTEXT* context,
@@ -288,7 +288,7 @@ void __cdecl ThreadWin32__ProcessStopped(
 #endif
 }
 
-void __cdecl ThreadWin32__ProcessLive(char *bottom, void (*p)(void *start, void *limit))
+void ThreadWin32__ProcessLive(char *bottom, void (*p)(void *start, void *limit))
 {
   // Wrap in struct to avoid warning about taking address of array.
   struct {
@@ -349,7 +349,6 @@ EXTERN_CONST DWORD ThreadWin32__INFINITE = INFINITE;
  */
 
 PCRITICAL_SECTION
-__cdecl
 ThreadWin32__NewCriticalSection(void)
 {
     PCRITICAL_SECTION p = (PCRITICAL_SECTION)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*p));
@@ -359,7 +358,6 @@ ThreadWin32__NewCriticalSection(void)
 }
 
 void
-__cdecl
 ThreadWin32__DelCriticalSection(
     PCRITICAL_SECTION * a
     )
@@ -376,7 +374,6 @@ ThreadWin32__DelCriticalSection(
 #endif
 
 void
-__cdecl
 ThreadWin32__GetStackBounds(
     PBYTE* start,
     PBYTE* end
@@ -389,7 +386,7 @@ ThreadWin32__GetStackBounds(
 }
 
 #if 0
-void __cdecl ThreadWin32__Cleanup(void)
+void ThreadWin32__Cleanup(void)
 {
     DeleteCriticalSection(&ThreadWin32__activeLock);
     DeleteCriticalSection(&ThreadWin32__heapLock);

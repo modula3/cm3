@@ -44,7 +44,7 @@ extern "C"
 //m3core_trace_t m3core_trace = {-1};
 m3core_trace_t m3core_trace;
 
-void __cdecl
+void
 Unix__Assertions(void)
 {
     /* make sure things are normal */
@@ -96,7 +96,7 @@ int _fmode = O_BINARY; // Does this work? We do not depend on it. See open/creat
 #endif
 
 M3_NO_INLINE // because alloca
-int __cdecl Unix__open (const char* path, int flags, m3_mode_t mode)
+int Unix__open (const char* path, int flags, m3_mode_t mode)
 {
     int result;
 
@@ -122,7 +122,7 @@ int __cdecl Unix__open (const char* path, int flags, m3_mode_t mode)
 }
 
 M3_NO_INLINE // because alloca
-int __cdecl Unix__creat (const char* path, m3_mode_t mode)
+int Unix__creat (const char* path, m3_mode_t mode)
 {
 #ifdef __DJGPP__
     // cannot add O_BINARY otherwise except maybe via _fmode
@@ -149,7 +149,7 @@ int __cdecl Unix__creat (const char* path, m3_mode_t mode)
 }
 
 M3_NO_INLINE // because alloca
-int __cdecl Unix__close (int fd)
+int Unix__close (int fd)
 {
     int result;
 
@@ -171,7 +171,7 @@ int __cdecl Unix__close (int fd)
 }
 
 M3_NO_INLINE // because alloca
-int __cdecl Unix__chdir (const char* path)
+int Unix__chdir (const char* path)
 {
     int result;
 
@@ -233,7 +233,7 @@ M3WRAP2(int, fchmod, int, m3_mode_t)
 M3WRAP3(int, mknod, const char*, m3_mode_t, m3_dev_t)
 
 #if 0 /* See RTProcess.Fork. */
-m3_pid_t __cdecl
+m3_pid_t
 Unix__fork(void)
 {
 #ifdef __sun
@@ -252,13 +252,13 @@ Unix__fork(void)
 #endif /* vms */
 #endif /* win32 */
 
-void __cdecl
+void
 Unix__underscore_exit(int exit_code)
 {
     _exit(exit_code);
 }
 
-void __cdecl
+void
 Unix__exit(int i)
 {
     exit(i);
@@ -267,14 +267,14 @@ Unix__exit(int i)
 #ifdef _WIN32
 
 #if 0
-char* __cdecl
+char*
 Unix__getcwd(char* name, size_t len)
 {
     assert(len < INT_MAX);
     return _getcwd(name, (int)len);
 }
 
-int __cdecl
+int
 Unix__gethostname(char* name, size_t len)
 {
     assert(len < INT_MAX);
@@ -282,13 +282,13 @@ Unix__gethostname(char* name, size_t len)
 }
 #endif
 
-int __cdecl
+int
 Unix__mkdir(const char* path, m3_mode_t mode)
 {
     return _mkdir(path);
 }
 
-int __cdecl
+int
 UnixC__pipe (int* files)
 {
     return _pipe(files, 0, _O_BINARY);
@@ -296,13 +296,13 @@ UnixC__pipe (int* files)
 
 #if _MSC_VER >= 1000
 
-m3_off_t __cdecl
+m3_off_t
 Unix__lseek(int fd, m3_off_t offset, int whence)
 {
     return _lseeki64(fd, offset, whence);
 }
 
-m3_off_t __cdecl
+m3_off_t
 Unix__tell(int fd)
 {
     return _telli64(fd);
@@ -322,7 +322,7 @@ typedef struct m3_flock_t {
   INTEGER whence;
 } m3_flock_t;
 
-int __cdecl
+int
 Unix__fcntl(int fd, INTEGER request, INTEGER m3_arg)
 /* fcntl is actually fcntl(fd, request, ...).
  * Wrapper is needed on some systems to handle varargs.
@@ -371,7 +371,7 @@ Unix__fcntl(int fd, INTEGER request, INTEGER m3_arg)
     return r;
 }
 
-int __cdecl
+int
 Unix__ioctl(int fd, INTEGER request, ADDRESS argp)
 /* ioctl is varargs. See fcntl. */
 {
@@ -397,7 +397,7 @@ Unix__ioctl(int fd, INTEGER request, ADDRESS argp)
 #if 0 // This would be nice, but structural type equivalence gets
       // in the way. There are other equivalent types
       // and the names clash.
-int __cdecl Unix__pipe (Unix__PipeArray* files)
+int Unix__pipe (Unix__PipeArray* files)
 {
     return pipe (files->files);
 }

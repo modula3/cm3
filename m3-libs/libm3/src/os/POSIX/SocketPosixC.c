@@ -19,7 +19,6 @@ typedef double LONGREAL;
 enum {WaitResult_Ready, WaitResult_Error, WaitResult_FDError, WaitResult_Timeout};
 
 int
-__cdecl
 SchedulerPosix__IOWait(int fd, int/*boolean*/read, LONGREAL timeout);
 
 typedef struct sockaddr_in SockAddrIn;
@@ -57,7 +56,6 @@ extern Exception Refused, Timeout, ConnLost, Unexpected;
 
 #define IOError SocketPosix__IOError
 void
-__cdecl
 IOError(Exception);
 
 #ifdef _WIN32
@@ -73,7 +71,6 @@ const SocketC__SockErr = -1;
 #endif
 
 int
-__cdecl
 SocketPosixC__Create(int/*boolean*/ reliable)
 {
     int one = 1;
@@ -105,7 +102,6 @@ SocketPosixC__Create(int/*boolean*/ reliable)
 #ifndef _WIN32
 
 int
-__cdecl
 SocketPosixC__Status(int fd,
                      LONGREAL* modificationTime,
                      LONGINT* size)
@@ -124,7 +120,6 @@ SocketPosixC__Status(int fd,
 #endif
 
 void
-__cdecl
 SocketPosixC__Bind(int fd, EndPoint* ep)
 {
     SockAddrIn name;
@@ -149,7 +144,6 @@ SocketPosixC__Bind(int fd, EndPoint* ep)
 }
 
 int
-__cdecl
 SocketPosixC__Listen(int fd,
                      size_t max_queue)
 {
@@ -188,7 +182,6 @@ CommonError(int err)
 }
 
 void
-__cdecl
 SocketPosixC__Connect(int fd, EndPoint* ep)
 {
     SockAddrIn name;
@@ -262,7 +255,6 @@ SocketPosixC__Connect(int fd, EndPoint* ep)
 }
 
 int
-__cdecl
 SocketPosixC__Accept(int server, EndPoint* ep)
 {
     SockAddrIn name;
@@ -381,7 +373,6 @@ CommonWrite(int fd, INTEGER len, char** p, INTEGER* n)
 }
 
 INTEGER
-__cdecl
 SocketPosixC__ReceiveFrom(int fd,
                           EndPoint* ep,
                           ADDRESS b,
@@ -406,7 +397,6 @@ SocketPosixC__ReceiveFrom(int fd,
 }
 
 INTEGER
-__cdecl
 SocketPosixC__Read(int fd, void* pb, INTEGER nb, int/*boolean*/ mayBlock)
 {
     while (1)
@@ -418,7 +408,6 @@ SocketPosixC__Read(int fd, void* pb, INTEGER nb, int/*boolean*/ mayBlock)
 }
 
 void
-__cdecl
 SocketPosixC__SendTo(int fd, const EndPoint* ep, const void* pb, INTEGER n)
 {
     INTEGER len = { 0 };
@@ -434,7 +423,6 @@ SocketPosixC__SendTo(int fd, const EndPoint* ep, const void* pb, INTEGER n)
 }
 
 void
-__cdecl
 SocketPosixC__Write(int fd, const void* p, INTEGER n)
 {
     while (n > 0)
@@ -445,7 +433,6 @@ SocketPosixC__Write(int fd, const void* p, INTEGER n)
 }
 
 INTEGER
-__cdecl
 SocketPosixC__BytesAvailable(int fd)
 {
     if (SchedulerPosix__IOWait(fd, TRUE, 0) == WaitResult_Ready)
@@ -463,7 +450,6 @@ SocketPosixC__BytesAvailable(int fd)
 }
 
 void
-__cdecl
 SocketPosixC__Peek(int fd, EndPoint* ep)
 {
     SockAddrIn name;
@@ -480,7 +466,6 @@ SocketPosixC__Peek(int fd, EndPoint* ep)
 }
 
 void
-__cdecl
 SocketPosixC__ThisEnd(int fd, EndPoint* ep)
 {
     if (memcmp(ep, &NullAddress, sizeof(NullAddress)) == 0)
@@ -525,7 +510,6 @@ static void GetHostAddr(Address* a)
 }
 
 void
-__cdecl
 SocketPosixC__OtherEnd(int fd, EndPoint* ep)
 {
     SockAddrIn addr;

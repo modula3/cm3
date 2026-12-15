@@ -30,7 +30,7 @@ M3WRAP4(size_t, fwrite, const void*, size_t, size_t, FILE*)
 M3WRAP1(int, getc, FILE*)
 M3WRAP0(int, getchar)
 
-int __cdecl Cstdio__pclose (FILE* a) /* close pipe */
+int Cstdio__pclose (FILE* a) /* close pipe */
 {
     int r;
     Scheduler__DisableSwitching ();
@@ -43,7 +43,7 @@ int __cdecl Cstdio__pclose (FILE* a) /* close pipe */
     return r;
 }
 
-FILE* __cdecl Cstdio__popen (const char* a, const char* b) /* open pipe */
+FILE* Cstdio__popen (const char* a, const char* b) /* open pipe */
 {
     FILE* r;
     Scheduler__DisableSwitching ();
@@ -93,7 +93,7 @@ X(TMP_MAX)
 X(EOF)
 
 #undef X
-#define X(a) FILE* __cdecl Cstdio__get_##a(void) { return a; }
+#define X(a) FILE* Cstdio__get_##a(void) { return a; }
 
 X(stdin)
 X(stdout)

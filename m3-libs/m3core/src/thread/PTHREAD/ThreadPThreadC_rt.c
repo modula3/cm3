@@ -8,7 +8,6 @@ M3_EXTERNC_BEGIN
 // real time thread support. only defined for Linux so far.
 
 int
-__cdecl
 ThreadPThread__pthread_setschedparam(pthread_t t, 
                                      int policy, 
                                      const struct sched_param *param)
@@ -21,7 +20,6 @@ ThreadPThread__pthread_setschedparam(pthread_t t,
 }
 
 int
-__cdecl
 ThreadPThread__pthread_getschedparam(pthread_t t, 
                                      int *policy, 
                                      struct sched_param *param)
@@ -34,7 +32,6 @@ ThreadPThread__pthread_getschedparam(pthread_t t,
 }
 
 int
-__cdecl
 ThreadPThread__pthread_setschedprio(pthread_t t, 
                                     int priority) 
 {
@@ -48,7 +45,6 @@ ThreadPThread__pthread_setschedprio(pthread_t t,
 // mutex support 
 
 void *
-__cdecl
 ThreadPThread__pthread_mutex_rt(int protocol)
 {
 #if defined(__linux__)  
@@ -82,7 +78,6 @@ int ret;
 // priority ceiling support
 
 int
-__cdecl
 ThreadPThread__pthread_mutex_getprioceiling(pthread_mutex_t *mutex, 
                                             int *prioceiling) 
 {
@@ -94,7 +89,6 @@ ThreadPThread__pthread_mutex_getprioceiling(pthread_mutex_t *mutex,
 }
 
 int
-__cdecl
 ThreadPThread__pthread_mutex_setprioceiling(pthread_mutex_t *mutex, 
                                             int prioceiling,
                                             int *oldCeiling) 
@@ -116,7 +110,6 @@ ThreadPThread__pthread_mutex_setprioceiling(pthread_mutex_t *mutex,
 #endif
 
 int
-__cdecl
 ThreadPThread__pthread_setaffinity_np(pthread_t t, 
                                       int cpuSetSize,
                                       cpuSetType *cpuSet) 
@@ -129,7 +122,6 @@ ThreadPThread__pthread_setaffinity_np(pthread_t t,
 }
 
 int
-__cdecl
 ThreadPThread__pthread_getaffinity_np(pthread_t t, 
                                       int cpuSetSize,
                                       cpuSetType *cpuSet) 
@@ -144,7 +136,6 @@ ThreadPThread__pthread_getaffinity_np(pthread_t t,
 // set functions for affinity support
 
 cpuSetType *
-__cdecl
 ThreadPThread__alloc_cpuset(int num_cpus, int *size)
 {
 #if defined(__linux__)  
@@ -156,7 +147,6 @@ ThreadPThread__alloc_cpuset(int num_cpus, int *size)
 }
 
 void
-__cdecl
 ThreadPThread__free_cpuset(cpuSetType *cpuset)
 {
 #if defined(__linux__)  
@@ -165,7 +155,6 @@ ThreadPThread__free_cpuset(cpuSetType *cpuset)
 }
 
 void
-__cdecl
 ThreadPThread__zero_cpuset(int size, cpuSetType *cpuset)
 {
 #if defined(__linux__)  
@@ -174,7 +163,6 @@ ThreadPThread__zero_cpuset(int size, cpuSetType *cpuset)
 }
 
 int
-__cdecl
 ThreadPThread__in_cpuset(int cpu, int size, cpuSetType *cpuset)
 {
 #if defined(__linux__)  
@@ -185,7 +173,6 @@ ThreadPThread__in_cpuset(int cpu, int size, cpuSetType *cpuset)
 }
 
 void
-__cdecl
 ThreadPThread__add_core_to_cpuset(int core_id, int size, cpuSetType *cpuset)
 {
 #if defined(__linux__)  
@@ -196,7 +183,6 @@ ThreadPThread__add_core_to_cpuset(int core_id, int size, cpuSetType *cpuset)
 // max and min priority 
 
 int
-__cdecl
 ThreadPThread__max_priority(int policy)
 {
 #if defined(__linux__)  
@@ -207,7 +193,6 @@ ThreadPThread__max_priority(int policy)
 }
 
 int
-__cdecl
 ThreadPThread__min_priority(int policy)
 {
 #if defined(__linux__)  
@@ -222,7 +207,6 @@ ThreadPThread__min_priority(int policy)
  * but its non portable. (as is get_nprocs() for online cores) */
 
 int
-__cdecl
 ThreadPThread__get_conf_cores()
 {
   int numCPU = 0;
@@ -250,7 +234,6 @@ ThreadPThread__get_conf_cores()
 // online cores 
 
 int
-__cdecl
 ThreadPThread__get_online_cores()
 {
   int numCPU = 0;

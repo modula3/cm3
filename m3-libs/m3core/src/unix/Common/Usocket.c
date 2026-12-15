@@ -15,7 +15,7 @@ extern "C" {
 
 #ifdef __DJGPP__
 
-void __cdecl
+void
 Usocket__Assertions(void)
 {
 }
@@ -279,7 +279,7 @@ SockAddrNativeToM3(const NativeSockAddrUnionAll* native, M3SockAddrUnionAll* m3)
 
 #define LOSSLESS_SOCKLEN (TYPES_MATCH(m3c_socklen_t, m3_socklen_t))
 
-static void __cdecl
+static void
 Usocket__assert_plen_in(m3_socklen_t* plen)
 {
     if (!(LOSSLESS_SOCKLEN || plen == NULL || (*plen <= (1UL << 30))))
@@ -295,7 +295,7 @@ Usocket__assert_plen_in(m3_socklen_t* plen)
     }
 }
 
-static void __cdecl
+static void
 Usocket__plen_out(m3_socklen_t* plen, m3c_socklen_t len)
 {
     assert(LOSSLESS_SOCKLEN || plen == NULL || len <= (1UL << 30));
@@ -309,7 +309,7 @@ Usocket__plen_out(m3_socklen_t* plen, m3c_socklen_t len)
 #define ASSERT_LEN \
     assert(len <= (1UL << 30));
 
-void __cdecl
+void
 Usocket__Assertions(void)
 {
     /* assert that struct linger is literally { int l_onoff, l_linger },
@@ -349,7 +349,7 @@ M3WRAP2(int, listen, int, int)
 M3WRAP2(int, shutdown, int, int)
 M3WRAP3(int, socket, int, int, int)
 
-ssize_t __cdecl
+ssize_t
 Usocket__send (int a, const void* b, size_t c, int d)
 {
     ssize_t r;
@@ -361,7 +361,7 @@ Usocket__send (int a, const void* b, size_t c, int d)
     return r;
 }
 
-ssize_t __cdecl
+ssize_t
 Usocket__recv (int a, void* b, size_t c, int d)
 {
     ssize_t r;
@@ -414,7 +414,7 @@ Usocket__recv (int a, void* b, size_t c, int d)
     }                                                       \
     return result;
 
-int __cdecl
+int
 Usocket__bind(int s, const M3SockAddrUnionAll* pm3_sockaddr, m3_socklen_t len)
 {
     WRAP_SOCKADDR_INPUT1
@@ -424,7 +424,7 @@ Usocket__bind(int s, const M3SockAddrUnionAll* pm3_sockaddr, m3_socklen_t len)
     WRAP_SOCKADDR_INPUT2
 }
 
-int __cdecl
+int
 Usocket__connect(int s, const M3SockAddrUnionAll* pm3_sockaddr, m3_socklen_t len)
 {
     WRAP_SOCKADDR_INPUT1
@@ -434,7 +434,7 @@ Usocket__connect(int s, const M3SockAddrUnionAll* pm3_sockaddr, m3_socklen_t len
     WRAP_SOCKADDR_INPUT2
 }
 
-ssize_t __cdecl
+ssize_t
 Usocket__sendto(int s, const void* msg, size_t length, int flags, const M3SockAddrUnionAll* pm3_sockaddr, m3_socklen_t len)
 {
     WRAP_SOCKADDR_INPUT1
@@ -445,7 +445,7 @@ Usocket__sendto(int s, const void* msg, size_t length, int flags, const M3SockAd
     WRAP_SOCKADDR_INPUT2
 }
 
-int __cdecl
+int
 Usocket__setsockopt(int s, int level, int optname, const void* optval, m3_socklen_t len)
 {
     ASSERT_LEN
@@ -466,7 +466,7 @@ Usocket__setsockopt(int s, int level, int optname, const void* optval, m3_sockle
 
 /* wrap everything taking input/output m3c_socklen_t */
 
-int __cdecl
+int
 Usocket__getpeername(int s, M3SockAddrUnionAll* pm3_sockaddr, m3_socklen_t* plen)
 {
     WRAP_SOCKADDR_OUTPUT1
@@ -476,7 +476,7 @@ Usocket__getpeername(int s, M3SockAddrUnionAll* pm3_sockaddr, m3_socklen_t* plen
     WRAP_SOCKADDR_OUTPUT2
 }
 
-int __cdecl
+int
 Usocket__getsockname(int s, M3SockAddrUnionAll* pm3_sockaddr, m3_socklen_t* plen)
 {
     WRAP_SOCKADDR_OUTPUT1
@@ -486,7 +486,7 @@ Usocket__getsockname(int s, M3SockAddrUnionAll* pm3_sockaddr, m3_socklen_t* plen
     WRAP_SOCKADDR_OUTPUT2
 }
 
-int __cdecl
+int
 Usocket__accept(int s, M3SockAddrUnionAll* pm3_sockaddr, m3_socklen_t* plen)
 {
     WRAP_SOCKADDR_OUTPUT1
@@ -496,7 +496,7 @@ Usocket__accept(int s, M3SockAddrUnionAll* pm3_sockaddr, m3_socklen_t* plen)
     WRAP_SOCKADDR_OUTPUT2
 }
 
-int __cdecl
+int
 Usocket__getsockopt(int s, int level, int optname, void* optval, m3_socklen_t* plen)
 /*
 Posix says l_onoff and l_linger are int, but they aren't on Cygwin.
@@ -541,7 +541,7 @@ the same order. This is checked in Usocket__Assertions.
     }
 }
 
-ssize_t __cdecl
+ssize_t
 Usocket__recvfrom(int s, void* buf, size_t length, int flags, M3SockAddrUnionAll* pm3_sockaddr, m3_socklen_t* plen)
 {
     WRAP_SOCKADDR_OUTPUT1
@@ -579,7 +579,6 @@ Usocket__un(
 }
 
 int
-__cdecl
 Usocket__accept_un(int fd)
 {
     sockaddr_un addr;
@@ -590,7 +589,6 @@ Usocket__accept_un(int fd)
 }
 
 int
-__cdecl
 Usocket__bind_un(
     int fd,
     const char* path)
@@ -600,7 +598,6 @@ Usocket__bind_un(
 }
 
 int
-__cdecl
 Usocket__connect_un(
     int fd,
     const char* path)
