@@ -290,10 +290,6 @@ proc compile_c(source, object, options, optimize, debug) is
        args += "-g"
     end
 
-    if not defined ("SYSTEM_CXXC")
-       SYSTEM_CXXC = SYSTEM_CC
-    end
-
     if optimize
         args += m3back_optimize
     else
