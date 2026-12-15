@@ -1,0 +1,4 @@
+alert, then finish, 50 rounds: ok
+finish and alert together, 1000 rounds: ok
+8 joiners alerted at random, 100 rounds: ok
+ok

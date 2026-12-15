@@ -746,14 +746,22 @@ PROCEDURE Fork (closure: Closure): T =
 
 PROCEDURE XJoin (self: Activation; t: T; alertable: BOOLEAN):
   REFANY RAISES {Alerted} =
+  (* t.joined is TRUE while a join waits and once one has returned t's
+     result.  An AlertJoin that raises Alerted has not joined t, and the
+     result stays in t.result, so t.joined goes back to FALSE and t can be
+     joined again.  That holds even if t finished as the alert came: XWait
+     then raises Alerted with t.join already NIL (the alert wins, as in
+     AlertWait), and the result must not be lost.  (Thread.lm3: AlertJoin
+     either returns the result, setting t.joined, or raises Alerted,
+     leaving t.joined UNCHANGED.) *)
   BEGIN
     LOCK joinMu DO
       IF t.joined THEN Die(ThisLine(), "attempt to join with thread twice") END;
+      t.joined := TRUE;
       TRY
-        t.joined := TRUE;
         WHILE t.join # NIL DO XWait(self, joinMu, t.join, alertable) END;
-      FINALLY
-        IF t.join # NIL THEN t.joined := FALSE END;
+      EXCEPT
+      | Alerted => t.joined := FALSE; RAISE Alerted;
       END;
     END;
     RETURN t.result;
