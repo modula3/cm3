@@ -1,8 +1,10 @@
 ---
 name: scheduled report
-# For scheduled.yml: for each target job that failed, comment on the open
-# issue labelled scheduled-ci whose title names the target, or open one,
-# with the run and the commits since the last successful scheduled run.
+# For scheduled.yml and nightly.yml: for each target job that failed,
+# comment on the open issue labelled scheduled-ci titled "Scheduled CI:
+# <target> fails", or open one, with the run and the commits since the
+# last successful scheduled run.  The title must match exactly, so that
+# S390X_LINUX's issue is not S390X_LINUX-native's.
 # It files only for a run on master that tested master; any other run
 # (a test of a branch, or a PR given as the ref) logs what it would do.
 # Needs issues: write.
@@ -57,14 +59,14 @@ jobs:
 
         if [ "$FILE" = yes ]; then
           gh label create "$LABEL" --repo "$REPO" --color d93f0b \
-            --description "A failure in the scheduled CI workflow (scheduled.yml)" 2>/dev/null || true
+            --description "A failure in a scheduled CI workflow (scheduled.yml, nightly.yml)" 2>/dev/null || true
         fi
 
         for target in $failed; do
           body=$(printf '%s fails in the scheduled run %s\n\nCommits since the last successful scheduled run: %s\n%s\n' \
                    "$target" "$RUN_URL" "$range" "$commits")
           issue=$(gh issue list --repo "$REPO" --label "$LABEL" --state open --limit 100 --json number,title \
-                    --jq "[.[] | select(.title | contains(\"$target\"))][0].number // empty") || true
+                    --jq "[.[] | select(.title == \"Scheduled CI: $target fails\")][0].number // empty") || true
           if [ "$FILE" != yes ]; then
             if [ -n "$issue" ]; then
               echo "would comment on #$issue:"

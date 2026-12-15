@@ -1,9 +1,10 @@
 ---
 name: scheduled gate
-# For scheduled.yml: should this run build anything?  A scheduled run does
-# only if master has moved since the last successful scheduled run; any
-# other run (workflow_dispatch) always does.  Also reports that run's
-# commit, the start of the range a failure report names.
+# For scheduled.yml and nightly.yml: should this run build anything?  A
+# scheduled run does only if master has moved since the caller's last
+# successful scheduled run; any other run (workflow_dispatch) always does.
+# Also reports that run's commit, the start of the range a failure report
+# names.
 # Needs actions: read.
 
 on:
