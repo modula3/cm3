@@ -1,0 +1,9 @@
+Thread.AlertJoin with alerts.  An AlertJoin that raises Alerted has not
+joined the thread: its result is kept, and joining again (with
+AlertJoin or Join) returns it.  That must hold when the alert comes
+while the thread runs, and when the thread ends as the alert comes, so
+that the joiner's wait ends with the thread finished and raises Alerted
+all the same.  Until the fix, ThreadPThread's and ThreadWin32's XJoin
+then left the thread marked joined: the result was lost and joining
+again died with "attempt to join with thread twice".  Every alert is
+accounted for: raised as Alerted, or still pending after the join.
