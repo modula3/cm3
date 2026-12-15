@@ -332,6 +332,7 @@ CRITICAL_SECTION ThreadWin32__slotLock;     /* global lock for thread slots tabl
 CRITICAL_SECTION ThreadWin32__heapLock;
 CRITICAL_SECTION ThreadWin32__perfLock;
 CRITICAL_SECTION ThreadWin32__initLock;
+CRITICAL_SECTION ThreadWin32__joinLock;     /* the lock of every T's join Condition */
 
 EXTERN_CONST DWORD ThreadWin32__TLS_OUT_OF_INDEXES = TLS_OUT_OF_INDEXES;
 EXTERN_CONST DWORD ThreadWin32__WAIT_OBJECT_0 = WAIT_OBJECT_0;

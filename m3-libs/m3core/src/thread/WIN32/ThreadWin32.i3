@@ -32,6 +32,10 @@ FROM WinBaseTypes IMPORT const_UINT32;
 <*EXTERNAL ThreadWin32__initLock*> VAR initLock: CRITICAL_SECTION;
     (* Global lock for initializing locks *)
 
+<*EXTERNAL ThreadWin32__joinLock*> VAR joinLock: CRITICAL_SECTION;
+    (* The lock of every T's join Condition, which therefore needs
+       no lock of its own, and no cleanup *)
+
 (*------------------------------------------------------ ShowThread hooks ---*)
 
 <*EXTERNAL ThreadWin32__perfLock*> VAR perfLock: CRITICAL_SECTION;
