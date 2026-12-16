@@ -309,10 +309,7 @@ PROCEDURE Compile1 (p: P): Stmt.Outcomes =
   BEGIN
     (* declare and initialize the info record *)
 
-    info := CG.Declare_local (M3ID.NoID, Target.Address.size,
-                              Target.Address.align, CG.Type.Addr, 0,
-                              in_memory := TRUE, up_level := FALSE,
-                              f := CG.Never);
+    info := Marker.DeclareCatchInfo ();
 
     CG.Load_nil ();
     CG.Store_addr (info, M3RT.EA_exception);
@@ -359,8 +356,7 @@ PROCEDURE Compile1 (p: P): Stmt.Outcomes =
 
     (* generate the landing pad *)
     catches := Handled(p);
-    CG.Landing_pad (l+1, catches^);
-    CG.Store_addr (info);
+    Marker.CatchActivation (l+1, catches^, info);
 
     (* set the body label *)
     CG.Set_label (l+2);
@@ -397,8 +393,7 @@ PROCEDURE Compile1 (p: P): Stmt.Outcomes =
       oc := oc + CompileElse (p, exits, info, 0, direct := FALSE);
     ELSIF another THEN
       (* we didn't eat this exception => mark and invoke the next handler *)
-      CG.Load_addr (info, 0, Target.Address.align);
-      CG.Store_addr (next_info);
+      Marker.PassCaught (info, next_info);
       CG.Jump (handler_body);
     ELSE
       (* No handler matched, no outer handler, no ELSE clause.
@@ -408,7 +403,7 @@ PROCEDURE Compile1 (p: P): Stmt.Outcomes =
       VAR proc := RunTyme.LookUpProc (RunTyme.Hook.ResumeRaiseEx);
       BEGIN
         Procedure.StartCall (proc);
-        CG.Load_addr (info, 0, Target.Address.align);
+        Marker.LoadCaught (info);
         CG.Pop_param (CG.Type.Addr);
         Procedure.EmitCall (proc);
       END;

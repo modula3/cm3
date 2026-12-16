@@ -4,7 +4,7 @@
 
 UNSAFE MODULE RTExStack EXPORTS RTException;
 
-IMPORT RT0, RTOS, RTIO, RTStack, RTParams;
+IMPORT RT0, RTOS, RTIO, RTStack, RTParams, RTThread;
 IMPORT RTProcedureSRC;
 FROM RT0 IMPORT RaiseActivation;
 (*
@@ -28,21 +28,46 @@ PROCEDURE AllocBuf(size : INTEGER) : ADDRESS =
     RETURN ADR(arr[0]);
   END AllocBuf;
 
+(* A raise is a C++ throw of the address of a heap copy of the activation.
+   The landing pad cuts the stack back to the handler's frame before the
+   catch clause that M3C generates reads the address from the C++
+   exception object, which the collector doesn't scan.  So the copy must
+   be kept where the collector neither frees nor moves it, and the
+   activation's argument, which the copy may hold the only reference to,
+   kept alive; the argument word is not a traced field.  The thread's
+   raising slot (RTThread.MyRaising), which the collector scans as an
+   ambiguous root, does both: it holds the copy's address and the
+   activation itself.
+
+   The landing pad stores the copy's address and its argument in the
+   handler's frame (Marker.CatchActivation), before any Modula-3 code runs,
+   and the frame, scanned as the slot is, keeps both from then on; so the
+   slot need only cover the flight from the throw to the landing pad, and a
+   later raise, by a FINALLY clause say, may overwrite it.  Each raise has a
+   copy of its own, so that later raise does not overwrite the activation
+   the FINALLY clause will resume.  A resume throws the copy it is given
+   again, as code compiled by a front end that predates CatchActivation
+   (#1745) also expects: such code keeps the thrown address in its frame,
+   though not the argument. *)
+
+PROCEDURE InFlight (copy: ADDRESS): ADDRESS =
+  (* Record the heap copy 'copy' in the raising slot, and return it. *)
+  VAR slot := RTThread.MyRaising ();
+  BEGIN
+    slot.act := LOOPHOLE (copy, UNTRACED REF RaiseActivation)^;
+    slot.copy := copy;
+    RETURN copy;
+  END InFlight;
+
 PROCEDURE Raise (VAR act: RaiseActivation) RAISES ANY =
-  VAR excRef: REF RaiseActivation;
+  VAR copy := NEW (REF RaiseActivation);
   BEGIN
     IF DEBUG THEN
       PutExcept ("RAISE", act);
       PrintStack (act.exception.uid);
     END;
-    (* Copy the activation to the M3 heap so the pointer remains valid
-       across stack unwinding.  ThrowM3Exc carries ADR(excRef^) as
-       _M3Exc.act; the generated catch clauses store that into _m3_caught
-       so that CompileHandler1's Load_addr(info) chain retrieves the
-       correct exception descriptor and argument. *)
-    excRef := NEW(REF RaiseActivation);
-    excRef^ := act;
-    RTStack.ThrowM3Exc(ADR(excRef^));
+    copy^ := act;
+    RTStack.ThrowM3Exc (InFlight (ADR (copy^)));
     (* ThrowM3Exc never returns; this is an unreachable safety net. *)
     InvokeBackstop (act, raises := FALSE);
   END Raise;
@@ -54,11 +79,9 @@ PROCEDURE ResumeRaise (VAR a: RaiseActivation) RAISES ANY =
       PrintStack (a.exception.uid);
     END;
     (* Re-throw via native C++ so the unwinder dispatches to the correct
-       enclosing TRY/EXCEPT or TRY/FINALLY handler.  ADR(a) is a heap
-       pointer because Raise always copies the activation to the M3 heap
-       before throwing; ThrowM3Exc passes that address through as
-       _M3Exc.act, which the catch clause stores into _m3_caught. *)
-    RTStack.ThrowM3Exc(ADR(a));
+       enclosing TRY/EXCEPT or TRY/FINALLY handler.  'a' is the heap copy a
+       landing pad caught (Raise), which its handler's frame holds. *)
+    RTStack.ThrowM3Exc (InFlight (ADR (a)));
     (* ThrowM3Exc never returns; this is an unreachable safety net. *)
     InvokeBackstop (a, raises := FALSE);
   END ResumeRaise;

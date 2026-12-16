@@ -1,0 +1,3 @@
+An exception's argument stays reachable from the RAISE to the handler that
+binds it, through FINALLY clauses that collect and that raise and handle
+exceptions of their own (#1745).

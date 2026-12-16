@@ -233,6 +233,10 @@ REVEAL
 
     (* pending RuntimeError from signal handler *)
     runtimeError := NoXError;
+
+    (* the raising slot (RTThread.MyRaising) while the thread isn't
+       running; "raising" holds the running thread's *)
+    raising: RaisingSlot;
   END;
 
 TYPE XError = [ ORD(FIRST(RuntimeError.T))-1..ORD(LAST(RuntimeError.T)) ];
@@ -614,8 +618,14 @@ PROCEDURE ProcessStacks (p: PROCEDURE (start, limit: ADDRESS)) =
       IF t.stackbase # NIL THEN
         ProcessContext(t.context, t.stackbase, t.sp, p);
       END;
+      IF t # me THEN
+        p(ADR(t.raising), ADR(t.raising) + ADRSIZE(t.raising));
+      END;
       t := LOOPHOLE(LOOPHOLE(ADR(t.next), UNTRACED REF ADDRESS)^, T);
     UNTIL t = me;
+
+    (* the running thread's raising slot *)
+    p(ADR(raising), ADR(raising) + ADRSIZE(raising));
   END ProcessStacks;
 
 PROCEDURE ProcessEachStack (p: PROCEDURE (start, limit: ADDRESS)) =
@@ -1196,10 +1206,12 @@ PROCEDURE Transfer (from, to: T) =
       disallow_signals ();
       from.handlers := handlerStack;
       from.errno := Cerrno.GetErrno();
+      from.raising := raising;
       self := to;
       from.sp := ADR(xx);
       SwapContext(from.context, to.context);
       handlerStack := from.handlers;
+      raising := from.raising;
       Cerrno.SetErrno(from.errno);
       allow_sigvtalrm ();
       allow_othersigs ();
@@ -1526,6 +1538,13 @@ PROCEDURE SetCurrentHandlers (h: ADDRESS)=
   BEGIN
     handlerStack := h;
   END SetCurrentHandlers;
+
+VAR raising: RaisingSlot;
+
+PROCEDURE MyRaising (): UNTRACED REF RaisingSlot =
+  BEGIN
+    RETURN ADR(raising);
+  END MyRaising;
 
 (*RTHooks.PushEFrame*)
 PROCEDURE PushEFrame (frame: ADDRESS) =

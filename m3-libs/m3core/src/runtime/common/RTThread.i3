@@ -8,7 +8,7 @@
 
 UNSAFE INTERFACE RTThread;
 
-IMPORT FloatMode, RTHeapRep;
+IMPORT FloatMode, RT0, RTHeapRep;
 
 (*--------------------------------------------- garbage collector support ---*)
 
@@ -31,14 +31,16 @@ CONST PointerAlignment = BYTESIZE(ADDRESS);
 
 PROCEDURE ProcessStacks (p: PROCEDURE (start, limit: ADDRESS));
 (* Apply p to each thread stack, with [start..limit) being the limits
-   of the stack.  All other threads must be suspended.  ProcessStacks
-   exists solely for the garbage collector.  *)
+   of the stack, and to each thread's raising slot (MyRaising).  All
+   other threads must be suspended.  ProcessStacks exists solely for the
+   garbage collector.  *)
 (* Feature:  Windows threads not created by Thread.Fork are not suspended
    or resumed, and their stacks are not processed. *)
 
 PROCEDURE ProcessEachStack (p: PROCEDURE (start, limit: ADDRESS));
 (* Apply p to each thread stack, with [start..limit) being the limits
-   of the stack.  Each thread is suspended individually.  ProcessEachStack
+   of the stack, and to each thread's raising slot, as ProcessStacks
+   does.  Each thread is suspended individually.  ProcessEachStack
    exists solely for the garbage collector.  *)
 
 (*------------------------------------------------ floating point support ---*)
@@ -54,6 +56,24 @@ PROCEDURE GetCurrentHandlers(): ADDRESS;
 
 PROCEDURE SetCurrentHandlers(h: ADDRESS);
 (* == WinBase.TlsSetValue(handlersIndex, h) *)
+
+TYPE
+  RaisingSlot = RECORD
+    copy: ADDRESS;              (* the heap copy that was thrown *)
+    act : RT0.RaiseActivation;  (* the activation, by value *)
+  END;
+
+PROCEDURE MyRaising(): UNTRACED REF RaisingSlot;
+(* The calling thread's raising slot.  Under native C++ exception handling
+   (ex_stack), RTExStack records here the exception the thread is raising:
+   the address of the copy of its activation that it throws, and the
+   activation itself, whose argument may be referenced from nowhere else.
+   The landing pad stores the copy's address and the argument in its
+   frame before any Modula-3 code runs, so the slot need only cover the
+   flight from the throw to the landing pad.  The
+   slot's address doesn't change while the thread lives, and ProcessStacks
+   presents the slot to the collector as an ambiguous root, as it does the
+   thread's stack. *)
 
 (*---------------------------------------------------------------------------*)
 

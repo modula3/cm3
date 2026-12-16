@@ -795,6 +795,42 @@ PROCEDURE CaptureResult (result: CG.Type): CG.Val =
     END;
   END CaptureResult;
 
+PROCEDURE DeclareCatchInfo (): CG.Var =
+  BEGIN
+    RETURN CG.Declare_local (M3ID.NoID, 2 * Target.Address.size,
+                             Target.Address.align, CG.Type.Struct, 0,
+                             in_memory := TRUE, up_level := FALSE,
+                             f := CG.Never);
+  END DeclareCatchInfo;
+
+PROCEDURE CatchActivation (handler: CG.Label;
+                           READONLY catches: ARRAY OF CG.TypeUID;
+                           info: CG.Var) =
+  BEGIN
+    CG.Landing_pad (handler, catches);
+    CG.Store_addr (info);
+    CG.Load_addr (info, 0, Target.Address.align);
+    CG.Load_indirect (CG.Type.Addr, M3RT.EA_arg, Target.Address.size,
+                      Target.Address.align);
+    CG.Store_addr (info, Target.Address.size);
+  END CatchActivation;
+
+PROCEDURE PassCaught (from, to: CG.Var) =
+  BEGIN
+    CG.Load_addr (from, 0, Target.Address.align);
+    CG.Store_addr (to);
+    CG.Load_addr (from, Target.Address.size, Target.Address.align);
+    CG.Store_addr (to, Target.Address.size);
+  END PassCaught;
+
+PROCEDURE LoadCaught (info: CG.Var) =
+  BEGIN
+    CG.Load_addr (info, 0, Target.Address.align);
+    CG.Load_addr (info, Target.Address.size, Target.Address.align);
+    CG.Store_indirect (CG.Type.Addr, M3RT.EA_arg, Target.Address.size);
+    CG.Load_addr (info, 0, Target.Address.align);
+  END LoadCaught;
+
 PROCEDURE NextHandler (VAR(*OUT*) handler: CG.Label;
                        VAR(*OUT*) handler_body: CG.Label;
                        VAR(*OUT*) info: CG.Var): BOOLEAN =
