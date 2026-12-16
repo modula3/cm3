@@ -2899,10 +2899,33 @@ CONST Prefix = ARRAY OF TEXT {
 "#define STRUCT4(n) typedef struct { volatile int a[n/4]; }    STRUCT(n);", (* TODO prune if not used *)
 "#define STRUCT8(n) typedef struct { volatile UINT64 a[n/8]; } STRUCT(n);", (* TODO prune if not used *)
 
+(* Optimize memcpy, memset, etc.
+* define as a form of forceinline. *)
+"#if defined(__GNUC__) || defined(__clang__)",
+"#define m3_memcmp __builtin_memcmp",
+"#define m3_memcpy __builtin_memcpy",
+"#define m3_memmove __builtin_memmove",
+"#define m3_memset __builtin_memset",
+"#elif defined(_MSC_VER)",
+"int   memcmp(const void*, const void*, size_t);",
+"void* memcpy(void*, const void* source, size_t);",
+"void* memmove(void*, const void* source, size_t);",
+"void* memset(void*, int, size_t);",
+(* There is no memmove intrinsic. *)
+"#pragma intrinsic(memcmp)",
+"#pragma intrinsic(memcpy)",
+"#pragma intrinsic(memset)",
+"#define m3_memcmp memcmp",
+"#define m3_memcpy memcpy",
+"#define m3_memmove memmove",
+"#define m3_memset memset",
+"#else",
+(* Other compilers. *)
+"int  m3_memcmp(const void* a, const void* b, size_t n);",
 "void m3_memcpy(void* dest, const void* source, size_t n);",
 "void m3_memmove(void* dest, const void* source, size_t n);",
 "void m3_memset(void* dest, int fill, size_t count);",
-"int  m3_memcmp(const void* a, const void* b, size_t n);",
+"#endif",
 "} /* extern \"C\" */",
 "struct _M3Exc { void* act; };",
 "extern \"C\" {",
