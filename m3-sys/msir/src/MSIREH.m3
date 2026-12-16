@@ -1,6 +1,6 @@
 MODULE MSIREH;
 
-IMPORT MSIR, M3RT, Target, Fmt, RefSeq;
+IMPORT MSIR, M3RT, Target, TInt, Fmt, RefSeq, Text;
 FROM MSIR IMPORT Op, ScopeKind;
 
 (* Selector codes stored before entering FINALLY code. *)
@@ -296,6 +296,15 @@ PROCEDURE FinallyPad (s: MSIR.Scope) =
     MSIR.BuildBr (b, MSIR.ScopeFinally (s), NoArgs);
   END FinallyPad;
 
+PROCEDURE BigInt (decimal: TEXT): Target.Int =
+  (* A constant wider than a 32-bit host's INTEGER, from its decimal digits. *)
+  VAR i: Target.Int;  buf: ARRAY [0..31] OF CHAR;  n := Text.Length (decimal);
+  BEGIN
+    Text.SetChars (buf, decimal);
+    WITH ok = TInt.New (SUBARRAY (buf, 0, n), i) DO <*ASSERT ok*> END;
+    RETURN i;
+  END BigInt;
+
 (* The pad of a Finally scope that nothing in the frame catches past
    (CaughtInFrame): a cleanup, which the search phase passes over, so that
    an exception that nothing handles is an error at the RAISE, before any
@@ -308,8 +317,12 @@ PROCEDURE FinallyPad (s: MSIR.Scope) =
    words are NIL. *)
 PROCEDURE CleanupPad (s: MSIR.Scope) =
   CONST
-    GnuCxx  = 16_474E5543432B2B;      (* "GNUCC++", libstdc++'s class *)
-    ClangCxx = 16_434C4E47432B2B;     (* "CLNGC++", libc++abi's *)
+    (* 64-bit values, so written as Target.Ints: a host INTEGER may be 32
+       bits (I386_LINUX, I386_NT) *)
+    GnuCxx   = "20070851454118699";   (* 16_474E5543432B2B, "GNUCC++",
+                                         libstdc++'s class *)
+    ClangCxx = "18942722526358315";   (* 16_434C4E47432B2B, "CLNGC++",
+                                         libc++abi's *)
   VAR fi := Info (s);  b := fi.lpad;  e := fi.excEntry;
       hdr, cls, isCxx, obj, act: MSIR.Value;  rd, skip, go: MSIR.Block;
   BEGIN
@@ -320,8 +333,8 @@ PROCEDURE CleanupPad (s: MSIR.Scope) =
        last byte is 0 for a primary exception, 1 for a dependent one *)
     cls := MSIR.BuildILShr (e, "", MSIR.BuildLoad (e, "", i64, hdr), MSIR.ConstInt (i64, 8));
     isCxx := MSIR.BuildIOr (e, "",
-               MSIR.BuildICmp (e, "", MSIR.CmpPred.Eq, cls, MSIR.ConstInt (i64, GnuCxx)),
-               MSIR.BuildICmp (e, "", MSIR.CmpPred.Eq, cls, MSIR.ConstInt (i64, ClangCxx)));
+               MSIR.BuildICmp (e, "", MSIR.CmpPred.Eq, cls, MSIR.ConstIntT (i64, BigInt (GnuCxx))),
+               MSIR.BuildICmp (e, "", MSIR.CmpPred.Eq, cls, MSIR.ConstIntT (i64, BigInt (ClangCxx))));
     rd   := NewBlk ("fin.cxx");
     skip := NewBlk ("fin.foreign");
     go   := NewBlk ("fin.go");
