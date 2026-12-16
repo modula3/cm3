@@ -70,8 +70,8 @@ typedef struct _unw_proc_info_t {
 #endif
 
 #define M3_UNWIND_ALWAYS_FAST    M3UNWIND_I386
-#define M3_UNWIND_SOMETIMES_FAST ARM || ARM64
-
+#define M3_UNWIND_SOMETIMES_FAST (ARM || ARM64)
+/*#define M3_UNWIND_ALWAYS_SLOW  (AMD64 || (!M3UNWIND_TEST && (ARM || ARM64)))*/
 
 /* This is ARM64 ABI-mandated, what frame pointer register points to.
 * This is a thread local linked list on the stack, for fast
@@ -89,13 +89,8 @@ typedef struct _unw_context_t {
   UINT8 contextBytes[sizeof(CONTEXT) + 16];
   CONTEXT* pcontext; /* Points into contextBytes, for debugging convenience. */
 #endif
-#if M3_UNWIND_ALWAYS_FAST || M3_UNWIND_SOMETIMES_FAST
   unw_context_fast_t fast;
-#endif
-#if M3_UNWIND_SOMETIMES_FAST
   BOOL is_fast;
-#endif
-  UCHAR stack_aligned; /* frame 7, stack 15, switched with is_fast */
 } unw_context_t;
 
 /* Cursor is conceptually just context, but it
@@ -110,10 +105,7 @@ typedef struct _unw_cursor_t {
   PRUNTIME_FUNCTION FunctionEntry;
   size_t ImageBase;
 #endif
-#if M3_UNWIND_SOMETIMES_FAST
   BOOL is_fast;
-#endif
-  UCHAR stack_aligned; /* frame 7, stack 15, switched with is_fast */
 } unw_cursor_t;
 
 /* unw_getcontext must be a tailcall OR it must unwind its context.

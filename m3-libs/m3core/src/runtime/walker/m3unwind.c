@@ -27,7 +27,9 @@ extern "C" {
 #endif
 
 /* Disable frame pointer omission. */
+#ifndef UNWIND_TEST_FULLOPT
 #pragma optimize("y", off)
+#endif
 
 #if M3_UNWIND_ALWAYS_FAST || M3_UNWIND_SOMETIMES_FAST
 static const size_t m3_fp_fast_aligned = sizeof(size_t) - 1;
@@ -42,7 +44,11 @@ static const size_t m3_fp_fast_aligned = sizeof(size_t) - 1;
 #if M3_UNWIND_ALWAYS_FAST
 #define IS_FAST(x) TRUE
 #elif M3_UNWIND_SOMETIMES_FAST
+#if M3UNWIND_TEST
 #define IS_FAST(x) (x)->is_fast
+#else
+#define IS_FAST(x) FALSE /* ARM64 is configured to slow to walk exception handling */
+#endif
 #else
 #define IS_FAST(x) FALSE
 #endif
@@ -136,10 +142,7 @@ int unw_getcontext_internal(unw_context_t* uc)
     /* Capture global and then do not use it again for this context or its cursors. */
 #if M3UNWIND_TEST
     uc->is_fast = m3_unwind_arm64_fast;
-#else
-    uc->is_fast = TRUE;
-#endif
-    if (uc->is_fast)
+    if (IS_FAST (uc))
     {
         /* Get a minimal context for unwinding, i.e. program counter and frame pointer.
         * Just enough to recover return addresses, not enough to dispatch an exception.
@@ -147,6 +150,7 @@ int unw_getcontext_internal(unw_context_t* uc)
         uc->fast.Fp = (-sizeof(size_t) + (size_t)_AddressOfReturnAddress());
         unw_step_fast(uc);
     }
+#endif
 #elif !AMD64
 #error unknown target
 #endif
@@ -173,7 +177,7 @@ static size_t AdjustPC(unw_cursor_t* cursor, size_t instruction)
 * or chained pdata ranges). */
 {
 #if ARM64
-  if (cursor->is_fast || (m3_unwind_wincontext(&cursor->unw_context)->ContextFlags & CONTEXT_UNWOUND_TO_CALL))
+  if (IS_FAST(cursor) || (m3_unwind_wincontext(&cursor->unw_context)->ContextFlags & CONTEXT_UNWOUND_TO_CALL))
     return instruction - 4;
 #endif
   return instruction;
