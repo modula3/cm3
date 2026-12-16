@@ -99,6 +99,15 @@ PROCEDURE ThrowM3Exc (act: ADDRESS);
    or TRY/FINALLY handler.  Only meaningful when Has_walker () = TRUE and the
    M3C backend generates C++ try/catch for exception handling. *)
 
+<*EXTERNAL "RTStack__NoHandler" *>
+PROCEDURE NoHandler (): BOOLEAN;
+(* TRUE if the search phase of a raise from the caller would find no
+   handler: no frame on the stack has a landing pad that catches an
+   _M3Exc.  FALSE if one would, or if it cannot tell, or on a target where
+   it cannot walk the stack (Windows).  Under 2.3.7 such a RAISE is itself
+   the error, reported before any FINALLY or LOCK clause runs (#1637).
+   ex_stack only, like ThrowM3Exc. *)
+
 <*EXTERNAL "RTStack__InstallTerminateHandler" *>
 PROCEDURE InstallTerminateHandler ();
 (* Make an _M3Exc that no handler catches report "Unhandled exception" through

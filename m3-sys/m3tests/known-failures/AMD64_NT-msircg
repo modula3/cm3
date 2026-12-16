@@ -3,4 +3,9 @@
 # .M3SHIP tests (master #1543), p227-p229, c027, e030 and e041 (the
 # housekeeping of master's Windows expected output), and r001, r003-r010
 # (an unhandled exception is reported before the process dies).
-# (Kept, listing none, as a place for any; a missing file means the same.)
+r014 r015  # #1637: M3C on ex_stack compiles TRY FINALLY and LOCK as C++ catch
+           # clauses, so an exception that no handler takes runs them before it
+           # is reported, and a FINALLY that RETURNs hides it (MSIRObj conforms)
+p452       # #1637: as r014; the backstop does not run (Windows: no search before the throw)
+p453       # #1637: as r014; and the top-level handler of RuntimeError.E never
+           # sees the unhandled exception: it is reported instead

@@ -751,19 +751,83 @@ Commitments:
   - *Why not in M3C.*  It won't be fixed there, because a C++
     destructor cannot express a FINALLY body that returns, exits or
     raises.
-  - *Where MSIR stands today.*  MSIR's lowering has the same shape:
-    `MSIREH.FinallyPad` builds `landingpad ... catch ptr @_ZTI6_M3Exc`
-    (`isCleanup := FALSE`).
-  - *The plan.*  The LLVM lowering gives a Finally scope (TRY FINALLY,
-    and LOCK, which is one) a `landingpad ... cleanup` pad.  The
-    personality's search phase then skips it, and an exception with no
-    handler is reported at the RAISE with the stack intact.  On the
-    cleanup path the FINALLY code ends in `resume`.
-  - *To check with it.*  The runtime's raise must report when the
-    search phase finds no handler, rather than leave that to
-    `std::terminate`.
-  - *Tests.*  The issue's example (a FINALLY that RETURNs), and the same
-    case without the RETURN.
+  - *Done (2026-12-16, branch msir-1637; not yet on msir).*
+    - *Cleanup pads.*  `MSIREH.FinallyPad` gives a Finally scope a
+      `landingpad ... cleanup` pad when nothing in the frame catches the
+      exception anyway (`MSIREH.CaughtInFrame`: no Except scope encloses
+      it and the procedure has no RAISES check).  The pad saves the
+      landingpad value in the frame; the FINALLY code's `end_finally`
+      then goes on to the next cleanup out in the frame (it stores the
+      value in that scope's slot and enters its FINALLY code) or ends in
+      `resume`.  With an Except scope or a RAISES check in the frame, the
+      search stops there whatever the Finally pad is, so the pad stays a
+      catch and re-raises as before.  A cleanup pad keeps the thrown
+      address and the argument as a catching pad does (D26, "The
+      activation a landing pad keeps") and stores the argument back
+      before it goes on; it continues the exception itself.  MSIRToM3CG
+      is unchanged.
+    - *The report at the RAISE.*  `_Unwind_RaiseException`'s
+      `_URC_END_OF_STACK` is not ours to see: `__cxa_throw` makes the call
+      and hands that result to `std::terminate`.  Seeing it ourselves would
+      mean building the C++ exception header (private layout, or more
+      `__cxa_` calls, against O22), or throwing an exception of our own
+      class, which M3C's `catch (_M3Exc&)` would no longer catch.  So
+      `RTExStack.Raise` and `ResumeRaise` ask first:
+      `RTStack.NoHandler` (in `RTExStackImpl.h`) walks the stack as the
+      search phase does, with `_Unwind_Backtrace` and the context
+      accessors only, and reads each frame's LSDA (call sites, actions,
+      type table).  A landing pad that catches `_M3Exc` (by type name) or
+      anything is a handler; a cleanup is not.  If the walk reaches the end
+      of the stack with no handler, the RAISE invokes the backstop there,
+      as `RTExFrame.Raise` does: the default one raises `RuntimeError.E
+      (UnhandledException)` in its place and reports it if nothing takes
+      that.  Anything the walk cannot read counts as a handler, so the
+      throw goes ahead and `std::terminate` stays the fallback.  Windows
+      (SEH) answers "handler" always.  The LSDA reader is the one the
+      Modula-3 personality (O22) needs.  Cost: one more stack walk per
+      raise.
+    - *Mixed M3C and MSIRObj code.*  Each frame behaves as its compiler
+      made it: the search stops at an M3C frame's TRY FINALLY or LOCK (a
+      catch) and passes over an LLVM frame's.  Every combination unwinds
+      correctly (msir's C-mode m3tests are such programs: M3C code, MSIRObj
+      libraries).  An unhandled exception is reported at the RAISE when
+      only LLVM frames, and none of their TRY EXCEPTs, lie between the
+      RAISE and the end of the stack.
+    - *Still deviating under LLVM.*  The search takes any TRY EXCEPT, and
+      a RAISES check, for a handler of every exception: their pads catch
+      `_M3Exc`, whatever the clauses name.  So an exception that passes
+      through a TRY EXCEPT that does not handle it runs the FINALLY and
+      LOCK clauses inside it, and is then reported there.  This includes
+      the top-level handler of `RuntimeError.E` that the documentation
+      note recommends (m3tests p453, a known failure on the `-msir` lists
+      too).  *Decided (Tony, 2026-12-16):* this waits for the Modula-3
+      personality (O22), whose search compares exceptions by the uids in
+      the LSDA's type table.  No interim scheme (such as tag clauses in the
+      LSDA that `NoHandler` could read); p453 stays a known failure on the
+      `-msir` lists until then.
+    - *M3C on `ex_stack`* (item 1's options; *decided, Tony, 2026-12-16*).
+      On ARM64_DARWIN, AMD64_DARWIN and AMD64_LINUX, the targets with
+      MSIR's LLVM path, M3C keeps the documented deviation
+      (`docs/notes/unhandled-exceptions.md`): TRY FINALLY and LOCK stay C++
+      catches, and only the backstop at the RAISE is gained, when no M3C
+      frame with a catch is in the way.  Switching those targets' M3C to
+      `ex_frame` would take the LLVM path with it, since the exception
+      model is the target's.  Targets where C is the only back end
+      (I386_LINUX, ARM64_LINUX, the Windows targets) switch to `ex_frame`
+      after item 4's measurement, which conforms with no further work
+      (Windows has no `NoHandler` walk).  A runtime check for M3C (SRC's
+      PC-range tables can't come from portable C; the LSDA with tagged
+      catch clauses could) is not pursued.
+    - *Tests.*  r014 (the issue's example: a FINALLY that RETURNs), r015
+      (no RETURN; nested FINALLYs, a LOCK, two procedures), p452 (the
+      backstop runs at the RAISE), p453 (a top-level handler of
+      `RuntimeError.E`, above), p451 (FINALLY and LOCK on the way to a
+      handler, cleanups and catches mixed).  The issue's example as written
+      has no RAISES clause on P, which is `RAISES {}`, so since #1633 it is
+      a RAISES violation, reported after P's FINALLY (r013); the tests use
+      `RAISES ANY`.
+    - *Documentation.*  `docs/notes/unhandled-exceptions.md`, the note
+      below.
   - *A deliberate improvement over master*, which is still wrong here
     (M3C).  So master and msir will differ on these programs by design.
   - *Documentation, with the fix* (Tony).  Say how unhandled exceptions
@@ -825,7 +889,11 @@ Commitments:
 
      The definitive check is compiling M3C's `ex_frame` output with `gcc
      -x c` across the tree.
-  2. *M3CG cleanup encoding.*  Needed now for the LLVM path, and cheap.
+  2. *M3CG cleanup encoding.*  Not needed for the LLVM path after all
+     (2026-12-16): MSIRObj does not go through M3CG, and MSIREH reads the
+     scope kinds directly.  It is needed by item 1's runtime check for
+     M3C, if that is chosen (M3C must know which catches are cleanups);
+     not done with #1637.
      - *Today.*  `landing_pad`'s catch list is `{0}` for TRY FINALLY,
        LOCK and EXCEPT ELSE (master's `TryFinStmt`, `LockStmt` and
        `TryStmt`; on msir, `MSIRToM3CG.FinallyPad`).  So M3CG cannot
@@ -3421,7 +3489,9 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     `__cxa_begin_catch`, and re-raises through `ResumeRaiseEx`.  Each of
     those choices fixed a failing test (p004, p140); the lowering must copy
     them unchanged, checked against the EH m3tests before anything else
-    changes.
+    changes.  *Amended 2026-12-16 (#1637):* a Finally scope's pad is now
+    a cleanup unless the exception is caught in the frame anyway, and its
+    FINALLY code ends in `resume`; see A4.
   - **Verifier.**  Checks that the scope tree is well formed (handlers and
     FINALLY entries in `Handler`/`FinallyCode` scopes owned by their TRY),
     D8 as above, `end_finally` only in `FinallyCode`, and that handler
@@ -3520,6 +3590,16 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
       copy, as on master; in a handler that binds no argument nothing keeps
       the argument alive once the handler raises and handles one of its
       own, also as on master.
+    - *A cleanup pad (#1637, A4).*  It continues the exception with
+      `resume`, not `ResumeRaiseEx`, so it keeps the same two words and
+      stores the argument back before the `resume`.  It reads the thrown
+      address from the C++ exception, as the catches do, but only for a
+      C++ exception: a foreign unwind (for example a forced unwind) also
+      runs cleanups, and its header is not ours, so its two words are NIL.
+      A C++ exception of another type, thrown through Modula-3 FINALLY
+      code, would be taken for ours; that was never supported (before
+      #1637 it skipped the FINALLY code), and the Modula-3 personality
+      (O22) will tell them apart.
     - *Retired.*  The first version of this (3ecd34bde4, written against
       #1747's first form) copied the whole `RaiseActivation` into the frame
       at each pad that needed it, with `MSIREHPlan.ActivationType` and

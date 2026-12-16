@@ -1,1 +1,7 @@
 # AMD64_LINUX through the C backend (M3C)
+r014 r015  # #1637: M3C on ex_stack compiles TRY FINALLY and LOCK as C++ catch
+           # clauses, so an exception that no handler takes runs them before it
+           # is reported, and a FINALLY that RETURNs hides it (MSIRObj conforms)
+p452       # #1637: as r014; the backstop runs after the FINALLY, not at the RAISE
+p453       # #1637: as r014; and the top-level handler of RuntimeError.E never
+           # sees the unhandled exception: it is reported instead

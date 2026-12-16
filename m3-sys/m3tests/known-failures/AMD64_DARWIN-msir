@@ -1,1 +1,5 @@
 # AMD64_DARWIN through MSIR (MSIRObj), the msir ladder's m3tests
+p453  # #1637: the search phase takes any TRY EXCEPT for a handler of every
+      # exception, whatever it names, so the FINALLY and LOCK clauses inside
+      # the top-level handler of RuntimeError.E run and the exception is then
+      # reported, not handled (needs a Modula-3 personality, MSIR-design O22)

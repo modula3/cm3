@@ -66,6 +66,14 @@ PROCEDURE Raise (VAR act: RaiseActivation) RAISES ANY =
       PutExcept ("RAISE", act);
       PrintStack (act.exception.uid);
     END;
+    IF RTStack.NoHandler () THEN
+      (* Nothing would catch it: by 2.3.7 the RAISE itself is the error.
+         Invoke the backstop here, as RTExFrame.Raise does, with the stack
+         intact and before any FINALLY or LOCK clause runs (#1637).  The
+         default backstop raises RuntimeError.E (UnhandledException) in its
+         place, which a handler may take, and reports it if none does. *)
+      InvokeBackstop (act, raises := FALSE);
+    END;
     copy^ := act;
     RTStack.ThrowM3Exc (InFlight (ADR (copy^)));
     (* ThrowM3Exc never returns; this is an unreachable safety net. *)
@@ -77,6 +85,12 @@ PROCEDURE ResumeRaise (VAR a: RaiseActivation) RAISES ANY =
     IF DEBUG THEN
       PutExcept ("RERAISE", a);
       PrintStack (a.exception.uid);
+    END;
+    IF RTStack.NoHandler () THEN
+      (* A handler that did not match, or a FINALLY or LOCK compiled as a
+         catch (M3C), took the exception, and nothing beyond it would: as
+         in Raise. *)
+      InvokeBackstop (a, raises := FALSE);
     END;
     (* Re-throw via native C++ so the unwinder dispatches to the correct
        enclosing TRY/EXCEPT or TRY/FINALLY handler.  'a' is the heap copy a

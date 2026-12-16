@@ -17,6 +17,9 @@ TYPE
     selector : MSIR.Value := NIL;    (* Finally *)
     actSlot  : MSIR.Value := NIL;    (* Finally: the thrown activation *)
     argSlot  : MSIR.Value := NIL;    (* Finally: its argument *)
+    cleanup  := FALSE;               (* Finally: a cleanup pad (CaughtInFrame) *)
+    lpSlot   : MSIR.Value := NIL;    (* cleanup: the landingpad value *)
+    excEntry : MSIR.Block := NIL;    (* cleanup: entered with lpSlot set *)
     retSlot  : MSIR.Value := NIL;
     targets  : RefSeq.T := NIL;      (* Finally: MSIR.Block, code FirstTarget+k *)
     returns  := FALSE;
@@ -37,7 +40,7 @@ VAR
   proc       : MSIR.Proc;
   info       : REF ARRAY OF ScopeInfo;
   seq        : INTEGER;
-  ptrT, i32, i64 : MSIR.T;
+  ptrT, i32, i64, lpT : MSIR.T;
   getPtr, beginCatch, endCatch : MSIR.Proc;
   stubModule : MSIR.Module := NIL;   (* the module the stubs were made for *)
   argSlots   : RefSeq.T;             (* ArgSlot, per handler entry *)
@@ -57,6 +60,7 @@ PROCEDURE Stubs (m: MSIR.Module) =
     ptrT := MSIR.TPtr (MSIR.TVoid ());
     i32  := MSIR.TI (32);
     i64  := MSIR.TI (64);
+    lpT  := MSIR.TLandingPad ();
     getPtr     := MSIR.NewProc ("__cxa_get_exception_ptr", hdrParam, ptrT);
     beginCatch := MSIR.NewProc ("__cxa_begin_catch", hdrParam, ptrT);
     endCatch   := MSIR.NewProc ("__cxa_end_catch", ARRAY OF MSIR.Param {},
@@ -84,6 +88,30 @@ PROCEDURE Unwind (s: MSIR.Scope): MSIR.Block =
     END;
     RETURN raisesPad;
   END Unwind;
+
+(* The innermost protected scope that encloses scope s, s included, or
+   NIL. *)
+PROCEDURE Protected (s: MSIR.Scope): MSIR.Scope =
+  BEGIN
+    WHILE s # NIL AND NOT IsProtected (s) DO s := MSIR.ScopeParent (s) END;
+    RETURN s;
+  END Protected;
+
+(* Whether an exception that passes through Finally scope s is caught in
+   this frame: an Except scope encloses s, or the procedure checks its
+   RAISES clause (raisesPad).  If not, s's landing pad is a cleanup, which
+   the search phase passes over (#1637).  If so, the search phase stops in
+   this frame whatever s's pad is, so the pad stays a catch, and its
+   end_finally re-raises to the enclosing pad as before. *)
+PROCEDURE CaughtInFrame (s: MSIR.Scope): BOOLEAN =
+  BEGIN
+    s := MSIR.ScopeParent (s);
+    WHILE s # NIL DO
+      IF MSIR.ScopeKindOf (s) = ScopeKind.Except THEN RETURN TRUE END;
+      s := MSIR.ScopeParent (s);
+    END;
+    RETURN raisesPad # NIL;
+  END CaughtInFrame;
 
 (* The protected scope whose handler or FINALLY code s is in, the nearest
    if several enclose s, for handler.activation (MSIREHPlan.HandlerOwner). *)
@@ -257,6 +285,7 @@ PROCEDURE TargetCode (fi: ScopeInfo;  target: MSIR.Block): INTEGER =
 PROCEDURE FinallyPad (s: MSIR.Scope) =
   VAR fi := Info (s);  b := fi.lpad;  lp, hdr, obj, act: MSIR.Value;
   BEGIN
+    IF fi.cleanup THEN CleanupPad (s);  RETURN END;
     lp  := MSIR.BuildLandingPad (b, "", isCleanup := FALSE);
     hdr := MSIR.BuildExtractValue (b, "", lp, 0);
     obj := MSIR.BuildCall (b, "", getPtr, ARRAY OF MSIR.Value {hdr});
@@ -266,6 +295,75 @@ PROCEDURE FinallyPad (s: MSIR.Scope) =
     MSIR.BuildStore (b, MSIR.ConstInt (i32, Sel_Exc), fi.selector);
     MSIR.BuildBr (b, MSIR.ScopeFinally (s), NoArgs);
   END FinallyPad;
+
+(* The pad of a Finally scope that nothing in the frame catches past
+   (CaughtInFrame): a cleanup, which the search phase passes over, so that
+   an exception that nothing handles is an error at the RAISE, before any
+   FINALLY or LOCK clause runs (2.3.7, #1637).  The pad saves its
+   landingpad value in lpSlot and goes to excEntry, where the activation's
+   address and argument are kept as at a catch (above), selects Sel_Exc
+   and runs the FINALLY code; end_finally continues the exception itself
+   (ContinueCleanup).  A cleanup also runs for an unwind that is not a C++
+   exception (a forced unwind, say), whose header is not ours: then the two
+   words are NIL. *)
+PROCEDURE CleanupPad (s: MSIR.Scope) =
+  CONST
+    GnuCxx  = 16_474E5543432B2B;      (* "GNUCC++", libstdc++'s class *)
+    ClangCxx = 16_434C4E47432B2B;     (* "CLNGC++", libc++abi's *)
+  VAR fi := Info (s);  b := fi.lpad;  e := fi.excEntry;
+      hdr, cls, isCxx, obj, act: MSIR.Value;  rd, skip, go: MSIR.Block;
+  BEGIN
+    MSIR.BuildStore (b, MSIR.BuildLandingPad (b, "", isCleanup := TRUE), fi.lpSlot);
+    MSIR.BuildBr (b, e, NoArgs);
+    hdr := MSIR.BuildExtractValue (e, "", MSIR.BuildLoad (e, "", lpT, fi.lpSlot), 0);
+    (* _Unwind_Exception.exception_class, the base ABI's first word; its
+       last byte is 0 for a primary exception, 1 for a dependent one *)
+    cls := MSIR.BuildILShr (e, "", MSIR.BuildLoad (e, "", i64, hdr), MSIR.ConstInt (i64, 8));
+    isCxx := MSIR.BuildIOr (e, "",
+               MSIR.BuildICmp (e, "", MSIR.CmpPred.Eq, cls, MSIR.ConstInt (i64, GnuCxx)),
+               MSIR.BuildICmp (e, "", MSIR.CmpPred.Eq, cls, MSIR.ConstInt (i64, ClangCxx)));
+    rd   := NewBlk ("fin.cxx");
+    skip := NewBlk ("fin.foreign");
+    go   := NewBlk ("fin.go");
+    MSIR.BuildCondBr (e, isCxx, rd, NoArgs, skip, NoArgs);
+    obj := MSIR.BuildCall (rd, "", getPtr, ARRAY OF MSIR.Value {hdr});
+    act := MSIR.BuildLoad (rd, "", ptrT, obj);
+    MSIR.BuildStore (rd, act, fi.actSlot);
+    MSIR.BuildStore (rd, ArgOf (rd, act), fi.argSlot);
+    MSIR.BuildBr (rd, go, NoArgs);
+    MSIR.BuildStore (skip, MSIR.ConstNil (ptrT), fi.actSlot);
+    MSIR.BuildStore (skip, MSIR.ConstNil (ptrT), fi.argSlot);
+    MSIR.BuildBr (skip, go, NoArgs);
+    MSIR.BuildStore (go, MSIR.ConstInt (i32, Sel_Exc), fi.selector);
+    MSIR.BuildBr (go, MSIR.ScopeFinally (s), NoArgs);
+  END CleanupPad;
+
+(* The exception that entered cleanup fi's FINALLY code goes on, its
+   argument first stored back into its activation (if it is ours): to o,
+   the next protected scope out in this frame, or, with none, to the
+   caller (resume).  o is a cleanup too, since nothing in this frame
+   catches the exception (CaughtInFrame); the landingpad value passes to
+   it as its own pad would have passed it. *)
+PROCEDURE ContinueCleanup (b: MSIR.Block;  fi: ScopeInfo;  o: MSIR.Scope) =
+  VAR act := MSIR.BuildLoad (b, "", ptrT, fi.actSlot);
+      back := NewBlk ("fin.back");  on := NewBlk ("fin.on");
+      lp: MSIR.Value;  oi: ScopeInfo;
+  BEGIN
+    MSIR.BuildCondBr (b, MSIR.BuildICmp (b, "", MSIR.CmpPred.Ne, act, MSIR.ConstNil (ptrT)),
+                      back, NoArgs, on, NoArgs);
+    StoreArg (back, act, MSIR.BuildLoad (back, "", ptrT, fi.argSlot));
+    MSIR.BuildBr (back, on, NoArgs);
+    lp := MSIR.BuildLoad (on, "", lpT, fi.lpSlot);
+    IF o = NIL THEN
+      <* ASSERT raisesPad = NIL *>
+      MSIR.BuildResume (on, lp);
+    ELSE
+      oi := Info (o);
+      <* ASSERT MSIR.ScopeKindOf (o) = ScopeKind.Finally AND oi.cleanup *>
+      MSIR.BuildStore (on, lp, oi.lpSlot);
+      MSIR.BuildBr (on, oi.excEntry, NoArgs);
+    END;
+  END ContinueCleanup;
 
 (* lpad of an Except scope: find the handler by the exception's uid. *)
 PROCEDURE ExceptPad (s: MSIR.Scope) =
@@ -359,10 +457,14 @@ PROCEDURE EndFinally (b: MSIR.Block;  code: MSIR.Scope) =
     arm  := NewBlk ("fin.raise");
     next := NewBlk ("fin.next");
     MSIR.BuildCondBr (b, Is (b, sel, Sel_Exc), arm, NoArgs, next, NoArgs);
-    VAR act := MSIR.BuildLoad (arm, "", ptrT, fi.actSlot);
-    BEGIN
-      StoreArg (arm, act, MSIR.BuildLoad (arm, "", ptrT, fi.argSlot));
-      Reraise (arm, act, Unwind (out));
+    IF fi.cleanup THEN
+      ContinueCleanup (arm, fi, Protected (out));
+    ELSE
+      VAR act := MSIR.BuildLoad (arm, "", ptrT, fi.actSlot);
+      BEGIN
+        StoreArg (arm, act, MSIR.BuildLoad (arm, "", ptrT, fi.argSlot));
+        Reraise (arm, act, Unwind (out));
+      END;
     END;
     b := next;
     FOR k := 0 TO fi.targets.size () - 1 DO
@@ -435,6 +537,11 @@ PROCEDURE LowerProc (m: MSIR.Module;  p: MSIR.Proc) =
       info[k] := NEW (ScopeInfo, s := s);
       IF IsProtected (s) THEN info[k].lpad := NewBlk ("lpad") END;
       IF MSIR.ScopeKindOf (s) = ScopeKind.Finally THEN
+        info[k].cleanup  := NOT CaughtInFrame (s);
+        IF info[k].cleanup THEN
+          info[k].lpSlot   := MSIR.BuildAlloca (entry, "", lpT);
+          info[k].excEntry := NewBlk ("fin.exc");
+        END;
         info[k].selector := MSIR.BuildAlloca (entry, "", i32);
         info[k].actSlot  := MSIR.BuildAlloca (entry, "", ptrT);
         info[k].argSlot  := MSIR.BuildAlloca (entry, "", ptrT);

@@ -1,0 +1,30 @@
+A
+  finally
+  handled E
+B
+  finally, RETURN
+  returned normally
+C
+  inner finally
+  outer finally
+  LOCK released
+  caller's finally
+  handled E
+D
+  finally handled F
+  handled E
+G
+  finally raises F
+  handled F
+H
+  handled E
+  finally on EXIT
+  LOCK released
+  after the loop
+I
+  inner finally
+  outer finally
+  LOCK released
+  caller's finally
+  ELSE handled it
+done
