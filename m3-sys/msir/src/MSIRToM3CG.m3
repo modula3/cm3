@@ -2214,13 +2214,23 @@ PROCEDURE LabelOf (b: MSIR.Block): M3CG.Label =
    pad with the activation, so handler and FINALLY code, emitted outside
    the try block, run after the C++ catch has finished.  Leaving a scope
    needs code only for a Finally scope: record the outcome in its selector
-   and run its FINALLY code, whose end_finally continues the outcome. *)
+   and run its FINALLY code, whose end_finally continues the outcome.
+
+   The activation a pad catches is a heap copy that the runtime keeps
+   alive, with its argument, only from the throw to the pad (RTExStack's
+   raising slot).  So a pad whose code resumes it after Modula-3 code has
+   run (a Finally scope's, the RAISES check's) keeps its address and its
+   argument in the frame, which the collector scans, and stores the
+   argument back into it before the resume, the use that keeps the frame's
+   copy of it live (#1745, as master's Marker.CatchActivation and
+   LoadCaught). *)
 
 TYPE
   EHScope = REF RECORD
     s       : MSIR.Scope;
     pad     : M3CG.Label := M3CG.No_label;  (* protected scopes *)
     act     : M3CG.Var := NIL;              (* protected: the activation *)
+    arg     : M3CG.Var := NIL;              (* ex_stack Finally: its argument *)
     sel     : M3CG.Var := NIL;              (* Finally: the outcome *)
     x       : MSIREHPlan.Exits;             (* its outcomes *)
     placed  := FALSE;                       (* its blocks have been emitted *)
@@ -2246,6 +2256,7 @@ VAR
   raisesFrame: M3CG.Var := NIL;   (* ex_frame: the procedure's RAISES frame *)
   raisesPad  := M3CG.No_label;    (* ex_stack: the RAISES check's pad *)
   raisesAct  : M3CG.Var := NIL;   (* ex_stack: its activation *)
+  raisesArg  : M3CG.Var := NIL;   (* ex_stack: and its argument *)
 
 VAR
   eh        : REF ARRAY OF EHScope := NIL;  (* per scope; NIL: no scopes *)
@@ -2289,6 +2300,11 @@ PROCEDURE SetupScopes (p: MSIR.Proc): BOOLEAN =
         e.act := cg.declare_local (M3ID.NoID, Target.Address.bytes,
                                    Target.Address.bytes, Addr, 0, TRUE,
                                    FALSE, M3CG.Never);
+        IF NOT exFrame AND MSIR.ScopeKindOf (s) = MSIR.ScopeKind.Finally THEN
+          e.arg := cg.declare_local (M3ID.NoID, Target.Address.bytes,
+                                     Target.Address.bytes, Addr, 0, TRUE,
+                                     FALSE, M3CG.Never);
+        END;
         IF exFrame THEN
           e.frame := cg.declare_local (M3ID.NoID, B (M3RT.EF1_SIZE),
                                        Target.Address.bytes,
@@ -2566,6 +2582,9 @@ PROCEDURE StartRaises () =
     raisesAct := cg.declare_local (M3ID.NoID, Target.Address.bytes,
                                    Target.Address.bytes, Addr, 0, TRUE,
                                    FALSE, M3CG.Never);
+    raisesArg := cg.declare_local (M3ID.NoID, Target.Address.bytes,
+                                   Target.Address.bytes, Addr, 0, TRUE,
+                                   FALSE, M3CG.Never);
     cg.start_try ();
   END StartRaises;
 
@@ -2578,6 +2597,7 @@ PROCEDURE EndRaises (p: MSIR.Proc) =
     cg.set_label (raisesPad, barrier := TRUE);
     cg.landing_pad (Addr, raisesPad, catches);
     cg.store (raisesAct, 0, Addr, Addr);
+    KeepArg (raisesAct, raisesArg);
     cg.start_call_direct (q, 0, M3CG.Type.Void);
     cg.load (raisesAct, 0, Addr, Addr);
     cg.pop_param (Addr);
@@ -2588,6 +2608,7 @@ PROCEDURE EndRaises (p: MSIR.Proc) =
     END;
     cg.pop_param (Addr);
     cg.call_direct (q, M3CG.Type.Void);
+    StoreArgBack (raisesAct, raisesArg);
     q := ProcFor (MSIR.ModuleRtHook (mod, MSIR.RtHook.ResumeRaiseEx));
     cg.start_call_direct (q, 0, M3CG.Type.Void);
     cg.load (raisesAct, 0, Addr, Addr);
@@ -2602,6 +2623,7 @@ PROCEDURE FinallyPad (e: EHScope) =
   BEGIN
     cg.landing_pad (Addr, e.pad, catches);
     cg.store (e.act, 0, Addr, Addr);
+    KeepArg (e.act, e.arg);
     SetSel (e, Sel_Exc);
     cg.jump (LabelOf (MSIR.ScopeFinally (e.s)));
   END FinallyPad;
@@ -2687,6 +2709,22 @@ PROCEDURE Reraise (e: EHScope) =
     cg.abort (M3CG.RuntimeError.UnhandledException);
   END Reraise;
 
+(* Keep the argument of the activation in act in arg (the pad), and store
+   it back before the resume (the header comment above). *)
+PROCEDURE KeepArg (act, arg: M3CG.Var) =
+  BEGIN
+    cg.load (act, 0, Addr, Addr);
+    cg.load_indirect (B (M3RT.EA_arg), Addr, Addr);
+    cg.store (arg, 0, Addr, Addr);
+  END KeepArg;
+
+PROCEDURE StoreArgBack (act, arg: M3CG.Var) =
+  BEGIN
+    cg.load (act, 0, Addr, Addr);
+    cg.load (arg, 0, Addr, Addr);
+    cg.store_indirect (B (M3RT.EA_arg), Addr, Addr);
+  END StoreArgBack;
+
 PROCEDURE SetSel (e: EHScope;  code: INTEGER) =
   BEGIN
     PushInt (code);
@@ -2759,6 +2797,7 @@ PROCEDURE EndFinally (code: MSIR.Scope) =
   BEGIN
     next := cg.next_label ();
     TestSel (f, Sel_Exc, next);
+    IF f.arg # NIL THEN StoreArgBack (f.act, f.arg) END;
     Reraise (f);
     cg.set_label (next);
     FOR k := 0 TO f.x.targets.size () - 1 DO
@@ -4377,7 +4416,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
     deferred := NIL;
     blocks := NIL;
     eh := NIL;  placedBlk := NIL;  retSlot := NIL;  raisesFrame := NIL;
-    raisesPad := M3CG.No_label;  raisesAct := NIL;
+    raisesPad := M3CG.No_label;  raisesAct := NIL;  raisesArg := NIL;
     curScope := NIL;  curPad := M3CG.No_label;  curProc := NIL;
   END GenProc;
 

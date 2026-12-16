@@ -3486,6 +3486,90 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
       EXIT and RETURN to the ELSE code (`MSIRBuilder.PushElseFrame`); the
       ELSE handler's own code just leaves for the same ELSE code, so the ELSE
       body runs after `__cxa_end_catch` under `ex_stack`.
+  - **The activation a landing pad keeps** (2026-12-16, with master's
+    #1747 in its "option 2" form, which fixes #1745).  Under `ex_stack`
+    `RTExStack.Raise` throws the address of a heap copy of the activation,
+    one per raise.  The runtime keeps that copy, and the argument it may
+    hold the only reference to, alive only from the throw to the landing
+    pad: a per-thread raising slot (`RTThread.MyRaising`), which the
+    collector scans as an ambiguous root, and which the thread's next raise
+    overwrites.  `ResumeRaise` throws the copy it is given again, with no
+    allocation.  So a pad whose code resumes the activation after
+    Modula-3 code has run keeps two words in the frame, which the
+    collector scans: the thrown address (which pins the copy) and the
+    argument; and it stores the argument back into the activation before
+    the resume.  That store is the later use that keeps the frame's copy of
+    the argument live: without it the C compiler (or LLVM) deletes the
+    pad's store as dead, since the slot's address never escapes.  Master's
+    front end does this in `Marker.CatchActivation` and `LoadCaught`
+    (`info` is two words); MSIR's front end emits no pads, so the
+    lowerings do it:
+    - *Which pads.*  A Finally scope's (FINALLY and LOCK: `end_finally`
+      resumes after the FINALLY code) and the RAISES check's
+      (`RTHooks.CheckRaises` is Modula-3 code).  MSIREH keeps the two
+      words in allocas (`actSlot`, `argSlot`), or for the RAISES pad in
+      SSA values live across the call; MSIRToM3CG in two locals (`act`,
+      `arg`; `raisesAct`, `raisesArg`).  The store-back precedes
+      `ResumeRaiseEx`.  `ex_frame` is unchanged: there the activation is
+      the frame's own.
+    - *A TRY-EXCEPT pad keeps nothing.*  It reads all it needs before any
+      Modula-3 code runs: the exception's uid, and the argument, which goes
+      into the handler's parameter, a frame slot.  An unmatched exception
+      is re-raised at once (`ResumeRaiseEx`, which records it in the slot
+      again).  `handler.activation` (`Compiler.ThisException`) is the heap
+      copy, as on master; in a handler that binds no argument nothing keeps
+      the argument alive once the handler raises and handles one of its
+      own, also as on master.
+    - *Retired.*  The first version of this (3ecd34bde4, written against
+      #1747's first form) copied the whole `RaiseActivation` into the frame
+      at each pad that needed it, with `MSIREHPlan.ActivationType` and
+      `CopiesActivation`; it never reached msir, and both are gone.
+  - *Why a copy at all: SRC did without one* (2026-12-16).  SRC 3.6's own
+    `ex_stack` (ALPHA_OSF, DS3100; `m3core/src/runtime/ex_stack/RTException.m3`)
+    had no in-flight window, no copy and no allocation, and cost nothing
+    on entry to a TRY.  The compiler emitted a per-module table of PC
+    ranges, one `RTExRep.Scope` per TRY, TRY-FINALLY, LOCK and RAISES
+    scope, each with the **frame offset of its `info`**.  `Raise`
+    searched the stack against those tables first; on finding the
+    handler, `InvokeHandler` wrote the exception and the argument
+    straight into that frame (`p := f.sp + s.offset; p.exception := en;
+    p.arg := arg`), then unwound to it.  `info` was two words
+    (`RTExRep.ExceptionInfo`), written only by the runtime, so nothing
+    initialised it on entry.  The collector saw the argument in the
+    handler's frame before any frame was popped.
+    - *Why master's M3C can't do that.*  Under C++ exceptions the C++
+      runtime picks the handler, and our runtime never learns its frame,
+      so the activation must travel in the thrown object and be kept
+      alive until a pad takes it: the raising slot and the heap copy
+      above.  SRC's tables need a PC range per scope, which portable C
+      can't give (label addresses are a GCC extension; MSVC has none),
+      which is why CM3 stopped emitting them (`Marker.EmitScopeTable`).
+    - *What master chose, and why* (Tony, 2026-12-16).  #1747 as first
+      built copied the whole `RaiseActivation` into every pad's `info`.
+      M3C zero-initialises every struct local (`={0}`), so that 80-byte
+      `info` was zeroed on every entry to a TRY, TRY-FINALLY or LOCK:
+      +0.57 ns per TRY-EXCEPT entry at `-O2` on AMD64_LINUX, and +1.6 ns
+      in ARM64_DARWIN's default (unoptimised) build, with a stack-protector
+      canary on Ubuntu besides.  Option 2 (a two-word `info`: the thrown
+      address and the argument; the per-raise heap copy kept for good;
+      the store-back before a resume) compiles at `-O2` to the same
+      machine code as master had before #1745, on AMD64_LINUX (g++) and
+      ARM64_DARWIN (clang).  Master took option 2.
+    - *What that means for msir.*  msir follows master's runtime contract
+      exactly (the m3core part is master's, byte for byte) and its pads
+      keep the same two words, so M3C code from master's front end,
+      MSIRToM3CG and MSIRToLLVM code mix in one program.  MSIR keeps them
+      only at the pads that resume (above), where master keeps them at
+      every pad.  The per-raise allocation stays until the personality
+      below.
+    - *The end state does what SRC did.*  A Modula-3 personality (O22)
+      runs in each frame during the search and, from the LSDA, knows the
+      handler's frame.  It can deposit the exception and the argument
+      into a slot of that frame at a fixed offset, as `InvokeHandler`
+      did, before the cleanup phase pops anything.  The raising slot, the
+      per-raise allocation and the pads' two words then go.  The LLVM
+      path gets SRC's costs; M3C keeps the heap copy for as long as it
+      uses C++ exceptions.
   - **Considered and rejected:** nested regions (envelopes holding block
     lists), the first draft of this decision.  Tree-shaped storage
     contradicts D20 and would force every block-walking pass to recurse.

@@ -15,7 +15,8 @@ TYPE
     lpad     : MSIR.Block := NIL;    (* protected scopes *)
     hdr, act : MSIR.Value := NIL;    (* Except: from its landing pad *)
     selector : MSIR.Value := NIL;    (* Finally *)
-    actSlot  : MSIR.Value := NIL;
+    actSlot  : MSIR.Value := NIL;    (* Finally: the thrown activation *)
+    argSlot  : MSIR.Value := NIL;    (* Finally: its argument *)
     retSlot  : MSIR.Value := NIL;
     targets  : RefSeq.T := NIL;      (* Finally: MSIR.Block, code FirstTarget+k *)
     returns  := FALSE;
@@ -123,8 +124,20 @@ PROCEDURE Args (i: MSIR.Insn): REF ARRAY OF MSIR.Value =
 
 CONST NoArgs = ARRAY OF MSIR.Value {};
 
-(* Re-raise the activation saved in actSlot: invoked to the enclosing landing
-   pad u in this frame, or called (propagating to the caller) if none. *)
+(* The argument word of activation act, and storing it back. *)
+PROCEDURE ArgOf (b: MSIR.Block;  act: MSIR.Value): MSIR.Value =
+  BEGIN
+    RETURN MSIR.BuildLoad (b, "", ptrT,
+                           MSIR.BuildPtrAdd (b, "", act, M3RT.EA_arg DIV Target.Char.size));
+  END ArgOf;
+
+PROCEDURE StoreArg (b: MSIR.Block;  act, arg: MSIR.Value) =
+  BEGIN
+    MSIR.BuildStore (b, arg, MSIR.BuildPtrAdd (b, "", act, M3RT.EA_arg DIV Target.Char.size));
+  END StoreArg;
+
+(* Re-raise activation act: invoked to the enclosing landing pad u in this
+   frame, or called (propagating to the caller) if none. *)
 PROCEDURE Reraise (b: MSIR.Block;  act: MSIR.Value;  u: MSIR.Block) =
   VAR hook := MSIR.ModuleRtHook(mod, MSIR.RtHook.ResumeRaiseEx);  c: MSIR.Block;
   BEGIN
@@ -144,9 +157,11 @@ PROCEDURE Reraise (b: MSIR.Block;  act: MSIR.Value;  u: MSIR.Block) =
    re-raises.  RTHooks.CheckRaises returns if the clause lets the exception
    through, and it is then re-raised; otherwise it invokes the backstop.
    The clause is a zero-terminated list of exception uids, NIL for
-   RAISES {}. *)
+   RAISES {}.  CheckRaises is Modula-3 code, so the pad keeps the
+   activation's argument across it and stores it back before the re-raise
+   (the runtime's contract, RTExStack: below, at FinallyPad). *)
 PROCEDURE RaisesPad (b: MSIR.Block) =
-  VAR lp, hdr, obj, act, list: MSIR.Value;  n := MSIR.ProcRaisesCount (proc);
+  VAR lp, hdr, obj, act, arg, list: MSIR.Value;  n := MSIR.ProcRaisesCount (proc);
       hook := MSIR.ModuleRtHook (mod, MSIR.RtHook.CheckRaises);
       intT := MSIR.TI (Target.Integer.size);
       uids: REF ARRAY OF MSIR.Value;  ca: MSIR.ConstArray;
@@ -169,7 +184,9 @@ PROCEDURE RaisesPad (b: MSIR.Block) =
       MSIR.ModuleAddConstArray (mod, ca);
       list := MSIR.ConstArrayValue (ca);
     END;
+    arg := ArgOf (b, act);
     EVAL MSIR.BuildCall (b, "", hook, ARRAY OF MSIR.Value {act, list});
+    StoreArg (b, act, arg);
     Reraise (b, act, NIL);
   END RaisesPad;
 
@@ -227,7 +244,16 @@ PROCEDURE TargetCode (fi: ScopeInfo;  target: MSIR.Block): INTEGER =
 (*----------------------------------------------------------- landing pads *)
 
 (* lpad of a Finally scope: save the activation, select Sel_Exc, run the
-   FINALLY code. *)
+   FINALLY code.
+
+   Under ex_stack a raise throws the address of a heap copy of the
+   activation, which the runtime keeps alive, with its argument, only from
+   the throw to the landing pad (RTExStack's raising slot).  So a pad
+   whose code resumes the activation after Modula-3 code has run keeps
+   the address and the argument in the frame, which the collector scans,
+   and stores the argument back into the activation before the resume:
+   that later use is what keeps the frame's copy of it live (#1745, as
+   master's Marker.CatchActivation and LoadCaught). *)
 PROCEDURE FinallyPad (s: MSIR.Scope) =
   VAR fi := Info (s);  b := fi.lpad;  lp, hdr, obj, act: MSIR.Value;
   BEGIN
@@ -236,6 +262,7 @@ PROCEDURE FinallyPad (s: MSIR.Scope) =
     obj := MSIR.BuildCall (b, "", getPtr, ARRAY OF MSIR.Value {hdr});
     act := MSIR.BuildLoad (b, "", ptrT, obj);
     MSIR.BuildStore (b, act, fi.actSlot);
+    MSIR.BuildStore (b, ArgOf (b, act), fi.argSlot);
     MSIR.BuildStore (b, MSIR.ConstInt (i32, Sel_Exc), fi.selector);
     MSIR.BuildBr (b, MSIR.ScopeFinally (s), NoArgs);
   END FinallyPad;
@@ -332,7 +359,11 @@ PROCEDURE EndFinally (b: MSIR.Block;  code: MSIR.Scope) =
     arm  := NewBlk ("fin.raise");
     next := NewBlk ("fin.next");
     MSIR.BuildCondBr (b, Is (b, sel, Sel_Exc), arm, NoArgs, next, NoArgs);
-    Reraise (arm, MSIR.BuildLoad (arm, "", ptrT, fi.actSlot), Unwind (out));
+    VAR act := MSIR.BuildLoad (arm, "", ptrT, fi.actSlot);
+    BEGIN
+      StoreArg (arm, act, MSIR.BuildLoad (arm, "", ptrT, fi.argSlot));
+      Reraise (arm, act, Unwind (out));
+    END;
     b := next;
     FOR k := 0 TO fi.targets.size () - 1 DO
       arm  := NewBlk ("fin.exit");
@@ -406,6 +437,7 @@ PROCEDURE LowerProc (m: MSIR.Module;  p: MSIR.Proc) =
       IF MSIR.ScopeKindOf (s) = ScopeKind.Finally THEN
         info[k].selector := MSIR.BuildAlloca (entry, "", i32);
         info[k].actSlot  := MSIR.BuildAlloca (entry, "", ptrT);
+        info[k].argSlot  := MSIR.BuildAlloca (entry, "", ptrT);
         IF resultT # NIL AND MSIR.Kind (resultT) # MSIR.TypeKind.Void THEN
           info[k].retSlot := MSIR.BuildAlloca (entry, "", resultT);
         END;
