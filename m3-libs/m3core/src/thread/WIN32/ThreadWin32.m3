@@ -75,6 +75,7 @@ REVEAL Activation = UNTRACED BRANDED REF RECORD
       state := ActState.Started;        (* LL = activeMu *)
       heapState: RTHeapRep.ThreadState; (* thread state *)
       floatState: FloatMode.ThreadState; (* thread state *)
+      raising: RaisingSlot;             (* RTThread.MyRaising *)
     END;
 
 PROCEDURE SetState (act: Activation;  state: ActState) =
@@ -897,6 +898,7 @@ PROCEDURE ProcessMe (me: Activation;  p: PROCEDURE (start, limit: ADDRESS)) =
     END;
     RTHeapRep.FlushThreadState(me.heapState);
     ProcessLive(me.stackEnd, p);
+    ProcessRaising(me, p);
   END ProcessMe;
 
 PROCEDURE ProcessOther (act: Activation;  p: PROCEDURE (start, stop: ADDRESS)) =
@@ -906,7 +908,15 @@ PROCEDURE ProcessOther (act: Activation;  p: PROCEDURE (start, stop: ADDRESS)) =
     END;
     RTHeapRep.FlushThreadState(act.heapState);
     ProcessStopped(act.stackStart, act.stackEnd, act.context, p);
+    ProcessRaising(act, p);
   END ProcessOther;
+
+PROCEDURE ProcessRaising (act: Activation;  p: PROCEDURE (start, stop: ADDRESS)) =
+  (* LL=activeLock.  act's raising slot may hold the only references to
+     the exception it is raising and to its argument (RTExStack.Raise). *)
+  BEGIN
+    p(ADR(act.raising), ADR(act.raising) + ADRSIZE(act.raising));
+  END ProcessRaising;
 
 PROCEDURE ProcessEachStack (<* UNUSED *>p: PROCEDURE (start, limit: ADDRESS)) =
   BEGIN
@@ -1145,6 +1155,11 @@ PROCEDURE SetCurrentHandlers (h: ADDRESS) =
   BEGIN
     GetActivation().frame := h;
   END SetCurrentHandlers;
+
+PROCEDURE MyRaising (): UNTRACED REF RaisingSlot =
+  BEGIN
+    RETURN ADR(GetActivation().raising);
+  END MyRaising;
 
 (*RTHooks.PushEFrame*)
 PROCEDURE PushEFrame (frame: ADDRESS) =

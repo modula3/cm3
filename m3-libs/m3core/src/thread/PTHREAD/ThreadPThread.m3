@@ -76,6 +76,7 @@ REVEAL
     slot: CARDINAL := 0;                (* LL = slotMu; index in slots *)
     floatState : FloatMode.ThreadState; (* per-thread floating point state *)
     heapState : RTHeapRep.ThreadState;  (* per-thread heap state *)
+    raising : RaisingSlot;              (* RTThread.MyRaising *)
   END;
 
 TYPE
@@ -1119,7 +1120,8 @@ PROCEDURE ProcessMe (me: Activation;  p: PROCEDURE (start, limit: ADDRESS)) =
         ProcessStopped(me.handle, q.stackbase, q.context, q.regbottom, q.bsp, p);
         q := q.next
       END
-    END
+    END;
+    ProcessRaising(me, p);
   END ProcessMe;
 
 PROCEDURE ProcessOther (act: Activation;  p: PROCEDURE (start, stop: ADDRESS)) =
@@ -1140,7 +1142,15 @@ PROCEDURE ProcessOther (act: Activation;  p: PROCEDURE (start, stop: ADDRESS)) =
         q := q.next;
       END;
     END;
+    ProcessRaising(act, p);
   END ProcessOther;
+
+PROCEDURE ProcessRaising (act: Activation;  p: PROCEDURE (start, stop: ADDRESS)) =
+  (* LL=activeMu.  act's raising slot may hold the only references to the
+     exception it is raising and to its argument (RTExStack.Raise). *)
+  BEGIN
+    p(ADR(act.raising), ADR(act.raising) + ADRSIZE(act.raising));
+  END ProcessRaising;
 
 (* Signal based suspend/resume *)
 
@@ -1780,6 +1790,12 @@ PROCEDURE SetCurrentHandlers (h: ADDRESS) =
   BEGIN
     me.frame := h;
   END SetCurrentHandlers;
+
+PROCEDURE MyRaising (): UNTRACED REF RaisingSlot =
+  VAR me := GetActivation();
+  BEGIN
+    RETURN ADR(me.raising);
+  END MyRaising;
 
 (*RTHooks.PushEFrame*)
 PROCEDURE PushEFrame (frame: ADDRESS) =
