@@ -88,19 +88,7 @@ extern "C" {
 
 /* Frame must match RTStack.Frame.  This walker uses pc, sp and lock, and
    cursor and lsda for its walk and the frame's position in it. */
-typedef struct {
-  WORD_T pc;
-  WORD_T sp;
-  INTEGER lock;
-  WORD_T exceptionRef;
-  INTEGER tTypeIndex;
-  WORD_T cursor;
-  WORD_T start_ip;
-  WORD_T end_ip;
-  WORD_T lsda;
-  WORD_T persFn;
-  WORD_T landingPad;
-} Frame;
+typedef M3Unwind_Frame Frame;
 
 #ifdef M3_UNWIND_WALKER
 
@@ -196,7 +184,7 @@ static _Unwind_Reason_Code Step (struct _Unwind_Context *c, void *arg)
 
 static void WalkInit (Walk *w, WORD_T above, PcSp *out, unsigned cap)
 {
-  ZERO_MEMORY (*w);
+  ZeroMemory (w, sizeof (*w));
   w->above = above;
   w->out = out;
   w->cap = cap;
@@ -220,17 +208,23 @@ static void Walked (Walk *w)
 
 /*---------------------------------------------------------------------------*/
 /* PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame)
+ * PROCEDURE FrameFromContext (VAR(*OUT*) f: Frame; context: ADDRESS)
    The frame of RTStack__CurFrame's caller, as the libunwind walker gives:
    the second the unwinder reports, since this calls it directly and the
    first is this one's own.  Each call begins a walk, named in f.cursor;
-   f.lsda is the frame's position in it, 0. */
+   f.lsda is the frame's position in it, 0.
 
+   In this implementation FrameFromContext ignores context and returns current frame.
+   Generally this is "quality of service" to hide implementation details in callstack.
+*/
+
+M3_NO_INLINE
 void RTStack__CurFrame (Frame *f)
 {
-  Walk w;
-  PcSp out;
+  Walk w = {0};
+  PcSp out = {0};
 
-  ZERO_MEMORY (*f);
+  ZeroMemory (f, sizeof (*f));
   f->lock = FrameLock;
   WalkInit (&w, 0, &out, 1);
   w.skip = 1;  /* our own frame */
@@ -246,6 +240,20 @@ void RTStack__CurFrame (Frame *f)
 #endif
   f->lsda = 0;
   if (f->lock != FrameLock) abort ();  /* and not a tail call */
+}
+
+void RTStack__PrevFrame (Frame *callee, Frame *caller);
+
+M3_NO_INLINE
+void RTStack__FrameFromContext (Frame *f, ADDRESS context)
+{
+  /* Ignore context and return CurrentFrame instead. This is
+ * "quality of service" and not "incorrect", failing to hide
+ * noisy implementation details but otherwise successfully
+ * showing stack trace.
+ */
+  RTStack__CurFrame (f);
+  RTStack__PrevFrame (f, f);
 }
 
 #ifdef M3_UNWIND_CACHE
@@ -414,6 +422,11 @@ INTEGER RTStack_Has_walker (void)
 }
 
 void RTStack__CurFrame (Frame *f)
+{
+  abort ();
+}
+
+void RTStack__FrameFromContext (Frame *f, ADDRESS context)
 {
   abort ();
 }

@@ -35,10 +35,10 @@ PROCEDURE Walk () =
     WHILE f.pc # NIL AND n < 100 DO
 
     IF debug THEN
-      RTIO.PutText("pc:"); RTIO.PutAddr(f.pc);
-      RTIO.PutText(" sp:"); RTIO.PutAddr(f.sp);
-      RTIO.PutText(" startIP:"); RTIO.PutAddr(f.startIP);
-      RTIO.PutText(" endIP:"); RTIO.PutAddr(f.endIP);
+      RTIO.PutText("f.pc:"); RTIO.PutAddr(f.pc);
+      RTIO.PutText(" f.sp:"); RTIO.PutAddr(f.sp);
+      RTIO.PutText(" f.startIP:"); RTIO.PutAddr(f.startIP);
+      RTIO.PutText(" f.endIP:"); RTIO.PutAddr(f.endIP);
       RTIO.PutText("\n");
       RTIO.Flush();
     END;
@@ -48,6 +48,14 @@ PROCEDURE Walk () =
                "pc in its procedure");
       END;
       RTStack.PreviousFrame (f, g);
+
+      IF debug THEN
+        RTIO.PutText(" g.sp:"); RTIO.PutAddr(g.sp);
+        RTIO.PutText(" g.pc:"); RTIO.PutAddr(g.pc);
+        RTIO.PutText("\n");
+        RTIO.Flush();
+      END;
+
       IF g.pc # NIL THEN
         Check (f.sp < g.sp, "sp grows towards the caller");
         FOR i := FIRST (local) TO LAST (local) DO
@@ -93,6 +101,8 @@ PROCEDURE Rec (VAR n: INTEGER) =
     IF here = Depth+1 THEN Walk () ELSE Rec (here) END;
   END Rec;
 
+VAR f: RTStack.Frame;
+
 BEGIN
   debug := RTParams.IsPresent ("unwind-debug") OR RTParams.IsPresent ("debug");
 
@@ -115,6 +125,8 @@ BEGIN
     UnwindTest.show_backtrace (debug);
     UnwindTest.unwind_null_function_entry (debug);
   END;
+
+  UnwindTest.FrameFromContext (f, debug);
 
   IF failures = 0 THEN IO.Put ("ok\n") END;
 END Main.

@@ -39,6 +39,7 @@ void UnwindTest_eh_show_backtrace(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
 void UnwindTest_eh_DumpStack(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
 void UnwindTest_Init(void) {}
 void UnwindTest_StackBounds(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
+void UnwindTest_FrameFromContext (GCC_ATTRIBUTE_UNUSED void* f, GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
 #ifdef __cplusplus
 }
 #endif
@@ -254,10 +255,11 @@ void UnwindTest_unwind_null_function_entry(BOOLEAN verbose)
 
 /* Test walking trap frames. */
 
+M3_NO_INLINE
 void UnwindTest_access_violate(void)
 {
 #if defined(_MSC_VER) || defined(__clang__)
-  *(volatile char*)0;
+  *(volatile char*)__LINE__; /* line instead of 0 to prevent identical code folding */
 #endif
 }
 
@@ -275,26 +277,113 @@ void UnwindTest_eh_show_backtrace(BOOLEAN verbose)
 #endif
 }
 
-#ifndef UNWINDTEST_MAIN
+#if (defined(_MSC_VER) || defined(__clang__)) && M3_UNWIND_HAS_FUNCTION_ENTRY
 
-void RTMachInfo__DumpStack(void);
-
-int UnwindTest_eh_DumpStack_filter(BOOLEAN verbose)
+#pragma optimize ("gx", on)
+M3_NO_INLINE
+void UnwindTest_FrameFromContext2Leaf (void)
 {
-  if (verbose) RTMachInfo__DumpStack();
+  /* This function is a leaf and has no function entry. */
+  *(volatile char*)__LINE__; /* line instead of 0 to prevent identical code folding */
+}
+#pragma optimize ("", on)
+
+M3_NO_INLINE
+void UnwindTest_FrameFromContext2NonLeaf (void)
+{
+  /* This function is not a leaf. */
+  *(volatile char*)alloca(__LINE__);
+  *(volatile char*)__LINE__; /* line instead of 0 to prevent identical code folding */
+}
+
+#endif
+
+typedef M3Unwind_Frame Frame;
+
+void RTStack__PrevFrame (Frame*, Frame*);
+void RTStack__FrameFromContext (Frame *f, PCONTEXT context);
+void UnwindTest_FrameFromContext (Frame* f, BOOLEAN verbose);
+
+#if defined (UNWINDTEST_MAIN)
+#if _M_AMD64
+#pragma comment (lib, "../../../../../../m3-libs/m3core/AMD64_NT/m3core.lib.sa")
+#endif
+#if _M_ARM64
+#pragma comment (lib, "../../../../../../m3-libs/m3core/ARM64_NT/m3core.lib.sa")
+#endif
+#if _M_IX86
+#pragma comment (lib, "../../../../../../m3-libs/m3core/I386_NT/m3core.lib.sa")
+#endif
+#endif
+
+void UnwindTest_FrameFromContextFilter1 (Frame* f, PCONTEXT context)
+{
+#if (defined(_MSC_VER) || defined(__clang__)) && M3_UNWIND_HAS_FUNCTION_ENTRY
+  RTStack__FrameFromContext (f, context);
+  RetailAssert (f->start_ip == (size_t)UnwindTest_FrameFromContext2NonLeaf);
+  RetailAssert (f->pc >= (size_t)UnwindTest_FrameFromContext2NonLeaf);
+  RTStack__PrevFrame (f, f);
+  RetailAssert (f->start_ip == (size_t)UnwindTest_FrameFromContext);
+  RetailAssert (f->pc > (size_t)UnwindTest_FrameFromContext);
+#endif
+}
+
+void UnwindTest_FrameFromContextFilter2 (Frame* f, PCONTEXT context)
+{
+#if (defined(_MSC_VER) || defined(__clang__)) && M3_UNWIND_HAS_FUNCTION_ENTRY
+  RTStack__FrameFromContext (f, context);
+  RetailAssert (f->start_ip == 0 || f->start_ip == (size_t)UnwindTest_FrameFromContext2Leaf);
+  RetailAssert (f->pc >= (size_t)UnwindTest_FrameFromContext2Leaf);
+  RTStack__PrevFrame (f, f);
+  RetailAssert (f->start_ip == (size_t)UnwindTest_FrameFromContext);
+  RetailAssert (f->pc > (size_t)UnwindTest_FrameFromContext);
+#endif
+}
+
+M3_NO_INLINE
+void UnwindTest_FrameFromContext (Frame* f, BOOLEAN verbose)
+{
+#if (defined(_MSC_VER) || defined(__clang__)) && M3_UNWIND_HAS_FUNCTION_ENTRY
+  int (*print)(const char*, ...) = (verbose ? printf : no_printf);
+  __try {
+    UnwindTest_FrameFromContext2NonLeaf ();
+  } __except (UnwindTest_FrameFromContextFilter1 (f, GetExceptionInformation ()->ContextRecord), 1) {
+  }
+  __try {
+    UnwindTest_FrameFromContext2Leaf ();
+  } __except (UnwindTest_FrameFromContextFilter2 (f, GetExceptionInformation ()->ContextRecord), 1) {
+  }
+#endif
+}
+
+void RTMachInfo__DumpStack (PCONTEXT);
+
+int UnwindTest_eh_DumpStack_filter (PCONTEXT context, BOOLEAN verbose)
+{
+  if (verbose) RTMachInfo__DumpStack (context);
   return 1;
 }
 
 void UnwindTest_eh_DumpStack(BOOLEAN verbose)
 {
 #if defined(_MSC_VER) || defined(__clang__)
+  int (*print)(const char*, ...) = (verbose ? printf : no_printf);
   m3_unwind_test_hardware_exception = 1;
   __try {
+    print("\n%s with context\n", __FUNCTION__);
     __try {
       UnwindTest_access_violate();
     /* The filter is still a compiler generated function we cannot get the
     * address of to register with the runtime. */
-    } __except(UnwindTest_eh_DumpStack_filter(verbose)) {
+    } __except(UnwindTest_eh_DumpStack_filter (GetExceptionInformation()->ContextRecord, verbose)) {
+    }
+
+    print("\n%s without context\n", __FUNCTION__);
+    __try {
+      UnwindTest_access_violate();
+    /* The filter is still a compiler generated function we cannot get the
+    * address of to register with the runtime. */
+    } __except(UnwindTest_eh_DumpStack_filter (0, verbose)) {
     }
   }
   __finally {
@@ -303,24 +392,20 @@ void UnwindTest_eh_DumpStack(BOOLEAN verbose)
 #endif
 }
 
-#endif
-
 void KiUserExceptionDispatcher (void)
 {
 }
 
 RT0__Proc UnwindTest_ProcInfo[] = {
 #define PROC(x)  {(ADDRESS)x, #x},
-  PROC (KiUserExceptionDispatcher)
+  PROC (KiUserExceptionDispatcher) /* must be first */
   PROC (UnwindTest_eh_show_backtrace)
   PROC (UnwindTest_access_violate)
   PROC (UnwindTest_unwind_null_function_entry)
   PROC (UnwindTest_show_backtrace)
   PROC (UnwindTest_set_mode)
-#ifndef UNWINDTEST_MAIN
   PROC (UnwindTest_eh_DumpStack)
   PROC (UnwindTest_eh_DumpStack_filter)
-#endif
   {0,0}
 };
 
@@ -349,18 +434,25 @@ RT0__Module* UnwindTest_Binder(void)
 * We should do this for all extern functions. */
 void UnwindTest_Init(void)
 {
-#ifndef UNWINDTEST_MAIN
   RTLinker__AddUnit((RT0__Binder)UnwindTest_Binder);
-#endif
 }
 
 #ifdef __cplusplus
 }
 #endif
 #ifdef UNWINDTEST_MAIN
-int main(void)
+
+void RTLinker__InitRuntime(INTEGER argc, ADDRESS argv, ADDRESS envp, ADDRESS hinstance);
+
+int main (int argc, char** argv, char** envp)
 {
+  Frame f = {0};
+
+  RTLinker__InitRuntime(argc, (ADDRESS)argv, (ADDRESS)envp, 0);
+
   UnwindTest_ProcInfo[0].proc = (ADDRESS)GetProcAddress(LoadLibrary("ntdll.dll"), "KiUserExceptionDispatcher");
+
+  UnwindTest_Init();
 
   UnwindTest_StackBounds(1);
 
@@ -372,10 +464,13 @@ int main(void)
     if (m3_unwind_arm64_fast) printf("unwindtest_fast (ARM64 frame pointers)\n");
     else printf("unwindtest_slow (ARM64 RtlVirtualUnwind)\n");
 
+    UnwindTest_eh_DumpStack(1);
     UnwindTest_show_backtrace(1);
     UnwindTest_unwind_null_function_entry(1);
     UnwindTest_eh_show_backtrace(1);
   }
+
+  UnwindTest_FrameFromContext(&f, 1);
 
   printf("KiUserExceptionDispatcher:%p main:%p UnwindTest_eh_show_backtrace:%p\n",
     UnwindTest_ProcInfo[0].proc, &main, &UnwindTest_eh_show_backtrace);
