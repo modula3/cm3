@@ -35,15 +35,15 @@ extern "C" {
 void UnwindTest_set_mode(GCC_ATTRIBUTE_UNUSED INTEGER mode) { }
 void UnwindTest_show_backtrace(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
 void UnwindTest_unwind_null_function_entry(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
+void UnwindTest_eh_show_backtrace(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
+void UnwindTest_eh_DumpStack(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
+void UnwindTest_Init(void) {}
 #ifdef __cplusplus
 }
 #endif
 #else
 /* Rebuild m3core test variant. */
 #define M3UNWIND_TEST 1
-/* Config is one atomic global. All implications from it are computed
-* and cached in context/cursor instances, not globals. */
-int volatile m3_unwind_arm64_fast = 1;
 #include "m3unwind.c"
 #include <assert.h>
 #include <stdio.h>
@@ -62,6 +62,8 @@ void UnwindTest_set_mode(INTEGER mode)
 }
 
 static int no_printf(const char* format, ...) {return 0;}
+
+int m3_unwind_test_hardware_exception;
 
 __declspec(noinline)
 void UnwindTest_show_backtrace(BOOLEAN verbose)
@@ -89,7 +91,7 @@ void UnwindTest_show_backtrace(BOOLEAN verbose)
   do {
     unw_get_reg(&cursor, UNW_REG_IP, &ip);
     unw_get_reg(&cursor, UNW_REG_SP, &sp);
-    print("[%d]: ip:%llx sp:%llx", i, (unsigned long long)ip, (unsigned long long)sp);
+    print("UnwindTest_show_backtrace[%d]: ip:%llx sp:%llx", i, (unsigned long long)ip, (unsigned long long)sp);
 
     ret = unw_get_proc_name(&cursor, name, name_len, &ofp);
     unw_get_proc_info(&cursor, &info);
@@ -108,6 +110,11 @@ void UnwindTest_show_backtrace(BOOLEAN verbose)
   i = 0;
 #endif
   assert(unw_backtrace[1] == (size_t)RtlBackTrace[1] || unw_backtrace[1] == (size_t)RtlBackTrace[1 + i]);
+#if ARM64
+  /* ARM64 RtlVirtualUwind does much better than RtlCaptureStackBackTrace when there is a hardware exception, making these comparisons difficult. */
+  if (m3_unwind_test_hardware_exception && !m3_unwind_arm64_fast)
+    return;
+#endif
   assert(unw_backtrace[2] == (size_t)RtlBackTrace[2] || unw_backtrace[2] == (size_t)RtlBackTrace[2 + i]);
   assert(unw_backtrace[3] == (size_t)RtlBackTrace[3] || unw_backtrace[3] == (size_t)RtlBackTrace[3 + i]);
   /* RtlBackTrace is truncated earlier on AMD64 (at least under emulation). */
@@ -155,20 +162,126 @@ void UnwindTest_unwind_null_function_entry(BOOLEAN verbose)
 #endif
 }
 
+/* Test walking trap frames. */
+
+void UnwindTest_access_violate(void)
+{
+#if defined(_MSC_VER) || defined(__clang__)
+  *(volatile char*)0;
+#endif
+}
+
+void UnwindTest_eh_show_backtrace(BOOLEAN verbose)
+{
+#if defined(_MSC_VER) || defined(__clang__)
+  ++m3_unwind_test_hardware_exception;
+  __try {
+    __try {
+      UnwindTest_access_violate();
+    } __except(UnwindTest_show_backtrace(verbose), 1) { }
+  } __finally {
+    --m3_unwind_test_hardware_exception;
+  }
+#endif
+}
+
+#ifndef UNWINDTEST_MAIN
+
+void RTMachInfo__DumpStack(void);
+
+int UnwindTest_eh_DumpStack_filter(BOOLEAN verbose)
+{
+  if (verbose) RTMachInfo__DumpStack();
+  return 1;
+}
+
+void UnwindTest_eh_DumpStack(BOOLEAN verbose)
+{
+#if defined(_MSC_VER) || defined(__clang__)
+  ++m3_unwind_test_hardware_exception;
+  __try {
+    __try {
+      UnwindTest_access_violate();
+    /* The filter is still a compiler generated function we cannot get the
+    * address of to register with the runtime. */
+    } __except(UnwindTest_eh_DumpStack_filter(verbose)) {
+    }
+  }
+  __finally {
+    --m3_unwind_test_hardware_exception;
+  }
+#endif
+}
+
+#endif
+
+RT0__Proc UnwindTest_ProcInfo[] = {
+#define PROC(x)  {(ADDRESS)x, #x},
+  PROC (UnwindTest_eh_show_backtrace)
+  PROC (UnwindTest_access_violate)
+  PROC (UnwindTest_unwind_null_function_entry)
+  PROC (UnwindTest_show_backtrace)
+  PROC (UnwindTest_set_mode)
+#ifndef UNWINDTEST_MAIN
+  PROC (UnwindTest_eh_DumpStack)
+  PROC (UnwindTest_eh_DumpStack_filter)
+#endif
+  {0,0}
+};
+
+RT0__Module UnwindTest_ModuleInfo = {
+  0, /* file */
+  0, /* type_cells */
+  0, /* type_cell_ptrs */
+  0, /* full_rev */
+  0, /* partial_rev */
+  UnwindTest_ProcInfo, /* proc_info */
+  0, /* try_scopes RTExStack.Scope */
+  0, /* var_map RTTypeMap.T */
+  0, /* gc_map reduced RTTypeMap.T */
+  0, /* imports */
+  0, /* link_state 0=unlinked 1=linking 2=linked */
+  0, /* binder */
+  0, /* gc_flags 0=none 1=gen 2=inc 3=both */
+};
+
+RT0__Module* UnwindTest_Binder(void)
+{
+  return &UnwindTest_ModuleInfo;
+}
+
+/* So that UnwindTest_eh_DumpStack appears by name in DumpStack.
+* We should do this for all extern functions. */
+void UnwindTest_Init(void)
+{
+#ifndef UNWINDTEST_MAIN
+  RTLinker__AddUnit((RT0__Binder)UnwindTest_Binder);
+#endif
+}
+
 #ifdef __cplusplus
 }
 #endif
 #ifdef UNWINDTEST_MAIN
 int main(void) {
-  printf("unwindtest_fast (ARM64 frame pointers)\n");
-  m3_unwind_arm64_fast = 1;
-  UnwindTest_show_backtrace(1);
-  UnwindTest_unwind_null_function_entry(1);
+  printf("main:%p UnwindTest_eh_show_backtrace:%p\n", &main, &UnwindTest_eh_show_backtrace);
 
-  printf("unwindtest_slow (ARM64 RtlVirtualUnwind)\n");
-  m3_unwind_arm64_fast = 0;
-  UnwindTest_show_backtrace(1);
-  UnwindTest_unwind_null_function_entry(1);
+  for (m3_unwind_arm64_fast = 0; m3_unwind_arm64_fast <= 1; ++m3_unwind_arm64_fast)
+  {
+    if (m3_unwind_arm64_fast) printf("unwindtest_fast (ARM64 frame pointers)\n");
+    else printf("unwindtest_slow (ARM64 RtlVirtualUnwind)\n");
+
+    printf("m3_unwind_test_hardware_exception = 0\n");
+    m3_unwind_test_hardware_exception = 0;
+    UnwindTest_show_backtrace(1);
+    UnwindTest_unwind_null_function_entry(1);
+
+    printf("m3_unwind_test_hardware_exception = 1\n");
+    m3_unwind_test_hardware_exception = 1;
+    UnwindTest_eh_show_backtrace(1);
+  }
+
+  printf("main:%p UnwindTest_eh_show_backtrace:%p\n", &main, &UnwindTest_eh_show_backtrace);
 }
 #endif
 
