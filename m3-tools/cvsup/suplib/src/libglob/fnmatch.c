@@ -64,7 +64,6 @@ extern "C" {
 static const char *rangematch(const char *, char, int);
 
 int
-__cdecl
 fnmatch(const char *pattern, const char *string, int flags)
 {
 	const char *stringstart = { 0 };

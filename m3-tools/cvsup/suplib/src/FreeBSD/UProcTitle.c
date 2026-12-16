@@ -12,7 +12,6 @@ extern "C" {
 #endif
 
 void
-__cdecl
 m3_setproctitle(const char *title)
 {
 #ifdef __FreeBSD__

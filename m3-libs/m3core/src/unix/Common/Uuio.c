@@ -11,7 +11,6 @@
 
 M3_NO_INLINE // because alloca
 ssize_t
-__cdecl
 Uuio__write (int fd, const void* buf, size_t n)
 {
     ssize_t result;

@@ -9,7 +9,7 @@ extern "C" {
 EXTERN_CONST int Termios__Stdin = STDIN_FILENO;
 EXTERN_CONST int Termios__Tcsanow = TCSANOW;
 
-void __cdecl Termios__tcsetattr(int fd, int action, struct termios* t)
+void Termios__tcsetattr(int fd, int action, struct termios* t)
 {
     if (TermC__Inited() && (t == TermC__GetTermRaw() || t == TermC__GetTermCooked()) && action == TCSANOW && fd == STDIN_FILENO)
     {
@@ -22,7 +22,7 @@ void __cdecl Termios__tcsetattr(int fd, int action, struct termios* t)
 EXTERN_CONST int Termios__Stdin = 0;
 EXTERN_CONST int Termios__Tcsanow = 0;
 
-void __cdecl Termios__tcsetattr(int fd, int action, void* t)
+void Termios__tcsetattr(int fd, int action, void* t)
 {
 }
 

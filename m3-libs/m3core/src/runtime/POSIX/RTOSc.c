@@ -27,7 +27,6 @@ extern "C" {
 #endif
 
 ADDRESS
-__cdecl
 RTOS__GetMemory(INTEGER isize)
 {
     WORD_T const size = (WORD_T)isize; // Modula-3 lacks unsigned types, pass as signed and cast.
@@ -62,7 +61,6 @@ RTOS__GetMemory(INTEGER isize)
 }
 
 void
-__cdecl
 RTOS__FreeMemory(ADDRESS addr, INTEGER isize)
 {
 #ifndef M3_GETMEMORY_SBRK

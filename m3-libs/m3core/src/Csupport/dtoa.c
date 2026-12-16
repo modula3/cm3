@@ -273,8 +273,8 @@ int m3_strtoq(CONST char *s, char **sp, int rounding, void *L);
 
 void m3_freedtoa(char *s);
 
-void __cdecl CConvert__Acquire(INTEGER);
-void __cdecl CConvert__Release(INTEGER);
+void CConvert__Acquire(INTEGER);
+void CConvert__Release(INTEGER);
 
 #ifdef __cplusplus
 }

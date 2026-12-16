@@ -28,7 +28,6 @@ typedef struct _vector_t {
 static vector_t fork_handlers;
 
 INTEGER
-__cdecl
 RTProcess__RegisterForkHandlers(ForkHandler prepare,
                                 ForkHandler parent,
                                 ForkHandler child)
@@ -77,7 +76,6 @@ Exit:
 #if !defined(_WIN32) || defined(__CYGWIN__)
 
 INTEGER
-__cdecl
 RTProcess__Fork(void)
 {
   int new_pid = { 0 };

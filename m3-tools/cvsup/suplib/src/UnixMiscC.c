@@ -47,7 +47,6 @@ typedef void (*Handler)(int);
  * scheduling) will be blocked when the handler is executing.
  */
 Handler
-__cdecl
 UnixMiscSignal(int sig, Handler func)
 {
     struct sigaction sa = { 0 };
@@ -72,7 +71,6 @@ UnixMiscSignal(int sig, Handler func)
  * Find out whether a signal is currently ignored.
  */
 int
-__cdecl
 UnixMiscSigIsIgnored(int sig)
 {
     struct sigaction osa = { 0 };

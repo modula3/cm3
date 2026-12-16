@@ -16,7 +16,6 @@ extern "C" {
 #endif
 
 void
-__cdecl
 TimeWin32__ToFileTime(double t, FILETIME * ft)
 {
     LARGE_INTEGER li;
@@ -27,7 +26,6 @@ TimeWin32__ToFileTime(double t, FILETIME * ft)
 }
 
 double
-__cdecl
 TimeWin32__FromFileTime(const FILETIME * ft)
 {
     LARGE_INTEGER li;

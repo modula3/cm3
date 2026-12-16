@@ -56,7 +56,7 @@ extern "C" {
 #define const	/* empty */
 #endif
 
-int	 __cdecl fnmatch(const char *, const char *, int);
+int fnmatch(const char *, const char *, int);
 
 #ifdef __cplusplus
 } /* extern "C" */

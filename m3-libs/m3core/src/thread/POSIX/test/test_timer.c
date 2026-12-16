@@ -23,7 +23,7 @@ static sigset_t ThreadSwitchSignal;
 
 #define SIG_TIMESLICE SIGVTALRM
 
-void __cdecl setup_sigvtalrm(SignalHandler1 handler)
+void setup_sigvtalrm(SignalHandler1 handler)
 {
   struct sigaction act;
 
@@ -39,13 +39,13 @@ void __cdecl setup_sigvtalrm(SignalHandler1 handler)
   if (sigaction (SIG_TIMESLICE, &act, NULL)) abort();
 }
 
-void __cdecl allow_sigvtalrm(void)
+void allow_sigvtalrm(void)
 {
     int i = sigprocmask(SIG_UNBLOCK, &ThreadSwitchSignal, NULL);
     assert(i == 0);
 }
 
-void __cdecl disallow_sigvtalrm(void)
+void disallow_sigvtalrm(void)
 {
     int i = sigprocmask(SIG_BLOCK, &ThreadSwitchSignal, NULL);
     assert(i == 0);

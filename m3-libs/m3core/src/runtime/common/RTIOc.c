@@ -13,9 +13,9 @@
 extern "C" {
 #endif
 
-void __cdecl RTIO__PutChars(ADDRESS a, INTEGER n);
+void RTIO__PutChars(ADDRESS a, INTEGER n);
 
-void __cdecl RTIO__PutLong(LONGINT i)
+void RTIO__PutLong(LONGINT i)
 {
     char buf[24];
     int j = sizeof (buf);
@@ -25,7 +25,7 @@ void __cdecl RTIO__PutLong(LONGINT i)
     RTIO__PutChars((ADDRESS)(buf + j), (INTEGER)(sizeof (buf) - j));
 }
 
-void __cdecl RTIO__PutLongHex(LONGINT i)
+void RTIO__PutLongHex(LONGINT i)
 {
     static const char digits[] = "0123456789abcdef";
     char buf[24];
@@ -57,30 +57,30 @@ void __cdecl RTIO__PutLongHex(LONGINT i)
 extern "C" {
 #endif
 
-void __cdecl RTIO__Flush(void);
+void RTIO__Flush(void);
 
-void __cdecl RTIO__PutE(double a)
+void RTIO__PutE(double a)
 {
     RTIO__Flush();
     printf("%e", a);
     fflush(NULL);
 }
 
-void __cdecl RTIO__PutF(double a)
+void RTIO__PutF(double a)
 {
     RTIO__Flush();
     printf("%f", a);
     fflush(NULL);
 }
 
-void __cdecl RTIO__PutG(double a)
+void RTIO__PutG(double a)
 {
     RTIO__Flush();
     printf("%g", a);
     fflush(NULL);
 }
 
-void __cdecl RTIO__PutBytes(ADDRESS addr, INTEGER icount)
+void RTIO__PutBytes(ADDRESS addr, INTEGER icount)
 {
     WORD_T const count = (WORD_T)icount; // Modula-3 lacks unsigned types, pass as signed and cast.
     unsigned char const * const p = (const unsigned char*)addr;
@@ -107,14 +107,14 @@ void __cdecl RTIO__PutBytes(ADDRESS addr, INTEGER icount)
     fflush(NULL);
 }
 
-void __cdecl RTIO__PutLong(LONGINT i)
+void RTIO__PutLong(LONGINT i)
 {
     RTIO__Flush();
     printf("%" I64 "d", i);
     fflush(NULL);
 }
 
-void __cdecl RTIO__PutLongHex(LONGINT i)
+void RTIO__PutLongHex(LONGINT i)
 {
     RTIO__Flush();
     printf("0x%" I64 "x", (UINT64)i);

@@ -17,7 +17,6 @@ extern "C" {
 #define DelayMicroseconds 250000
 
 int
-__cdecl
 MidiLineServer__Poll(int fd)
 {
     struct pollfd p;

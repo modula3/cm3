@@ -17,7 +17,7 @@ extern "C" {
 
 #ifndef _WIN32
 
-void __cdecl
+void
 Uexec__RepackStatus(int* var_status)
 {
     int status = { 0 };

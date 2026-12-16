@@ -66,7 +66,7 @@ static const T t1 =
     0
 };
 
-void __cdecl Test__CheckFloatsAndTypes(const T* t2, size_t size)
+void Test__CheckFloatsAndTypes(const T* t2, size_t size)
 {
 #ifndef _WIN32
     if (size != SIZE(t1))
@@ -105,7 +105,7 @@ void __cdecl Test__CheckFloatsAndTypes(const T* t2, size_t size)
  * Visual C++, or hand written assembly.
  */
 
-INT8 __cdecl NegativeInt8(void)
+INT8 NegativeInt8(void)
 {
 #ifdef _M_IX86
     __asm mov al, -1
@@ -114,7 +114,7 @@ INT8 __cdecl NegativeInt8(void)
 #endif
 }
 
-UINT8 __cdecl NegativeUInt8(void)
+UINT8 NegativeUInt8(void)
 {
 #ifdef _M_IX86
     __asm mov al, -2
@@ -123,7 +123,7 @@ UINT8 __cdecl NegativeUInt8(void)
 #endif
 }
 
-INT16 __cdecl NegativeInt16(void)
+INT16 NegativeInt16(void)
 {
 #ifdef _M_IX86
     __asm mov ax, -3
@@ -132,7 +132,7 @@ INT16 __cdecl NegativeInt16(void)
 #endif
 }
 
-UINT16 __cdecl NegativeUInt16(void)
+UINT16 NegativeUInt16(void)
 {
 #ifdef _M_IX86
     __asm mov ax, -4
@@ -141,27 +141,27 @@ UINT16 __cdecl NegativeUInt16(void)
 #endif
 }
 
-INT32 __cdecl NegativeInt32(void)
+INT32 NegativeInt32(void)
 {
     return -5;
 }
 
-UINT32 __cdecl NegativeUInt32(void)
+UINT32 NegativeUInt32(void)
 {
     return (UINT32)-6;
 }
 
-INT64  __cdecl NegativeInt64(void)
+INT64 NegativeInt64(void)
 {
     return -7;
 }
 
-UINT64 __cdecl NegativeUInt64(void)
+UINT64 NegativeUInt64(void)
 {
     return (UINT64)-8;
 }
 
-INT8 __cdecl PositiveInt8(void)
+INT8 PositiveInt8(void)
 {
 #ifdef _M_IX86
     __asm mov al, 1
@@ -170,7 +170,7 @@ INT8 __cdecl PositiveInt8(void)
 #endif
 }
 
-UINT8 __cdecl PositiveUInt8(void)
+UINT8 PositiveUInt8(void)
 {
 #ifdef _M_IX86
     __asm mov al, 2
@@ -179,7 +179,7 @@ UINT8 __cdecl PositiveUInt8(void)
 #endif
 }
 
-INT16 __cdecl PositiveInt16(void)
+INT16 PositiveInt16(void)
 {
 #ifdef _M_IX86
     __asm mov ax, 3
@@ -188,7 +188,7 @@ INT16 __cdecl PositiveInt16(void)
 #endif
 }
 
-UINT16 __cdecl PositiveUInt16(void)
+UINT16 PositiveUInt16(void)
 {
 #ifdef _M_IX86
     __asm mov ax, 4
@@ -197,22 +197,22 @@ UINT16 __cdecl PositiveUInt16(void)
 #endif
 }
 
-INT32 __cdecl PositiveInt32(void)
+INT32 PositiveInt32(void)
 {
     return 5;
 }
 
-UINT32 __cdecl PositiveUInt32(void)
+UINT32 PositiveUInt32(void)
 {
     return 6;
 }
 
-INT64  __cdecl PositiveInt64(void)
+INT64 PositiveInt64(void)
 {
     return 7;
 }
 
-UINT64 __cdecl PositiveUInt64(void)
+UINT64 PositiveUInt64(void)
 {
     return 8;
 }

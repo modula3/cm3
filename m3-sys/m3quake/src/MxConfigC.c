@@ -32,7 +32,6 @@ extern "C" {
 #endif
 
 BOOLEAN
-__cdecl
 MxConfigC__ifdef_win32(void)
 {
 #ifdef _WIN32
@@ -86,7 +85,6 @@ Concat(const char* a0,
 }
 
 const char*
-__cdecl
 MxConfigC__HOST(void)
 {
 #ifdef M3_HOST_SKIP_UNAME
@@ -322,7 +320,6 @@ MxConfigC__HOST(void)
 }
 
 BOOLEAN
-__cdecl
 MxConfigC__CaseInsensitive(void)
 {
 #if defined(_WIN32) || defined(__MSDOS) || defined(__CYGWIN__)
@@ -333,7 +330,6 @@ MxConfigC__CaseInsensitive(void)
 }
 
 char
-__cdecl
 MxConfigC__DeviceSeparator(void)
 {
 #if defined(_WIN32) || defined(__MSDOS)
@@ -344,7 +340,6 @@ MxConfigC__DeviceSeparator(void)
 }
 
 char
-__cdecl
 MxConfigC__DirectorySeparator(void)
 {
 #if defined(_WIN32) || defined(__MSDOS)

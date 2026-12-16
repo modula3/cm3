@@ -14,7 +14,7 @@ extern "C" {
 
 #if 0
 
-ADDRESS __cdecl RTOS__GetMemory(INTEGER isize)
+ADDRESS RTOS__GetMemory(INTEGER isize)
 {
     WORD_T const Size = (WORD_T)isize; // Modula-3 lacks unsigned types, pass as signed and cast.
     return (ADDRESS)calloc(Size, 1);
@@ -22,7 +22,7 @@ ADDRESS __cdecl RTOS__GetMemory(INTEGER isize)
 
 #elif 0
 
-ADDRESS __cdecl RTOS__GetMemory(INTEGER isize)
+ADDRESS RTOS__GetMemory(INTEGER isize)
 {
     WORD_T const Size = (WORD_T)isize; // Modula-3 lacks unsigned types, pass as signed and cast.
     return (ADDRESS)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, Size);
@@ -30,7 +30,7 @@ ADDRESS __cdecl RTOS__GetMemory(INTEGER isize)
 
 #elif 1
 
-ADDRESS __cdecl RTOS__GetMemory(INTEGER isize)
+ADDRESS RTOS__GetMemory(INTEGER isize)
 {
     WORD_T const Size = (WORD_T)isize; // Modula-3 lacks unsigned types, pass as signed and cast.
     void* p;
@@ -55,7 +55,7 @@ RTOSMemoryLogEntry_t RTOSMemoryLog[128];
 WORD_T RTOSMemoryLogIndex;
 #define NUMBER_OF(a) (sizeof(a)/sizeof((a)[0]))
 
-ADDRESS __cdecl RTOS__GetMemory(INTEGER isize)
+ADDRESS RTOS__GetMemory(INTEGER isize)
 {
     WORD_T const Size = (WORD_T)isize; // Modula-3 lacks unsigned types, pass as signed and cast.
     RTOSMemoryLogEntry_t LogEntry;
@@ -76,7 +76,7 @@ ADDRESS __cdecl RTOS__GetMemory(INTEGER isize)
 
 /* The inverse of the VirtualAlloc variants of RTOS__GetMemory above.
    VirtualFree is a system call: no lock a suspended thread could hold. */
-void __cdecl RTOS__FreeMemory(ADDRESS addr, INTEGER isize)
+void RTOS__FreeMemory(ADDRESS addr, INTEGER isize)
 {
     Scheduler__DisableSwitching ();
     VirtualFree(addr, 0, MEM_RELEASE);

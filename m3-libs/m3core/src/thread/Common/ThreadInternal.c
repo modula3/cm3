@@ -24,7 +24,6 @@ enum {WaitResult_Ready, WaitResult_Error, WaitResult_FDError, WaitResult_Timeout
 #ifndef __DJGPP__
 
 int
-__cdecl
 ThreadInternal__Poll(int fd,
                      int/*boolean*/ read,
                      LONGREAL/*Time.T*/ m3timeout)
@@ -51,7 +50,6 @@ ThreadInternal__Poll(int fd,
 #endif
 
 int
-__cdecl
 ThreadInternal__Select(int nfds,
                        fd_set* read,
                        fd_set* write,

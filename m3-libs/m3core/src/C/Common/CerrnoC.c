@@ -11,14 +11,12 @@ extern "C" {
 #endif
 
 int
-__cdecl
 Cerrno__GetErrno(void)
 {
     return errno;
 }
 
 void
-__cdecl
 Cerrno__SetErrno(int e)
 {
     errno = e;

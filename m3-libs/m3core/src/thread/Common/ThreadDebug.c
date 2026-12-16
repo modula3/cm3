@@ -47,7 +47,7 @@ static volatile long ThreadDebug__LogCounter;
 static const char LockMutex[] = "LockMutex";
 static const char UnlockMutex[] = "UnlockMutex";
 
-static void __cdecl
+static void
 ThreadDebug__LogEntry(const char* function, void* c, void* m, void* t, void* event, unsigned long timeout)
 {
 #ifdef _WIN32
@@ -99,157 +99,157 @@ static unsigned long const timeout = 0;
 
 #endif
 
-void __cdecl
+void
 ThreadDebug__LockMutex(void* m)
 {
     LOG(LockMutex);
 }
 
-void __cdecl
+void
 ThreadDebug__UnlockMutex(void* m)
 {
     LOG(UnlockMutex);
 }
 
-void __cdecl
+void
 ThreadDebug__InnerWait(void* m, void* c, void* t /* self */)
 {
     LOG("InnerWait");
 }
 
-void __cdecl
+void
 ThreadDebug__Event_Wait(void* event, unsigned long timeout)
 {
     LOG("Event_Wait");
 }
 
-void __cdecl
+void
 ThreadDebug__Event_Signal(void* event)
 {
     LOG("Event_Signal");
 }
 
-void __cdecl
+void
 ThreadDebug__XWait(void* m, void* c, void* t /* self */)
 {
     LOG("XWait");
 }
 
-void __cdecl
+void
 ThreadDebug__XPause(void* t /*self */, double n, int a /* alertable */)
 {
     LOG("XPause");
 }
 
-void __cdecl
+void
 ThreadDebug__Pause(void* t /*self */, double n)
 {
     LOG("Pause");
 }
 
-void __cdecl
+void
 ThreadDebug__AlertPause(void* t /*self */, double n)
 {
     LOG("AlertPause");
 }
 
-void __cdecl
+void
 ThreadDebug__InnerTestAlert(void* t /* self */)
 {
     LOG("InnerTestAlert");
 }
 
-void __cdecl
+void
 ThreadDebug__AlertWait(void* m, void* c)
 {
     LOG("AlertWait");
 }
 
-void __cdecl
+void
 ThreadDebug__Wait(void* m, void* c)
 {
     LOG("Wait");
 }
 
-void __cdecl
+void
 ThreadDebug__DequeueHead(void* c)
 {
     LOG("DequeueHead");
 }
 
-void __cdecl
+void
 ThreadDebug__Signal(void* c)
 {
     LOG("Signal");
 }
 
-void __cdecl
+void
 ThreadDebug__Broadcast(void* c)
 {
     LOG("Broadcast");
 }
 
-void __cdecl
+void
 ThreadDebug__Alert(void* t)
 {
     LOG("Alert");
 }
 
-void __cdecl
+void
 ThreadDebug__XTestAlert(void* t /* self */)
 {
     LOG("XTestAlert");
 }
 
-void __cdecl
+void
 ThreadDebug__TestAlert(void)
 {
     LOG("TestAlert");
 }
 
-void __cdecl
+void
 ThreadDebug__Join(void* t)
 {
     LOG("Join");
 }
 
-void __cdecl
+void
 ThreadDebug__AlertJoin(void* t)
 {
     LOG("AlertJoin");
 }
 
-void __cdecl
+void
 ThreadDebug__RunThread(void)
 {
     LOG("RunThread");
 }
 
-void __cdecl
+void
 ThreadDebug__Fork(void)
 {
     LOG("Fork");
 }
 
-void __cdecl
+void
 ThreadDebug__LockHeap(void)
 {
     LOG("LockHeap");
 }
 
-void __cdecl
+void
 ThreadDebug__UnlockHeap(void)
 {
     LOG("UnlockHeap");
 }
 
-void __cdecl
+void
 ThreadDebug__WaitHeap(void)
 {
     LOG("WaitHeap");
 }
 
-void __cdecl
+void
 ThreadDebug__BroadcastHeap(void)
 {
     LOG("BroadcastHeap");

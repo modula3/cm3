@@ -39,34 +39,34 @@ static m3_group_t* native_to_m3group(const struct group* native, m3_group_t* m3)
     return m3;
 }
 
-m3_group_t* __cdecl
+m3_group_t*
 Ugrp__getgrent(m3_group_t* m3group)
 {
     Scheduler__DisableSwitching();
     return native_to_m3group(getgrent(), m3group);
 }
 
-m3_group_t* __cdecl
+m3_group_t*
 Ugrp__getgrgid(m3_group_t* m3group, m3_gid_t gid)
 {
     Scheduler__DisableSwitching();
     return native_to_m3group(getgrgid(gid), m3group);
 }
 
-m3_group_t* __cdecl
+m3_group_t*
 Ugrp__getgrnam(m3_group_t* m3group, const char* name)
 {
     Scheduler__DisableSwitching();
     return native_to_m3group(getgrnam(name), m3group);
 }
 
-void __cdecl
+void
 Ugrp__setgrent(void)
 {
     setgrent();
 }
 
-void __cdecl
+void
 Ugrp__endgrent(void)
 {
     endgrent();

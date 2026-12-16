@@ -17,7 +17,6 @@ extern "C" {
 #endif
 
 void
-__cdecl
 UDPInternal__Assert(void)
 {
     sockaddr_in sa = {0};
@@ -27,7 +26,6 @@ UDPInternal__Assert(void)
 #ifndef _WIN32
 
 INTEGER
-__cdecl
 UDPInternal__Send(
     INTEGER fd,
     void const* volatile* data,
@@ -56,7 +54,6 @@ UDPInternal__Send(
 }
 
 INTEGER
-__cdecl
 UDPInternal__Receive(
     INTEGER fd,
     void* volatile* data,

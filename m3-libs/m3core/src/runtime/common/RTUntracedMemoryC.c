@@ -33,7 +33,7 @@ extern "C" {
 // unsigned, INTEGER-sized, pointer-sized
 // There is no such type in Modula3.
 
-void* __cdecl RTUntracedMemory__AllocZ(INTEGER icount)
+void* RTUntracedMemory__AllocZ(INTEGER icount)
 /* Z = zeroed = calloc */
 {
     WORD_T const count = (WORD_T)icount; // Modula-3 lacks unsigned types, pass as signed and cast.
@@ -41,7 +41,7 @@ void* __cdecl RTUntracedMemory__AllocZ(INTEGER icount)
            POSIX(calloc(count, 1));
 }
 
-void* __cdecl RTUntracedMemory__AllocZV(INTEGER icount, INTEGER isize)
+void* RTUntracedMemory__AllocZV(INTEGER icount, INTEGER isize)
 /* ZV = zeroed vector = calloc */
 {
     WORD_T const count = (WORD_T)icount; // Modula-3 lacks unsigned types, pass as signed and cast.
@@ -53,7 +53,7 @@ void* __cdecl RTUntracedMemory__AllocZV(INTEGER icount, INTEGER isize)
            POSIX(calloc(count, size));
 }
 
-void __cdecl RTUntracedMemory__Free(void** p)
+void RTUntracedMemory__Free(void** p)
 {
     void* q = *p;
     *p = 0;

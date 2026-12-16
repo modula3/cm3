@@ -13,7 +13,6 @@ extern "C"
 
 // Callback from C to Modula3 so that C does not traffic in traced references.
 void
-__cdecl
 OSConfigPosixC__InitFromC(
     const char* host_name,
     const char* host_arch,
@@ -21,7 +20,6 @@ OSConfigPosixC__InitFromC(
     const char* os_version);
 
 void
-__cdecl
 OSConfigPosixC__InitC(void)
 {
     struct utsname uts;

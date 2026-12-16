@@ -11,7 +11,6 @@ extern "C" {
 #endif
 
 INTEGER /* should be LONGINT */
-__cdecl
 CoffTime__Now(void)
 {
     struct timeval tv;
@@ -22,7 +21,6 @@ CoffTime__Now(void)
 }
 
 INTEGER /* should be LONGINT */
-__cdecl
 CoffTime__OfFile(const char* path)
 {
     struct stat st;

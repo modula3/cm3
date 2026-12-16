@@ -80,11 +80,9 @@ struct Context;
 typedef struct Context Context;
 
 void
-__cdecl
 DisposeContext(Context** c);
 
 void
-__cdecl
 setup_sigvtalrm(SignalHandler1 handler)
 {
   struct sigaction act; /* (VT)ALRM signal */
@@ -123,7 +121,6 @@ setup_sigvtalrm(SignalHandler1 handler)
 }
 
 void
-__cdecl
 allow_sigvtalrm(void)
 {
     int i = sigprocmask(SIG_UNBLOCK, &ThreadSwitchSignal, NULL);
@@ -131,7 +128,6 @@ allow_sigvtalrm(void)
 }
 
 void
-__cdecl
 allow_othersigs(void)
 {
     int i = sigprocmask(SIG_UNBLOCK, &OtherSignals, NULL);
@@ -139,7 +135,6 @@ allow_othersigs(void)
 }
 
 void
-__cdecl
 disallow_signals(void)
 {
     int i = sigprocmask(SIG_BLOCK, &AllSignals, NULL);
@@ -181,7 +176,7 @@ static Context * volatile mctx_create;
 static void (* volatile mctx_create_func)(void);
 static sigset_t mctx_create_sigs;
 
-static void __cdecl mctx_create_boot(void)
+static void mctx_create_boot(void)
 {
     void (*volatile mctx_start_func)(void) = { 0 };
     
@@ -192,7 +187,7 @@ static void __cdecl mctx_create_boot(void)
     abort(); /* not reached */
 }
 
-static void __cdecl mctx_create_trampoline(int sig)
+static void mctx_create_trampoline(int sig)
 {
     if (sigsetjmp(mctx_create->jb, 0) == 0)
     {
@@ -204,7 +199,6 @@ static void __cdecl mctx_create_trampoline(int sig)
 }
 
 void
-__cdecl
 xMakeContext( 
     Context *context, 
     void (*function)(void),
@@ -268,7 +262,6 @@ extern const unsigned _stklen;
 #endif
 
 void *
-__cdecl
 MakeContext(void (*p)(void), INTEGER words)
 {
   int err1 = 0;
@@ -397,7 +390,6 @@ static void CopyContext (jmp_buf to, jmp_buf from)
 #endif
 
 void
-__cdecl
 SwapContext(Context *from, Context *to)
 {
 #ifdef __DJGPP__
@@ -418,7 +410,6 @@ SwapContext(Context *from, Context *to)
 }
 
 void
-__cdecl
 DisposeContext(Context** pc)
 {
     Context* c = *pc;
@@ -444,7 +435,6 @@ DisposeContext(Context** pc)
 
 M3_NO_INLINE // because alloca
 void
-__cdecl
 ProcessContext(Context *c, char *bottom, char *top,
                void (*p) (void *start, void *limit))
 {
@@ -471,7 +461,6 @@ ProcessContext(Context *c, char *bottom, char *top,
 }
 
 int
-__cdecl
 ThreadPosix__SetVirtualTimer(void)
 {
     struct timeval selected_interval;

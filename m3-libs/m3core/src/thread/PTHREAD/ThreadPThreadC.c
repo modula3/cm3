@@ -55,7 +55,7 @@ M3_EXTERNC_BEGIN
 #define sizeof_pthread_cond_t   ThreadPThread__sizeof_pthread_cond_t
 #define SIG_SUSPEND             ThreadPThread__SIG_SUSPEND
 
-void __cdecl SignalHandler(int signo, ADDRESS context);
+void SignalHandler(int signo, ADDRESS context);
 
 /* expected values for compat, if compat matters:
     Solaris: 17 (at least 32bit SPARC?)
@@ -133,7 +133,7 @@ static sigset_t mask;
 /* Signal based suspend/resume */
 static sem_t ackSem;
 
-static void __cdecl SignalHandlerC(int signo, siginfo_t *info, void *context)
+static void SignalHandlerC(int signo, siginfo_t *info, void *context)
 /* wrapper to workaround on ALPHA_LINUX:
    /usr/bin/ld: ThreadPThreadC.o: gp-relative relocation against dynamic symbol ThreadPThread__SignalHandler
    http://gcc.gnu.org/bugzilla/show_bug.cgi?id=46861 */
@@ -141,19 +141,17 @@ static void __cdecl SignalHandlerC(int signo, siginfo_t *info, void *context)
   SignalHandler(signo, (ADDRESS)context);
 }
 
-int __cdecl ThreadPThread__sem_wait(void)           { return sem_wait(&ackSem); }
-int __cdecl ThreadPThread__sem_post(void)           { return sem_post(&ackSem); }
-int __cdecl ThreadPThread__sem_getvalue(int *value) { return sem_getvalue(&ackSem, value); }
+int ThreadPThread__sem_wait(void)           { return sem_wait(&ackSem); }
+int ThreadPThread__sem_post(void)           { return sem_post(&ackSem); }
+int ThreadPThread__sem_getvalue(int *value) { return sem_getvalue(&ackSem, value); }
 
 void
-__cdecl
 ThreadPThread__sigsuspend(void)
 {
     sigsuspend(&mask);
 }
 
 BOOLEAN
-__cdecl
 ThreadPThread__SuspendThread (m3_pthread_t mt)
 {
   abort();
@@ -161,7 +159,6 @@ ThreadPThread__SuspendThread (m3_pthread_t mt)
 }
 
 BOOLEAN
-__cdecl
 ThreadPThread__RestartThread (m3_pthread_t mt)
 {
   abort();
@@ -169,7 +166,6 @@ ThreadPThread__RestartThread (m3_pthread_t mt)
 }
 
 void
-__cdecl
 ThreadPThread__ProcessStopped (m3_pthread_t mt, ADDRESS top, ADDRESS context,
                                ADDRESS regbottom, ADDRESS bsp, void (*p)(void *start, void *limit))
 {
@@ -193,16 +189,15 @@ ThreadPThread__ProcessStopped (m3_pthread_t mt, ADDRESS top, ADDRESS context,
 
 #else /* M3_DIRECT_SUSPEND */
 
-int __cdecl ThreadPThread__sem_wait(void)           { M3_DIRECT_SUSPEND_ASSERT_FALSE return -1; }
-int __cdecl ThreadPThread__sem_post(void)           { M3_DIRECT_SUSPEND_ASSERT_FALSE return -1; }
-int __cdecl ThreadPThread__sem_getvalue(int* value) { M3_DIRECT_SUSPEND_ASSERT_FALSE return -1; }
-void __cdecl ThreadPThread__sigsuspend(void)        { M3_DIRECT_SUSPEND_ASSERT_FALSE }
+int ThreadPThread__sem_wait(void)           { M3_DIRECT_SUSPEND_ASSERT_FALSE return -1; }
+int ThreadPThread__sem_post(void)           { M3_DIRECT_SUSPEND_ASSERT_FALSE return -1; }
+int ThreadPThread__sem_getvalue(int* value) { M3_DIRECT_SUSPEND_ASSERT_FALSE return -1; }
+void ThreadPThread__sigsuspend(void)        { M3_DIRECT_SUSPEND_ASSERT_FALSE }
 
 #endif /* M3_DIRECT_SUSPEND */
 
 M3_NO_INLINE // because alloca
 void
-__cdecl
 ThreadPThread__ProcessLive(ADDRESS top, ADDRESS regbottom, void (*p)(void *start, void *limit))
 {
   char* bsp = 0;
@@ -251,7 +246,6 @@ typedef void *(*start_routine_t)(void *);
   }
 
 int
-__cdecl
 ThreadPThread__thread_create(
     size_t stackSize,
     start_routine_t start_routine,
@@ -371,14 +365,12 @@ Linux/arm: /usr/bin/ld: /usr/local/cm3/pkg/m3core/ARMEL_LINUX/libm3core.a(Thread
 static __thread void* activations;
 
 void
-__cdecl
 ThreadPThread__SetActivation(void *value)
 {
   activations = value;
 }
 
 void*
-__cdecl
 ThreadPThread__GetActivation(void)
 {
   return activations;
@@ -389,7 +381,6 @@ ThreadPThread__GetActivation(void)
 static pthread_key_t activations;
 
 void
-__cdecl
 ThreadPThread__SetActivation(void *value)
 {
   int r = { 0 };
@@ -398,7 +389,6 @@ ThreadPThread__SetActivation(void *value)
 }
 
 void *
-__cdecl
 ThreadPThread__GetActivation(void)
 {
   return pthread_getspecific(activations);
@@ -409,7 +399,6 @@ ThreadPThread__GetActivation(void)
 typedef int (*generic_init_t)(void *, const void *);
 
 void *
-__cdecl
 ThreadPThread_pthread_generic_new(WORD_T size, generic_init_t init)
 {
   int r = ENOMEM;
@@ -444,21 +433,18 @@ Error:
   }
 
 pthread_mutex_t*
-__cdecl
 ThreadPThread__pthread_mutex_new(void)
 {
   THREADPTHREAD__PTHREAD_GENERIC_NEW(mutex);
 }
 
 pthread_cond_t*
-__cdecl
 ThreadPThread__pthread_cond_new(void)
 {
   THREADPTHREAD__PTHREAD_GENERIC_NEW(cond);
 }
 
 void
-__cdecl
 ThreadPThread__pthread_mutex_delete(pthread_mutex_t* p)
 {
   int e = { 0 };
@@ -483,7 +469,6 @@ ThreadPThread__pthread_mutex_delete(pthread_mutex_t* p)
 }
 
 void
-__cdecl
 ThreadPThread__pthread_cond_delete(pthread_cond_t *p)
 {
   int r = { 0 };
@@ -496,7 +481,6 @@ ThreadPThread__pthread_cond_delete(pthread_cond_t *p)
 #define BILLION (1000 * 1000 * 1000)
 
 void
-__cdecl
 ThreadPThread__Nanosleep(INTEGER nanoseconds)
 {
 #ifdef __INTERIX
@@ -526,7 +510,6 @@ M3WRAP1(int, pthread_cond_signal, pthread_cond_t*)
 M3WRAP1(int, pthread_cond_broadcast, pthread_cond_t*)
 
 int
-__cdecl
 ThreadPThread__pthread_cond_timedwait(pthread_cond_t* cond,
                                       pthread_mutex_t* mutex,
                                       LONGREAL m3timeout)
@@ -541,7 +524,6 @@ ThreadPThread__pthread_cond_timedwait(pthread_cond_t* cond,
 }
 
 int
-__cdecl
 ThreadPThread__pthread_detach_self(m3_pthread_t t)
 {
 #if defined(__APPLE__)
@@ -552,7 +534,6 @@ ThreadPThread__pthread_detach_self(m3_pthread_t t)
 }
 
 m3_pthread_t
-__cdecl
 ThreadPThread__pthread_self(void)
 {
 #if defined(__APPLE__)
@@ -565,7 +546,6 @@ ThreadPThread__pthread_self(void)
 }
 
 int
-__cdecl
 ThreadPThread__pthread_kill(m3_pthread_t thread, int sig)
 {
 #if defined(__APPLE__)
@@ -576,7 +556,6 @@ ThreadPThread__pthread_kill(m3_pthread_t thread, int sig)
 }
 
 int
-__cdecl
 ThreadPThread__pthread_mutex_lock(pthread_mutex_t* mutex)
 {
   int a = pthread_mutex_lock(mutex);
@@ -592,7 +571,6 @@ ThreadPThread__pthread_mutex_lock(pthread_mutex_t* mutex)
 }
 
 int
-__cdecl
 ThreadPThread__pthread_mutex_unlock(pthread_mutex_t* mutex)
 {
   int a = pthread_mutex_unlock(mutex);
@@ -605,7 +583,6 @@ ThreadPThread__pthread_mutex_unlock(pthread_mutex_t* mutex)
 }
 
 void
-__cdecl
 InitC(void)
 {
   int r = { 0 };
@@ -650,7 +627,6 @@ InitC(void)
 }
 
 BOOLEAN
-__cdecl
 ThreadPThread__Solaris(void)
 {
 #ifdef __sun

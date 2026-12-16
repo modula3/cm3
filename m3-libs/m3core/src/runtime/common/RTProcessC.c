@@ -30,7 +30,6 @@ typedef struct _vector_t {
 static vector_t fork_handlers;
 
 INTEGER
-__cdecl
 RTProcess__RegisterForkHandlers(ForkHandler prepare,
                                 ForkHandler parent,
                                 ForkHandler child)
@@ -79,7 +78,6 @@ Exit:
 #else /* M3_USER_THREADS */
 
 INTEGER
-__cdecl
 RTProcess__RegisterForkHandlers(ForkHandler prepare,
                                 ForkHandler parent,
                                 ForkHandler child)
@@ -114,11 +112,9 @@ RTProcess__RegisterForkHandlers(ForkHandler prepare,
 #if !defined(_WIN32) || defined(__CYGWIN__)
 
 void
-__cdecl
 ThreadPThread__AtForkPrepareOutsideFork(void);
 
 INTEGER
-__cdecl
 RTProcess__Fork(void)
 {
 #ifdef M3_USER_THREADS

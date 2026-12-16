@@ -13,7 +13,7 @@ ThreadInternal__StackGrowsDownHelper (volatile char* a)
   return a ? (&b < a) : ThreadInternal__StackGrowsDownHelper (&b);
 }
 
-int __cdecl
+int
 ThreadInternal__StackGrowsDown (void)
 {
   int a = ThreadInternal__StackGrowsDownHelper (0);
