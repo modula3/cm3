@@ -1610,6 +1610,13 @@ behavior. Stress-test under heavy GC; if interior-pointer pinning
 proves unreliable, fall back to per-call-site keepalive intrinsics
 until statepoints land.
 
+**Note (2026-12-16; O11 and O12).**  When MSIR's dataflow framework is built
+for these, give it from the start an explicit view of exceptional edges
+(from A4's EH scopes and cleanup pads) and a "place" abstraction over address
+chains (a base and its field/element path), so that a later static checker
+for moves and borrow exclusivity (research, not planned) and optimisation can
+reuse it.
+
 ### O16. Frame-struct grouping for high-capture nested procs.
 
 When a nested procedure has many captures, bundling them into a single
