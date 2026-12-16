@@ -379,6 +379,7 @@ CRITICAL_SECTION ThreadWin32__slotLock;     /* global lock for thread slots tabl
 CRITICAL_SECTION ThreadWin32__heapLock;
 CRITICAL_SECTION ThreadWin32__perfLock;
 CRITICAL_SECTION ThreadWin32__initLock;
+CRITICAL_SECTION ThreadWin32__joinLock;     /* the lock of every T's join Condition */
 
 EXTERN_CONST DWORD ThreadWin32__TLS_OUT_OF_INDEXES = TLS_OUT_OF_INDEXES;
 EXTERN_CONST DWORD ThreadWin32__WAIT_OBJECT_0 = WAIT_OBJECT_0;
@@ -419,6 +420,21 @@ ThreadWin32__DelCriticalSection(
 }
 
 #endif
+
+/* A thread that has made no GDI or USER call is not a GUI thread and has
+ * no GDI batch to flush.  Calling GdiFlush would make it a GUI thread
+ * (a win32k system call converts the caller), and a GUI thread is much
+ * slower to exit: with Join returning once the closure has returned, a
+ * loop of Fork and Join then ran ahead of the exiting threads, and
+ * thousands piled up (on I386, until Fork failed).  IsGUIThread(FALSE)
+ * only reads the thread's state. */
+void
+__cdecl
+ThreadWin32__GdiFlushIfGUI(void)
+{
+    if (IsGUIThread(FALSE))
+        GdiFlush();
+}
 
 void
 ThreadWin32__GetStackBounds(
