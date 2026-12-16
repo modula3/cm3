@@ -23,7 +23,19 @@ extern "C" {
 #endif
 
 /* Disable frame pointer omission. */
+#ifndef UNWIND_TEST_FULLOPT
 #pragma optimize("y", off)
+#endif
+
+/* Config is one atomic global. All implications from it are computed
+* and cached in context/cursor instances, not globals.
+*
+* Walking the ARM64 frame pointer fast is very appealing and often works,
+* but it cannot traverse exception handling machinery (ntdll!KiUserExceptionDispatcher).
+* Other possible special cases not tested are any user to kernel to user transitions
+* such as asynchronous I/O completion from an alertable wait or GUI window procedures (WNDPROC).
+*/
+int volatile m3_unwind_arm64_fast = 0;
 
 #if M3_UNWIND_ALWAYS_FAST || M3_UNWIND_SOMETIMES_FAST
 static const size_t m3_fp_fast_aligned = sizeof(size_t) - 1;

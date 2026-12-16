@@ -3,8 +3,8 @@
 
 UNSAFE MODULE RTSignal;
 
-IMPORT RT0, RTMachInfo, RTError, RTException, RTProcess, RuntimeError, RTSignalC;
-IMPORT WinBase, WinBaseTypes, WinCon, WinDef, WinNT, ThreadContext, Thread, RTThread;
+IMPORT RTMachInfo, RTError, RTProcess, RuntimeError;
+IMPORT WinBase, WinBaseTypes, WinCon, WinDef, WinNT, Thread, RTThread;
 
 TYPE
   RTE = RuntimeError.T;
@@ -43,7 +43,7 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
     desc := info.ExceptionRecord;
     err  := desc.ExceptionCode;
     pc   := LOOPHOLE (desc.ExceptionAddress, INTEGER);
-    ctxt := LOOPHOLE (info.ContextRecord, ThreadContext.PCONTEXT);
+    reported := FALSE;
   BEGIN
     IF (err = WinBase.CONTROL_C_EXIT) THEN
       VAR h := RTProcess.OnInterrupt (NIL); BEGIN
@@ -69,39 +69,26 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
          and with C++ exception handling (ex_stack) a raise cannot unwind
          out of this filter.  The stack ReserveOverflowStack keeps is what
          the report runs on.  Then let Windows end the process. *)
-      RTError.ReportPC (pc, "A thread stack overflowed.");
+      RTError.ReportPC (pc, RuntimeError.Tag (RTE.StackOverflow));
       RETURN 0; (* == EXCEPTION_CONTINUE_SEARCH in EXCPT.H *)
     END;
 
-    (* try converting the system exception into an M3 exception *)
-
-    (* look for a known error... *)
+    (* look for a known error *)
     FOR i := FIRST (SysErrs) TO LAST (SysErrs) DO
-      IF (SysErrs[i].err = err) THEN
-        IF Raise (SysErrs[i].rte, err, pc, ctxt) THEN
-          RETURN -1; (* == EXCEPTION_CONTINUE_EXECUTION in EXCPT.H *)
-        END;
-        EXIT;
+      IF NOT reported AND SysErrs[i].err = err THEN
+        RTError.ReportPC (pc, RuntimeError.Tag (SysErrs[i].rte));
+        reported := TRUE;
       END;
     END;
 
     (* try reporting a mysterious error *)
-    IF Raise (RTE.Unknown, err, pc, ctxt) THEN
-      RETURN -1; (* == EXCEPTION_CONTINUE_EXECUTION in EXCPT.H *)
+    IF NOT reported THEN
+      RTError.ReportPC (pc, RuntimeError.Tag (RTE.Unknown));
     END;
 
-    (* Otherwise, just dump our guts... *)
+    (* Dump stack. *)
     RTThread.SuspendOthers ();
-    FOR i := FIRST (SysErrs) TO LAST (SysErrs) DO
-      IF (SysErrs[i].err = err) THEN
-        RTError.ReportPC (pc, SysErrs[i].msg);
-        IF (ctxt # NIL) AND (ctxt.Ebp # 0) THEN
-          RTMachInfo.DumpStack (LOOPHOLE (pc, ADDRESS),
-                                LOOPHOLE (ctxt.Ebp, ADDRESS));
-        END;
-        EXIT;
-      END;
-    END;
+    RTMachInfo.DumpStack ();
     RTThread.ResumeOthers ();
 (***
     IF (old_filter # NIL)
@@ -111,54 +98,6 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
 ***)
     RETURN 0; (* == EXCEPTION_CONTINUE_SEARCH in EXCPT.H *)
   END RuntimeFilter;
-
-PROCEDURE Raise (rte: RTE;  err, pc: INTEGER;
-                 ctxt: ThreadContext.PCONTEXT): BOOLEAN =
-(* Alter the thread's stack and PC so that when it resumes, it looks
-   like it magically called "SystemError (rte, err, pc)" *)
-  TYPE Frame = RECORD ret_pc, rte, err, pc: INTEGER; END;
-  VAR f: UNTRACED REF Frame;
-  BEGIN
-    IF (ctxt = NIL) THEN RETURN FALSE; END;
-
-    IF RTSignalC.Arch() # RTSignalC.i386() THEN
-      SystemError (ORD (rte), err, LOOPHOLE (pc, ADDRESS));
-      RETURN TRUE;
-    END;
-
-    f := LOOPHOLE (ctxt.Esp - ADRSIZE (Frame), UNTRACED REF Frame);
-    IF WinBase.IsBadWritePtr (f, BYTESIZE(f^)) # 0 THEN
-      (* it doesn't look like we can push the arguments on the stack *)
-      RETURN FALSE;
-    END;
-
-    f.ret_pc := pc;
-    f.rte    := ORD (rte);
-    f.err    := err;
-    f.pc     := pc;
-
-    ctxt.Esp := LOOPHOLE (f, INTEGER);
-    ctxt.Eip := LOOPHOLE (SystemError, INTEGER);
-
-    RETURN TRUE;
-  END Raise;
-
-<*CALLBACK*>  (* so the fake call doesn't need to pop its arguments *)
-PROCEDURE SystemError (rte: INTEGER;  err: INTEGER;  pc: ADDRESS) RAISES ANY =
-  VAR a: RT0.RaiseActivation;
-  BEGIN
-    a.exception   := RuntimeError.Self ();
-    a.arg         := LOOPHOLE (rte, RT0.ExceptionArg);
-    a.module      := NIL;
-    a.line        := 0;
-    a.pc          := pc;
-    a.info0       := LOOPHOLE (err, ADDRESS);
-    a.info1       := NIL;
-    a.un_except   := NIL;
-    a.un_arg      := NIL;
-    RTException.Raise (a);
-  END SystemError;
-
 
 TYPE XX = RECORD err: INTEGER;  msg: TEXT;  rte: RTE;  END;
 CONST SysErrs = ARRAY OF XX {

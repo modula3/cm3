@@ -1149,7 +1149,7 @@ int UnixC__pipe (int* files);
 #define RTStack__Frame RTStack__Frame /* inhibit m3c type */
 STRUCT_TYPEDEF(RTStack__Frame)
 
-#if 0
+#if 1
 
 #define RT0__Binder       RT0__Binder       /* inhibit m3c type */
 #define RT0__Fingerprint  RT0__Fingerprint  /* inhibit m3c type */
@@ -1168,11 +1168,25 @@ STRUCT_TYPEDEF(RT0__TypeLink)
 STRUCT_TYPEDEF(RT0__Proc)
 
 typedef unsigned char    RT0__Fingerprint[8]; // 64 bits, no alignment (but actually 2pointer aligned)
-typedef RT0__Module* (__cdecl*RT0__Binder)(INTEGER mode);
+/* This is correct but there are type hash collisions.
+*typedef RT0__Module* (__cdecl*RT0__Binder)(INTEGER mode);*/
+#define RT0__Binder RT0__Binder /* inhibit m3c type */
+// The correct type for RT0__Binder is:
+// typedef RT0__Module* (__cdecl*RT0__Binder)(INTEGER mode);
+// but we cannot use that due to type collision hashes,
+// until/unless significant m3c changes.
+// This works:
+typedef void (__cdecl*M3PROC)(void); // from MxGen.m3
+typedef M3PROC RT0__Binder;
+// The actual use and pass casts and so getting the type correct here does
+// not really matter. What matters is that it is the same in all function
+// declarations/definitions.
+
 typedef         void (__cdecl*RT0__TypeInitProc)(ADDRESS);
 typedef RT0__Module* RT0__ModulePtr;
 
 void RTLinker__PrintModule(RT0__Module* module);
+void RTLinker__AddUnit(RT0__Binder binder);
 
 struct RT0__Proc // one of these is generated for each top-level procedure
 {
@@ -1279,18 +1293,6 @@ typedef void* (__cdecl*ThreadPThread__start_routine_t)(void*);
 
 #define ThreadPThread__ProcessThreadStack ThreadPThread__ProcessThreadStack
 typedef void (__cdecl*ThreadPThread__ProcessThreadStack)(void* start, void* limit);
-
-#define RT0__Binder RT0__Binder /* inhibit m3c type */
-// The correct type for RT0__Binder is:
-// typedef RT0__Module* (__cdecl*RT0__Binder)(INTEGER mode);
-// but we cannot use that due to type collision hashes,
-// until/unless significant m3c changes.
-// This works:
-typedef void (__cdecl*M3PROC)(void); // from MxGen.m3
-typedef M3PROC RT0__Binder;
-// The actual use and pass casts and so getting the type correct here does
-// not really matter. What matters is that it is the same in all function
-// declarations/definitions.
 
 struct _BY_HANDLE_FILE_INFORMATION;
 struct _FILETIME;

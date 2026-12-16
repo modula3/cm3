@@ -437,7 +437,7 @@ end
 % run a test case
 %
 
-cm3opts = ""
+cm3opts = "-DTARGET=" & TARGET & " "
 runopts = ""
 % cm3 -DHTML -DM3TESTS_OPT=-O2 compiles every test with that option, as
 % CI's optimised job does (#1659): the C compiler then optimises the
