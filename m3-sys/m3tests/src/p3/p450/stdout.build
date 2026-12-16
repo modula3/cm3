@@ -1,0 +1,10 @@
+"../Main.m3", line 39: warning: RETURN will be caught by TRY EXCEPT ELSE clause
+"../Main.m3", line 38: warning: exception is never raised: <ANY>
+"../Main.m3", line 48: warning: RETURN will be caught by TRY EXCEPT ELSE clause
+"../Main.m3", line 50: warning: exception is never raised: <ANY>
+"../Main.m3", line 62: warning: RETURN will be caught by TRY EXCEPT ELSE clause
+"../Main.m3", line 85: warning: EXIT will be caught by TRY EXCEPT ELSE clause
+"../Main.m3", line 84: warning: exception is never raised: <ANY>
+"../Main.m3", line 95: warning: EXIT will be caught by TRY EXCEPT ELSE clause
+"../Main.m3", line 97: warning: exception is never raised: <ANY>
+9 warnings encountered

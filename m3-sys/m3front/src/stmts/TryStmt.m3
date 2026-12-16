@@ -262,6 +262,7 @@ PROCEDURE CompileMSIR (p: P) =
   VAR
     outer, s, hs : MSIR.Scope;
     body, merge, elseCode, entry : MSIR.Block := NIL;
+    actSlot : MSIR.Value := NIL;
     h  : Handler;
     e  : Except;
     mt : MSIR.T;
@@ -285,6 +286,12 @@ PROCEDURE CompileMSIR (p: P) =
       MSIR.BuildBr(MSIRBuilder.CurrentBlock(), body, ARRAY OF MSIR.Value{});
     END;
     MSIRBuilder.SetCurrentBlock(body);
+    IF p.hasElse THEN
+      (* For Compiler.ThisException in the ELSE code: the activation of the
+         exception that entered it, NIL if an EXIT or RETURN did. *)
+      actSlot := MSIR.BuildAlloca(body, "", MSIR.TPtr(MSIR.TVoid()));
+      MSIR.BuildStore(body, MSIR.ConstNil(MSIR.TPtr(MSIR.TVoid())), actSlot);
+    END;
     (* As Compile: the protected body's frame on Marker (D29a). *)
     IF p.hasElse
       THEN Marker.PushTryElse(msirElse := elseCode, msirScope := s);
@@ -351,7 +358,9 @@ PROCEDURE CompileMSIR (p: P) =
         END;
         Variable.ScheduleTrace(h.var);
       END;
+      PushHandlerMSIR(NIL);
       Stmt.CompileMSIR(h.body);
+      PopHandler();
       IF NOT MSIRBuilder.CurrentBlockTerminated() THEN
         MSIRBuilder.EmitGoto(merge, ARRAY OF MSIR.Value{});
       END;
@@ -359,7 +368,7 @@ PROCEDURE CompileMSIR (p: P) =
     END;
 
     (* ELSE: its handler goes straight to the ELSE code, which EXIT and
-       RETURN in the body also reach. *)
+       RETURN in the body also reach, recording its activation. *)
     IF p.hasElse THEN
       hs := MSIRBuilder.NewScope(MSIR.ScopeKind.Handler, outer, s);
       EVAL MSIRBuilder.SetScope(hs);
@@ -369,10 +378,13 @@ PROCEDURE CompileMSIR (p: P) =
       MSIRBuilder.SetCurrentBlock(entry);
       Scanner.offset := p.h_origin;
       MSIRBuilder.GenLocation();
+      MSIR.BuildStore(entry, MSIR.BuildHandlerActivation(entry, ""), actSlot);
       MSIRBuilder.EmitGoto(elseCode, ARRAY OF MSIR.Value{});
       EVAL MSIRBuilder.SetScope(outer);
       MSIRBuilder.SetCurrentBlock(elseCode);
+      PushHandlerMSIR(actSlot);
       Stmt.CompileMSIR(p.elseBody);
+      PopHandler();
       IF NOT MSIRBuilder.CurrentBlockTerminated() THEN
         MSIR.BuildBr(MSIRBuilder.CurrentBlock(), merge, ARRAY OF MSIR.Value{});
       END;
@@ -410,6 +422,7 @@ TYPE
     info   : M3CG.Var;
     offset : INTEGER;
     direct : BOOLEAN;
+    msirActSlot: MSIR.Value;  (* NIL: handler.activation *)
   END;
 
 VAR (* for "Compiler.ThisException()" *)
@@ -422,14 +435,32 @@ PROCEDURE PushHandler (info: M3CG.Var;  offset: INTEGER;   direct: BOOLEAN) =
       z.info   := info;
       z.offset := offset;
       z.direct := direct;
+      z.msirActSlot := NIL;
     END;
     INC (tos);
   END PushHandler;
+
+PROCEDURE PushHandlerMSIR (actSlot: MSIR.Value) =
+  BEGIN
+    PushHandler (NIL, 0, FALSE);
+    stack[tos-1].msirActSlot := actSlot;
+  END PushHandlerMSIR;
+
+PROCEDURE ActivationMSIR (): MSIR.Value =
+  VAR b := MSIRBuilder.CurrentBlock ();
+  BEGIN
+    IF (tos > 0) AND (stack[tos-1].msirActSlot # NIL) THEN
+      RETURN MSIR.BuildLoad (b, "", MSIR.TPtr (MSIR.TVoid ()),
+                             stack[tos-1].msirActSlot);
+    END;
+    RETURN MSIR.BuildHandlerActivation (b, "");
+  END ActivationMSIR;
 
 PROCEDURE PopHandler () =
   BEGIN
     DEC (tos);
     stack[tos].info := NIL;
+    stack[tos].msirActSlot := NIL;
   END PopHandler;
 
 PROCEDURE InHandler (): BOOLEAN =

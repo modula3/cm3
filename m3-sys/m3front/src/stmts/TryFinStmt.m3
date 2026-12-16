@@ -166,7 +166,9 @@ PROCEDURE EmitFinallyMSIR (body, finally: Stmt.T;  obj: MSIR.Value;
                                       ARRAY OF MSIR.Value{}, "release",
                                       objUid);
     ELSE
+      TryStmt.PushHandlerMSIR(NIL);
       Stmt.CompileMSIR(finally);  (* NIL for an empty FINALLY *)
+      TryStmt.PopHandler();
     END;
     IF NOT MSIRBuilder.CurrentBlockTerminated() THEN
       MSIR.BuildEndFinally(MSIRBuilder.CurrentBlock());

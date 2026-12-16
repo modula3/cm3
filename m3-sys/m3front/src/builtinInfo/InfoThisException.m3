@@ -5,7 +5,7 @@ MODULE InfoThisException;
 
 IMPORT CallExpr, Expr, ExprRep, Procedure, ProcType, Addr;
 IMPORT Formal, Value, TryStmt, Error;
-IMPORT MSIR, MSIRBuilder;
+IMPORT MSIR;
 
 VAR Z: CallExpr.MethodList;
 VAR formals: Value.T;
@@ -21,9 +21,10 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
 
 PROCEDURE CompileMSIR (<*UNUSED*> ce: CallExpr.T): MSIR.Value =
   (* The activation (RT0.ActivationPtr as ADDRESS) of the exception being
-     handled by the enclosing handler (D26 handler.activation). *)
+     handled by the enclosing handler (D26 handler.activation), or NIL in
+     FINALLY or ELSE code that no exception entered. *)
   BEGIN
-    RETURN MSIR.BuildHandlerActivation (MSIRBuilder.CurrentBlock (), "");
+    RETURN TryStmt.ActivationMSIR ();
   END CompileMSIR;
 
 PROCEDURE Initialize () =

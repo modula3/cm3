@@ -3464,6 +3464,19 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
       field, never NIL, whose `exception` word is NIL, one of those
       codes, or the exception.  MSIR gives NIL for every entry that is not an exception,
       on both models (p448).
+      *Amended 2026-12-16 (ELSE):* an ELSE clause's code is not in its
+      Handler scope (EXIT and RETURN in the TRY body reach it too, below),
+      so `handler.activation` there failed the verifier as it had in
+      FINALLY code.  The front end now gives the ELSE code a slot (an
+      alloca in the TRY body, NIL on entry) that the ELSE handler sets to
+      its `handler.activation`; `Compiler.ThisException` in the ELSE code
+      loads it, so it is the exception's activation, or NIL after EXIT or
+      RETURN.  The front end's handler stack (`TryStmt.PushHandlerMSIR`,
+      pushed around handler, FINALLY and ELSE code as master's `Compile`
+      pushes it) says which applies: the nearest handler, FINALLY or ELSE
+      code decides.  Not a block parameter: MSIRToLLVM does not lower
+      block parameters other than a handler entry's.  The master fix for
+      #1751 gives the same results there (p449, p450 on both trees).
     - `ExcDesc` records whether the raise passes the argument by reference
       (the front end's `Exceptionz.ArgByReference`), so the lowering reads
       the argument word correctly without recomputing the convention.

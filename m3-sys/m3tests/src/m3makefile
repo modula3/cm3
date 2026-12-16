@@ -710,6 +710,8 @@ p_test ("p3", "p440", "the Atomic interfaces' memory orders: litmus tests of mes
 p_test ("p3", "p442", "Thread.Condition: Signal, Broadcast, Wait and AlertWait with alerts; no signal lost, every alert accounted for")
 p_test ("p3", "p443", "CompareSwap's write-back dirties a heap object that holds expected, so a generational collection finds the reference")
 p_test ("p3", "p448", "Compiler.ThisException in FINALLY code: the exception that entered it, or NIL")
+p_test ("p3", "p449", "Compiler.ThisException in FINALLY code that can itself EXIT or RETURN: the exception that entered it, or NIL")
+p_test ("p3", "p450", "Compiler.ThisException in an ELSE clause that EXIT and RETURN reach: the exception that entered it, or NIL")
 p_test ("p3", "p429", "RTStack/libunwind")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
