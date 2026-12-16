@@ -394,7 +394,7 @@ PROCEDURE Compile1 (p: P): Stmt.Outcomes =
 
     IF (p.hasElse) THEN
       CG.Set_label (l+4);
-      oc := oc + Stmt.Compile (p.elseBody);
+      oc := oc + CompileElse (p, exits, info, 0, direct := FALSE);
     ELSIF another THEN
       (* we didn't eat this exception => mark and invoke the next handler *)
       CG.Load_addr (info, 0, Target.Address.align);
@@ -586,7 +586,7 @@ PROCEDURE Compile2 (p: P): Stmt.Outcomes =
 
     IF (p.hasElse) THEN
       CG.Set_label (l+3);
-      oc := oc + Stmt.Compile (p.elseBody);
+      oc := oc + CompileElse (p, exits, frame, M3RT.EF1_info, direct := TRUE);
     END;
 
     (* restore the "Compiler.ThisException()" globals *)
@@ -692,25 +692,44 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
     RETURN oc;
   END GetOutcome;
 
+PROCEDURE CompileElse (p: P;  exits: Stmt.Outcomes;  info: CG.Var;
+                       offset: INTEGER;  direct: BOOLEAN): Stmt.Outcomes =
+  VAR oc: Stmt.Outcomes;
+  BEGIN
+    IF (exits = Stmt.Outcomes {}) THEN
+      (* only an exception reaches the ELSE clause *)
+      RETURN Stmt.Compile (p.elseBody);
+    END;
+    (* An EXIT or RETURN from the body reaches the ELSE clause too, with
+       a Marker code or NIL, not an exception, in 'info'. *)
+    PushHandler (info, offset, direct, maybeCode := TRUE);
+    oc := Stmt.Compile (p.elseBody);
+    PopHandler ();
+    RETURN oc;
+  END CompileElse;
+
 (*------------------------------- handler info for Compiler.ThisException ---*)
 
 TYPE
   HandlerInfo = RECORD
-    info   : CG.Var;
-    offset : INTEGER;
-    direct : BOOLEAN;
+    info      : CG.Var;
+    offset    : INTEGER;
+    direct    : BOOLEAN;
+    maybeCode : BOOLEAN;
   END;
 
 VAR (* for "Compiler.ThisException()" *)
   tos   : INTEGER := 0;
   stack : ARRAY [0..50] OF HandlerInfo;
 
-PROCEDURE PushHandler (info: CG.Var;  offset: INTEGER;   direct: BOOLEAN) =
+PROCEDURE PushHandler (info: CG.Var;  offset: INTEGER;   direct: BOOLEAN;
+                       maybeCode := FALSE) =
   BEGIN
     WITH z = stack [tos] DO
-      z.info   := info;
-      z.offset := offset;
-      z.direct := direct;
+      z.info      := info;
+      z.offset    := offset;
+      z.direct    := direct;
+      z.maybeCode := maybeCode;
     END;
     INC (tos);
   END PushHandler;
@@ -737,6 +756,34 @@ PROCEDURE LoadInfoPtr () =
       END;
     END;
   END LoadInfoPtr;
+
+PROCEDURE PrepInfoPtr (): CG.Val =
+  CONST NotExceptions = ARRAY OF INTEGER
+          { 0, Marker.Exit_exception, Marker.Return_exception };
+  VAR result: CG.Val;  done: CG.Label;
+  BEGIN
+    IF (tos <= 0) OR NOT stack[tos-1].maybeCode THEN RETURN NIL END;
+    WITH z = stack[tos-1] DO
+      (* Code entered by normal completion (FINALLY), EXIT or RETURN
+         finds NIL or one of Marker's codes where an exception would be. *)
+      done := CG.Next_label ();
+      CG.Load_nil ();
+      result := CG.Pop_temp ();
+      FOR i := FIRST (NotExceptions) TO LAST (NotExceptions) DO
+        IF z.direct
+          THEN CG.Load_int (Target.Integer.cg_type, z.info,
+                            z.offset + M3RT.EA_exception);
+          ELSE CG.Load_int (Target.Integer.cg_type, z.info, z.offset);
+        END;
+        CG.Load_intt (NotExceptions[i]);
+        CG.If_compare (Target.Integer.cg_type, CG.Cmp.EQ, done, CG.Maybe);
+      END;
+      LoadInfoPtr ();
+      CG.Store_temp (result);
+      CG.Set_label (done);
+      RETURN result;
+    END;
+  END PrepInfoPtr;
 
 BEGIN
 END TryStmt.

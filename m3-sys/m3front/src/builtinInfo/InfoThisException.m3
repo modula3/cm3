@@ -4,7 +4,7 @@
 MODULE InfoThisException;
 
 IMPORT CallExpr, Expr, ExprRep, Procedure, ProcType, Addr;
-IMPORT Formal, Value, TryStmt, Error;
+IMPORT Formal, Value, TryStmt, Error, CG;
 
 VAR Z: CallExpr.MethodList;
 VAR formals: Value.T;
@@ -18,9 +18,20 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := Addr.T;
   END Check;
 
-PROCEDURE Compile (<*UNUSED*> ce: CallExpr.T) =
+PROCEDURE Prep (ce: CallExpr.T) =
   BEGIN
-    TryStmt.LoadInfoPtr ();
+    ce.tmp := TryStmt.PrepInfoPtr ();
+  END Prep;
+
+PROCEDURE Compile (ce: CallExpr.T) =
+  BEGIN
+    IF (ce.tmp = NIL) THEN
+      TryStmt.LoadInfoPtr ();
+    ELSE
+      CG.Push (ce.tmp);
+      CG.Free (ce.tmp);
+      ce.tmp := NIL;
+    END;
   END Compile;
 
 PROCEDURE Initialize () =
@@ -30,7 +41,7 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
-                                 CallExpr.PrepArgs,
+                                 Prep,
                                  Compile,
                                  CallExpr.NoLValue,
                                  CallExpr.NoLValue,

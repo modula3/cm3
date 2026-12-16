@@ -1,0 +1,8 @@
+TRY
+FINALLY after completion: NIL
+FINALLY after EXIT: NIL
+FINALLY after RETURN: NIL
+FINALLY after RAISE: exception 7
+handler: exception 7
+FINALLY after RAISE, leaving by EXIT: exception 9
+after the loop: the exception is gone

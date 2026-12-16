@@ -1,0 +1,13 @@
+TRY: NIL
+FINALLY after completion: NIL
+FINALLY after EXIT: NIL
+FINALLY after RETURN: NIL
+FINALLY after RAISE: exception 7
+handler in FINALLY: exception -7
+TRY in FINALLY: NIL
+FINALLY in FINALLY: NIL
+FINALLY after RAISE, again: exception 7
+handler: exception 7
+TRY-FINALLY body in handler: exception 8
+FINALLY in handler: NIL
+handler, after: exception 8
