@@ -3,7 +3,7 @@
 
 INTERFACE RTMachInfo;
 
-PROCEDURE DumpStack (pc, fp: ADDRESS);
-(* Produce a stack trace for the stack rooted at "fp". *)
+PROCEDURE DumpStack ();
+(* Produce a stack trace for current thread. *)
 
 END RTMachInfo.

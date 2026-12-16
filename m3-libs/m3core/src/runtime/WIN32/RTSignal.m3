@@ -3,8 +3,8 @@
 
 UNSAFE MODULE RTSignal;
 
-IMPORT RTIO, RTMachInfo, RTError, RTProcess, RuntimeError, RTSignalC;
-IMPORT WinBase, WinBaseTypes, WinCon, WinDef, WinNT, ThreadContext, Thread, RTThread;
+IMPORT RTIO, RTMachInfo, RTError, RTProcess, RuntimeError;
+IMPORT WinBase, WinBaseTypes, WinCon, WinDef, WinNT, Thread;
 
 TYPE
   RTE = RuntimeError.T;
@@ -43,7 +43,6 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
     desc := info.ExceptionRecord;
     err  := desc.ExceptionCode;
     pc   := LOOPHOLE (desc.ExceptionAddress, INTEGER);
-    ctxt := LOOPHOLE (info.ContextRecord, ThreadContext.PCONTEXT);
     reported := FALSE;
   BEGIN
 
@@ -101,14 +100,7 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
 
     (* dump stack *)
 
-    RTThread.SuspendOthers ();
-
-    IF RTSignalC.Arch() = RTSignalC.i386() THEN
-      RTMachInfo.DumpStack (LOOPHOLE (pc, ADDRESS),
-                            LOOPHOLE (ctxt.Ebp, ADDRESS));
-    END;
-
-    RTThread.ResumeOthers ();
+    RTMachInfo.DumpStack ();
 
     IF old_filter # NIL THEN RETURN old_filter (info) END;
 
