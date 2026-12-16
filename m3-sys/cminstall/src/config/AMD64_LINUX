@@ -41,7 +41,15 @@ if defined("M3_USE_STACK_WALKER")
   % RTStackC.c and M3C.m3-generated files use C++ EH (catch/_M3Exc/throw),
   % so SYSTEM_CC must invoke the C++ compiler with -x c++.
   SYSTEM_CC = "g++ -m64 -fPIC -x c++"
-  SYSTEM_LIBS{"UNWIND"} = [ "-lunwind-x86_64", "-lunwind" ]
+  % libunwind (nongnu) is linked for its unw_* API, the stack walker's
+  % (walker/RTStackC.c).  It also exports the base unwind ABI (_Unwind_*),
+  % as libgcc_s does, and whichever library comes first in the load order
+  % serves every exception: libgcc_s first, so that it is libgcc's, as in
+  % any other C++ program here.  With libunwind's, a raise caught one frame
+  % up took 32 us under M3C (3.8 us with libgcc's), and RTExStack's search
+  % for a handler (#1637) another 30 us (MSIR-design O22: one unwinder for
+  % exceptions, chosen deliberately).
+  SYSTEM_LIBS{"UNWIND"} = [ "-lgcc_s", "-lunwind-x86_64", "-lunwind" ]
 end
 
 % M3C declares EXTENDED as _Float128, which g++ < 13 (Debian 12) lacks in C++;

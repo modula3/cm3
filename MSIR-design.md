@@ -785,7 +785,14 @@ Commitments:
       throw goes ahead and `std::terminate` stays the fallback.  Windows
       (SEH) answers "handler" always.  The LSDA reader is the one the
       Modula-3 personality (O22) needs.  Cost: one more stack walk per
-      raise.
+      raise, its frames' verdicts cached by pc: about a third more per
+      raise with libgcc's or LLVM's unwinder (AMD64_LINUX 2.8 to 3.8 us
+      caught one frame up, ARM64_DARWIN 15 to 19 us), and half as much
+      through ten FINALLYs under MSIRObj (one throw, not eleven).  On
+      AMD64_LINUX the base unwind ABI came from nongnu libunwind (linked
+      for unw_*), whose walk made it 34 us; the AMD64_LINUX config now
+      lists `-lgcc_s` first, which also makes M3C's raises 8 times faster
+      there (32 to 3.8 us).  Adopted (Tony, 2026-12-16), on master too.
     - *Mixed M3C and MSIRObj code.*  Each frame behaves as its compiler
       made it: the search stops at an M3C frame's TRY FINALLY or LOCK (a
       catch) and passes over an LLVM frame's.  Every combination unwinds
