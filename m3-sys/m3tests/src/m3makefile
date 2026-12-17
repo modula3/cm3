@@ -696,6 +696,7 @@ p_test ("p3", "p440", "the Atomic interfaces' memory orders: litmus tests of mes
 p_test ("p3", "p442", "Thread.Condition: Signal, Broadcast, Wait and AlertWait with alerts; no signal lost, every alert accounted for")
 p_test ("p3", "p443", "CompareSwap's write-back dirties a heap object that holds expected, so a generational collection finds the reference")
 p_test ("p3", "p446", "Thread.AlertJoin raising Alerted as the thread ends: joining again returns the result")
+p_test ("p3", "p447", "an exception's argument stays reachable through FINALLY clauses that collect, raise and handle (#1745)")
 p_test ("p3", "p429", "RTStack/libunwind")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")

@@ -68,9 +68,7 @@ PROCEDURE Compile1 (p: P): Stmt.Outcomes =
     catches := ARRAY[0..0] OF CG.TypeUID{0};
   BEGIN
     (* declare and initialize the info record *)
-    info := CG.Declare_local (M3ID.NoID, Target.Address.size, Target.Address.align,
-                              CG.Type.Addr, 0, in_memory := TRUE,
-                              up_level := FALSE, f := CG.Never);
+    info := Marker.DeclareCatchInfo ();
 
     CG.Load_nil ();
     CG.Store_addr (info, M3RT.EA_exception);
@@ -109,8 +107,7 @@ PROCEDURE Compile1 (p: P): Stmt.Outcomes =
     CG.End_try ();
 
     CG.Set_label (lab+1, barrier := TRUE);
-    CG.Landing_pad(lab+1, catches);
-    CG.Store_addr (info);
+    Marker.CatchActivation (lab+1, catches, info);
     CG.Set_label (lab+2);
 
     (* release the lock *)
@@ -148,7 +145,7 @@ PROCEDURE Compile1 (p: P): Stmt.Outcomes =
     END;
     proc := RunTyme.LookUpProc (RunTyme.Hook.ResumeRaiseEx);
     Procedure.StartCall (proc);
-    CG.Load_addr (info, 0, Target.Address.align);
+    Marker.LoadCaught (info);
     CG.Pop_param (CG.Type.Addr);
     Procedure.EmitCall (proc);
 

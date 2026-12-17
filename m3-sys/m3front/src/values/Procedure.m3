@@ -758,10 +758,7 @@ PROCEDURE StartRaises (t: T;  VAR(*OUT*)l: CG.Label; VAR(*OUT*)frame: CG.Var) =
       (* No frame: the body is a try region whose landing pad checks an
          exception leaving the procedure against its RAISES clause
          (EndRaises).  'frame' holds the activation the pad catches. *)
-      frame := CG.Declare_local (M3ID.NoID, Target.Address.size,
-                                 Target.Address.align, CG.Type.Addr, 0,
-                                 in_memory := TRUE, up_level := FALSE,
-                                 f := CG.Never);
+      frame := Marker.DeclareCatchInfo ();
       l := CG.Next_label (4);
       CG.Set_label (l, barrier := TRUE);
       CG.Start_try ();
@@ -806,8 +803,7 @@ PROCEDURE EndRaises (t: T;  l: CG.Label;  frame: CG.Var;  fallThru: BOOLEAN) =
 
       (* The landing pad: catch every exception leaving the body. *)
       CG.Set_label (l+1, barrier := TRUE);
-      CG.Landing_pad (l+1, catches);
-      CG.Store_addr (frame);
+      Marker.CatchActivation (l+1, catches, frame);
 
       (* An unmatched exception from a TRY-EXCEPT in the body may jump here
          too, its activation in 'frame' (TryStmt.Compile1).  CheckRaises
@@ -831,7 +827,7 @@ PROCEDURE EndRaises (t: T;  l: CG.Label;  frame: CG.Var;  fallThru: BOOLEAN) =
       EmitCall (proc);
       proc := RunTyme.LookUpProc (RunTyme.Hook.ResumeRaiseEx);
       StartCall (proc);
-      CG.Load_addr (frame, 0, Target.Address.align);
+      Marker.LoadCaught (frame);
       CG.Pop_param (CG.Type.Addr);
       EmitCall (proc);
 

@@ -1,0 +1,4 @@
+FINALLY: lost 0, wrong 0
+nested raise in FINALLY: lost 0, wrong 0
+re-raise: lost 0, wrong 0
+RAISE in FINALLY: lost 0, wrong 0
