@@ -1,0 +1,7 @@
+import("libm3")
+generic_module("GM")
+generic_interface("GI")
+interface("X")
+module("I")
+implementation("Main")
+program("t")

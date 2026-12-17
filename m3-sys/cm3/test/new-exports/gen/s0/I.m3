@@ -1,0 +1,1 @@
+MODULE I = GM (X) END I.
