@@ -154,6 +154,11 @@ void RTStack__PrevFrame (Frame* callee, Frame* caller)
   if (callee->lock != FrameLock) abort();
 
   *caller = *callee;
+  /* Copy aligned context to aligned context. Offset within caller and callee can vary, i.e.
+  * if one 8-aligned and the other 16. */
+#ifdef _WIN64
+  *m3_unwind_wincontext(&caller->cursor->unw_context) = *m3_unwind_wincontext(&callee->cursor->unw_context);
+#endif
 
   res = unw_step(caller->cursor);
   if (res > 0) {
