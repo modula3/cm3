@@ -50,13 +50,15 @@ PROCEDURE Exits () =
     END;
   END Exits;
 
-PROCEDURE Returns (): INTEGER =
+PROCEDURE Returns () =
+  (* A proper procedure: in a function, C compilers can't see that the
+     inline FINALLY code always ends in a RETURN, and warn. *)
   BEGIN
     TRY
-      RETURN 1;
+      RETURN;
     FINALLY
       Show ("FINALLY after RETURN", Compiler.ThisException ());
-      IF leave THEN RETURN 2 END;
+      IF leave THEN RETURN END;
     END;
   END Returns;
 
@@ -86,7 +88,7 @@ PROCEDURE RaisesThenExits (k: INTEGER) RAISES {E} =
 BEGIN
   Completes ();
   Exits ();
-  EVAL Returns ();
+  Returns ();
   TRY Raises (7) EXCEPT E (n) => Show ("handler", Compiler.ThisException ()); EVAL n END;
   TRY RaisesThenExits (9) EXCEPT E => IO.Put ("not reached\n") END;
 END Main.

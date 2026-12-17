@@ -12,13 +12,13 @@ extern "C" {
 
 /*------------------------------- byte copying ------------------------------*/
 
-void __cdecl RTMisc__Copy(ADDRESS src, ADDRESS dest, INTEGER ilen)
+void RTMisc__Copy(ADDRESS src, ADDRESS dest, INTEGER ilen)
 {
     WORD_T const len = (WORD_T)ilen; // Modula-3 lacks unsigned types, pass as signed and cast.
     memmove(dest, src, len);
 }
 
-void __cdecl RTMisc__Zero(ADDRESS dest, INTEGER ilen)
+void RTMisc__Zero(ADDRESS dest, INTEGER ilen)
 {
     WORD_T const len = (WORD_T)ilen; // Modula-3 lacks unsigned types, pass as signed and cast.
     memset(dest, 0, len);
@@ -26,9 +26,9 @@ void __cdecl RTMisc__Zero(ADDRESS dest, INTEGER ilen)
 
 /*------------------------------- rounded arithmetic ------------------------*/
 
-INTEGER __cdecl RTMisc__Upper(INTEGER a, INTEGER y);
+INTEGER RTMisc__Upper(INTEGER a, INTEGER y);
 
-ADDRESS __cdecl RTMisc__Align(ADDRESS a, INTEGER y)
+ADDRESS RTMisc__Align(ADDRESS a, INTEGER y)
 {
     return (ADDRESS)RTMisc__Upper((INTEGER)a, y);
 }

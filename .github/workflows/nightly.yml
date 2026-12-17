@@ -1,0 +1,57 @@
+---
+name: nightly
+# Targets on runners lent to the project whose owners ask for a nightly run
+# rather than one per push or PR: S390X_LINUX, natively, on IBM's s390x
+# runner (IBM/actionspz#162).  Nightly, if master has changed since the last
+# successful nightly run, and by hand (workflow_dispatch).  Never required
+# for merging, and never run on a pull request or a push: IBM's runners
+# serve only modula3/cm3, not forks, so no job here runs anywhere else.
+#
+# As in scheduled.yml: each target is a reusable workflow with its own
+# known-failures file, scheduled-gate.yml decides whether to build, and a
+# failure adds a comment to the target's open scheduled-ci issue, or opens
+# one (scheduled-report.yml).
+
+on:
+  schedule:
+  # Every day at 15:00 UTC: early morning in Australia.
+  - cron: '0 15 * * *'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: >-
+          Commit, branch, tag or PR ref (refs/pull/N/head) to test; empty for
+          the branch chosen above.  Failures are filed only for master itself.
+        default: ''
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: github.repository == 'modula3/cm3'
+    permissions: {actions: read}
+    uses: ./.github/workflows/scheduled-gate.yml
+
+  S390X_LINUX-native:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    permissions: {contents: read, checks: write}
+    uses: ./.github/workflows/s390x_linux_native.yml
+    with: {ref: '${{ inputs.ref }}'}
+
+  report:
+    needs: [gate, S390X_LINUX-native]
+    if: always() && needs.gate.outputs.run == 'true' && contains(needs.*.result, 'failure')
+    permissions: {issues: write}
+    uses: ./.github/workflows/scheduled-report.yml
+    with:
+      results: ${{ toJSON(needs) }}
+      last: ${{ needs.gate.outputs.last }}
+      tested-ref: ${{ inputs.ref }}

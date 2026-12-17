@@ -4,12 +4,12 @@
 
 #ifdef _WIN32
 
-BOOLEAN __cdecl RTDebug__IsDebuggerPresent(void)
+BOOLEAN RTDebug__IsDebuggerPresent(void)
 {
   return !!IsDebuggerPresent();
 }
 
-void __cdecl RTDebug__DebugBreak(void)
+void RTDebug__DebugBreak(void)
 {
   DebugBreak();
 }
@@ -43,13 +43,13 @@ static void init(void)
   inited = 1;
 }
 
-BOOLEAN __cdecl RTDebug__IsDebuggerPresent(void)
+BOOLEAN RTDebug__IsDebuggerPresent(void)
 {
   init();
   return !!is_debugger_present;
 }
 
-void __cdecl RTDebug__DebugBreak(void)
+void RTDebug__DebugBreak(void)
 /* todo: this is so big/slow compared to Win32! */
 {
   struct sigaction sa;

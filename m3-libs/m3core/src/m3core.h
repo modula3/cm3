@@ -275,8 +275,8 @@ Also #undef __foo as needed.
 */
 
 M3EXTERNC_BEGIN
-void __cdecl Scheduler__DisableSwitching (void);
-void __cdecl Scheduler__EnableSwitching (void);
+void Scheduler__DisableSwitching (void);
+void Scheduler__EnableSwitching (void);
 M3EXTERNC_END
 
 #define M3PASTE_(a, b) a##b
@@ -286,7 +286,7 @@ M3EXTERNC_END
 #define M3PASTE3(a, b, c) M3PASTE3_(a, b, c)
 
 #define M3WRAP(ret, m3name, cname, in, out)                                 \
-    M3EXTERNC_BEGIN ret __cdecl M3PASTE(M3MODULE, m3name) in                \
+    M3EXTERNC_BEGIN ret M3PASTE(M3MODULE, m3name) in                        \
     {                                                                       \
         ret return_value;                                                   \
         return_value = cname out;                                           \
@@ -294,7 +294,7 @@ M3EXTERNC_END
     } M3EXTERNC_END
 
 #define M3WRAP_NO_SWITCHING(ret, m3name, cname, in, out) \
-    M3EXTERNC_BEGIN ret __cdecl m3name in                \
+    M3EXTERNC_BEGIN ret m3name in                        \
     {                                                    \
         ret return_value;                                \
         Scheduler__DisableSwitching ();                  \
@@ -304,13 +304,13 @@ M3EXTERNC_END
     } M3EXTERNC_END
 
 #define M3WRAP_RETURN_VOID(m3name, cname, in, out)       \
-    M3EXTERNC_BEGIN void __cdecl m3name in               \
+    M3EXTERNC_BEGIN void m3name in                       \
     {                                                    \
         cname out;                                       \
     } M3EXTERNC_END
 
 #define M3WRAP_RETURN_VOID_NO_SWITCHING(m3name, cname, in, out) \
-    M3EXTERNC_BEGIN void __cdecl m3name in                      \
+    M3EXTERNC_BEGIN void m3name in                              \
     {                                                           \
         Scheduler__DisableSwitching ();                         \
         cname out;                                              \
@@ -656,12 +656,12 @@ typedef struct m3_stat_t m3_stat_t;
 #define Ustat__struct_stat_star Ustat__struct_stat_star /* inhibit m3c type */
 typedef m3_stat_t* Ustat__struct_stat_star;
 
-int __cdecl Ustat__fstat(int fd, m3_stat_t* m3st);
-int __cdecl Ustat__lstat(const char* path, m3_stat_t* m3st);
-int __cdecl Ustat__stat(const char* path, m3_stat_t* m3st);
+int Ustat__fstat(int fd, m3_stat_t* m3st);
+int Ustat__lstat(const char* path, m3_stat_t* m3st);
+int Ustat__stat(const char* path, m3_stat_t* m3st);
 #ifdef HAS_STAT_FLAGS
-int __cdecl Ustat__fchflags(int fd, unsigned long flags);
-int __cdecl Ustat__chflags(const char* path, unsigned long flags);
+int Ustat__fchflags(int fd, unsigned long flags);
+int Ustat__chflags(const char* path, unsigned long flags);
 #endif
 
 /*
@@ -721,21 +721,21 @@ typedef       M3SockAddrUnionAll*              Usocket__struct_sockaddr_in_star;
 typedef const M3SockAddrUnionAll*              Usocket__const_struct_sockaddr_in_star;
 typedef m3_socklen_t*                          Usocket__socklen_t_star;
 
-int __cdecl Usocket__listen(int s, int backlog);
-int __cdecl Usocket__shutdown(int s, int how);
-int __cdecl Usocket__socket(int af, int type, int protocol);
-int __cdecl Usocket__bind(int s, const M3SockAddrUnionAll*, m3_socklen_t);
-int __cdecl Usocket__connect(int s, const M3SockAddrUnionAll*, m3_socklen_t);
-ssize_t __cdecl Usocket__sendto(int s, const void* msg, size_t length, int flags, const M3SockAddrUnionAll*, m3_socklen_t);
-int __cdecl Usocket__setsockopt(int s, int level, int optname, const void* optval, m3_socklen_t len);
-int __cdecl Usocket__getpeername(int s, M3SockAddrUnionAll*, m3_socklen_t*);
-int __cdecl Usocket__getsockname(int s, M3SockAddrUnionAll*, m3_socklen_t*);
-int __cdecl Usocket__accept(int s, M3SockAddrUnionAll*, m3_socklen_t*);
-int __cdecl Usocket__getsockopt(int s, int level, int optname, void* optval, m3_socklen_t*);
-ssize_t __cdecl Usocket__recvfrom(int s, void* buf, size_t len, int flags, M3SockAddrUnionAll*, m3_socklen_t*);
+int Usocket__listen(int s, int backlog);
+int Usocket__shutdown(int s, int how);
+int Usocket__socket(int af, int type, int protocol);
+int Usocket__bind(int s, const M3SockAddrUnionAll*, m3_socklen_t);
+int Usocket__connect(int s, const M3SockAddrUnionAll*, m3_socklen_t);
+ssize_t Usocket__sendto(int s, const void* msg, size_t length, int flags, const M3SockAddrUnionAll*, m3_socklen_t);
+int Usocket__setsockopt(int s, int level, int optname, const void* optval, m3_socklen_t len);
+int Usocket__getpeername(int s, M3SockAddrUnionAll*, m3_socklen_t*);
+int Usocket__getsockname(int s, M3SockAddrUnionAll*, m3_socklen_t*);
+int Usocket__accept(int s, M3SockAddrUnionAll*, m3_socklen_t*);
+int Usocket__getsockopt(int s, int level, int optname, void* optval, m3_socklen_t*);
+ssize_t Usocket__recvfrom(int s, void* buf, size_t len, int flags, M3SockAddrUnionAll*, m3_socklen_t*);
 
 #ifndef _WIN32
-DIR* __cdecl Udir__opendir(const char* a);
+DIR* Udir__opendir(const char* a);
 #define Udir__DIR_star Udir__DIR_star /* inhibit m3c type */
 typedef DIR*           Udir__DIR_star;
 #define Udir__struct_dirent_star Udir__struct_dirent_star /* inhibit m3c type */
@@ -747,12 +747,12 @@ typedef dirent* Udir__struct_dirent_star;
 typedef char* caddr_t;
 typedef caddr_t Umman__caddr_t;
 #define Umman__caddr_t Umman__caddr_t /* inhibit m3c type */
-int __cdecl Umman__mprotect(caddr_t addr, size_t len, int prot);
-void* __cdecl Umman__mmap(caddr_t addr, size_t len, int prot, int flags, int fd, m3_off_t off);
-int __cdecl Umman__munmap(caddr_t addr, size_t len);
+int Umman__mprotect(caddr_t addr, size_t len, int prot);
+void* Umman__mmap(caddr_t addr, size_t len, int prot, int flags, int fd, m3_off_t off);
+int Umman__munmap(caddr_t addr, size_t len);
 
-ssize_t __cdecl Uuio__read(int, void*, size_t);
-ssize_t __cdecl Uuio__write(int, const void*, size_t);
+ssize_t Uuio__read(int, void*, size_t);
+ssize_t Uuio__write(int, const void*, size_t);
 
 typedef INT64 m3_time64_t;
 
@@ -760,10 +760,10 @@ typedef INT64 m3_time64_t;
 typedef /*const*/ m3_time64_t Utime__time_t; /* TODO READONLY should imply const */
 
 #ifndef _WIN32
-m3_time64_t __cdecl Utime__time(m3_time64_t* tloc);
-char* __cdecl Utime__ctime(/*TODO const*/ m3_time64_t* m);
+m3_time64_t Utime__time(m3_time64_t* tloc);
+char* Utime__ctime(/*TODO const*/ m3_time64_t* m);
 #endif
-void __cdecl Utime__tzset(void);
+void Utime__tzset(void);
 
 #if 1 /* Some compilers don't like this, will adjust as needed. e.g. old SGI */
 #if __GNUC__ /* gcc 4.8 warns about unused local typedefs. */
@@ -779,67 +779,63 @@ void __cdecl Utime__tzset(void);
 #define M3_FIELD_SIZE(type, field) (sizeof((type*)0)->field)
 #define M3_SIZE_THROUGH_FIELD(type, field) (offsetof(type, field) + M3_FIELD_SIZE(type, field))
 
-void __cdecl Unix__Assertions(void);
-void __cdecl Usocket__Assertions(void);
+void Unix__Assertions(void);
+void Usocket__Assertions(void);
 
-int __cdecl Unix__open(const char* path, int flags, m3_mode_t mode);
-int __cdecl Unix__mkdir(const char* path, m3_mode_t mode);
-int __cdecl Unix__ftruncate(int fd, m3_off_t length);
-m3_off_t __cdecl Unix__lseek(int fd, m3_off_t offset, int whence);
-m3_off_t __cdecl Unix__tell(int fd);
-int __cdecl Unix__fcntl(int fd, INTEGER request, INTEGER arg);
-int __cdecl Unix__ioctl(int fd, INTEGER request, ADDRESS argp);
-int __cdecl Unix__mknod(const char* path, m3_mode_t mode, m3_dev_t dev);
-m3_mode_t __cdecl Unix__umask(m3_mode_t newmask);
+int Unix__open(const char* path, int flags, m3_mode_t mode);
+int Unix__mkdir(const char* path, m3_mode_t mode);
+int Unix__ftruncate(int fd, m3_off_t length);
+m3_off_t Unix__lseek(int fd, m3_off_t offset, int whence);
+m3_off_t Unix__tell(int fd);
+int Unix__fcntl(int fd, INTEGER request, INTEGER arg);
+int Unix__ioctl(int fd, INTEGER request, ADDRESS argp);
+int Unix__mknod(const char* path, m3_mode_t mode, m3_dev_t dev);
+m3_mode_t Unix__umask(m3_mode_t newmask);
 
 STRUCT_TYPEDEF(m3_hostent_t)
 
 #define Unetdb__struct_hostent_star Unetdb__struct_hostent_star /* inhibit m3c type */
 typedef m3_hostent_t* Unetdb__struct_hostent_star;
 
-m3_hostent_t* __cdecl Unetdb__gethostbyname(const char* name, m3_hostent_t* m3);
-m3_hostent_t* __cdecl Unetdb__gethostbyaddr(const char* addr, int len, int type, m3_hostent_t* m3);
+m3_hostent_t* Unetdb__gethostbyname(const char* name, m3_hostent_t* m3);
+m3_hostent_t* Unetdb__gethostbyaddr(const char* addr, int len, int type, m3_hostent_t* m3);
 
 STRUCT_TYPEDEF(m3_group_t)
 
 #define Ugrp__struct_group_star Ugrp__struct_group_star /* inhibit m3c type */
 typedef m3_group_t* Ugrp__struct_group_star;
 
-m3_group_t* __cdecl Ugrp__getgrent(m3_group_t* m3group);
-m3_group_t* __cdecl Ugrp__getgrgid(m3_group_t* m3group, m3_gid_t gid);
-m3_group_t* __cdecl Ugrp__getgrnam(m3_group_t* m3group, const char* name);
-void __cdecl Ugrp__setgrent(void);
-void __cdecl Ugrp__endgrent(void);
+m3_group_t* Ugrp__getgrent(m3_group_t* m3group);
+m3_group_t* Ugrp__getgrgid(m3_group_t* m3group, m3_gid_t gid);
+m3_group_t* Ugrp__getgrnam(m3_group_t* m3group, const char* name);
+void Ugrp__setgrent(void);
+void Ugrp__endgrent(void);
 
-int __cdecl Unix__link(const char* name1, const char* name2);
-int __cdecl Unix__chmod(const char* path, m3_mode_t mode);
-int __cdecl Unix__fchmod(int fd, m3_mode_t mode);
-int __cdecl Unix__chown(const char* path, m3_uid_t owner, m3_gid_t group);
-int __cdecl Unix__fchown(int fd, m3_uid_t owner, m3_gid_t group);
-int __cdecl Unix__creat(const char* path, m3_mode_t mode);
-int __cdecl Unix__dup(int oldd);
+int Unix__link(const char* name1, const char* name2);
+int Unix__chmod(const char* path, m3_mode_t mode);
+int Unix__fchmod(int fd, m3_mode_t mode);
+int Unix__chown(const char* path, m3_uid_t owner, m3_gid_t group);
+int Unix__fchown(int fd, m3_uid_t owner, m3_gid_t group);
+int Unix__creat(const char* path, m3_mode_t mode);
+int Unix__dup(int oldd);
 
 // TODO widen to INTEGER
-UINT32 __cdecl Uin__ntohl(UINT32 x);
-UINT16 __cdecl Uin__ntohs(UINT16 x);
-UINT32 __cdecl Uin__htonl(UINT32 x);
-UINT16 __cdecl Uin__htons(UINT16 x);
+UINT32 Uin__ntohl(UINT32 x);
+UINT16 Uin__ntohs(UINT16 x);
+UINT32 Uin__htonl(UINT32 x);
+UINT16 Uin__htons(UINT16 x);
 
 // TODO C should not use TEXT, i.e. for precise compacting GC.
 const char*
-__cdecl
 M3toC__SharedTtoS(TEXT);
 
 void
-__cdecl
 M3toC__FreeSharedS(TEXT, const char*);
 
 TEXT
-__cdecl
 M3toC__CopyStoT(const char*);
 
 TEXT
-__cdecl
 M3toC__StoT(const char*);
 
 /* This MUST match DatePosix.i3.T.
@@ -862,27 +858,21 @@ typedef struct {
 } DatePosix__T;
 
 void
-__cdecl
 DatePosix__FromTime(double t, INTEGER zone, DatePosix__T* date);
 
 double
-__cdecl
 DatePosix__ToTime(/*const*/ DatePosix__T* date);
 
 void
-__cdecl
 DatePosix__TypeCheck(/*const*/ DatePosix__T* d, INTEGER sizeof_DateT);
 
 void
-__cdecl
 Scheduler__DisableScheduling(void);
 
 void
-__cdecl
 Scheduler__EnableScheduling(void);
 
 void
-__cdecl
 Process__RegisterExitor(void (__cdecl*)(void));
 
 // GET_PC returns approximately size_t.
@@ -1131,10 +1121,10 @@ STRUCT_TYPEDEF(passwd)
 #define Upwd__struct_passwd_star Upwd__struct_passwd_star /* inhibit m3c type */
 typedef passwd* Upwd__struct_passwd_star;
 
-passwd* __cdecl Upwd__getpwuid(m3_uid_t);
-passwd* __cdecl Upwd__getpwnam(char*);
+passwd* Upwd__getpwuid(m3_uid_t);
+passwd* Upwd__getpwnam(char*);
 
-m3_pid_t __cdecl Uprocess__getpid (void);
+m3_pid_t Uprocess__getpid (void);
 
 #if 0 // This would be nice, but structural type equivalence gets
       // in the way. There are other equivalent types
@@ -1146,11 +1136,11 @@ struct Unix__PipeArray
     int files [2];
 };
 
-int __cdecl Unix__pipe (Unix__PipeArray* files);
+int Unix__pipe (Unix__PipeArray* files);
 
 #else
 
-int __cdecl UnixC__pipe (int* files);
+int UnixC__pipe (int* files);
 
 #endif
 
@@ -1182,7 +1172,7 @@ typedef RT0__Module* (__cdecl*RT0__Binder)(INTEGER mode);
 typedef         void (__cdecl*RT0__TypeInitProc)(ADDRESS);
 typedef RT0__Module* RT0__ModulePtr;
 
-void __cdecl RTLinker__PrintModule(RT0__Module* module);
+void RTLinker__PrintModule(RT0__Module* module);
 
 struct RT0__Proc // one of these is generated for each top-level procedure
 {
@@ -1377,7 +1367,7 @@ extern m3core_trace_t m3core_trace;
 #ifdef __cplusplus
 extern "C" {
 #endif
-   void * __cdecl _alloca(size_t size);
+  void* _alloca(size_t size);
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

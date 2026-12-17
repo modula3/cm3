@@ -22,7 +22,6 @@ extern "C" {
 
 // Get the 48bit MAC adddress.
 int/*BOOL*/
-__cdecl
 MachineIDC__CanGet(unsigned char* id)
 {
     BOOL Success = { 0 };

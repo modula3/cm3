@@ -68,7 +68,9 @@ PROCEDURE MyRaising(): UNTRACED REF RaisingSlot;
    (ex_stack), RTExStack records here the exception the thread is raising:
    the address of the copy of its activation that it throws, and the
    activation itself, whose argument may be referenced from nowhere else.
-   A handler copies the activation out before it does anything else.  The
+   The landing pad stores the copy's address and the argument in its
+   frame before any Modula-3 code runs, so the slot need only cover the
+   flight from the throw to the landing pad.  The
    slot's address doesn't change while the thread lives, and ProcessStacks
    presents the slot to the collector as an ambiguous root, as it does the
    thread's stack. *)

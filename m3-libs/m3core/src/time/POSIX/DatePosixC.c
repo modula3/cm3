@@ -51,7 +51,6 @@ TimePosix__ToSeconds(LONGREAL/*Time.T*/ t)
 }
 
 void
-__cdecl
 DatePosix__FromTime(double t, INTEGER zone, DatePosix__T* date)
 {
     const INTEGER Local = 0;
@@ -112,7 +111,6 @@ DatePosix__FromTime(double t, INTEGER zone, DatePosix__T* date)
 }
 
 double
-__cdecl
 DatePosix__ToTime(/*const*/ DatePosix__T* date)
 {
     struct tm tm;
@@ -164,7 +162,6 @@ Exit:
 }
 
 void
-__cdecl
 DatePosix__TypeCheck(/*const*/ DatePosix__T* d, INTEGER sizeof_DateT)
 {
     assert(sizeof(DatePosix__T) == sizeof_DateT);

@@ -51,12 +51,12 @@ typedef struct MD5Context {
 #define const	/* empty */
 #endif
 
-void   __cdecl MD5Init (MD5_CTX *);
-void   __cdecl MD5Update (MD5_CTX *, const unsigned char *, unsigned int);
-void   __cdecl MD5Final (unsigned char [16], MD5_CTX *);
-char * __cdecl MD5End(MD5_CTX *, char *);
-char * __cdecl MD5File(char *, char *);
-char * __cdecl MD5Data(const unsigned char *, unsigned int, char *);
+void   MD5Init (MD5_CTX *);
+void   MD5Update (MD5_CTX *, const unsigned char *, unsigned int);
+void   MD5Final (unsigned char [16], MD5_CTX *);
+char * MD5End(MD5_CTX *, char *);
+char * MD5File(char *, char *);
+char * MD5Data(const unsigned char *, unsigned int, char *);
 
 #ifdef __cplusplus
 } /* extern "C" */

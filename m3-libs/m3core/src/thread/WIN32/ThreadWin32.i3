@@ -10,7 +10,7 @@ UNSAFE INTERFACE ThreadWin32;
 FROM ThreadF IMPORT State;
 FROM ThreadContext IMPORT PCONTEXT;
 FROM WinBase IMPORT PCRITICAL_SECTION, CRITICAL_SECTION;
-FROM WinNT IMPORT UINT32;
+FROM WinNT IMPORT BOOL, HANDLE, UINT32;
 FROM WinBaseTypes IMPORT const_UINT32;
 
 (*---------------------------------------------------------------------------*)
@@ -31,6 +31,10 @@ FROM WinBaseTypes IMPORT const_UINT32;
 
 <*EXTERNAL ThreadWin32__initLock*> VAR initLock: CRITICAL_SECTION;
     (* Global lock for initializing locks *)
+
+<*EXTERNAL ThreadWin32__joinLock*> VAR joinLock: CRITICAL_SECTION;
+    (* The lock of every T's join Condition, which therefore needs
+       no lock of its own, and no cleanup *)
 
 (*------------------------------------------------------ ShowThread hooks ---*)
 
@@ -56,6 +60,17 @@ PROCEDURE StackPointerFromContext(context: PCONTEXT): ADDRESS;
 <*EXTERNAL ThreadWin32__NewContext*>
 PROCEDURE NewContext(): ADDRESS;
 
+<*EXTERNAL ThreadWin32__GetContext*>
+PROCEDURE GetContext(thread: HANDLE; context: PCONTEXT): BOOL;
+(* GetThreadContext of a suspended thread, for the collector: its integer
+   registers and stack pointer.  Returns 0 on failure. *)
+
+<*EXTERNAL ThreadWin32__ContextIsCurrent*>
+PROCEDURE ContextIsCurrent(context: PCONTEXT): BOOL;
+(* Whether the registers that GetContext returned are the thread's current
+   ones.  A 32-bit thread under WOW64 stopped in WOW64's 64-bit code gets
+   registers saved earlier: resume it and try again (#1742). *)
+
 <*EXTERNAL ThreadWin32__DeleteContext*>
 PROCEDURE DeleteContext(VAR a: PCONTEXT);
 
@@ -63,6 +78,12 @@ PROCEDURE DeleteContext(VAR a: PCONTEXT);
 
 <*EXTERNAL ThreadWin32__GetStackBounds*>
 PROCEDURE GetStackBounds(VAR start: ADDRESS; VAR end: ADDRESS);
+
+<*EXTERNAL ThreadWin32__GdiFlushIfGUI*>
+PROCEDURE GdiFlushIfGUI();
+(* Flush the calling thread's GDI batch if it is a GUI thread (one that has
+   used GDI or USER).  GdiFlush itself would make any thread a GUI thread,
+   and a GUI thread is much slower to exit. *)
 
 <*EXTERNAL ThreadWin32__NewCriticalSection*>
 PROCEDURE NewCriticalSection(): PCRITICAL_SECTION;

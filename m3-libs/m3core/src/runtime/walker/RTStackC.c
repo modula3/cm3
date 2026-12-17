@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-INTEGER __cdecl RTStack_Has_walker (void)
+INTEGER RTStack_Has_walker (void)
 {
     return TRUE;
 }

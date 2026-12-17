@@ -14,7 +14,6 @@ extern "C" {
 M3_STATIC_ASSERT(sizeof(m3_time_t) <= sizeof(m3_time64_t));
 
 m3_time64_t
-__cdecl
 Utime__time(m3_time64_t* tloc)
 {
     m3_time_t b = tloc ? (m3_time_t)*tloc : 0;
@@ -28,7 +27,6 @@ Utime__time(m3_time64_t* tloc)
 }
 
 char*
-__cdecl
 Utime__ctime(/*TODO const*/ m3_time64_t* m)
 {
     m3_time_t t = m ? (m3_time_t)*m : 0;
@@ -40,7 +38,6 @@ Utime__ctime(/*TODO const*/ m3_time64_t* m)
 }
 
 void
-__cdecl
 Utime__tzset(void)
 {
 #ifdef _WIN32

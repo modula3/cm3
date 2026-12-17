@@ -31,7 +31,8 @@ REVEAL
   END;
 
   Condition = BRANDED "Thread.Condition Pthread-1.0" OBJECT
-    mutex: pthread_mutex_t := NIL;
+    mutex: pthread_mutex_t := NIL;  (* set on first use, or joinCondMu for a
+                                       T's join Condition (see Fork) *)
     waiters: Activation := NIL;     (* LL = mutex *)
   END;
 
@@ -41,8 +42,9 @@ REVEAL
                                        FreeActivation) *)
     closure: Closure := NIL;        (* our work and its result *)
     result: REFANY := NIL;          (* our work and its result *)
-    join: Condition;                (* wait here to join; NIL when done *)
-    joined: BOOLEAN := FALSE;       (* Is anyone waiting yet? *)
+    join: Condition;                (* LL = joinMu; wait here to join; NIL
+                                       when done *)
+    joined: BOOLEAN := FALSE;       (* LL = joinMu; Is anyone waiting yet? *)
   END;
 
 (* A theory, inferred from reading:
@@ -707,6 +709,29 @@ PROCEDURE RunThread (me: Activation) =
 
 VAR joinMu: MUTEX;
 
+(* Every T's join Condition has the same mutex, joinCondMu: a static pthread
+   mutex, never freed, set when Fork creates the Condition.  So InitMutex is
+   never reached for a join Condition, no CleanCondition is registered for
+   one, and forking a thread costs the collector no cleanup.  (A Condition
+   has no pthread condition variable of its own: its waiters park on their
+   Activations' cond.)
+
+   Sharing one mutex is sound because a Condition's mutex is a leaf lock.
+   It protects only that Condition's waiters queue; XWait, Signal and
+   Broadcast hold it briefly, each while holding the calling thread's own
+   act.mutex, and lock nothing while they hold it.  The lock order for
+   joining is therefore
+
+     joinMu < act.mutex < joinCondMu
+
+   (XWait's alert path takes act.mutex then joinCondMu without joinMu), and
+   joinCondMu can be in no deadlock, whatever else (activeMu, slotsMu,
+   initMu, perfMu, heapMu) its caller holds.  As joinCondMu is held only
+   under the holder's act.mutex, AtForkPrepare, which locks every
+   act.mutex, also keeps it from being held across fork().  A thread waiting
+   on a join Condition has waitingOn = joinCondMu, which is used only as a
+   flag and in XWait's assertion against the Condition it waits on. *)
+
 PROCEDURE Fork (closure: Closure): T =
   VAR
     act := NEW(Activation,
@@ -724,7 +749,8 @@ PROCEDURE Fork (closure: Closure): T =
       IF act.mutex = NIL OR act.cond = NIL OR act.stacks = NIL THEN
         RTE.Raise(RTE.T.OutOfMemory);
       END;
-      t := NEW(T, act := act, closure := closure, join := NEW(Condition));
+      t := NEW(T, act := act, closure := closure,
+               join := NEW(Condition, mutex := joinCondMu));
       act.slot := AssignSlot(t);
     FINALLY
       IF act.slot = 0 THEN
@@ -747,14 +773,22 @@ PROCEDURE Fork (closure: Closure): T =
 
 PROCEDURE XJoin (self: Activation; t: T; alertable: BOOLEAN):
   REFANY RAISES {Alerted} =
+  (* t.joined is TRUE while a join waits and once one has returned t's
+     result.  An AlertJoin that raises Alerted has not joined t, and the
+     result stays in t.result, so t.joined goes back to FALSE and t can be
+     joined again.  That holds even if t finished as the alert came: XWait
+     then raises Alerted with t.join already NIL (the alert wins, as in
+     AlertWait), and the result must not be lost.  (Thread.lm3: AlertJoin
+     either returns the result, setting t.joined, or raises Alerted,
+     leaving t.joined UNCHANGED.) *)
   BEGIN
     LOCK joinMu DO
       IF t.joined THEN Die(ThisLine(), "attempt to join with thread twice") END;
+      t.joined := TRUE;
       TRY
-        t.joined := TRUE;
         WHILE t.join # NIL DO XWait(self, joinMu, t.join, alertable) END;
-      FINALLY
-        IF t.join # NIL THEN t.joined := FALSE END;
+      EXCEPT
+      | Alerted => t.joined := FALSE; RAISE Alerted;
       END;
     END;
     RETURN t.result;

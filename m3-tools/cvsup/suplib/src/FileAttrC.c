@@ -36,7 +36,6 @@ extern "C" {
 #endif
 
 void
-__cdecl
 FileAttr__SetModTime(const char* path, LONGINT mtime)
 {
     struct timeval times[2] = { 0 };

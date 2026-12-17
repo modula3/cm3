@@ -155,12 +155,10 @@ static unsigned char PADDING[64] = {
 
 #ifdef __cplusplus
 void
-__cdecl
 MD5Init (
 	MD5_CTX *context)
 #else
 void
-__cdecl
 MD5Init (context)
 	MD5_CTX *context;
 #endif
@@ -183,14 +181,12 @@ MD5Init (context)
 
 #ifdef __cplusplus
 void
-__cdecl
 MD5Update (
 	MD5_CTX *context,
 	const unsigned char *input,
 	unsigned int inputLen)
 #else
 void
-__cdecl
 MD5Update (context, input, inputLen)
 	MD5_CTX *context;
 	const unsigned char *input;
@@ -236,13 +232,11 @@ MD5Update (context, input, inputLen)
 
 #ifdef __cplusplus
 void
-__cdecl
 MD5Final (
 	unsigned char digest[16],
 	MD5_CTX *context)
 #else
 void
-__cdecl
 MD5Final (digest, context)
 	unsigned char digest[16];
 	MD5_CTX *context;

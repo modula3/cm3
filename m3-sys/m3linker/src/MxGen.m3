@@ -88,17 +88,17 @@ CONST Prefix = ARRAY OF TEXT {
 "#endif",
 "",
 "//correct, but match preexisting m3core",
-"//void __cdecl RTLinker__InitRuntime(INTEGER argc, char** argv, char** envp, void* hinstance);",
-"void __cdecl RTLinker__InitRuntime(INTEGER argc, ADDRESS argv, ADDRESS envp, ADDRESS hinstance);",
-"void __cdecl RTProcess__Exit(INTEGER);",
+"//void RTLinker__InitRuntime(INTEGER argc, char** argv, char** envp, void* hinstance);",
+"void RTLinker__InitRuntime(INTEGER argc, ADDRESS argv, ADDRESS envp, ADDRESS hinstance);",
+"void RTProcess__Exit(INTEGER);",
 "",
 "//if not s.lazyInit",
 "//correct, but workaround hash collisions in ProcType",
-"//void __cdecl RTLinker__AddUnitImports(void* (__cdecl*)(void));",
-"void __cdecl RTLinker__AddUnitImports(M3PROC);",
+"//void RTLinker__AddUnitImports(void* (__cdecl*)(void));",
+"void RTLinker__AddUnitImports(M3PROC);",
 "",
-"//correct, but void __cdecl RTLinker__AddUnit(void* (__cdecl*)(void));",
-"void __cdecl RTLinker__AddUnit(M3PROC);",
+"//correct, but void RTLinker__AddUnit(void* (__cdecl*)(void));",
+"void RTLinker__AddUnit(M3PROC);",
 ""};
 
   VAR s: State;
@@ -315,7 +315,7 @@ PROCEDURE ImportUnit (VAR s: State;  ui: UnitInfo) =
     ui.binder := UnitName (u);
     IF s.genC THEN
       (* This content should match m3c output so the files can be concatenated. *)
-      Out (s, "RT0__ModulePtr __cdecl ", ui.binder, "(INTEGER mode);\n");
+      Out (s, "RT0__ModulePtr ", ui.binder, "(INTEGER mode);\n");
     ELSE
       ui.cg_proc := s.cg.import_procedure (M3ID.Add (ui.binder), 1,
                                           Target.CGType.Addr,

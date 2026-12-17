@@ -80,7 +80,6 @@ static void RestoreOneHandler(size_t i);
 
 static
 INTEGER
-__cdecl
 GetPC(void* xcontext)
 /* PC: program counter aka instruction pointer, etc. */
 {

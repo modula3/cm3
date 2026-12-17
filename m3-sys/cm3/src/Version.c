@@ -11,12 +11,10 @@ extern "C"
 extern const char Version__CreatedUTC[];
 
 const char*
-__cdecl
 Version__Created(void); // declare for gcc/clang
 
 // The time cm3 was built, in UTC, as YYYY-MM-DD hh:mm:ssZ.
 const char*
-__cdecl
 Version__Created(void)
 {
     return Version__CreatedUTC;

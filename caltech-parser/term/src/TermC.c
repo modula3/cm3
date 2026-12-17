@@ -25,12 +25,12 @@ static void TermC__cfmakeraw(struct termios* t)
 
 static volatile int inited;
 
-int __cdecl TermC__Inited(void)
+int TermC__Inited(void)
 {
     return inited;
 }
 
-void __cdecl TermC__Init(void)
+void TermC__Init(void)
 {
     tcgetattr(STDIN_FILENO, &TermCooked);
     TermRaw = TermCooked;
@@ -39,28 +39,28 @@ void __cdecl TermC__Init(void)
     inited = 1;
 }
 
-void* __cdecl TermC__GetTermRaw(void)
+void* TermC__GetTermRaw(void)
 {
     return &TermRaw;
 }
 
-void* __cdecl TermC__GetTermCooked(void)
+void* TermC__GetTermCooked(void)
 {
     return &TermCooked;
 }
 
 #else
 
-void __cdecl TermC__Init(void)
+void TermC__Init(void)
 {
 }
 
-void* __cdecl TermC__GetTermRaw(void)
+void* TermC__GetTermRaw(void)
 {
     return 0;
 }
 
-void* __cdecl TermC__GetTermCooked(void)
+void* TermC__GetTermCooked(void)
 {
     return 0;
 }

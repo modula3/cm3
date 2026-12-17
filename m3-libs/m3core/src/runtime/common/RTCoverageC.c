@@ -22,7 +22,7 @@ extern "C" {
 static const char marker[] = "Coverage 1.0";
 static FILE* database;
 
-BOOLEAN __cdecl RTCoverage__Begin(void)
+BOOLEAN RTCoverage__Begin(void)
 {
   const char* name = getenv("COVERAGE_DATABASE");
   if (name == NULL || name[0] == 0) name = "coverage.out";
@@ -36,7 +36,7 @@ BOOLEAN __cdecl RTCoverage__Begin(void)
   return database != NULL;
 }
 
-void __cdecl RTCoverage__Table(const char* t)
+void RTCoverage__Table(const char* t)
 {
   size_t const m = sizeof(marker) - 1;
   const char* start;
@@ -57,7 +57,7 @@ void __cdecl RTCoverage__Table(const char* t)
   fwrite(start, 1, (size_t)len, database);
 }
 
-void __cdecl RTCoverage__End(void)
+void RTCoverage__End(void)
 {
   if (database != NULL) fclose(database);
   database = NULL;

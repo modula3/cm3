@@ -21,28 +21,25 @@ M3EXTERNC_BEGIN
 /* expand C names */
 #define Context ContextC__TValue  /* ContextC__T points to ContextC__TValue; see m3core.h */
 
-void __cdecl Coroutine__RunInternal(void* inhibit);
-void* __cdecl Coroutine__CallInternal(void* to, INTEGER* myId, void** me);
+void Coroutine__RunInternal(void* inhibit);
+void* Coroutine__CallInternal(void* to, INTEGER* myId, void** me);
 
 // This code has only been tested on Linux/amd64.
 #if !(defined(__x86_64__) && defined(__linux))
 
 BOOLEAN
-__cdecl
 Coroutine__Supported(void)
 {
     return FALSE;
 }
 
 void
-__cdecl
 ContextC__SetLink(Context* target, Context* src)
 {
     assert(0);
 }
 
 Context* // ContextC_T
-__cdecl
 ContextC__MakeContext(void    (*p)(void*),  // CoroutineUcontext__Entry
                       INTEGER words,
                       void    *arg)         // CoroutineUcontext__Arg
@@ -52,21 +49,18 @@ ContextC__MakeContext(void    (*p)(void*),  // CoroutineUcontext__Entry
 }
 
 void
-__cdecl
 ContextC__SwapContext(Context* from, Context* to)
 {
     assert(0);
 }
 
 void
-__cdecl
 ContextC__DisposeContext(Context* c)
 {
     assert(0);
 }
 
 Context*
-__cdecl
 ContextC__Current(void)
 {
     assert(0);
@@ -74,14 +68,12 @@ ContextC__Current(void)
 }
 
 void
-__cdecl
 ContextC__SetCurrentCoroutine(INTEGER* value)
 {
     assert(0);
 }
 
 INTEGER*
-__cdecl
 ContextC__GetCurrentCoroutine(void)
 {
     assert(0);
@@ -89,14 +81,12 @@ ContextC__GetCurrentCoroutine(void)
 }
 
 void
-__cdecl
 ContextC__InitC(int* stack)
 {
     assert(0);
 }
 
 ADDRESS
-__cdecl
 ContextC__GetStackBase(Context* c)
 {
     assert(0);
@@ -104,14 +94,12 @@ ContextC__GetStackBase(Context* c)
 }
 
 void
-__cdecl
 ContextC__PushContextForRun(void* inhibit, Context *c)
 {
     assert(0);
 }
 
 void*
-__cdecl
 ContextC__PushContextForCall(void* to, INTEGER* myId, void** me, Context *c)
 {
     assert(0);
@@ -119,7 +107,6 @@ ContextC__PushContextForCall(void* to, INTEGER* myId, void** me, Context *c)
 }
 
 void*
-__cdecl
 ContextC__Stack(void)
 {
     assert(0);
@@ -129,7 +116,6 @@ ContextC__Stack(void)
 #else
 
 BOOLEAN
-__cdecl
 Coroutine__Supported(void)
 {
     return TRUE;
@@ -436,7 +422,6 @@ ContextC__GetStackBase(Context *c)
 
 M3_NO_INLINE
 void
-__cdecl
 ContextC__PushContextForRun(void* inhibit, Context *c)
 {
   // Store context in stack and continue.
@@ -471,7 +456,6 @@ ContextC__PushContextForCall(void* to, INTEGER* myId, void** me, Context *c)
 
 M3_NO_INLINE // because alloca
 void*
-__cdecl
 ContextC__Stack(void)
 // Return roughly current stack pointer.
 {

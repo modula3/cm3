@@ -30,7 +30,7 @@ commonality.
     INTEGER uid;
 };
 
-static int __cdecl m3stat_from_stat(int result, m3_stat_t* m3st, struct stat* st)
+static int m3stat_from_stat(int result, m3_stat_t* m3st, struct stat* st)
 {
     assert(result == 0 || result == -1);
     if (result == 0)
@@ -66,7 +66,6 @@ static int __cdecl m3stat_from_stat(int result, m3_stat_t* m3st, struct stat* st
 
 M3_NO_INLINE // because alloca
 int
-__cdecl
 Ustat__stat(const char* path, m3_stat_t* m3st)
 {
     int result;
@@ -87,7 +86,6 @@ Ustat__stat(const char* path, m3_stat_t* m3st)
 }
 
 int
-__cdecl
 Ustat__lstat(const char* path, m3_stat_t* m3st)
 {
     struct stat st;
@@ -97,7 +95,6 @@ Ustat__lstat(const char* path, m3_stat_t* m3st)
 
 M3_NO_INLINE // because alloca
 int
-__cdecl
 Ustat__fstat(int fd, m3_stat_t* m3st)
 {
     int result;

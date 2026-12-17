@@ -44,14 +44,14 @@ static m3_hostent_t* native_to_m3hostent(const struct hostent* native, m3_hosten
     return m3;
 }
 
-m3_hostent_t* __cdecl
+m3_hostent_t*
 Unetdb__gethostbyname(const char* name, m3_hostent_t* m3)
 {
     Scheduler__DisableSwitching();
     return native_to_m3hostent(gethostbyname(name), m3);
 }
 
-m3_hostent_t* __cdecl
+m3_hostent_t*
 Unetdb__gethostbyaddr(const char* addr, int len, int type, m3_hostent_t* m3)
 {
     Scheduler__DisableSwitching();

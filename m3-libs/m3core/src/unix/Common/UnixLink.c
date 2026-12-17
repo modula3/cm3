@@ -14,7 +14,7 @@ extern "C"
 {
 #endif
 
-int __cdecl
+int
 Unix__link(const char* ExistingFile, const char* NewLink)
 {
 #ifdef _WIN32

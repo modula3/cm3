@@ -23,9 +23,9 @@
 extern "C" {
 #endif
 
-void* __cdecl TermC__GetTermRaw(void);
-void* __cdecl TermC__GetTermCooked(void);
-int __cdecl TermC__Inited(void);
+void* TermC__GetTermRaw(void);
+void* TermC__GetTermCooked(void);
+int TermC__Inited(void);
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -30,7 +30,6 @@ CoffTime__FromFileTime(FILETIME* ft)
 #endif
 
 INTEGER /* should be LONGINT */
-__cdecl
 CoffTime__Now(void)
 {
 #ifdef _WIN32
@@ -46,7 +45,6 @@ CoffTime__Now(void)
 }
 
 INTEGER /* should be LONGINT */
-__cdecl
 CoffTime__OfFile(const char* path)
 {
     INTEGER t = { 0 }; /* ignore error */

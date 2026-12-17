@@ -35,14 +35,12 @@ extern "C" {
 
 static
 LONGREAL/*Time.T*/
-__cdecl
 TimePosix__FromNanotime(const struct timespec* ts)
 {
     return ((LONGREAL)ts->tv_sec) + ((LONGREAL)ts->tv_nsec) / (LONGREAL)BILLION;
 }
 
 LONGREAL/*Time.T*/
-__cdecl
 TimePosix__Now(void)
 {
     struct timespec ts;
@@ -56,7 +54,6 @@ TimePosix__Now(void)
 
 static
 LONGREAL/*Time.T*/
-__cdecl
 ClockResolution(void)
 {
     struct timespec res;
@@ -81,7 +78,6 @@ typedef struct timeval m3_timeval_t;
 
 static
 LONGREAL/*Time.T*/
-__cdecl
 TimePosix__FromMicrotime(const m3_timeval_t* tv)
 /* see also TimePosix__ToUtime */
 {
@@ -89,7 +85,6 @@ TimePosix__FromMicrotime(const m3_timeval_t* tv)
 }
 
 LONGREAL/*Time.T*/
-__cdecl
 TimePosix__Now(void)
 {
     m3_timeval_t tv;
@@ -103,7 +98,6 @@ TimePosix__Now(void)
 
 static
 LONGREAL/*Time.T*/
-__cdecl
 ClockResolution(void)
 {
     return 1.0 / (LONGREAL)MILLION;
@@ -113,7 +107,6 @@ ClockResolution(void)
 
 static
 LONGREAL/*Time.T*/
-__cdecl
 DoubleSpacingNearNow(void)
 /* The difference between Now and the next larger double: the smallest
    difference two values of Now near the present can have.  volatile keeps
@@ -133,7 +126,6 @@ DoubleSpacingNearNow(void)
 }
 
 LONGREAL/*Time.T*/
-__cdecl
 TimePosix__ComputeGrain(void)
 {
     /* Two readings res apart round to doubles that can be one spacing

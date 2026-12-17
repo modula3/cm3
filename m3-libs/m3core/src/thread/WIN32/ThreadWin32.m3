@@ -8,14 +8,14 @@
 UNSAFE MODULE ThreadWin32 EXPORTS
 Thread, ThreadF, Scheduler, RTThread, RTOS, RTHooks, ThreadWin32;
 
-IMPORT RTError, WinGDI, RTParams, FloatMode, RuntimeError;
+IMPORT RTError, RTParams, FloatMode, RuntimeError;
 IMPORT MutexRep, RTHeapRep, RTCollectorSRC, RTIO, WinBase, WinBaseTypes;
 IMPORT ThreadEvent, RTPerfTool, RTProcess, ThreadDebug;
 FROM Compiler IMPORT ThisFile, ThisLine;
 FROM WinNT IMPORT DWORD, HANDLE, SIZE_T;
 FROM WinBase IMPORT CloseHandle, CreateEvent, CreateThread,
     DuplicateHandle, EnterCriticalSection, GetCurrentProcess, GetCurrentThread,
-    GetCurrentThreadId, GetLastError, GetThreadContext,
+    GetCurrentThreadId, GetLastError,
     LeaveCriticalSection, PCRITICAL_SECTION, ResumeThread, SetEvent,
     Sleep, SuspendThread, TlsAlloc, TlsGetValue, TlsSetValue,
     WaitForMultipleObjects, WaitForSingleObject;
@@ -46,10 +46,13 @@ REVEAL
     END;
 
   T = MUTEX BRANDED "Thread.T Win32-1.0" OBJECT
-      act: Activation := NIL;       (* LL = Self(); live (untraced) thread data *)
+      act: Activation := NIL;       (* LL = slotLock; live (untraced) thread data,
+                                       NIL once the thread is unslotted (see
+                                       FreeActivation) *)
       closure: Closure := NIL;      (* our work and its result *)
       result: REFANY := NIL;        (* our work and its result *)
-      joined (*BOOLEAN*) := 0;      (* "Join" or "AlertJoin" has already returned *)
+      join: Condition := NIL;       (* LL = joinMu; wait here to join; NIL when done *)
+      joined := FALSE;              (* LL = joinMu; is anyone waiting yet? *)
     END;
 
   TYPE ActState = { Starting, Started, Stopping, Stopped };
@@ -57,7 +60,9 @@ REVEAL Activation = UNTRACED BRANDED REF RECORD
       frame: ADDRESS := NIL;            (* exception handling support; this field is accessed MANY times
                                          * so perhaps therefore should be first *)
       next, prev: Activation := NIL;    (* LL = activeLock; global doubly-linked, circular list of all active threads *)
-      handle: HANDLE := NIL;            (* thread handle in Windows *)
+      handle: HANDLE := NIL;            (* thread handle in Windows, for SuspendThread,
+                                         * GetThreadContext and ResumeThread; closed by
+                                         * FreeActivation *)
       stackStart: ADDRESS := NIL;       (* stack bounds for use by GC; the lowest address in a growing-down stack *)
       stackEnd: ADDRESS := NIL;         (* stack bounds for use by GC; just past the highest address in a growing-down stack *)
       slot := 0;                        (* LL = slotLock;  index into global array of active, slotted threads *)
@@ -397,10 +402,18 @@ PROCEDURE Broadcast (c: Condition) =
   END Broadcast;
 
 PROCEDURE Alert(t: T) =
+  VAR act: Activation;
   BEGIN
     IF DEBUG THEN ThreadDebug.Alert(t); END;
     IF t = NIL THEN Die(ThisLine(), "Alert called from non-Modula-3 thread") END;
-    IF SetEvent(t.act.alertEvent) = 0 THEN Choke(ThisLine()) END;
+    (* slotLock keeps the thread from finishing and freeing its Activation
+       while we use it; a finished thread has no Activation to alert. *)
+    EnterCriticalSection(ADR(slotLock));
+      act := t.act;
+      IF act # NIL THEN
+        IF SetEvent(act.alertEvent) = 0 THEN Choke(ThisLine()) END;
+      END;
+    LeaveCriticalSection(ADR(slotLock));
   END Alert;
 
 PROCEDURE XTestAlert(self: Activation): BOOLEAN =
@@ -504,6 +517,7 @@ PROCEDURE FreeSlot (self: T) =
         z := NIL;
       END;
       self.act.slot := 0;
+      self.act := NIL;  (* the T no longer reaches the Activation *)
     LeaveCriticalSection(ADR(slotLock));
   END FreeSlot;
 
@@ -515,39 +529,50 @@ VAR (* LL=activeLock *)
 PROCEDURE CreateT (act: Activation): T =
   (* LL = 0, because allocating a traced reference may cause
      the allocator to start a collection which will call "SuspendOthers"
-     which will try to acquire "activeLock". *)
-  VAR t: T := NEW(T, act := act);
+     which will try to acquire "activeLock".
+     Gives act its context and events, and a slotted T.  If it fails,
+     act.slot = 0 and the caller still owns act. *)
+  VAR t: T;
   BEGIN
-    TRY
-      RTHeapRep.RegisterFinalCleanup (t, CleanThread);
-      act := NIL;
-    FINALLY
-      DISPOSE(act);
-    END;
-    t.act.context := NewContext();
-    t.act.alertEvent := CreateEvent(NIL, 0, 0, NIL);
-    t.act.waitEvent := CreateEvent(NIL, 0, 0, NIL);
-    IF t.act.context = NIL OR t.act.alertEvent = NIL OR t.act.waitEvent = NIL THEN
-      (* we could just let the registered cleanup run, but memory is tight *)
-      CleanThread(t);
+    act.context := NewContext();
+    act.alertEvent := CreateEvent(NIL, 0, 0, NIL);
+    act.waitEvent := CreateEvent(NIL, 0, 0, NIL);
+    IF act.context = NIL OR act.alertEvent = NIL OR act.waitEvent = NIL THEN
       RuntimeError.Raise(RuntimeError.T.SystemError);
     END;
+    t := NEW(T, act := act);
     AssignSlot (t);
     RETURN t;
   END CreateT;
 
-PROCEDURE CleanThread(r: REFANY) =
-  VAR t: T := NIL;
+(* Ownership of a forked thread's Activation: it has one owner at a time,
+   and the collector is never one of them.
+   - Fork owns it until the thread is resumed, and frees it if Fork fails.
+   - Then the thread owns it.  Other threads reach it only through
+     allThreads (LL = activeLock) and, while the thread is slotted, through
+     its T (LL = slotLock).  FreeSlot sets the T's act to NIL, and ThreadBase
+     unlinks the Activation from allThreads under activeLock; after that
+     nothing else can reach it, and ThreadBase frees it, closing its
+     events and its thread handle along with it.
+   So an Activation on allThreads is alive, and a T, which may outlive its
+   thread, never frees the Activation (as a cleanup on the T once did,
+   while the thread was still using it: issue #1736).  The T holds no OS
+   resource and has no cleanup.  Join waits on the T's join Condition,
+   which ThreadBase broadcasts once the closure has returned and the T has
+   its result, as in ThreadPThread; so Join can return while the thread is
+   still finishing in ThreadBase, which is safe because nothing that the
+   thread still uses is reached through the T. *)
+
+PROCEDURE FreeActivation (act: Activation) =
   BEGIN
-    IF r # NIL THEN
-      t := NARROW(r, T);
-      DeleteContext(t.act.context);
-      DelHandle(t.act.alertEvent, ThisLine());
-      DelHandle(t.act.waitEvent, ThisLine());
-      DelHandle(t.act.handle, ThisLine());
-      DISPOSE(t.act);
-    END;
-  END CleanThread;
+    <* ASSERT act.slot = 0 *>
+    <* ASSERT act.waitingOn = NIL AND act.nextWaiter = NIL *>
+    IF act.context # NIL THEN DeleteContext(act.context) END;
+    DelHandle(act.alertEvent, ThisLine());
+    DelHandle(act.waitEvent, ThisLine());
+    DelHandle(act.handle, ThisLine());
+    DISPOSE(act);
+  END FreeActivation;
 
 <* WINAPI *>
 PROCEDURE ThreadBase (param: ADDRESS): DWORD =
@@ -593,7 +618,13 @@ PROCEDURE ThreadBase (param: ADDRESS): DWORD =
         self.result := self.closure.apply();
 
         IF perfOn THEN PerfChanged(State.dying) END;
-        (* What is the point of this in-between state? *)
+
+        (* Join: the result is set; wake the joiner, if any. *)
+        LOCK joinMu DO
+          Broadcast(self.join);
+          self.join := NIL;  (* mark me done *)
+        END;
+
         IF perfOn THEN PerfChanged(State.dead) END;
 
         (* we're dying *)
@@ -604,8 +635,6 @@ PROCEDURE ThreadBase (param: ADDRESS): DWORD =
         (* Since we're no longer slotted, we cannot touch traced refs. *)
 
         self := NIL; (* drop traced reference *)
-        me.stackStart := NIL; (* disable GC scanning of my stack *)
-        me.stackEnd := NIL;
 
     (* end "RunThread" *)
 
@@ -613,21 +642,22 @@ PROCEDURE ThreadBase (param: ADDRESS): DWORD =
     <* ASSERT allThreads # NIL *>
     <* ASSERT allThreads # me *>
     EnterCriticalSection(ADR(activeLock));
+      me.stackStart := NIL; (* disable GC scanning of my stack *)
+      me.stackEnd := NIL;
       me.next.prev := me.prev;
       me.prev.next := me.next;
     LeaveCriticalSection(ADR(activeLock));
-    me.next := NIL;
-    me.prev := NIL;
 
-    EVAL WinGDI.GdiFlush ();  (* help out Trestle *)
+    GdiFlushIfGUI();  (* help out Trestle *)
 
+    FreeActivation(me);  (* unreachable now; see FreeActivation *)
     SetActivation(NIL);
     RETURN 0;
   END ThreadBase;
 
 PROCEDURE Fork(closure: Closure): T =
   VAR act := NEW(Activation);
-      t := CreateT(act);
+      t: T := NIL;
       stack_size := default_stack;
       id: DWORD;
   BEGIN
@@ -645,48 +675,68 @@ PROCEDURE Fork(closure: Closure): T =
     ELSE (*skip*)
     END;
 
-    t.closure := closure;
+    TRY
+      t := CreateT(act);
+      t.closure := closure;
+      (* The join Condition uses the static joinLock, so it holds nothing
+         to free, and neither does the T: neither needs a cleanup. *)
+      t.join := NEW(Condition, lock := ADR(joinLock));
 
-    (* create suspended just so we can store act.handle before it runs;
-     * act.handle := CreateThread() is not good enough. *)
+      (* create suspended just so we can store act.handle before it runs;
+       * act.handle := CreateThread() is not good enough. *)
 
-    act.handle := CreateThread(NIL, stack_size, ThreadBase, act, CREATE_SUSPENDED, ADR(id));
-    IF act.handle = NIL THEN
-      RuntimeError.Raise(RuntimeError.T.SystemError);
+      act.handle := CreateThread(NIL, stack_size, ThreadBase, act, CREATE_SUSPENDED, ADR(id));
+      IF act.handle = NIL THEN
+        RuntimeError.Raise(RuntimeError.T.SystemError);
+      END;
+    FINALLY
+      IF act.handle = NIL THEN
+        (* we failed, cleanup; t, if any, is unreachable *)
+        IF act.slot # 0 THEN FreeSlot(t) END;
+        FreeActivation(act);
+      END;
     END;
-    IF ResumeThread(t.act.handle) = -1 THEN Choke(ThisLine()) END;
+    IF ResumeThread(act.handle) = -1 THEN Choke(ThisLine()) END;
+    (* act cannot be used from here: the thread owns it, and frees it on exit *)
     RETURN t;
   END Fork;
 
-PROCEDURE XJoin (t: T; act: Activation; alertable: BOOLEAN): REFANY RAISES {Alerted} =
-  VAR (* The order of the handles is important. *)
-      handles := ARRAY [0..1] OF HANDLE {t.act.handle, NIL(*alertEvent*)};
-      wait: DWORD;
+VAR joinMu: MUTEX;  (* protects every T's join and joined *)
+
+PROCEDURE XJoin (t: T; self: Activation; alertable: BOOLEAN): REFANY RAISES {Alerted} =
+  (* Waits until t's closure has returned and t.result is set; t may
+     still be finishing in ThreadBase.
+     t.joined is TRUE while a join waits and once one has returned t's
+     result.  An AlertJoin that raises Alerted has not joined t, and the
+     result stays in t.result, so t.joined goes back to FALSE and t can be
+     joined again.  That holds even if t finished as the alert came: XWait
+     then raises Alerted with t.join already NIL (the alert wins, as in
+     AlertWait), and the result must not be lost.  (Thread.lm3: AlertJoin
+     either returns the result, setting t.joined, or raises Alerted,
+     leaving t.joined UNCHANGED.) *)
+  VAR result: REFANY;
   BEGIN
-    IF t.joined # 0 THEN Die(ThisLine(), "attempt to join with thread twice") END;
-    <* ASSERT handles[0] # NIL *>
-    IF alertable THEN
-      <* ASSERT act # NIL *>
-      <* ASSERT act.alertEvent # NIL *>
-      handles[1] := act.alertEvent;
-      <* ASSERT handles[1] # NIL *>
+    <* ASSERT self # NIL *>
+    LOCK joinMu DO
+      IF t.joined THEN Die(ThisLine(), "attempt to join with thread twice") END;
+      t.joined := TRUE;
+      TRY
+        WHILE t.join # NIL DO XWait(joinMu, t.join, self, alertable) END;
+      EXCEPT
+      | Alerted => t.joined := FALSE; RAISE Alerted;
+      END;
+      result := t.result;
     END;
-    wait := WaitForMultipleObjects(1 + ORD(alertable), ADR(handles[0]), 0, INFINITE);
-    <* ASSERT wait = WAIT_OBJECT_0 OR wait = (WAIT_OBJECT_0 + 1) *>
-    IF wait = WAIT_OBJECT_0 THEN
-      t.joined := 1;
-      RETURN t.result;
-    ELSE
-      <* ASSERT alertable *>
-      RAISE Alerted;
-    END;
+    RETURN result;
   END XJoin;
 
 PROCEDURE Join(t: T): REFANY =
   <* FATAL Alerted *>
+  VAR self := GetActivation();
   BEGIN
     IF DEBUG THEN ThreadDebug.Join(t); END;
-    RETURN XJoin(t, NIL, alertable := FALSE);
+    IF self = NIL THEN Die(ThisLine(), "Join called from a non-Modula-3 thread") END;
+    RETURN XJoin(t, self, alertable := FALSE);
   END Join;
 
 PROCEDURE AlertJoin(t: T): REFANY RAISES {Alerted} =
@@ -823,9 +873,13 @@ PROCEDURE SuspendOthers () =
              *     ResumeThread(thread1)
              *   }
              *)
-            IF GetThreadContext(act.handle, act.context) = 0 THEN Choke(ThisLine()) END;
+            IF GetContext(act.handle, act.context) = 0 THEN Choke(ThisLine()) END;
             act.stackPointer := StackPointerFromContext(act.context);
-            IF act.heapState.inCritical # 0 THEN
+            (* Not while it is allocating, nor where Windows cannot give
+               its current registers (ContextIsCurrent): let it go on, and
+               try again. *)
+            IF act.heapState.inCritical # 0
+              OR ContextIsCurrent(act.context) = 0 THEN
               IF ResumeThread(act.handle) = -1 THEN Choke(ThisLine()) END;
               retry := TRUE;
               SetState(act, ActState.Started);
@@ -1047,6 +1101,7 @@ PROCEDURE Init() =
     WinBase.InitializeCriticalSection(ADR(perfLock));
     WinBase.InitializeCriticalSection(ADR(slotLock));
     WinBase.InitializeCriticalSection(ADR(initLock));
+    WinBase.InitializeCriticalSection(ADR(joinLock));
 
     (* This CAN fail under low resources. *)
     threadIndex := TlsAlloc();
@@ -1068,6 +1123,11 @@ PROCEDURE Init() =
     END;
 
     self := CreateT(me);
+    (* The initial thread's T and Activation last as long as the process.
+       Its T has no join Condition (join = NIL), so joining the initial
+       thread returns NIL at once, as in ThreadPThread. *)
+
+    joinMu := NEW(MUTEX);
 
     HeapWaitMutex := NEW(MUTEX);
     HeapWaitCondition := NEW(Condition);

@@ -68,7 +68,7 @@ typedef struct {
 
 #define FrameLock ((INTEGER)((sizeof(size_t) >= 8) ? 0x1234567890 : 0x12345678))
 
-INTEGER __cdecl RTStack_Has_walker (void)
+INTEGER RTStack_Has_walker (void)
 {
     return TRUE;
 }
@@ -96,7 +96,7 @@ static _Unwind_Reason_Code Step (struct _Unwind_Context *c, void *arg)
    The frame of RTStack__CurFrame itself, as the libunwind walker gives:
    the first the unwinder reports, since this calls it directly. */
 
-void __cdecl RTStack__CurFrame (Frame *f)
+void RTStack__CurFrame (Frame *f)
 {
   Walk w;
 
@@ -113,7 +113,7 @@ void __cdecl RTStack__CurFrame (Frame *f)
    Return the stack frame that called "callee".  Returns with pc = NIL if
    "callee" is the first frame on the stack or has pc = NIL. */
 
-void __cdecl RTStack__PrevFrame (Frame *callee, Frame *caller)
+void RTStack__PrevFrame (Frame *callee, Frame *caller)
 {
   Walk w;
   WORD_T self = (WORD_T) __builtin_frame_address (0);
@@ -133,17 +133,17 @@ void __cdecl RTStack__PrevFrame (Frame *callee, Frame *caller)
 
 #else /* no walker here: the stubs of no_walker/ */
 
-INTEGER __cdecl RTStack_Has_walker (void)
+INTEGER RTStack_Has_walker (void)
 {
     return FALSE;
 }
 
-void __cdecl RTStack__CurFrame (Frame *f)
+void RTStack__CurFrame (Frame *f)
 {
   abort ();
 }
 
-void __cdecl RTStack__PrevFrame (Frame *callee, Frame *caller)
+void RTStack__PrevFrame (Frame *callee, Frame *caller)
 {
   abort ();
 }
@@ -155,7 +155,7 @@ void __cdecl RTStack__PrevFrame (Frame *callee, Frame *caller)
    Not available: the base ABI unwinds only the running thread.  Report
    failure as the interface allows (RTHeapStats copes with pc=NIL). */
 
-void __cdecl RTStack__GetThreadFrame (Frame *f, ADDRESS start, INTEGER len)
+void RTStack__GetThreadFrame (Frame *f, ADDRESS start, INTEGER len)
 {
   ZERO_MEMORY (*f);
 }
@@ -164,7 +164,7 @@ void __cdecl RTStack__GetThreadFrame (Frame *f, ADDRESS start, INTEGER len)
 /* PROCEDURE ProcName (READONLY f: Frame): ADDRESS;
    No names from the base ABI; callers that want one use RTProcedureSRC. */
 
-ADDRESS __cdecl RTStack__ProcName (Frame *f)
+ADDRESS RTStack__ProcName (Frame *f)
 {
   return 0;
 }

@@ -18,7 +18,6 @@ extern "C" {
 #endif
 
 char *
-__cdecl
 MD5End(MD5_CTX *ctx, char *buf)
 {
     int i = { 0 };
@@ -39,7 +38,6 @@ MD5End(MD5_CTX *ctx, char *buf)
 }
 
 char *
-__cdecl
 MD5File (char *filename, char *buf)
 {
     unsigned char buffer[BUFSIZ] = { 0 };
@@ -62,7 +60,6 @@ MD5File (char *filename, char *buf)
 }
 
 char *
-__cdecl
 MD5Data (const unsigned char *data, unsigned int len, char *buf)
 {
     MD5_CTX ctx = { 0 };

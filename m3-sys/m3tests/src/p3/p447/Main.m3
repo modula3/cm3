@@ -6,9 +6,10 @@
    holds the argument, was a heap object that the throw and the handlers
    held by address: the collector saw no reference to the argument while
    a FINALLY clause ran (nor any to the activation from the throw to the
-   catch), and freed it (#1745).  Now each handler copies the activation
-   into its own frame, as under RTExFrame, and the collector sees the
-   argument there.
+   catch), and freed it (#1745).  Now the raising thread's slot holds the
+   activation and its argument in flight, and each handler keeps the
+   activation's address and the argument in its own frame, where the
+   collector sees them.
 
    Each argument is large, so that it has pages of its own, and is
    followed by a large filler, so that no other object of the raise is on

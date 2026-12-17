@@ -86,7 +86,6 @@ T = M3CG_DoNothing.T OBJECT
         op_index := 0;
 
         unit_name := "L_";
-        handler_name_prefixes := ARRAY [FIRST(HandlerNamePieces) .. LAST(HandlerNamePieces)] OF TEXT{NIL, ..};
         param_count := 0;
         static_link_id := M3ID.NoID;
         RTException_Raise_id := M3ID.NoID;
@@ -254,8 +253,6 @@ T = M3CG_DoNothing.T OBJECT
     END;
 
 (*---------------------------------------------------------------------------*)
-
-CONST HandlerNamePieces = ARRAY OF TEXT { "_M3_LINE_", "_I3_LINE_" };
 
 CONST Text_left_brace = "{";
 CONST Text_address = "ADDRESS";
@@ -2272,7 +2269,6 @@ TYPE Proc_t = M3CG.Proc OBJECT
     params: REF ARRAY OF Var_t(*Param_t*);
     locals: RefSeq.T := NIL; (* Var_t *)
     uplevels := FALSE;
-    is_exception_handler := FALSE;
     is_RTHooks_Raise := FALSE;
     is_setjmp := FALSE;
     omit_prototype := FALSE;
@@ -2311,48 +2307,6 @@ BEGIN
 END Proc_ForwardDeclareFrameType;
 
 (*---------------------------------------------------------------------------*)
-PROCEDURE Text_Starts(s, t : TEXT): BOOLEAN =
-(* based on m3-libs/sysutils TextUtils.StartsWith *)
-  VAR tlen := Text.Length(t);
-  BEGIN
-    RETURN tlen <= Text.Length(s) AND Text.Equal(Text.Sub(s, 0, tlen), t);
-  END Text_Starts;
-
-(*---------------------------------------------------------------------------*)
-
-PROCEDURE IsNameExceptionHandler(self: T; name: TEXT): BOOLEAN =
-(* Is the name of the form unit_name + special + number + optionally underscore and another number ?
-   See TryFinStmt.m3 *)
-VAR ch: CHAR;
-    underscore := FALSE;
-    length, prefix_length := 0;
-    prefix, end := "";
-BEGIN
-    length := Text.Length(name);
-    FOR i := FIRST(self.handler_name_prefixes) TO LAST(self.handler_name_prefixes) DO
-        prefix := self.handler_name_prefixes[i];
-        prefix_length := Text.Length(prefix);
-        IF length > prefix_length AND Text_Starts(name, prefix) THEN
-            end := Text.Sub(name, prefix_length);
-            FOR i := 0 TO Text.Length(end) - 1 DO
-                ch := Text.GetChar(end, i);
-                IF ch = '_' THEN
-                    IF underscore THEN
-                        RETURN FALSE;
-                    END;
-                    underscore := TRUE;
-                ELSIF NOT ch IN ASCII.Digits THEN
-                    RETURN FALSE;
-                END;
-            END;
-            IF debug THEN
-              comment(self, "IsNameExceptionHandler:" & name);
-            END;
-            RETURN TRUE;
-        END;
-    END;
-    RETURN FALSE;
-END IsNameExceptionHandler;
 
 PROCEDURE Proc_Init(proc: Proc_t; self: T): Proc_t =
 VAR name := proc.name;
@@ -2412,7 +2366,6 @@ BEGIN
     proc.self := self;
     proc.name := Proc_FixName(proc.self, name);
     name := proc.name;
-    proc.is_exception_handler := proc.level > 0 AND parameter_count = 1 AND IsNameExceptionHandler(self, NameT(name));
     proc.parameter_count_without_static_link := parameter_count;
     proc.add_static_link := proc.level > 0;
     INC(proc.parameter_count, ORD(proc.add_static_link));
@@ -3943,12 +3896,6 @@ BEGIN
                 text := Text.Sub(text, 1);
             END;
             self.unit_name := text;
-            FOR i := FIRST(HandlerNamePieces) TO LAST(HandlerNamePieces) DO
-                self.handler_name_prefixes[i] := text & HandlerNamePieces[i];
-              IF debug THEN
-                comment(self, "handler_name_prefixes:" & self.handler_name_prefixes[i]);
-              END;
-            END;
         END;
     END;
     text := NameT(fixed_name);
@@ -5403,7 +5350,7 @@ VAR params := proc.params;
             CallingConventionToText(proc.callingConvention) & "\n" &
             NameT(proc.name);
     after_param: TEXT := NIL;
-    ansi := TRUE (*NOT is_exception_handler*);
+    ansi := TRUE;
     define_kr := NOT ansi AND kind = FunctionPrototype_t.Define;
     kr_part2 := "";
 BEGIN
@@ -5699,10 +5646,10 @@ BEGIN
         no_return(self);
         self.report_fault := NameT(var.name) & "_CRASH";
         IF NOT self.RTHooks_ReportFault_imported_or_declared THEN
-            print(self, "void __cdecl RTHooks__ReportFault(ADDRESS, WORD_T) M3_ATTRIBUTE_NO_RETURN;\n");
+            print(self, "void RTHooks__ReportFault(ADDRESS, WORD_T) M3_ATTRIBUTE_NO_RETURN;\n");
         END;
-        print(self, "static void __cdecl " & self.report_fault & "(WORD_T code) M3_ATTRIBUTE_NO_RETURN;\n");
-        print(self, "static void __cdecl " & self.report_fault & "(WORD_T code){RTHooks__ReportFault((ADDRESS)&" & NameT(var.name) & ",code);}");
+        print(self, "static void " & self.report_fault & "(WORD_T code) M3_ATTRIBUTE_NO_RETURN;\n");
+        print(self, "static void " & self.report_fault & "(WORD_T code){RTHooks__ReportFault((ADDRESS)&" & NameT(var.name) & ",code);}");
     END;
 
     SuppressLineDirective(self, -1, "end_init");
@@ -7887,12 +7834,6 @@ BEGIN
     start_call_helper(self);
     self.in_call_indirect := FALSE;
     self.proc_being_called := proc;
-
-    (* workaround frontend bug? *)
-    IF proc.is_exception_handler THEN
-        load_nil (self);
-        pop_param (self, CGType.Addr);
-    END;
 END start_call_direct;
 
 PROCEDURE start_call_indirect(self: T; <*UNUSED*>type: CGType; <*UNUSED*>callingConvention: CallingConvention) =
