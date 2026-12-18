@@ -1,0 +1,4 @@
+import("libm3")
+module("A")
+implementation("Main")
+program("t")

@@ -1,0 +1,1 @@
+INTERFACE I = GI (X) END I.

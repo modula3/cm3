@@ -1,0 +1,6 @@
+import("libm3")
+interface("J")
+implementation("M1")
+implementation("M2")
+implementation("Main")
+program("t")
