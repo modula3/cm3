@@ -834,11 +834,10 @@ PROCEDURE CompileInterface (t: T) =
     (* declare any visible revelations *)
     Revelation.Declare (t.revelations);
 
-    (* MSIR: the declarations the scopes' values made, and the type cells;
+    (* MSIR: the declarations the scopes' values made;
        after Revelation.Declare, so their type queries do not add to the
        revelations this unit records, as the C walk's do not *)
     EmitDeclarations (t);
-    Type.GenOwnCells ();
 
     (* generate any internal procedures *)
     ProcBody.EmitAll ();
@@ -863,12 +862,10 @@ PROCEDURE CompileModule (t: T) =
     (* declare any visible revelations *)
     Revelation.Declare (t.revelations);
 
-    (* MSIR: the declarations the scopes' values made, and the type cells;
+    (* MSIR: the declarations the scopes' values made;
        after Revelation.Declare, so their type queries do not add to the
        revelations this unit records, as the C walk's do not *)
     EmitDeclarations (t);
-    Revelation.AddInherited (t.revelations);
-    Type.GenOwnCells ();
 
     (* generate the tables for coverage *)
     Coverage.GenerateTables ();

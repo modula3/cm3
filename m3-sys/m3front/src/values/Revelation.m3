@@ -556,38 +556,6 @@ PROCEDURE Declare (s: Set) =
     IF (n_partial > 0) THEN GenList (s, FALSE) END;
   END Declare;
 
-PROCEDURE AddInherited (s: Set) =
-  (* For non-interface modules: add inherited full revelations and their
-     concrete TypeCells to the current MSIR module.  The interface .ll is
-     overwritten by the module .ll, so revelation mappings (lhs→rhs opaque
-     type to concrete type) and the concrete TypeCell must re-appear in the
-     module's output for RTLinker.NoteFullRevelation + DeclareModuleTypes. *)
-  VAR l: List;  iter: Iterator;
-      info: Type.Info;
-  BEGIN
-    IF NOT MSIREmit.IsEnabled() THEN RETURN END;
-    InitIterator (s, iter);
-    WHILE Iterate (iter) DO
-      l := iter.cur;
-      IF (NOT l.local) AND l.ident.equal
-         AND NOT Type.IsForeignCell (l.ident.rhs) THEN
-        (* When another unit owns the concrete cell, that unit's REVEAL is
-           emitted there, as CG does; re-declaring the mapping here could
-           reach RTLinker before the cell (MissingType). *)
-        (* Add the lhs→rhs revelation mapping. *)
-        MSIRBuilder.AddRevelation(Type.GlobalUID(l.ident.lhs),
-                                  Type.GlobalUID(l.ident.rhs));
-        (* Also register the concrete (rhs) TypeCell if it's an Object/Ref. *)
-        EVAL Type.CheckInfo(l.ident.rhs, info);
-        IF info.class = Type.Class.Ref THEN
-          RefType.InitTypecell(l.ident.rhs);
-        ELSIF info.class = Type.Class.Object THEN
-          ObjectType.InitTypecell(l.ident.rhs);
-        END;
-      END;
-    END;
-  END AddInherited;
-
 PROCEDURE GenList (s: Set;  eq: BOOLEAN) =
   (* the exported full (eq) or partial revelations, sorted, for MSIR *)
   VAR

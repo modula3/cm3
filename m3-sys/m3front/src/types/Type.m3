@@ -758,54 +758,6 @@ PROCEDURE LinkName (t: T;  tag: TEXT): TEXT =
          & Insert[Module.IsInterface ()] & Name (t) & tag;
   END LinkName;
 
-(*EXPORTED*)
-PROCEDURE GenOwnCells () =
-  (* Walk cur.module_types directly (bypassing visible_cells dedup) and call
-     InitTypecell for every OBJECT/REF type declared in this module that
-     does NOT yet have a TypeDesc registered.  This ensures the TypeDesc
-     appears in the module .ll even when the interface compilation phase
-     already registered the type (visible_cells dedup then skips AddCell for
-     the module, leaving full_cells empty and GenCells unable to emit it).
-     Only fires when full_cells is empty (module was skipped by dedup); the
-     GenCells() call later handles the normal case. *)
-  VAR t    : T;
-      u    : T;
-      info : Info;
-      m    : MSIR.Module;
-      uid  : INTEGER;
-      found: BOOLEAN;
-  BEGIN
-    IF NOT MSIREmit.IsEnabled() THEN RETURN END;
-    IF cur.full_cells # NIL THEN RETURN END; (* GenCells handles it *)
-    m := MSIREmit.CurrentModule();
-    IF m = NIL THEN RETURN END;
-    Reorder();
-    t := cur.module_types;
-    WHILE t # NIL DO
-      u := Check(t);
-      EVAL CheckInfo(u, info);
-      IF (info.class = Class.Ref OR info.class = Class.Object)
-         AND NOT IsForeignCell (u) THEN
-        uid := GlobalUID(u);
-        (* Check if a TypeDesc for this uid is already registered. *)
-        found := FALSE;
-        FOR i := 0 TO MSIR.ModuleTypeDescCount(m) - 1 DO
-          IF MSIR.TypeDescUID(MSIR.ModuleTypeDesc(m, i)) = uid THEN
-            found := TRUE; EXIT;
-          END;
-        END;
-        IF NOT found THEN
-          IF info.class = Class.Ref THEN
-            RefType.InitTypecell(u);
-          ELSE
-            ObjectType.InitTypecell(u);
-          END;
-        END;
-      END;
-      t := t.next;
-    END;
-  END GenOwnCells;
-
 PROCEDURE GenCells () =
   VAR cell := cur.full_cells;
   BEGIN

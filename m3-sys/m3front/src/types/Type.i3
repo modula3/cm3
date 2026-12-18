@@ -203,14 +203,6 @@ PROCEDURE LinkName (t: T;  tag: TEXT): TEXT;
 PROCEDURE GenCells ();
 (* generate the MSIR of the current module's typecells *)
 
-PROCEDURE GenOwnCells ();
-(* Register the TypeDescs of all OBJECT/REF types declared in this
-   module (its own cells), bypassing the visible_cells dedup used by GenCells.
-   Called from Module.CompileInterface and CompileModule so TypeDescs
-   appear in the module .ll even when the interface phase already
-   registered the same types (preventing the visible_cells check from
-   skipping them in full_cells). *)
-
 END Type.
 
 (*
