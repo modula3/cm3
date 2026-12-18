@@ -242,9 +242,9 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
          Use the concrete (reduced) REF type so the allocator hook gets a real
          TypeDesc keyed by the concrete RHS uid.  For a non-opaque ref this is
          `t` itself, so there is no change for the common case. *)
-      RETURN GenRefMSIR (RefType.ReduceToRef (t), Type.StripPacked (r), ce);
-    ELSIF ObjectType.Is    (t)    THEN RETURN GenObjectMSIR (t, ce);
-    ELSIF OpaqueType.Is    (t)    THEN RETURN GenOpaqueMSIR (t, ce);
+      RETURN GenRef (RefType.ReduceToRef (t), Type.StripPacked (r), ce);
+    ELSIF ObjectType.Is    (t)    THEN RETURN GenObject (t, ce);
+    ELSIF OpaqueType.Is    (t)    THEN RETURN GenOpaque (t, ce);
     ELSE  MSIRBuilder.Abandon ("NEW: not a reference type");  RETURN NIL;
     END;
   END Compile;
@@ -287,7 +287,7 @@ PROCEDURE FieldValueMSIR (fieldType: Type.T;  value: Expr.T): MSIR.Value =
   VAR v := Expr.Compile (value);
   BEGIN
     IF v = NIL THEN RETURN NIL END;
-    v := AssignStmt.EmitRTCheckMSIR (fieldType, value, v);
+    v := AssignStmt.EmitRTCheck (fieldType, value, v);
     IF v = NIL THEN RETURN NIL END;
     IF ArrayType.Is (Type.Base (fieldType)) THEN
       v := AssignStmt.FixedArrayValueMSIR (fieldType, value, v);
@@ -295,7 +295,7 @@ PROCEDURE FieldValueMSIR (fieldType: Type.T;  value: Expr.T): MSIR.Value =
     RETURN v;
   END FieldValueMSIR;
 
-PROCEDURE GenRefMSIR (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
+PROCEDURE GenRef (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
   CONST PHook = ARRAY BOOLEAN OF MSIR.AllocKind { MSIR.AllocKind.UntracedRef,
                                                   MSIR.AllocKind.TracedRef };
   VAR t_info, r_info: Type.Info;
@@ -304,7 +304,7 @@ PROCEDURE GenRefMSIR (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
     r := Type.CheckInfo (r, r_info);
     CASE r_info.class OF
     | Type.Class.OpenArray =>
-        RETURN GenOpenArrayMSIR (t, t_info, r, ce);
+        RETURN GenOpenArray (t, t_info, r, ce);
     | Type.Class.Record =>
         VAR
           refVal   : MSIR.Value;
@@ -366,9 +366,9 @@ PROCEDURE GenRefMSIR (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
         RETURN CallAllocHook (t, PHook [t_info.isTraced],
                               RefType.TypecellAddr (t));
     END;
-  END GenRefMSIR;
+  END GenRef;
 
-PROCEDURE GenOpenArrayMSIR (t: Type.T;  READONLY t_info: Type.Info;
+PROCEDURE GenOpenArray (t: Type.T;  READONLY t_info: Type.Info;
                              r: Type.T;  ce: CallExpr.T): MSIR.Value =
   (* NEW(REF ARRAY OF T, dim0 [, dim1...]): an `openarray.new` op (D34).
      Use TypeLinkValueForRefArray so the TypeCell is resolved by RTLinker
@@ -404,9 +404,9 @@ PROCEDURE GenOpenArrayMSIR (t: Type.T;  READONLY t_info: Type.Info;
     RETURN MSIR.BuildOpenArrayNew (MSIRBuilder.CurrentBlock (), "", descV,
                                    t_info.isTraced, Type.GlobalUID (t),
                                    sizes^, mt);
-  END GenOpenArrayMSIR;
+  END GenOpenArray;
 
-PROCEDURE GenObjectMSIR (t: Type.T;  ce: CallExpr.T): MSIR.Value =
+PROCEDURE GenObject (t: Type.T;  ce: CallExpr.T): MSIR.Value =
   CONST PHook = ARRAY BOOLEAN OF MSIR.AllocKind { MSIR.AllocKind.UntracedObj,
                                                   MSIR.AllocKind.TracedObj };
   VAR t_info    : Type.Info;
@@ -474,9 +474,9 @@ PROCEDURE GenObjectMSIR (t: Type.T;  ce: CallExpr.T): MSIR.Value =
       END;
     END;
     RETURN objVal;
-  END GenObjectMSIR;
+  END GenObject;
 
-PROCEDURE GenOpaqueMSIR (t: Type.T;  ce: CallExpr.T): MSIR.Value =
+PROCEDURE GenOpaque (t: Type.T;  ce: CallExpr.T): MSIR.Value =
   VAR x := Revelation.LookUp (t);  r: Type.T;
   BEGIN
     IF x = NIL THEN
@@ -484,14 +484,14 @@ PROCEDURE GenOpaqueMSIR (t: Type.T;  ce: CallExpr.T): MSIR.Value =
       RETURN NIL;
     END;
     IF RefType.Split (x, r) THEN
-      RETURN GenRefMSIR (x, Type.StripPacked (r), ce);
+      RETURN GenRef (x, Type.StripPacked (r), ce);
     END;
     IF ObjectType.Is (x) THEN
-      RETURN GenObjectMSIR (x, ce);
+      RETURN GenObject (x, ce);
     END;
     MSIRBuilder.Abandon ("NEW(OPAQUE): unsupported revelation type in MSIR");
     RETURN NIL;
-  END GenOpaqueMSIR;
+  END GenOpaque;
 
 PROCEDURE Initialize () =
   BEGIN

@@ -1141,7 +1141,7 @@ PROCEDURE Bounds (ok: BOOLEAN;  READONLY lo, hi: Target.Int): TEXT =
 
 (* The MSIR parameter for a formal of MSIR type pt.  VAR and READONLY
    formals are passed by reference (a READONLY one, scalar or not, as the C
-   backend and Formal.EmitArgMSIR pass it, so a READONLY designator
+   backend and Formal.EmitArg pass it, so a READONLY designator
    aliases its actual, p031); a VALUE open array by the address of its
    dope; a large VALUE formal Copied, by the address of its actual, unless
    it is a record and the procedure a C function (cabi), which takes it by

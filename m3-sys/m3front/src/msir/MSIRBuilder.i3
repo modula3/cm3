@@ -228,7 +228,7 @@ PROCEDURE EmitGoto(target: MSIR.Block;
                    READONLY args: ARRAY OF MSIR.Value);
 
 (* Return v (NIL for none) from the current procedure: ret, or
-   ret_through_envelope inside EH scopes.  Marker.EmitReturnMSIR decides
+   ret_through_envelope inside EH scopes.  Marker.EmitReturn decides
    where a RETURN goes.  A large result is stored through the hidden
    Result parameter, and the procedure returns void. *)
 PROCEDURE EmitRet(v: MSIR.Value);

@@ -1379,13 +1379,13 @@ PROCEDURE UserInit (t: T) =
             MSIRBuilder.EmitMemcpy (addr, lval, byteCount);
           ELSIF lval = NIL
                 AND MSIR.Kind (MSIR.ValueType (addr)) # MSIR.TypeKind.GcSlot THEN
-            StoreInitMSIR (t, addr, AssignStmt.EmitRTCheckMSIR (
+            StoreInitMSIR (t, addr, AssignStmt.EmitRTCheck (
                          t.type, t.initExpr, Expr.Compile (t.initExpr)));
           END;
         END;
       END;
     ELSE
-      StoreInitMSIR (t, addr, AssignStmt.EmitRTCheckMSIR (
+      StoreInitMSIR (t, addr, AssignStmt.EmitRTCheck (
                          t.type, t.initExpr, Expr.Compile (t.initExpr)));
     END;
     (* no store above: the deferred default after all *)

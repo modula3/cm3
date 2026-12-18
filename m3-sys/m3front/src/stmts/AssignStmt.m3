@@ -281,7 +281,7 @@ PROCEDURE ProcRTCheckKind (proc: Expr.T): RTCheckKind  =
 (*---------------------------------------- code generation: checking only ---*)
 
 (* EXPORTED: *) 
-PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhsExpr: Expr.T;
+PROCEDURE EmitRTCheck (tlhs: Type.T;  rhsExpr: Expr.T;
                            rhsVal: MSIR.Value): MSIR.Value =
   (* By the class of tlhs.  Floats, records and sets need no check; array
      shapes are checked where MSIR copies arrays. *)
@@ -296,12 +296,12 @@ PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhsExpr: Expr.T;
     | Type.Class.Integer, Type.Class.Longint, Type.Class.Subrange,
       Type.Class.Enum =>
         IF Type.GetBounds (tlhs, min, max) THEN
-          RETURN CheckExpr.EmitChecksMSIR (rhsVal, rhsExpr, min, max,
+          RETURN CheckExpr.EmitChecks (rhsVal, rhsExpr, min, max,
                                            M3CG.RuntimeError.ValueOutOfRange);
         END;
     | Type.Class.Object, Type.Class.Opaque, Type.Class.Ref =>
         IF Host.doNarrowChk THEN
-          RETURN Narrow.EmitMSIR (rhsVal, tlhs, Expr.TypeOf (rhsExpr));
+          RETURN Narrow.Emit (rhsVal, tlhs, Expr.TypeOf (rhsExpr));
         END;
     | Type.Class.Procedure =>
         CASE ProcRTCheckKind (rhsExpr) OF
@@ -318,7 +318,7 @@ PROCEDURE EmitRTCheckMSIR (tlhs: Type.T;  rhsExpr: Expr.T;
     ELSE (* no check *)
     END;
     RETURN rhsVal;
-  END EmitRTCheckMSIR;
+  END EmitRTCheck;
 
 (* --------------------------- Compile ------------------------------ *)
 
@@ -564,7 +564,7 @@ PROCEDURE Compile (p: P) =
       VAR lmin, lmax: Target.Int;
       BEGIN
         IF Type.GetBounds (Expr.TypeOf (p.lhs), lmin, lmax) THEN
-          EVAL CheckExpr.EmitChecksMSIR (rhsVal, p.rhs, lmin, lmax,
+          EVAL CheckExpr.EmitChecks (rhsVal, p.rhs, lmin, lmax,
                                          M3CG.RuntimeError.ValueOutOfRange);
         END;
       END;
@@ -589,7 +589,7 @@ PROCEDURE Compile (p: P) =
     rhsVal := Expr.Compile (p.rhs);
     IF rhsVal = NIL THEN RETURN END;
     (* The checks an assignment to this lhs type needs. *)
-    rhsVal := EmitRTCheckMSIR (Expr.TypeOf (p.lhs), p.rhs, rhsVal);
+    rhsVal := EmitRTCheck (Expr.TypeOf (p.lhs), p.rhs, rhsVal);
     IF rhsVal = NIL THEN RETURN END;
     (* An array with an open side: the shapes, before anything is copied. *)
     EmitShapeChecksMSIR (Expr.RepTypeOf (p.lhs), p.rhs, lhsPtr, rhsVal);

@@ -56,10 +56,10 @@ PROCEDURE CheckBitsMSIR (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
      word size; ValueOutOfRange otherwise.  FALSE if abandoned. *)
   VAR intT := MSIR.TI (Target.Integer.size);  blk: MSIR.Block;
   BEGIN
-    i := CheckExpr.EmitChecksMSIR (i, ie, TInt.Zero, Target.Integer.max,
+    i := CheckExpr.EmitChecks (i, ie, TInt.Zero, Target.Integer.max,
                                    M3CG.RuntimeError.ValueOutOfRange);
     IF i = NIL THEN RETURN FALSE END;
-    n := CheckExpr.EmitChecksMSIR (n, ne, TInt.Zero, Target.Integer.max,
+    n := CheckExpr.EmitChecks (n, ne, TInt.Zero, Target.Integer.max,
                                    M3CG.RuntimeError.ValueOutOfRange);
     IF n = NIL THEN RETURN FALSE END;
     IF Host.doRangeChk THEN

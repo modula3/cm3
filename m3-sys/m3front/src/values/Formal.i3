@@ -55,7 +55,7 @@ PROCEDURE CheckArgs (VAR cs       : Value.CheckState;
                          formals  : Value.T;
                          proc     : Expr.T): BOOLEAN;
 
-PROCEDURE EmitArgMSIR (formalValue: Value.T;  actual: Expr.T;
+PROCEDURE EmitArg (formalValue: Value.T;  actual: Expr.T;
                        proc: Expr.T := NIL): MSIR.Value;
 (* Compile 'actual' and return the MSIR value to pass for 'formalValue',
    performing open-array dope-vector construction when the actual's open

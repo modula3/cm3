@@ -163,7 +163,7 @@ PROCEDURE Compile (p: P) =
                                       MSIR.TPtr(MSIR.TVoid()));
         ELSE
           (* The argument, checked as an assignment to argType is. *)
-          argVal := AssignStmt.EmitRTCheckMSIR(argType, p.arg,
+          argVal := AssignStmt.EmitRTCheck(argType, p.arg,
                                                Expr.Compile(p.arg));
           IF argVal = NIL THEN RETURN END;
         END;

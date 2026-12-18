@@ -27,7 +27,7 @@ PROCEDURE NewUpper (a: Expr.T;  READONLY max: Target.Int;
 
 (* Compile pass: *)
 
-PROCEDURE EmitChecksMSIR (v: MSIR.Value;  e: Expr.T;
+PROCEDURE EmitChecks (v: MSIR.Value;  e: Expr.T;
                           READONLY min, max: Target.Int;
                           err: M3CG.RuntimeError): MSIR.Value;
 (* Operating on an ALREADY-compiled value 'v' (the MSIR result of

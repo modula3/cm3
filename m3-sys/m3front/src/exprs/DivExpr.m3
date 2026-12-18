@@ -112,12 +112,12 @@ PROCEDURE Compile (p: P): MSIR.Value =
       OverflowChk.CheckDivMSIR (a, b);
       blk := MSIRBuilder.CurrentBlock ();
     ELSIF MayOverflow (p.a, p.b, Type.CGType (p.type)) THEN
-      RETURN CompileWrappedMSIR (a, b, div := TRUE);
+      RETURN CompileWrapped (a, b, div := TRUE);
     END;
     RETURN MSIR.BuildIDiv (blk, "", a, b);
   END Compile;
 
-PROCEDURE CompileWrappedMSIR (a, b: MSIR.Value;  div: BOOLEAN): MSIR.Value =
+PROCEDURE CompileWrapped (a, b: MSIR.Value;  div: BOOLEAN): MSIR.Value =
   (* Divide by b + 2*m, m = ORD (b = -1), which is 1 when b = -1: a MOD 1 =
      0 is then right, and the quotient a DIV 1 = a is negated (wrapping
      around) where m = 1. *)
@@ -133,7 +133,7 @@ PROCEDURE CompileWrappedMSIR (a, b: MSIR.Value;  div: BOOLEAN): MSIR.Value =
              MSIR.BuildIXor (blk, "", MSIR.BuildIDiv (blk, "", a, d),
                              MSIR.BuildISub (blk, "", MSIR.ConstInt (t, 0), m)),
              m);
-  END CompileWrappedMSIR;
+  END CompileWrapped;
 
 BEGIN
 END DivExpr.

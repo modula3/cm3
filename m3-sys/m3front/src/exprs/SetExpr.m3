@@ -819,11 +819,11 @@ PROCEDURE Compile (p: P): MSIR.Value =
             (* Each bound must lie in the set's domain, whether or not the
                range is empty. *)
             loV := Expr.Compile (lo);  IF loV = NIL THEN RETURN NIL END;
-            loV := CheckExpr.EmitChecksMSIR (loV, lo, p.minT, p.maxT,
+            loV := CheckExpr.EmitChecks (loV, lo, p.minT, p.maxT,
                                              M3CG.RuntimeError.ValueOutOfRange);
             IF loV = NIL THEN RETURN NIL END;
             hiV := Expr.Compile (hi);  IF hiV = NIL THEN RETURN NIL END;
-            hiV := CheckExpr.EmitChecksMSIR (hiV, hi, p.minT, p.maxT,
+            hiV := CheckExpr.EmitChecks (hiV, hi, p.minT, p.maxT,
                                              M3CG.RuntimeError.ValueOutOfRange);
             IF hiV = NIL THEN RETURN NIL END;
             blk := MSIRBuilder.CurrentBlock ();

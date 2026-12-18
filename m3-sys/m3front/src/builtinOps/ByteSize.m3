@@ -26,7 +26,7 @@ PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   END Fold;
 
 PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
-  BEGIN  RETURN BitSize.DoCompileMSIR (ce.args[0], 8)  END Compile;
+  BEGIN  RETURN BitSize.DoCompile (ce.args[0], 8)  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN

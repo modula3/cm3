@@ -16,7 +16,7 @@ PROCEDURE MayOverflow (a, b: Expr.T;  t: M3CG.Type): BOOLEAN;
    could be FIRST (t) DIV -1 or FIRST (t) MOD -1, judging by the bounds of
    a and b.  Hardware and C division trap or are undefined there. *)
 
-PROCEDURE CompileWrappedMSIR (a, b: MSIR.Value;  div: BOOLEAN): MSIR.Value;
+PROCEDURE CompileWrapped (a, b: MSIR.Value;  div: BOOLEAN): MSIR.Value;
 (* a DIV b or a MOD b, with FIRST DIV -1 wrapping around and FIRST MOD -1 =
    0, no trap. *)
 

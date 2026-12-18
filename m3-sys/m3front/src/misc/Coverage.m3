@@ -39,8 +39,8 @@ VAR
 
   (* The MSIR walk's table (D38): a ptr to it, the byte offset of lines[0],
      and the lines it has counted. *)
-  tblMSIR      : MSIR.Value := NIL;
-  linesOffMSIR : INTEGER := 0;
+  tbl          : MSIR.Value := NIL;
+  lines_offset : INTEGER := 0;
   countedMSIR  : REF ARRAY OF BOOLEAN := NIL;
 
 PROCEDURE NoteLine () =
@@ -88,7 +88,7 @@ PROCEDURE TLen (t: TEXT): INTEGER =
 
 (*------------------------------------------------------------ MSIR walk ---*)
 
-PROCEDURE GenerateTablesMSIR () =
+PROCEDURE GenerateTables () =
   VAR
     nLines := MAX (0, maxLine - minLine) + 1;
     ib     := Target.Integer.bytes;
@@ -151,7 +151,7 @@ PROCEDURE GenerateTablesMSIR () =
     PutChars (Host.filename);                    (*file*)
     PutInt (minLine);                            (*firstLine*)
     PutInt (nLines);                             (*nLines*)
-    linesOffMSIR := pos;
+    lines_offset := pos;
     FOR x := 0 TO nLines - 1 DO                  (*lines[x]*)
       IF (used # NIL) AND (used [x + minLine] # LineSeen.no)
         THEN PutInt (0);
@@ -197,17 +197,17 @@ PROCEDURE GenerateTablesMSIR () =
     ca := MSIR.NewConstArray ("m3_coverage", intT, words^);
     MSIR.ConstArraySetWritable (ca);
     MSIR.ModuleAddConstArray (MSIREmit.CurrentModule (), ca);
-    tblMSIR := MSIR.ConstArrayValue (ca);
+    tbl := MSIR.ConstArrayValue (ca);
     IF (used # NIL) THEN
       countedMSIR := NEW (REF ARRAY OF BOOLEAN, NUMBER (used^));
       FOR k := 0 TO LAST (countedMSIR^) DO countedMSIR[k] := FALSE END;
     END;
-  END GenerateTablesMSIR;
+  END GenerateTables;
 
-PROCEDURE CountLineMSIR () =
+PROCEDURE CountLine () =
   VAR line: INTEGER;  file: TEXT;
   BEGIN
-    IF (tblMSIR = NIL) OR (countedMSIR = NIL)
+    IF (tbl = NIL) OR (countedMSIR = NIL)
        OR (NOT MSIRBuilder.InProc ()) THEN
       RETURN;
     END;
@@ -215,31 +215,31 @@ PROCEDURE CountLineMSIR () =
     IF (line < minLine) OR (line > maxLine) THEN RETURN END;
     IF NOT Text.Equal (file, Host.filename) THEN RETURN END;
     IF countedMSIR [line] THEN RETURN END;
-    MSIR.BuildCovCount (MSIRBuilder.CurrentBlock (), tblMSIR,
-                        linesOffMSIR + (line - minLine) * Target.Integer.bytes);
+    MSIR.BuildCovCount (MSIRBuilder.CurrentBlock (), tbl,
+                        lines_offset + (line - minLine) * Target.Integer.bytes);
     countedMSIR [line] := TRUE;
-  END CountLineMSIR;
+  END CountLine;
 
-PROCEDURE CountProcedureMSIR (v: Value.T) =
+PROCEDURE CountProcedure (v: Value.T) =
   VAR p := procs;
   BEGIN
-    IF (tblMSIR = NIL) OR (NOT MSIRBuilder.InProc ()) THEN RETURN END;
+    IF (tbl = NIL) OR (NOT MSIRBuilder.InProc ()) THEN RETURN END;
     WHILE (p # NIL) AND (p.proc # v) DO p := p.next END;
     IF (p = NIL) OR (p.offsetMSIR < 0) THEN RETURN END;
-    MSIR.BuildCovCount (MSIRBuilder.CurrentBlock (), tblMSIR, p.offsetMSIR);
-  END CountProcedureMSIR;
+    MSIR.BuildCovCount (MSIRBuilder.CurrentBlock (), tbl, p.offsetMSIR);
+  END CountProcedure;
 
 PROCEDURE RegisterMSIR () =
   BEGIN
-    IF (tblMSIR = NIL) OR (NOT MSIRBuilder.InProc ()) THEN RETURN END;
-    MSIR.BuildCovRegister (MSIRBuilder.CurrentBlock (), tblMSIR);
+    IF (tbl = NIL) OR (NOT MSIRBuilder.InProc ()) THEN RETURN END;
+    MSIR.BuildCovRegister (MSIRBuilder.CurrentBlock (), tbl);
   END RegisterMSIR;
 
 PROCEDURE Reset () =
   BEGIN
-    tblMSIR := NIL;
+    tbl := NIL;
     countedMSIR := NIL;
-    linesOffMSIR := 0;
+    lines_offset := 0;
     minLine := LAST (INTEGER);
     maxLine := FIRST (INTEGER);
     used    := NIL;

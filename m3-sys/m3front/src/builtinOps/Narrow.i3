@@ -15,7 +15,7 @@ PROCEDURE TypeTestMSIR (refVal: MSIR.Value;  t: Type.T): MSIR.Value;
 (* An istype op (D33): refVal is NIL, or of type t; exact for a REF type,
    else a subtype test.  t is a base type, not NULL. *)
 
-PROCEDURE EmitMSIR (refVal: MSIR.Value;  tlhs, trhs: Type.T): MSIR.Value;
+PROCEDURE Emit (refVal: MSIR.Value;  tlhs, trhs: Type.T): MSIR.Value;
 (* Checks refVal against tlhs at runtime, aborts on failure
    (RuntimeError.NarrowFailed = 5), returns refVal. *)
 

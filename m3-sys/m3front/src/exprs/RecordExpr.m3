@@ -509,7 +509,7 @@ PROCEDURE CompileLV (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
                 fieldVal := Expr.Compile (info.expr);
                 IF fieldVal = NIL THEN RETURN NIL END;
                 IF NOT (p.checked AND AssignStmt.DoGenRTAbort (p.RTErrorCode)) THEN
-                  fieldVal := AssignStmt.EmitRTCheckMSIR (fieldInfo.type,
+                  fieldVal := AssignStmt.EmitRTCheck (fieldInfo.type,
                                                           info.expr, fieldVal);
                   IF fieldVal = NIL THEN RETURN NIL END;
                 END;
@@ -581,7 +581,7 @@ PROCEDURE CompileLV (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
           IF NOT (p.checked AND AssignStmt.DoGenRTAbort (p.RTErrorCode)) THEN
             (* (a statically detected error has faulted already:
                CheckUseFailureMSIR) *)
-            fieldVal := AssignStmt.EmitRTCheckMSIR (fieldInfo.type, info.expr,
+            fieldVal := AssignStmt.EmitRTCheck (fieldInfo.type, info.expr,
                                                     fieldVal);
             IF fieldVal = NIL THEN RETURN NIL END;
           END;

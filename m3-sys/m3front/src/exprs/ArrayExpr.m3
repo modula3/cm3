@@ -1812,7 +1812,7 @@ BEGIN
               ev := Expr.Compile (p.args^[i]);
               IF ev = NIL THEN RETURN NIL END;
               IF NOT StaticallyFails (p) THEN
-                ev := AssignStmt.EmitRTCheckMSIR (innerT, p.args^[i], ev);
+                ev := AssignStmt.EmitRTCheck (innerT, p.args^[i], ev);
               END;
             END;
             IF ev = NIL THEN
@@ -1912,7 +1912,7 @@ BEGIN
           (* checked as an assignment to an element is: range, NARROW,
              nested procedure *)
           IF NOT StaticallyFails (p) THEN
-            elemVal := AssignStmt.EmitRTCheckMSIR (innerT, p.args^[i], elemVal);
+            elemVal := AssignStmt.EmitRTCheck (innerT, p.args^[i], elemVal);
             IF elemVal = NIL THEN RETURN NIL END;
           END;
           (* its slot, now: the check may have ended the block *)

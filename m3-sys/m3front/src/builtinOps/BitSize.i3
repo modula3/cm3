@@ -14,7 +14,7 @@ PROCEDURE Initialize ();
 
 PROCEDURE DoCheck (name: TEXT;  ce: CallExpr.T;  VAR cs: Expr.CheckState);
 
-PROCEDURE DoCompileMSIR (e: Expr.T;  unit: INTEGER): MSIR.Value;
+PROCEDURE DoCompile (e: Expr.T;  unit: INTEGER): MSIR.Value;
 
 PROCEDURE DoFold (e: Expr.T;  unit: INTEGER): Expr.T;
 

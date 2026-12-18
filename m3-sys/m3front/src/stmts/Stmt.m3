@@ -128,7 +128,7 @@ PROCEDURE Compile (t: T) =
     WHILE (t # NIL) AND MSIRBuilder.InProc () DO
       Scanner.offset := t.origin;
       MSIRBuilder.GenLocation ();
-      Coverage.CountLineMSIR ();
+      Coverage.CountLine ();
       Tracer.EmitPending ();
       t.compile ();
       IF NOT (Outcome.FallThrough IN t.outcomes ()) THEN

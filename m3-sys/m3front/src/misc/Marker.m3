@@ -183,7 +183,7 @@ PROCEDURE ReturnVar (VAR(*OUT*) t: Type.T;  VAR(*OUT*) v: Variable.T) =
 (*------------------------------------------------------- code generation ---*)
 
 
-PROCEDURE EmitExitMSIR () =
+PROCEDURE EmitExit () =
   BEGIN
     FOR i := tos - 1 TO 0 BY -1 DO
       WITH z = stack[i] DO
@@ -198,9 +198,9 @@ PROCEDURE EmitExitMSIR () =
       END;
     END;
     MSIRBuilder.Abandon ("EXIT not inside a loop in MSIR");
-  END EmitExitMSIR;
+  END EmitExit;
 
-PROCEDURE EmitReturnMSIR (v: MSIR.Value) =
+PROCEDURE EmitReturn (v: MSIR.Value) =
   BEGIN
     FOR i := tos - 1 TO 0 BY -1 DO
       WITH z = stack[i] DO
@@ -216,7 +216,7 @@ PROCEDURE EmitReturnMSIR (v: MSIR.Value) =
       END;
     END;
     MSIRBuilder.EmitRet (v);
-  END EmitReturnMSIR;
+  END EmitReturn;
 
 (*----------------------------------------------------------------- misc. ---*)
 

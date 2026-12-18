@@ -211,7 +211,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
     RETURN v;
   END Compile;
 
-PROCEDURE EmitChecksMSIR (v: MSIR.Value;  e: Expr.T;
+PROCEDURE EmitChecks (v: MSIR.Value;  e: Expr.T;
                           READONLY min, max: Target.Int;
                           err: M3CG.RuntimeError): MSIR.Value =
   VAR minE, maxE: Target.Int;  doLo, doHi: BOOLEAN;  x, b: Expr.T;
@@ -237,7 +237,7 @@ PROCEDURE EmitChecksMSIR (v: MSIR.Value;  e: Expr.T;
       DoCheckMSIR (v, e, min, max, doLo, doHi, err);
     END;
     RETURN v;
-  END EmitChecksMSIR;
+  END EmitChecks;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN

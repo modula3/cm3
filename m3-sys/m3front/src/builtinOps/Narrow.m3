@@ -91,7 +91,7 @@ PROCEDURE TypeTestMSIR (refVal: MSIR.Value;  t: Type.T): MSIR.Value =
                              test, Type.GlobalUID (t));
   END TypeTestMSIR;
 
-PROCEDURE EmitMSIR (refVal: MSIR.Value;  tlhs, trhs: Type.T): MSIR.Value =
+PROCEDURE Emit (refVal: MSIR.Value;  tlhs, trhs: Type.T): MSIR.Value =
   (* NARROW refVal, of type trhs, to tlhs: no check if trhs <: tlhs or tlhs
      has no typecode to test; otherwise fault (NarrowFailed) unless refVal
      is NIL or of type tlhs. *)
@@ -119,7 +119,7 @@ PROCEDURE EmitMSIR (refVal: MSIR.Value;  tlhs, trhs: Type.T): MSIR.Value =
                                      ORD (M3CG.RuntimeError.NarrowFailed),
                                      MSIRType.Translate (tlhs));
     END;
-  END EmitMSIR;
+  END Emit;
 
 PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
@@ -132,7 +132,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
     t := Type.Base (t);
     refVal := Expr.Compile (ce.args[0]);
     IF refVal = NIL THEN RETURN NIL END;
-    RETURN EmitMSIR (refVal, t, trhs);
+    RETURN Emit (refVal, t, trhs);
   END Compile;
 
 PROCEDURE Initialize () =

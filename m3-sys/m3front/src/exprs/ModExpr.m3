@@ -125,7 +125,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
     IF (p.class = Class.cINT) OR (p.class = Class.cLINT) THEN
       IF DivExpr.MayOverflow (p.a, p.b, Type.CGType (p.type)) THEN
         (* FIRST MOD -1 is 0 *)
-        RETURN DivExpr.CompileWrappedMSIR (a, b, div := FALSE);
+        RETURN DivExpr.CompileWrapped (a, b, div := FALSE);
       END;
       RETURN MSIR.BuildIMod (blk, "", a, b);
     ELSE

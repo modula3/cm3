@@ -110,7 +110,7 @@ PROCEDURE Compile (p: P) =
     cond, c1: MSIR.Value;  thenB, contB: MSIR.Block;
   BEGIN
     IF NOT Host.doDebugs OR NOT MSIRBuilder.InProc () THEN RETURN END;
-    IF p.cond = NIL THEN EmitDebugMSIR (p);  RETURN END;
+    IF p.cond = NIL THEN EmitDebug (p);  RETURN END;
     v := Expr.ConstValue (p.cond);
     IF v = NIL THEN
       cond := Expr.Compile (p.cond);
@@ -123,7 +123,7 @@ PROCEDURE Compile (p: P) =
                         thenB, ARRAY OF MSIR.Value{},
                         contB, ARRAY OF MSIR.Value{});
       MSIRBuilder.SetCurrentBlock (thenB);
-      EmitDebugMSIR (p);
+      EmitDebug (p);
       IF NOT MSIRBuilder.CurrentBlockTerminated () THEN
         MSIR.BuildBr (MSIRBuilder.CurrentBlock (), contB, ARRAY OF MSIR.Value{});
       END;
@@ -131,11 +131,11 @@ PROCEDURE Compile (p: P) =
     ELSIF EnumExpr.Split (v, i, u) AND TInt.EQ (i, TInt.Zero) THEN
       (* DEBUG (FALSE) *)
     ELSE
-      EmitDebugMSIR (p);
+      EmitDebug (p);
     END;
   END Compile;
 
-PROCEDURE EmitDebugMSIR (p: P) =
+PROCEDURE EmitDebug (p: P) =
   (* The messages as an open array in the frame (dope at
      M3RT.OA_elt_ptr/OA_size_0, elements from OA_size_1), passed by
      reference to RTHooks.DebugMsg with the module and line. *)
@@ -181,7 +181,7 @@ PROCEDURE EmitDebugMSIR (p: P) =
                                ARRAY OF MSIR.Value {modRef,
                                                     MSIR.ConstInt (intT, line),
                                                     msgs});
-  END EmitDebugMSIR;
+  END EmitDebug;
 
 PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
   BEGIN

@@ -871,7 +871,7 @@ PROCEDURE CompileModule (t: T) =
     Type.GenCellsMSIR ();
 
     (* generate the tables for coverage *)
-    Coverage.GenerateTablesMSIR ();
+    Coverage.GenerateTables ();
 
     (* generate any internal procedures *)
     ProcBody.EmitAll ();

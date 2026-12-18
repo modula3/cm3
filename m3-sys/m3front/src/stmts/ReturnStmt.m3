@@ -72,7 +72,7 @@ PROCEDURE Compile (p: P) =
       BEGIN
         Marker.ReturnVar (rt, rv);
         IF rt # NIL THEN
-          v := AssignStmt.EmitRTCheckMSIR (rt, p.expr, v);
+          v := AssignStmt.EmitRTCheck (rt, p.expr, v);
           IF v = NIL THEN RETURN END;
           IF ArrayType.Is (Type.Base (rt)) THEN
             (* an open array returned as the fixed result: its shape, then
@@ -169,7 +169,7 @@ PROCEDURE Compile (p: P) =
     END;
     (* Inside EH scopes the RETURN is ret_through_envelope, which runs any
        FINALLY code it leaves (D26); an enclosing EXCEPT ELSE catches it. *)
-    Marker.EmitReturnMSIR (v);
+    Marker.EmitReturn (v);
   END Compile;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =

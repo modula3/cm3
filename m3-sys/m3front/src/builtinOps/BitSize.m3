@@ -41,7 +41,7 @@ PROCEDURE DoCheck (name: TEXT;  ce: CallExpr.T;
     ce.type := Card.T;
   END DoCheck;
 
-PROCEDURE DoCompileMSIR (e: Expr.T;  unit: INTEGER): MSIR.Value =
+PROCEDURE DoCompile (e: Expr.T;  unit: INTEGER): MSIR.Value =
   VAR
     t:       Type.T;
     info:    Type.Info;
@@ -93,7 +93,7 @@ PROCEDURE DoCompileMSIR (e: Expr.T;  unit: INTEGER): MSIR.Value =
       RETURN MSIR.BuildIDiv (blk, "", total,
                MSIR.ConstInt (iT, unit));
     END;
-  END DoCompileMSIR;
+  END DoCompile;
 
 PROCEDURE DoFold (e: Expr.T;  unit: INTEGER): Expr.T =
   VAR t: Type.T;  size, a, b, c, d: Target.Int;  info: Type.Info;
@@ -116,7 +116,7 @@ PROCEDURE DoFold (e: Expr.T;  unit: INTEGER): Expr.T =
   END DoFold;
 
 PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
-  BEGIN  RETURN DoCompileMSIR (ce.args[0], 1)  END Compile;
+  BEGIN  RETURN DoCompile (ce.args[0], 1)  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN

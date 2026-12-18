@@ -48,11 +48,11 @@ PROCEDURE ReturnVar     (VAR(*OUT*) t: Type.T;  VAR(*OUT*) v: Variable.T);
 PROCEDURE ReturnOK      (): BOOLEAN;
 
 (* code generation *)
-PROCEDURE EmitExitMSIR ();
+PROCEDURE EmitExit ();
 (* EXIT: to the innermost loop's exit block, or an enclosing TRY EXCEPT
    ELSE's ELSE code if nearer.  FINALLY and LOCK
    code on the way runs through the EH scopes (D26). *)
-PROCEDURE EmitReturnMSIR (v: MSIR.Value);
+PROCEDURE EmitReturn (v: MSIR.Value);
 (* RETURN, with v the result (NIL for none): to an enclosing TRY EXCEPT
    ELSE's ELSE code, which drops v, or out of the procedure. *)
 PROCEDURE Reset ();

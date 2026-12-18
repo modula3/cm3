@@ -87,7 +87,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
     refVal := Expr.Compile (p.expr);
     IF refVal = NIL THEN RETURN NIL END;
     IF NOT Host.doNarrowChk THEN RETURN refVal END;
-    RETURN Narrow.EmitMSIR (refVal, p.tipe, Expr.TypeOf (p.expr));
+    RETURN Narrow.Emit (refVal, p.tipe, Expr.TypeOf (p.expr));
   END Compile;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =

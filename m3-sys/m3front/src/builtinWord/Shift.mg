@@ -144,7 +144,7 @@ PROCEDURE CompileL (ce: CallExpr.T): MSIR.Value =
   BEGIN
     IF x = NIL OR n = NIL THEN RETURN NIL END;
     (* n is in [0..Size-1], or ValueOutOfRange. *)
-    n := CheckExpr.EmitChecksMSIR (n, ce.args[1], TInt.Zero, max,
+    n := CheckExpr.EmitChecks (n, ce.args[1], TInt.Zero, max,
                                    M3CG.RuntimeError.ValueOutOfRange);
     IF n = NIL THEN RETURN NIL END;
     b := MSIRBuilder.CurrentBlock ();
@@ -175,7 +175,7 @@ PROCEDURE CompileR (ce: CallExpr.T): MSIR.Value =
   BEGIN
     IF x = NIL OR n = NIL THEN RETURN NIL END;
     (* n is in [0..Size-1], or ValueOutOfRange. *)
-    n := CheckExpr.EmitChecksMSIR (n, ce.args[1], TInt.Zero, max,
+    n := CheckExpr.EmitChecks (n, ce.args[1], TInt.Zero, max,
                                    M3CG.RuntimeError.ValueOutOfRange);
     IF n = NIL THEN RETURN NIL END;
     b := MSIRBuilder.CurrentBlock ();

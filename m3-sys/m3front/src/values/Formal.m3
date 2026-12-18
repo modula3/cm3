@@ -796,7 +796,7 @@ PROCEDURE LargeValueArgMSIR (form: T;  READONLY formInfo: Info;
     END;
   END LargeValueArgMSIR;
 
-PROCEDURE EmitArgMSIR (formalValue: Value.T;  actual: Expr.T;
+PROCEDURE EmitArg (formalValue: Value.T;  actual: Expr.T;
                        proc: Expr.T := NIL): MSIR.Value =
   VAR v := ArgValueMSIR (formalValue, actual, proc);
   BEGIN
@@ -807,7 +807,7 @@ PROCEDURE EmitArgMSIR (formalValue: Value.T;  actual: Expr.T;
       MSIRBuilder.Abandon ("no MSIR value for an actual parameter");
     END;
     RETURN v;
-  END EmitArgMSIR;
+  END EmitArg;
 
 PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
                         proc: Expr.T): MSIR.Value =
@@ -928,7 +928,7 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
         VAR min, max: Target.Int;
         BEGIN
           IF Type.GetBounds (form.type, min, max) THEN
-            actVal := CheckExpr.EmitChecksMSIR (actVal, actual, min, max,
+            actVal := CheckExpr.EmitChecks (actVal, actual, min, max,
                                                 M3CG.RuntimeError.ValueOutOfRange);
           END;
         END;
@@ -1203,7 +1203,7 @@ PROCEDURE GenOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
         lval := Expr.HeapLValueMSIR (actual, cont);
         IF lval = NIL THEN RETURN NIL END;
         (* VAR open-array formal over a heap actual: dirty the container at
-           the call site (see EmitArgMSIR's mVAR case) — the callee stores
+           the call site (see EmitArg's mVAR case) — the callee stores
            elements through the dope with no container in sight. *)
         IF form.mode = Mode.mVAR THEN
           VAR vInfo: Type.Info;
