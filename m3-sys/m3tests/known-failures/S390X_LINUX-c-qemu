@@ -3,3 +3,4 @@ p005  # qemu-user only: pthread_kill with real-time signals 60-64 returns EINVAL
 p006  # qemu-user only: as p005
 p007  # qemu-user only: as p005
 p442  # qemu-user only: as p005; p442 always has a second thread alive when it collects (#1732)
+p446  # qemu-user only: as p005; it collects while other threads are alive (#1761)
