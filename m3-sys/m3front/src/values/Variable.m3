@@ -57,8 +57,6 @@ REVEAL
         global      : M3.Flag   := FALSE; (* Declared in outermost scope. *)
         initDone    : M3.Flag   := FALSE;
         initZero    : M3.Flag   := FALSE; (* Initial value is all binary zeros. *)
-        msirInitDone: M3.Flag   := FALSE; (* MSIR init has been emitted. *)
-        msirLangDone: M3.Flag   := FALSE; (* MSIR language init emitted *)
         initPending: M3.Flag := FALSE; (* Language default deferred:
                                               the user initializer stores
                                               first. *)
@@ -488,13 +486,13 @@ PROCEDURE EmitGlobal (d: Declaration) =
        static data segment.  This is the SOLE place module-global constant inits
        are emitted in MSIRObj mode; there is no late module-body store (which
        would re-run after RTLinker.FixTypes and clobber runtime-populated tables,
-       e.g. RTType's InfoMap: cnt 131 -> 0 -> MissingType).  Mark initDone +
-       msirInitDone so ConstInit and UserInit do nothing further.
+       e.g. RTType's InfoMap: cnt 131 -> 0 -> MissingType).  Mark initDone
+       so ConstInit and UserInit do nothing further.
        Skip zero initializers: the info-struct blob is already zero (BSS).
        The ctor is recorded in BOTH backend modes (the C-authoritative
        @M3m3front-msir diagnostic path also lowers + runs the .ll).  Only where
        MSIR is authoritative (MSIREmit.Authoritative: the MSIR modes, and
-       MSIR -> M3CG) do we mark initDone/msirInitDone — there the ctor is the
+       MSIR -> M3CG) do we mark initDone — there the ctor is the
        sole initializer, so UserInit's module-body store must be
        suppressed. *)
     IF t.initExpr # NIL AND NOT t.initZero THEN
@@ -507,7 +505,6 @@ PROCEDURE EmitGlobal (d: Declaration) =
           MSIR.ModuleAddGlobalInit (m, byteOff, cv);
           IF MSIREmit.Authoritative () THEN
             t.initDone := TRUE;
-            t.msirInitDone := TRUE;
           END;
         ELSIF t.initStatic OR Expr.ConstValue (t.initExpr) # NIL THEN
           (* A constant initializer with no MSIR image (a LONGINT constant
@@ -730,7 +727,7 @@ PROCEDURE DefersDefault (t: T): BOOLEAN =
   BEGIN
     RETURN (t.initExpr # NIL) AND NOT t.up_level
            AND NOT t.imported AND NOT t.indirect AND (t.formal = NIL)
-           AND NOT DoneAtDeclaration (t) AND NOT t.msirInitDone;
+           AND NOT t.initDone;
   END DefersDefault;
 
 (* Store t's language-defined value at its slot addr, of MSIR type mt: its
@@ -1284,14 +1281,6 @@ PROCEDURE NeedInit (t: T): BOOLEAN =
   
 (*--------------------------------------------------- MSIR initialization *)
 
-(* initDone was set when t was declared (a formal, a global whose static
-   storage or constant initializer is its value, ...): t needs no
-   initialization at run time. *)
-PROCEDURE DoneAtDeclaration (t: T): BOOLEAN =
-  BEGIN
-    RETURN t.initDone;
-  END DoneAtDeclaration;
-
 (* lang_init, where Scope.InitValues reaches t inside a procedure:
    the language-defined initial value, in the slot t's declaration made,
    unless a user initializer will supply one. *)
@@ -1299,20 +1288,21 @@ PROCEDURE LangInit (t: T) =
   VAR addr: MSIR.Value;
   BEGIN
     IF NOT MSIRBuilder.InProc () THEN RETURN END;
-    IF t.msirLangDone THEN RETURN END;
-    t.msirLangDone := TRUE;
-    IF t.imported OR t.external THEN RETURN END;
-    IF (t.formal # NIL) OR (t.indirect AND NOT t.global) THEN
+    IF t.imported OR t.external THEN
+      t.initDone := TRUE;
+    ELSIF (t.formal # NIL) OR (t.indirect AND NOT t.global) THEN
       (* a formal, or a WITH alias: initialized already, so trace it now *)
       Tracer.Schedule (t.trace);
-      RETURN;
+      t.initDone := TRUE;
     END;
+    (* done: at its declaration (a global whose static storage or constant
+       initializer is its value, ...), above, or by UserInit *)
+    IF t.initDone THEN RETURN END;
     IF NOT t.global AND NOT MSIRBuilder.IsBound (t.cg_var) THEN
       (* no slot: only a type MSIR cannot hold gets none (AddLocal) *)
       <*ASSERT MSIRType.Translate (StorageType (t)) = NIL*>
       RETURN;
     END;
-    IF DoneAtDeclaration (t) THEN RETURN END;
     IF t.global AND DefersDefault (t)
        AND Type.InitCost (t.type, FALSE) > 0 THEN
       (* as a local's, in AddLocal *)
@@ -1335,9 +1325,8 @@ PROCEDURE UserInit (t: T) =
   VAR addr: MSIR.Value;
   BEGIN
     IF NOT MSIRBuilder.InProc () THEN RETURN END;
-    IF (t.initExpr = NIL) OR t.imported OR t.msirInitDone THEN RETURN END;
-    IF DoneAtDeclaration (t) THEN RETURN END;
-    t.msirInitDone := TRUE;
+    IF (t.initExpr = NIL) OR t.initDone OR t.imported THEN RETURN END;
+    t.initDone := TRUE;
     (* the initializer is at the variable's declaration: a debugger steps
        through the declarations in order, not between the procedure's line
        and its VAR's *)
