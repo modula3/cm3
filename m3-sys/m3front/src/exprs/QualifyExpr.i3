@@ -23,20 +23,20 @@ TYPE ArgsMSIR = OBJECT
   METHODS
     compile (): REF ARRAY OF MSIR.Value;
   END;
-(* The caller's explicit actuals for CompileMethodCallMSIR; compile returns
+(* The caller's explicit actuals for CompileMethodCall; compile returns
    NIL after an Abandon.  modes are their modes (MSIRType.ArgModes), or
    NIL if unknown. *)
 
-PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
-                                 resultType: Type.T;
-                                 VAR(*OUT*) result: MSIR.Value): BOOLEAN;
+PROCEDURE CompileMethodCall (e: Expr.T;  args: ArgsMSIR;
+                             resultType: Type.T;
+                             VAR(*OUT*) result: MSIR.Value): BOOLEAN;
 (* If e is a method designator, obj.m or the static T.m, emit the call and
    return TRUE with its raw result (NIL after an Abandon): evaluate the
    receiver (obj.m), then args.compile(), then dispatch through the vtable
    (obj.m) or T's default methods (T.m, whose receiver is the first explicit
    actual).  FALSE, emitting nothing, if e is not a method. *)
 
-PROCEDURE FieldByteAddrMSIR (e: Expr.T): MSIR.Value;
+PROCEDURE FieldByteAddr (e: Expr.T): MSIR.Value;
 (* The raw byte address of a record-field access whose BIT OFFSET is
    byte-aligned, regardless of the field's bit WIDTH — for ADR of a packed
    field (ADR(r.f) where f: BITS 23 FOR ... starts on a byte boundary),

@@ -41,7 +41,7 @@ TYPE Local = RECORD
   isBitField:  BOOLEAN := FALSE;
   bfLoc:       MSIRBitLoc.T;
   (* WITH designator alias over a HEAP lvalue: the containing heap object,
-     the designator's container at bind time (Expr.HeapLValueMSIR).  Returned
+     the designator's container at bind time (Expr.HeapLValue).  Returned
      by Container so a store THROUGH the alias carries the
      generational/incremental write barrier — Table.mg Put's
      `WITH first = tbl.buckets[h] DO ... first := NEW(...)` emitted gc.store

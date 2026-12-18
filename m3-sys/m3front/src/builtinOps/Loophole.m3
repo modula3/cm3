@@ -74,14 +74,14 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
     RETURN Expr.Compile (ce.args[0]);
   END Compile;
 
-PROCEDURE BitLocMSIR (ce: CallExpr.T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+PROCEDURE BitLoc (ce: CallExpr.T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   BEGIN
-    RETURN Expr.BitLocMSIR (ce.args[0], loc);
-  END BitLocMSIR;
+    RETURN Expr.BitLoc (ce.args[0], loc);
+  END BitLoc;
 
 PROCEDURE CompileLV (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN
-    RETURN Expr.HeapLValueMSIR (ce.args[0], container);
+    RETURN Expr.HeapLValue (ce.args[0], container);
   END CompileLV;
 
 (* LOOPHOLE reinterprets its operand where it lies, and as a designator is
@@ -99,15 +99,15 @@ PROCEDURE Initialize () =
                                  RepTypeOf,
                                  NeedsAddress,
                                  Check,
+                                 Compile,
+                                 CompileLV,
                                  CallExpr.NoValue, (*fold*)
                                  CallExpr.NoBounds,
                                  IsWritable,
                                  IsDesignator,
                                  NoteWrites,
-                                 LoopholeExprAlign);
-    CallExpr.SetMethodMSIR      (Z, Compile);
-    CallExpr.SetMethodLValueMSIR(Z, CompileLV);
-    CallExpr.SetMethodBitLocMSIR(Z, BitLocMSIR);
+                                 LoopholeExprAlign,
+                                 compilerBitLoc := BitLoc);
     CallExpr.SetMethodCapture   (Z, Capture);
     Procedure.DefinePredefined ("LOOPHOLE", Z, TRUE);
   END Initialize;

@@ -35,7 +35,7 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
 PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     container : MSIR.Value;
-    ptr       := Expr.HeapLValueMSIR (ce.args[0], container);
+    ptr       := Expr.HeapLValue (ce.args[0], container);
     val       := Expr.Compile (ce.args[1]);
     b         := MSIRBuilder.CurrentBlock ();
     elemT     := MSIRType.TranslateResult (Rep.T);
@@ -80,12 +80,13 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("Store", Z, FALSE, t0);
     formals := ProcType.Formals (t0);
   END Initialize;

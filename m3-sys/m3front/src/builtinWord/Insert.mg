@@ -35,7 +35,7 @@ PROCEDURE GetBitIndex (e: Expr.T;  VAR i: INTEGER): BOOLEAN =
        AND (0 <= i) AND (i <= Word_types[rep].size);
   END GetBitIndex;
 
-PROCEDURE CheckBitsMSIR (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
+PROCEDURE CheckBits (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
   (* i and n are CARDINALs, and with Host.doRangeChk, i + n is at most the
      word size; ValueOutOfRange otherwise.  FALSE if abandoned. *)
   VAR intT := MSIR.TI (Target.Integer.size);  blk: MSIR.Block;
@@ -56,7 +56,7 @@ PROCEDURE CheckBitsMSIR (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
         ORD (M3CG.RuntimeError.ValueOutOfRange));
     END;
     RETURN TRUE;
-  END CheckBitsMSIR;
+  END CheckBits;
 
 PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   (* Insert(x, y, i, n): insert n low-order bits of y into x at position i.
@@ -77,7 +77,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
     xb, yb, ib, nb : INTEGER;
   BEGIN
     IF x = NIL OR y = NIL OR i = NIL OR n = NIL THEN RETURN NIL END;
-    IF NOT CheckBitsMSIR (i, n, ce.args[2], ce.args[3]) THEN RETURN NIL END;
+    IF NOT CheckBits (i, n, ce.args[2], ce.args[3]) THEN RETURN NIL END;
     b := MSIRBuilder.CurrentBlock ();
     xb := MSIR.BitWidth (MSIR.ValueType (x));
     yb := MSIR.BitWidth (MSIR.ValueType (y));
@@ -147,12 +147,13 @@ PROCEDURE Initialize (r: INTEGER;  intf: TEXT) =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("Insert", Z, FALSE, t, assignable:=TRUE);
     formals := ProcType.Formals (t);
   END Initialize;

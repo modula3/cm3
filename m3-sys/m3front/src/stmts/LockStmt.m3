@@ -72,7 +72,7 @@ PROCEDURE Compile (p: P) =
            MSIR.TVoid(), ARRAY OF MSIR.Value{}, "acquire",
            Type.GlobalUID(Expr.TypeOf(p.mutex)));
     IF NOT MSIRBuilder.InProc() THEN RETURN END;
-    TryFinStmt.EmitFinallyMSIR(p.body, NIL, mu,
+    TryFinStmt.EmitFinally(p.body, NIL, mu,
                                M3RT.MUTEX_release DIV Target.Address.pack,
                                Type.GlobalUID(Expr.TypeOf(p.mutex)), p.tail);
   END Compile;

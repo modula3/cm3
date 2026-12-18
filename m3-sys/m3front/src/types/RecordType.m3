@@ -31,7 +31,7 @@ TYPE
         compile    := Compiler;
         initCost   := InitCoster;
         initValue := GenInit;
-        describeMSIR := DescribeMSIR;
+        describe := Describe;
         mapper     := GenMap;
         gen_desc   := GenDesc;
         fprint     := FPrinter;
@@ -397,13 +397,13 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
 PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                    zeroed: BOOLEAN) =
   BEGIN
-    InitFieldsMSIR (p.fields, p, MSIR.FieldIn.Record, base, bitOff, zeroed);
+    InitFields (p.fields, p, MSIR.FieldIn.Record, base, bitOff, zeroed);
   END GenInit;
 
 (* EXPORTED *)
-PROCEDURE InitFieldsMSIR (fields: Scope.T;  container: Type.T;
-                          in: MSIR.FieldIn;  base: MSIR.Value;
-                          bitOff: INTEGER;  zeroed: BOOLEAN) =
+PROCEDURE InitFields (fields: Scope.T;  container: Type.T;
+                      in: MSIR.FieldIn;  base: MSIR.Value;
+                      bitOff: INTEGER;  zeroed: BOOLEAN) =
   VAR
     field: Field.Info;  v := Scope.ToList (fields);
     rec: MSIR.Value := NIL;  (* the record's own address, made when needed *)
@@ -414,7 +414,7 @@ PROCEDURE InitFieldsMSIR (fields: Scope.T;  container: Type.T;
       Field.Split (v, field);
       IF (field.dfault = NIL) THEN
         IF (Type.InitCost (field.type, zeroed) > 0) THEN
-          fptr := FieldAddrMSIR (field, container, in, base, bitOff, rec);
+          fptr := FieldAddr (field, container, in, base, bitOff, rec);
           IF fptr # NIL THEN
             Type.InitValue (field.type, fptr, 0, zeroed);
           ELSE
@@ -423,21 +423,21 @@ PROCEDURE InitFieldsMSIR (fields: Scope.T;  container: Type.T;
           END;
         END;
       ELSIF (NOT zeroed) OR (NOT Expr.IsZeroes (field.dfault)) THEN
-        fptr := FieldAddrMSIR (field, container, in, base, bitOff, rec);
+        fptr := FieldAddr (field, container, in, base, bitOff, rec);
         IF fptr # NIL THEN
-          StoreDefaultMSIR (field.type, field.dfault, fptr, 0);
+          StoreDefault (field.type, field.dfault, fptr, 0);
         ELSE
-          StoreDefaultMSIR (field.type, field.dfault, base,
+          StoreDefault (field.type, field.dfault, base,
                             bitOff + field.offset);
         END;
       END;
       v := v.next;
     END;
-  END InitFieldsMSIR;
+  END InitFields;
 
-PROCEDURE FieldAddrMSIR (READONLY field: Field.Info;  container: Type.T;
-                         in: MSIR.FieldIn;  base: MSIR.Value;  bitOff: INTEGER;
-                         VAR rec: MSIR.Value): MSIR.Value =
+PROCEDURE FieldAddr (READONLY field: Field.Info;  container: Type.T;
+                     in: MSIR.FieldIn;  base: MSIR.Value;  bitOff: INTEGER;
+                     VAR rec: MSIR.Value): MSIR.Value =
 (* The address of field, by a field.addr that names it, or NIL if it has
    none: a field of no size, of bits that are not whole bytes, or not at a
    byte offset.  A Record's field.addr is from the record's own address,
@@ -469,10 +469,10 @@ PROCEDURE FieldAddrMSIR (READONLY field: Field.Info;  container: Type.T;
     ft := MSIRType.FieldType (field.type);
     RETURN MSIRBuilder.BuildFieldAddr (b, base, off DIV Target.Byte, in,
              field.index, ft, MSIRType.FieldOf (container, field.name));
-  END FieldAddrMSIR;
+  END FieldAddr;
 
-PROCEDURE StoreDefaultMSIR (t: Type.T;  dfault: Expr.T;  base: MSIR.Value;
-                            bitOff: INTEGER) =
+PROCEDURE StoreDefault (t: Type.T;  dfault: Expr.T;  base: MSIR.Value;
+                        bitOff: INTEGER) =
 (* Store a field's (constant) default.  Record and array defaults have an
    lvalue and are copied; scalar and set defaults are compiled and stored. *)
   VAR info: Type.Info;  folded: Expr.T;  b: MSIR.Block;  v: MSIR.Value;
@@ -486,7 +486,7 @@ PROCEDURE StoreDefaultMSIR (t: Type.T;  dfault: Expr.T;  base: MSIR.Value;
         IF lv # NIL THEN
           b := MSIRBuilder.CurrentBlock ();
           IF b = NIL THEN RETURN END;
-          MSIRBuilder.EmitMemcpy (Type.ByteAddrMSIR (b, base, bitOff),
+          MSIRBuilder.EmitMemcpy (Type.ByteAddr (b, base, bitOff),
                                   lv, info.size DIV Target.Byte);
           RETURN;
         END;
@@ -496,13 +496,13 @@ PROCEDURE StoreDefaultMSIR (t: Type.T;  dfault: Expr.T;  base: MSIR.Value;
     IF folded = NIL THEN folded := dfault END;
     v := Expr.Compile (folded);
     IF v = NIL THEN RETURN END;
-    Type.StoreScalarMSIR (t, base, bitOff, v);
-  END StoreDefaultMSIR;
+    Type.StoreScalar (t, base, bitOff, v);
+  END StoreDefault;
 
 (* The record type in m's type table (O24): the MSIR struct its code
    uses, or, where that is bytes (a packed record), one built for the table,
    with its fields at their bit offsets and sizes. *)
-PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
+PROCEDURE Describe (p: P;  m: MSIR.Module) =
   VAR fields := Scope.ToList (p.fields);  uid := Type.GlobalUID (p);
       t := MSIRType.Translate (p);
   BEGIN
@@ -513,8 +513,8 @@ PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
       MSIR.SetTypeAlign (t, p.info.alignment);
     END;
     MSIR.ModuleAddType (m, t);
-    DescribeHeldMSIR (fields);
-  END DescribeMSIR;
+    DescribeHeld (fields);
+  END Describe;
 
 (* EXPORTED: *)
 PROCEDURE FieldsMSIR (fields: Value.T;  size: INTEGER): REF ARRAY OF MSIR.Field =
@@ -560,15 +560,15 @@ PROCEDURE FieldsMSIR (fields: Value.T;  size: INTEGER): REF ARRAY OF MSIR.Field 
   END FieldsMSIR;
 
 (* EXPORTED: *)
-PROCEDURE DescribeHeldMSIR (fields: Value.T) =
+PROCEDURE DescribeHeld (fields: Value.T) =
   VAR v := fields;  f: Field.Info;
   BEGIN
     WHILE v # NIL DO
       Field.Split (v, f);
-      IF HeldInline (f.type) THEN Type.DescribeMSIR (f.type) END;
+      IF HeldInline (f.type) THEN Type.Describe (f.type) END;
       v := v.next;
     END;
-  END DescribeHeldMSIR;
+  END DescribeHeld;
 
 (* EXPORTED: *)
 PROCEDURE HeldInline (t: Type.T): BOOLEAN =

@@ -51,7 +51,7 @@ PROCEDURE Fold (ce: CallExpr.T): Expr.T =
     RETURN IntegerExpr.New (T, result);
   END Fold;
 
-PROCEDURE CheckBitsMSIR (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
+PROCEDURE CheckBits (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
   (* i and n are CARDINALs, and with Host.doRangeChk, i + n is at most the
      word size; ValueOutOfRange otherwise.  FALSE if abandoned. *)
   VAR intT := MSIR.TI (Target.Integer.size);  blk: MSIR.Block;
@@ -72,7 +72,7 @@ PROCEDURE CheckBitsMSIR (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
         ORD (M3CG.RuntimeError.ValueOutOfRange));
     END;
     RETURN TRUE;
-  END CheckBitsMSIR;
+  END CheckBits;
 
 PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   (* Extract(x, i, n): (x >> i) & ((1 << n) - 1)
@@ -91,7 +91,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
     xb, ib, nb : INTEGER;
   BEGIN
     IF x = NIL OR i = NIL OR n = NIL THEN RETURN NIL END;
-    IF NOT CheckBitsMSIR (i, n, ce.args[1], ce.args[2]) THEN RETURN NIL END;
+    IF NOT CheckBits (i, n, ce.args[1], ce.args[2]) THEN RETURN NIL END;
     b := MSIRBuilder.CurrentBlock ();
     xb := MSIR.BitWidth (MSIR.ValueType (x));
     ib := MSIR.BitWidth (MSIR.ValueType (i));
@@ -151,12 +151,13 @@ PROCEDURE Initialize (r: INTEGER;  intf: TEXT) =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  Fold,
                                  GetBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("Extract", Z, FALSE, t, assignable:=TRUE);
     formals := ProcType.Formals (t);
   END Initialize;

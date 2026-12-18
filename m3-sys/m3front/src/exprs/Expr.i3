@@ -125,11 +125,11 @@ PROCEDURE Compile (t: T): MSIR.Value;
    NIL on unsupported (the enclosing proc will be dropped). *)
 PROCEDURE CompileLValue (t: T): MSIR.Value;
 (* Return the MSIR address (pointer) for lvalue t. NIL on unsupported. *)
-PROCEDURE HeapLValueMSIR (t: T;  VAR container: MSIR.Value): MSIR.Value;
+PROCEDURE HeapLValue (t: T;  VAR container: MSIR.Value): MSIR.Value;
 (* CompileLValue, also returning the heap object that holds the lvalue (NIL if
    none): a store through the address must dirty it.  For assignments, VAR
    arguments, atomic stores and WITH bindings. *)
-PROCEDURE BitLocMSIR (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
+PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
 (* If designator t has no byte address (a sub-byte field or element, or a
    bit-field WITH alias), evaluate its base once, set loc, and return TRUE;
    reads and writes then go through MSIRBuilder.ExtractBitLoc/InsertBitLoc.
@@ -148,7 +148,7 @@ PROCEDURE IsEqual (a, b: T;  x: M3.EqAssumption): BOOLEAN;
    MSIR type (may be NIL). *)
 PROCEDURE GenLiteral (t: T;  ft: MSIR.T): MSIR.Value;
 
-PROCEDURE ConstLiteralMSIR (t: T;  ft: MSIR.T): MSIR.Value;
+PROCEDURE ConstLiteral (t: T;  ft: MSIR.T): MSIR.Value;
 (* GenLiteral of the constant t folds to (ConstValue); NIL if t is not
    constant or has no static-constant form. *)
 
@@ -162,14 +162,14 @@ PROCEDURE BadOperands (op: TEXT;  a, b: M3.Type := NIL): M3.Type;
 PROCEDURE StripNamedCons (expr: T): T;
 (* Look through a NamedExpr and then a ConsExpr, for an Expr.T.  NIL if not. *)
 
-PROCEDURE CheckUseFailure (t: T): BOOLEAN;
-(* Generate runtime actions prior to a use of t that does not call Compile.
-   Return TRUE IFF following code is reachable. *)
+PROCEDURE UseCanSucceed (t: T): BOOLEAN;
+(* FALSE if a use of t is a statically detected runtime error; emits
+   nothing. *)
 
-PROCEDURE CheckUseFailureMSIR (t: T): BOOLEAN;
-(* MSIR analogue of CheckUseFailure: if a use of t is a statically detected
-   runtime error, emit the fault.  Return TRUE IFF following code is
-   reachable. *)
+PROCEDURE CheckUseFailure (t: T): BOOLEAN;
+(* Generate runtime actions prior to a use of t that does not call Compile:
+   if the use is a statically detected runtime error, emit the fault.
+   Return TRUE IFF following code is reachable. *)
 
 PROCEDURE Capture (t: T;  ca: CaptureAnalysis.T);
 (* Walk t, recording up-level variable captures in ca as reads. *)

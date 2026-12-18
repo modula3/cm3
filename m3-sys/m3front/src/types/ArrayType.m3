@@ -39,7 +39,7 @@ TYPE
         compile    := Compiler;
         initCost   := InitCoster;
         initValue := GenInit;
-        describeMSIR := DescribeMSIR;
+        describe := Describe;
         mapper     := GenMap;
         gen_desc   := GenDesc;
         fprint     := FPrinter;
@@ -504,7 +504,7 @@ PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
 (* The array type in m's type table (O24): the MSIR array its code uses,
    or, where that is bytes (elements packed off a byte), one built for the
    table, of its elements at their stride. *)
-PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
+PROCEDURE Describe (p: P;  m: MSIR.Module) =
   VAR uid := Type.GlobalUID (p);  t := MSIRType.Translate (p);
       elt: MSIR.T;
   BEGIN
@@ -519,9 +519,9 @@ PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
     END;
     MSIR.ModuleAddType (m, t);
     IF RecordType.HeldInline (p.elementType) THEN
-      Type.DescribeMSIR (p.elementType);
+      Type.Describe (p.elementType);
     END;
-  END DescribeMSIR;
+  END Describe;
 
 (* Externally dispatched-to: *) 
 PROCEDURE GenMap (p: P;  offset, size: INTEGER;  refs_only: BOOLEAN) =

@@ -29,13 +29,13 @@ PROCEDURE Signed (t: M3CG.Type): BOOLEAN;
 (* TRUE if t is the stack type of INTEGER or LONGINT, i.e. arithmetic on
    t is checked when Host.doOverflowChk. *)
 
-PROCEDURE ArithMSIR (op: MSIR.Op;  a, b: MSIR.Value): MSIR.Value;
+PROCEDURE Arith (op: MSIR.Op;  a, b: MSIR.Value): MSIR.Value;
 (* a op b, op IAddOvf, ISubOvf or IMulOvf *)
 
-PROCEDURE CheckNotFirstMSIR (v: MSIR.Value);
+PROCEDURE CheckNotFirst (v: MSIR.Value);
 (* before -v or ABS (v): v # FIRST of its type *)
 
-PROCEDURE CheckDivMSIR (a, b: MSIR.Value);
+PROCEDURE CheckDiv (a, b: MSIR.Value);
 (* before a DIV b: NOT (a = FIRST AND b = -1) *)
 
 END OverflowChk.

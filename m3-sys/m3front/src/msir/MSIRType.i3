@@ -153,7 +153,7 @@ PROCEDURE NoteType (t: Type.T);
    container, and Translate each type it gives a GlobalUID. *)
 
 PROCEDURE DescribeTypes ();
-(* Describe the noted types in the module's type table (Type.DescribeMSIR),
+(* Describe the noted types in the module's type table (Type.Describe),
    once its code is built: MSIREmit.EndUnit. *)
 
 END MSIRType.

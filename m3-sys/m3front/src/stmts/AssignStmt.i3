@@ -32,25 +32,25 @@ PROCEDURE EmitRTCheck (tlhs: Type.T;  rhs: Expr.T;
    range, a reference's implicit NARROW, a nested procedure's assignability).
    Return the checked value, or NIL if the procedure was abandoned. *)
 
-PROCEDURE EmitShapeChecksMSIR (tlhs: Type.T;  rhs: Expr.T;
-                               lhsPtr, rhsVal: MSIR.Value);
+PROCEDURE EmitShapeChecks (tlhs: Type.T;  rhs: Expr.T;
+                           lhsPtr, rhsVal: MSIR.Value);
 (* The shape checks of an array assignment: rhsVal, the compiled array
    "rhs", is assigned to a location of rep type 'tlhs' at address lhsPtr.
    At each level where either is open, fault (IncompatibleArrayShape)
    unless the lengths are equal.  lhsPtr, the dope of an open 'tlhs', may
    be NIL if 'tlhs' is not open. *)
 
-PROCEDURE CopyPaddedMSIR (tlhs, trhs: Type.T;  lhsPtr, rhsVal: MSIR.Value);
+PROCEDURE CopyPadded (tlhs, trhs: Type.T;  lhsPtr, rhsVal: MSIR.Value);
 (* Copy rhsVal, of type trhs, to lhsPtr, of type tlhs, where one is an open
    array and the other a fixed array whose rows of elements under a byte
    are padded (ArrayType.LayoutsDiffer): each element where its own layout
    puts it.  The shapes are already checked.  MSIR only: the CG walk
    cannot (#1522). *)
 
-PROCEDURE FixedArrayValueMSIR (tlhs: Type.T;  rhs: Expr.T;
-                               rhsVal: MSIR.Value): MSIR.Value;
+PROCEDURE FixedArrayValue (tlhs: Type.T;  rhs: Expr.T;
+                           rhsVal: MSIR.Value): MSIR.Value;
 (* rhsVal, the compiled array "rhs", as a value of the fixed array type
-   'tlhs' it is assigned to: its shape is checked (EmitShapeChecksMSIR) and,
+   'tlhs' it is assigned to: its shape is checked (EmitShapeChecks) and,
    if it is an open array, its elements are loaded.  NIL if the procedure
    was abandoned. *)
 

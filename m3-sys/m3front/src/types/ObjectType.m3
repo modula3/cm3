@@ -48,7 +48,7 @@ TYPE
         isSubtype   := Subtyper;
         compile     := Compiler;
         initCost    := InitCoster;
-        describeMSIR := DescribeMSIR;
+        describe := Describe;
         mapper      := TypeRep.GenRefMap;
         gen_desc    := TypeRep.GenRefDesc;
         fprint      := FPrinter;
@@ -614,7 +614,7 @@ PROCEDURE UserName (t: Type.T): TEXT =
   END UserName;
 
 (*EXPORTED*)
-PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T) =
+PROCEDURE DescribeTypecell (t: Type.T;  VAR d: Typecell.T) =
   VAR p := Confirm (t);  fields: Value.T;
   BEGIN
     GetSizes (p);
@@ -638,14 +638,14 @@ PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T) =
       ELSE d.parentUID := 0;
     END;
     d.methodSize := p.methodSize DIV Target.Byte;
-  END Describe;
+  END DescribeTypecell;
 
 (*EXPORTED*)
 
-PROCEDURE GetVtableMSIR (t: Type.T;
-                         VAR nSlots     : INTEGER;
-                         VAR names      : REF ARRAY OF TEXT;
-                         VAR vtableKnown: BOOLEAN) =
+PROCEDURE GetVtable (t: Type.T;
+                     VAR nSlots     : INTEGER;
+                     VAR names      : REF ARRAY OF TEXT;
+                     VAR vtableKnown: BOOLEAN) =
 (* The MSIR form of OTC_defaultMethods: the method proc name in each slot
    of t's full method suite, when known statically. *)
   VAR
@@ -741,14 +741,14 @@ PROCEDURE GetVtableMSIR (t: Type.T;
         END;
       END;
     END;
-  END GetVtableMSIR;
+  END GetVtable;
 
 PROCEDURE GenInitProc (p: P;  desc: MSIR.TypeDesc) =
 (* Generate an MSIR procedure that initializes the fields of a newly
    allocated OBJECT of type p, registered as the TC_initProc in the type
    descriptor.  None if no field needs it: each has no default and a type
    whose InitCost is 0, or a default that is all zeroes.  The fields are
-   initialized by RecordType.InitFieldsMSIR.  Built through the raw MSIR
+   initialized by RecordType.InitFields.  Built through the raw MSIR
    layer, since it is a generated helper, not a source procedure. *)
   VAR
     v         := Scope.ToList (p.fields);
@@ -804,7 +804,7 @@ PROCEDURE GenInitProc (p: P;  desc: MSIR.TypeDesc) =
          registers the tl_obj_<uid> TypeLink so its global is emitted. *)
       b := MSIRBuilder.CurrentBlock ();
       IF p.fieldOffset >= 0 THEN
-        RecordType.InitFieldsMSIR (p.fields, p, MSIR.FieldIn.Object,
+        RecordType.InitFields (p.fields, p, MSIR.FieldIn.Object,
                                    objParam, p.fieldOffset, zeroed := TRUE);
       ELSE
         VAR tcPtr := MSIRBuilder.TypeLinkValueForObject (Type.GlobalUID (p));
@@ -816,7 +816,7 @@ PROCEDURE GenInitProc (p: P;  desc: MSIR.TypeDesc) =
                      M3RT.OTC_dataOffset DIV Target.Char.size));
           fieldBase := MSIR.BuildPtrAddDyn (b, "", objParam, off);
         END;
-        RecordType.InitFieldsMSIR (p.fields, p, MSIR.FieldIn.ObjectData,
+        RecordType.InitFields (p.fields, p, MSIR.FieldIn.ObjectData,
                                    fieldBase, 0, zeroed := TRUE);
       END;
 
@@ -867,7 +867,7 @@ PROCEDURE GenLinkProc (p: P;  desc: MSIR.TypeDesc): BOOLEAN =
         expr := Expr.ConstValue (method.dfault);
         IF (expr # NIL) AND UserProc.IsProcedureLiteral (expr, proc)
            AND (proc # NIL) THEN
-          Procedure.NoteUsedMSIR (proc);
+          Procedure.NoteUsed (proc);
           VAR nm := Value.GlobalName (proc, dots := FALSE, with_module := TRUE);
           BEGIN
             IF (nm # NIL) AND LookUp (p, method.name, top, tVis) AND (tVis # NIL) THEN
@@ -914,11 +914,11 @@ PROCEDURE InitTypecell (t: Type.T) =
     FOR i := 0 TO MSIR.ModuleTypeDescCount (m) - 1 DO
       IF MSIR.TypeDescUID (MSIR.ModuleTypeDesc (m, i)) = uid THEN RETURN END;
     END;
-    (* The data parts are InitTypecell's (Describe); the method suite is
-       MSIR's own: a static vtable (GetVtableMSIR) or a linkProc
+    (* The data parts are InitTypecell's (DescribeTypecell); the method suite is
+       MSIR's own: a static vtable (GetVtable) or a linkProc
        (GenLinkProc). *)
-    Describe (t, d);
-    GetVtableMSIR (t, nSlots, names, vtableKnown);
+    DescribeTypecell (t, d);
+    GetVtable (t, nSlots, names, vtableKnown);
     IF vtableKnown AND names # NIL THEN
       desc := MSIR.NewTypeDesc ("tc_obj_" & Fmt.Int (uid), uid,
                                 d.traced, ORD (d.kind),
@@ -1012,7 +1012,7 @@ PROCEDURE FillMethodNames (p: P;  VAR m: ARRAY OF TEXT): BOOLEAN =
         (* abstract or non-constant default — leave slot NIL; a concrete
            subtype's OVERRIDES will fill it in on the next recursion level *)
       ELSIF UserProc.IsProcedureLiteral (expr, proc) THEN
-        Procedure.NoteUsedMSIR (proc);
+        Procedure.NoteUsed (proc);
         m[mOff] := Value.GlobalName (proc, dots := FALSE, with_module := TRUE);
       ELSE
         (* NIL default or unknown expr — leave slot NIL for caller to detect *)
@@ -1357,13 +1357,13 @@ PROCEDURE FieldList (t: Type.T): Value.T =
    object type its code uses, or, below an opaque supertype, where the code
    has none, one built for the table, with its own fields at offsets from
    its data and its data offset unknown. *)
-PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
+PROCEDURE Describe (p: P;  m: MSIR.Module) =
   VAR fields := Scope.ToList (p.fields);  uid := Type.GlobalUID (p);
       t := MSIRType.Translate (p);  super: MSIR.T := NIL;
       name := p.user_name;
   BEGIN
     IF name = NIL THEN name := "" END;
-    IF p.superType # NIL THEN Type.DescribeMSIR (p.superType) END;
+    IF p.superType # NIL THEN Type.Describe (p.superType) END;
     IF t # NIL AND MSIR.Kind (t) IN SET OF MSIR.TypeKind {MSIR.TypeKind.GcRef,
                                                           MSIR.TypeKind.Ptr} THEN
       t := MSIR.EltType (t);
@@ -1378,8 +1378,8 @@ PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
       MSIR.SetTypeUID (t, uid);
     END;
     MSIR.ModuleAddType (m, t);
-    RecordType.DescribeHeldMSIR (fields);
-  END DescribeMSIR;
+    RecordType.DescribeHeld (fields);
+  END Describe;
 
 (*EXPORTED*)
 PROCEDURE MethodList (t: Type.T): Value.T =

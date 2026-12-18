@@ -31,7 +31,7 @@ TYPE
         compile    := Compiler;
         initCost   := InitCoster;
         initValue := GenInit;
-        describeMSIR := DescribeMSIR;
+        describe := Describe;
         mapper     := GenMap;
         gen_desc   := GenDesc;
         fprint     := FPrinter;
@@ -306,7 +306,7 @@ PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
               MSIRBuilder.BuildPtrByteOff (b, "", base,
                 M3RT.OA_elt_ptr DIV Target.Byte));
     IF p.NonopenEltPack MOD Target.Byte # 0 THEN
-      InitSubByteEltsMSIR (elt, p.NonopenEltPack, data, total, zeroed);
+      InitSubByteElts (elt, p.NonopenEltPack, data, total, zeroed);
       RETURN;
     END;
     idx := MSIRBuilder.BeginCountedLoop (total, l);
@@ -319,8 +319,8 @@ PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
     MSIRBuilder.EndCountedLoop (l);
   END GenInit;
 
-PROCEDURE InitSubByteEltsMSIR (elt: Type.T;  pack: INTEGER;
-                               data, total: MSIR.Value;  zeroed: BOOLEAN) =
+PROCEDURE InitSubByteElts (elt: Type.T;  pack: INTEGER;
+                           data, total: MSIR.Value;  zeroed: BOOLEAN) =
   (* total elements of pack bits each, from data: as ArrayType.GenInit,
      a loop over groups of elements that are a whole number of bytes
      together (two of four bits, eight of twelve), each element of a group
@@ -362,7 +362,7 @@ PROCEDURE InitSubByteEltsMSIR (elt: Type.T;  pack: INTEGER;
       MSIR.BuildBr (MSIRBuilder.CurrentBlock (), nextB, ARRAY OF MSIR.Value{});
       MSIRBuilder.SetCurrentBlock (nextB);
     END;
-  END InitSubByteEltsMSIR;
+  END InitSubByteElts;
 
 PROCEDURE GCD (a, b: INTEGER): INTEGER =
   VAR t: INTEGER;
@@ -372,7 +372,7 @@ PROCEDURE GCD (a, b: INTEGER): INTEGER =
   END GCD;
 
 (* The open array type in m's type table (O24): its MSIR open array. *)
-PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
+PROCEDURE Describe (p: P;  m: MSIR.Module) =
   VAR elt := NonopenEltType (p);  t := MSIRType.Translate (p);
   BEGIN
     IF t = NIL OR MSIR.Kind (t) # MSIR.TypeKind.OpenArray
@@ -380,8 +380,8 @@ PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
       RETURN;  (* its element has no MSIR type *)
     END;
     MSIR.ModuleAddType (m, t);
-    IF RecordType.HeldInline (elt) THEN Type.DescribeMSIR (elt) END;
-  END DescribeMSIR;
+    IF RecordType.HeldInline (elt) THEN Type.Describe (elt) END;
+  END Describe;
 
 (* Externally dispatched-to: *)
 PROCEDURE GenMap (p: P;  offset: INTEGER;  <*UNUSED*> size: INTEGER;

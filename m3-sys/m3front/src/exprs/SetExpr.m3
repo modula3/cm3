@@ -52,8 +52,8 @@ TYPE
         genFPLiteral := GenFPLiteral;
         genLiteral := GenLiteral;
         note_write   := ExprRep.NotWritable;
+        useCanSucceed := UseCanSucceed;
         checkUseFailure := CheckUseFailure;
-        checkUseFailureMSIR := CheckUseFailureMSIR;
         capture  := Capture;
         compile      := Compile;
       END;
@@ -710,14 +710,14 @@ PROCEDURE CheckStaticRTErrEval
   END CheckStaticRTErrEval;
 
 (* Externally dispatched-to: *)
-PROCEDURE CheckUseFailure (p: P): BOOLEAN =
+PROCEDURE UseCanSucceed (p: P): BOOLEAN =
   BEGIN
     <* ASSERT p.checked *>
     RETURN NOT (AssignStmt.DoGenRTAbort (p.RTErrorCode) AND Evaluate (p) # NIL);
-  END CheckUseFailure;
+  END UseCanSucceed;
 
-PROCEDURE CheckUseFailureMSIR (p: P): BOOLEAN =
-(* MSIR analogue of CheckUseFailure: a use of a set constructor with a
+PROCEDURE CheckUseFailure (p: P): BOOLEAN =
+(* As UseCanSucceed, and emitting the fault: a use of a set constructor with a
    statically detected runtime error faults unconditionally. *)
   BEGIN
     IF p.checked AND AssignStmt.DoGenRTAbort (p.RTErrorCode) THEN
@@ -725,7 +725,7 @@ PROCEDURE CheckUseFailureMSIR (p: P): BOOLEAN =
       RETURN FALSE;
     END;
     RETURN TRUE;
-  END CheckUseFailureMSIR;
+  END CheckUseFailure;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN
@@ -762,7 +762,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
        runtime error (CT-warned): emit an unconditional ReportFault here.
        Execution falls through to build the (now unreachable) set value so the
        expression still yields a type-correct result. *)
-    EVAL CheckUseFailureMSIR (p);
+    EVAL CheckUseFailure (p);
 
     IF info.size <= Target.Word.size THEN
       (* Single-word set: iterate constant tree nodes to accumulate a LONGINT mask.

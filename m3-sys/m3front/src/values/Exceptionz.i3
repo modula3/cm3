@@ -20,7 +20,7 @@ PROCEDURE UID (t: Value.T): INTEGER;
 
 PROCEDURE IsImplicit (t: Value.T): BOOLEAN;
 
-PROCEDURE DescMSIR (t: Value.T): MSIR.ExcDesc;
+PROCEDURE Desc (t: Value.T): MSIR.ExcDesc;
 (* MSIR: the current module's descriptor of exception 't', with its
    argument's type (MSIRBuilder.ExcDesc); NIL if there is no module. *)
 

@@ -59,7 +59,7 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
 
 PROCEDURE Compile (p: P): MSIR.Value =
   (* IN yields a BOOLEAN — widen the i1 membership result to ZType (i64). *)
-  VAR r := CompileMSIRRaw (p);
+  VAR r := CompileRaw (p);
   BEGIN
     IF r # NIL AND MSIR.Kind (MSIR.ValueType (r)) = MSIR.TypeKind.I1 THEN
       r := MSIR.BuildZExt (MSIRBuilder.CurrentBlock (), "", r,
@@ -68,7 +68,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
     RETURN r;
   END Compile;
 
-PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
+PROCEDURE CompileRaw (p: P): MSIR.Value =
   VAR
     set, range              : Type.T;
     b                       : BOOLEAN;
@@ -195,7 +195,7 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
         END;
       END;
     END;
-  END CompileMSIRRaw;
+  END CompileRaw;
 
 PROCEDURE Fold (p: P): Expr.T =
   VAR e1, e2, e3: Expr.T;

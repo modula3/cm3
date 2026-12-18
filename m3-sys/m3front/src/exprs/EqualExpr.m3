@@ -188,7 +188,7 @@ PROCEDURE Fold (p: P): Expr.T =
 
 PROCEDURE Compile (p: P): MSIR.Value =
   (* =/# yield a BOOLEAN — widen the i1 result to ZType (i64). *)
-  VAR r := CompileMSIRRaw (p);
+  VAR r := CompileRaw (p);
   BEGIN
     IF r # NIL AND MSIR.Kind (MSIR.ValueType (r)) = MSIR.TypeKind.I1 THEN
       r := MSIR.BuildZExt (MSIRBuilder.CurrentBlock (), "", r,
@@ -247,8 +247,8 @@ PROCEDURE FixedSideExtents (e: Expr.T;  v: MSIR.Value;  openRank: INTEGER;
     RETURN exts;
   END FixedSideExtents;
 
-PROCEDURE EqualBlockMSIR (pA, pB: MSIR.Value;  t: Type.T;
-                          failBlk: MSIR.Block): BOOLEAN =
+PROCEDURE EqualBlock (pA, pB: MSIR.Value;  t: Type.T;
+                      failBlk: MSIR.Block): BOOLEAN =
   (* Compare the values of type t at byte addresses pA and pB as
      CompileTest does: bytes where t is solid; field by field for a record
      and element by element for a fixed array that are not, so that the
@@ -256,12 +256,12 @@ PROCEDURE EqualBlockMSIR (pA, pB: MSIR.Value;  t: Type.T;
      compared (B45).  Branches to failBlk when they differ and otherwise
      continues in a new current block.  FALSE if abandoned. *)
   BEGIN
-    RETURN EqualBitsMSIR (pA, pB, NIL, 0, t, failBlk);
-  END EqualBlockMSIR;
+    RETURN EqualBits (pA, pB, NIL, 0, t, failBlk);
+  END EqualBlock;
 
 CONST RawChunk = 56;  (* bits per raw compare: bitOff MOD 8 + 56 <= 64 *)
 
-PROCEDURE FailIfMSIR (ne: MSIR.Value;  failBlk: MSIR.Block) =
+PROCEDURE FailIf (ne: MSIR.Value;  failBlk: MSIR.Block) =
   (* Branch to failBlk if ne, and otherwise go on in a new block. *)
   VAR blk := MSIRBuilder.CurrentBlock ();
       next := MSIRBuilder.NewBlock ("eq.next");
@@ -269,10 +269,10 @@ PROCEDURE FailIfMSIR (ne: MSIR.Value;  failBlk: MSIR.Block) =
     MSIR.BuildCondBr (blk, ne, failBlk, ARRAY OF MSIR.Value{},
                       next, ARRAY OF MSIR.Value{});
     MSIRBuilder.SetCurrentBlock (next);
-  END FailIfMSIR;
+  END FailIf;
 
-PROCEDURE EqualRangeMSIR (pA, pB, dyn: MSIR.Value;  bitOff, bits: INTEGER;
-                          failBlk: MSIR.Block) =
+PROCEDURE EqualRange (pA, pB, dyn: MSIR.Value;  bitOff, bits: INTEGER;
+                      failBlk: MSIR.Block) =
   (* Compare bits of pA and pB, every one of them significant: those from
      bitOff, or if dyn is not NIL from bit dyn + bitOff, dyn of the
      target's INTEGER type.  Whole bytes at a known position are compared
@@ -295,7 +295,7 @@ PROCEDURE EqualRangeMSIR (pA, pB, dyn: MSIR.Value;  bitOff, bits: INTEGER;
           vB := MSIRBuilder.ExtractRawAt (pB, pos, w);
         END;
         blk := MSIRBuilder.CurrentBlock ();
-        FailIfMSIR (MSIR.BuildICmp (blk, "", MSIR.CmpPred.Ne, vA, vB), failBlk);
+        FailIf (MSIR.BuildICmp (blk, "", MSIR.CmpPred.Ne, vA, vB), failBlk);
         INC (done, w);  DEC (n, w);
       END;
     END Raw;
@@ -307,7 +307,7 @@ PROCEDURE EqualRangeMSIR (pA, pB, dyn: MSIR.Value;  bitOff, bits: INTEGER;
       Raw ((-bitOff) MOD Target.Byte);       (* up to the first whole byte *)
       bytes := (bits - done) DIV Target.Byte;
       blk := MSIRBuilder.CurrentBlock ();
-      FailIfMSIR (
+      FailIf (
         MSIR.BuildICmp (blk, "", MSIR.CmpPred.Ne,
           MSIRBuilder.BuildMemcmp (blk,
             MSIRBuilder.BuildPtrByteOff (blk, "", pA, (bitOff + done) DIV Target.Byte),
@@ -318,10 +318,10 @@ PROCEDURE EqualRangeMSIR (pA, pB, dyn: MSIR.Value;  bitOff, bits: INTEGER;
       INC (done, bytes * Target.Byte);
     END;
     Raw (bits - done);
-  END EqualRangeMSIR;
+  END EqualRange;
 
-PROCEDURE EqualFloatMSIR (pA, pB, dyn: MSIR.Value;  bitOff, bits: INTEGER;
-                          t: Type.T;  failBlk: MSIR.Block): BOOLEAN =
+PROCEDURE EqualFloat (pA, pB, dyn: MSIR.Value;  bitOff, bits: INTEGER;
+                      t: Type.T;  failBlk: MSIR.Block): BOOLEAN =
   (* A floating-point component of type t, which occupies bits bits at bit
      offset bitOff from pA and pB (from bit dyn + bitOff if dyn is not NIL).
      It is compared as a number, as CompileTest's scalar compare does: 0.0
@@ -356,17 +356,17 @@ PROCEDURE EqualFloatMSIR (pA, pB, dyn: MSIR.Value;  bitOff, bits: INTEGER;
       RETURN FALSE;
     END;
     a := Get (pA);  b := Get (pB);
-    FailIfMSIR (MSIR.BuildFCmp (MSIRBuilder.CurrentBlock (), "",
+    FailIf (MSIR.BuildFCmp (MSIRBuilder.CurrentBlock (), "",
                                 MSIR.FCmpPred.UNe, a, b), failBlk);
     RETURN TRUE;
-  END EqualFloatMSIR;
+  END EqualFloat;
 
-PROCEDURE EqualBitsMSIR (pA, pB, dyn: MSIR.Value;  bitOff: INTEGER;  t: Type.T;
-                         failBlk: MSIR.Block): BOOLEAN =
-  (* EqualBlockMSIR for the values of type t at bit offset bitOff from pA and
+PROCEDURE EqualBits (pA, pB, dyn: MSIR.Value;  bitOff: INTEGER;  t: Type.T;
+                     failBlk: MSIR.Block): BOOLEAN =
+  (* EqualBlock for the values of type t at bit offset bitOff from pA and
      pB; or, if dyn is not NIL, at bit dyn + bitOff, dyn of the target's
      INTEGER type (elements of a long array that are not on byte
-     boundaries).  A solid component is compared as EqualRangeMSIR does
+     boundaries).  A solid component is compared as EqualRange does
      (a packed field or element, B53). *)
   VAR info, eltInfo: Type.Info;  blk: MSIR.Block;  index, elt: Type.T;
       v: Value.T;
@@ -378,21 +378,21 @@ PROCEDURE EqualBitsMSIR (pA, pB, dyn: MSIR.Value;  bitOff: INTEGER;  t: Type.T;
       RETURN FALSE;
     END;
     IF info.isSolid THEN
-      EqualRangeMSIR (pA, pB, dyn, bitOff, info.size, failBlk);
+      EqualRange (pA, pB, dyn, bitOff, info.size, failBlk);
       RETURN TRUE;
     END;
     t := Type.StripPacked (t);
     EVAL Type.CheckInfo (t, eltInfo);
     IF eltInfo.class = Type.Class.Real OR eltInfo.class = Type.Class.Longreal
        OR eltInfo.class = Type.Class.Extended THEN
-      RETURN EqualFloatMSIR (pA, pB, dyn, bitOff, info.size, t, failBlk);
+      RETURN EqualFloat (pA, pB, dyn, bitOff, info.size, t, failBlk);
     END;
     IF RecordType.Split (t, v) THEN
       VAR field: Field.Info;
       BEGIN
         WHILE v # NIL DO
           Field.Split (v, field);
-          IF NOT EqualBitsMSIR (pA, pB, dyn, bitOff + field.offset, field.type,
+          IF NOT EqualBits (pA, pB, dyn, bitOff + field.offset, field.type,
                                 failBlk) THEN
             RETURN FALSE;
           END;
@@ -417,12 +417,12 @@ PROCEDURE EqualBitsMSIR (pA, pB, dyn: MSIR.Value;  bitOff: INTEGER;  t: Type.T;
           IF eltInfo.isSolid AND eltInfo.size = pack THEN
             (* no gaps in or between them: the array is not solid only
                for the bits after its last element *)
-            EqualRangeMSIR (pA, pB, dyn, bitOff, n * pack, failBlk);
+            EqualRange (pA, pB, dyn, bitOff, n * pack, failBlk);
             RETURN TRUE;
           END;
           IF n <= 8 THEN
             FOR k := 0 TO n - 1 DO
-              IF NOT EqualBitsMSIR (pA, pB, dyn, bitOff + k * pack, elt,
+              IF NOT EqualBits (pA, pB, dyn, bitOff + k * pack, elt,
                                     failBlk) THEN
                 RETURN FALSE;
               END;
@@ -435,7 +435,7 @@ PROCEDURE EqualBitsMSIR (pA, pB, dyn: MSIR.Value;  bitOff: INTEGER;  t: Type.T;
           blk := MSIRBuilder.CurrentBlock ();
           off := MSIR.BuildIMul (blk, "", i, MSIR.ConstInt (intT, pack));
           IF dyn # NIL THEN off := MSIR.BuildIAdd (blk, "", off, dyn) END;
-          IF NOT EqualBitsMSIR (pA, pB, off, bitOff, elt, failBlk) THEN
+          IF NOT EqualBits (pA, pB, off, bitOff, elt, failBlk) THEN
             RETURN FALSE;
           END;
           MSIRBuilder.EndCountedLoop (l);
@@ -448,7 +448,7 @@ PROCEDURE EqualBitsMSIR (pA, pB, dyn: MSIR.Value;  bitOff: INTEGER;  t: Type.T;
                  MSIR.BuildIMul (blk, "", i,
                    MSIR.ConstInt (intT, pack DIV Target.Byte)),
                  MSIR.ConstInt (intT, bitOff DIV Target.Byte));
-        IF NOT EqualBitsMSIR (MSIR.BuildPtrAddDyn (blk, "", pA, off),
+        IF NOT EqualBits (MSIR.BuildPtrAddDyn (blk, "", pA, off),
                               MSIR.BuildPtrAddDyn (blk, "", pB, off),
                               NIL, 0, elt, failBlk) THEN
           RETURN FALSE;
@@ -459,7 +459,7 @@ PROCEDURE EqualBitsMSIR (pA, pB, dyn: MSIR.Value;  bitOff: INTEGER;  t: Type.T;
     END;
     MSIRBuilder.Abandon ("equality: unsupported non-solid type");
     RETURN FALSE;
-  END EqualBitsMSIR;
+  END EqualBits;
 
 (* The address v was loaded from, or NIL if v is not the result of a load. *)
 PROCEDURE LoadedFrom (v: MSIR.Value): MSIR.Value =
@@ -487,20 +487,20 @@ PROCEDURE AddressOfValue (v: MSIR.Value): MSIR.Value =
 
 (* The address of the elements of v, the fixed side of an open-array
    equality, as the open side's dope addresses its own: of elements under a
-   byte, with the rows side by side (ArrayExpr.FlatDataMSIR). *)
-PROCEDURE FixedDataMSIR (v: MSIR.Value;  bitElts: BOOLEAN;
-                         exts: REF ARRAY OF INTEGER;  eltPack: INTEGER;
-                         eltMsir: MSIR.T): MSIR.Value =
+   byte, with the rows side by side (ArrayExpr.FlatData). *)
+PROCEDURE FixedData (v: MSIR.Value;  bitElts: BOOLEAN;
+                     exts: REF ARRAY OF INTEGER;  eltPack: INTEGER;
+                     eltMsir: MSIR.T): MSIR.Value =
   VAR a := AddressOfValue (v);
   BEGIN
     IF bitElts AND exts # NIL THEN
-      a := ArrayExpr.FlatDataMSIR (a, exts^, eltPack);
+      a := ArrayExpr.FlatData (a, exts^, eltPack);
       IF a = NIL THEN RETURN NIL END;
     END;
     RETURN MSIR.RetypeValue (a, MSIR.TPtr (eltMsir));
-  END FixedDataMSIR;
+  END FixedData;
 
-PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
+PROCEDURE CompileRaw (p: P): MSIR.Value =
   VAR
     lv, rv:  MSIR.Value;
     pred:    MSIR.CmpPred;
@@ -757,14 +757,14 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
             IF lvIsOA THEN
               pA := MSIRBuilder.OpenArrayDataPtr (blk, lv);
             ELSE
-              pA := FixedDataMSIR (lv, bitElts, tbDimExtents, eltPack, eltMsir);
+              pA := FixedData (lv, bitElts, tbDimExtents, eltPack, eltMsir);
               IF pA = NIL THEN RETURN NIL END;
               blk := MSIRBuilder.CurrentBlock ();
             END;
             IF rvIsOA THEN
               pB := MSIRBuilder.OpenArrayDataPtr (blk, rv);
             ELSE
-              pB := FixedDataMSIR (rv, bitElts, tbDimExtents, eltPack, eltMsir);
+              pB := FixedData (rv, bitElts, tbDimExtents, eltPack, eltMsir);
               IF pB = NIL THEN RETURN NIL END;
             END;
           END;
@@ -820,7 +820,7 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
           VAR eltK := MSIR.Kind (eltMsir);
           BEGIN
             IF bitElts THEN
-              IF NOT EqualBitsMSIR (pA, pB,
+              IF NOT EqualBits (pA, pB,
                        MSIR.BuildIMul (loopBodBlk, "", idx1,
                          MSIR.ConstInt (MSIR.TI (Target.Integer.size), eltPack)),
                        0, eltT, failBlk) THEN
@@ -829,8 +829,8 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
               bodCond := NIL;
             ELSIF NOT eltInfo.isSolid THEN
               (* Gaps between fields: compare component by component (B45);
-                 EqualBlockMSIR branches to failBlk itself. *)
-              IF NOT EqualBlockMSIR (
+                 EqualBlock branches to failBlk itself. *)
+              IF NOT EqualBlock (
                        MSIR.BuildPtrAddDyn (loopBodBlk, "", pA, byteOff),
                        MSIR.BuildPtrAddDyn (loopBodBlk, "", pB, byteOff),
                        eltT, failBlk) THEN
@@ -977,7 +977,7 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
                    neqConst := MSIR.ConstInt (MSIR.TI1 (), 1);
             END;
             MSIR.BuildStore (blk, eqConst, resSlot);
-            IF NOT EqualBlockMSIR (addrA, addrB, ta, failBlk) THEN
+            IF NOT EqualBlock (addrA, addrB, ta, failBlk) THEN
               RETURN NIL;
             END;
             MSIR.BuildBr (MSIRBuilder.CurrentBlock (), mergeBlk,
@@ -1198,7 +1198,7 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
       END;
       RETURN MSIR.BuildICmp (blk, "", pred, lv, rv);
     END;
-  END CompileMSIRRaw;
+  END CompileRaw;
 
 BEGIN
 END EqualExpr.

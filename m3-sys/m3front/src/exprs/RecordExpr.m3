@@ -54,8 +54,8 @@ TYPE
         genLiteral := GenLiteral;
         note_write   := ExprRep.NotWritable;
         usesAssignProtocol := UsesAssignProtocol;
+        useCanSucceed := UseCanSucceed;
         checkUseFailure := CheckUseFailure;
-        checkUseFailureMSIR := CheckUseFailureMSIR;
         capture  := Capture;
         compile          := Compile;
         compileLV := CompileLV;
@@ -421,11 +421,11 @@ PROCEDURE CheckStaticRTErrEval
   END CheckStaticRTErrEval;
 
 (* Externally dispatched-to: *)
-PROCEDURE CheckUseFailure (p: P): BOOLEAN =
+PROCEDURE UseCanSucceed (p: P): BOOLEAN =
   BEGIN
     <* ASSERT p.checked *>
     RETURN NOT (AssignStmt.DoGenRTAbort (p.RTErrorCode) AND Evaluate (p) # NIL);
-  END CheckUseFailure;
+  END UseCanSucceed;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN
@@ -454,7 +454,7 @@ PROCEDURE CompileLV (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
        checked runtime error (CT-warned): emit an unconditional ReportFault;
        fall through to build the now-unreachable record so the expression
        still yields a type-correct value.  Mirrors SetExpr. *)
-    EVAL CheckUseFailureMSIR (p);
+    EVAL CheckUseFailure (p);
     msirT := MSIRType.Translate (p.tipe);
     IF msirT = NIL THEN
       MSIRBuilder.Abandon ("record expr: type not translatable in MSIR");
@@ -580,7 +580,7 @@ PROCEDURE CompileLV (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
              procedure *)
           IF NOT (p.checked AND AssignStmt.DoGenRTAbort (p.RTErrorCode)) THEN
             (* (a statically detected error has faulted already:
-               CheckUseFailureMSIR) *)
+               CheckUseFailure) *)
             fieldVal := AssignStmt.EmitRTCheck (fieldInfo.type, info.expr,
                                                     fieldVal);
             IF fieldVal = NIL THEN RETURN NIL END;
@@ -588,7 +588,7 @@ PROCEDURE CompileLV (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
           IF ArrayType.Is (Type.Base (fieldInfo.type)) THEN
             (* an open array for a fixed array field: its shape, then its
                elements *)
-            fieldVal := AssignStmt.FixedArrayValueMSIR (fieldInfo.type,
+            fieldVal := AssignStmt.FixedArrayValue (fieldInfo.type,
                                                         info.expr, fieldVal);
             IF fieldVal = NIL THEN RETURN NIL END;
           END;
@@ -647,9 +647,9 @@ PROCEDURE Compile (p: P): MSIR.Value =
     RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "", msirT, slot);
   END Compile;
 
-PROCEDURE CheckUseFailureMSIR (p: P): BOOLEAN =
-(* MSIR analogue of CheckUseFailure: a use of a record constructor with a
-   statically detected runtime error (DoGenRTAbort, e.g. an out-of-range
+PROCEDURE CheckUseFailure (p: P): BOOLEAN =
+(* As UseCanSucceed, and emitting the fault: a use of a record constructor
+   with a statically detected runtime error (DoGenRTAbort, e.g. an out-of-range
    field) faults unconditionally.  Called from CompileLV and from
    fold sites that bypass it (QualifyExpr's Rec{...}.X, p268). *)
   BEGIN
@@ -658,25 +658,25 @@ PROCEDURE CheckUseFailureMSIR (p: P): BOOLEAN =
       RETURN FALSE;
     END;
     RETURN TRUE;
-  END CheckUseFailureMSIR;
+  END CheckUseFailure;
 
 PROCEDURE GenLiteral (p: P;  ft: MSIR.T): MSIR.Value =
 (* Static/global-initializer constant: build a ConstStruct for a record field. *)
   VAR cv: MSIR.Value;
   BEGIN
     (* Accept a Struct field OR a packed record lowered to a [N x i8] byte blob
-       (ByteArrayFallback); TryCompileConstMSIR routes the latter to the
+       (ByteArrayFallback); TryCompileConst routes the latter to the
        bit-packing path (p279 record half, p277). *)
     IF ft # NIL
        AND (MSIR.Kind (ft) = MSIR.TypeKind.Struct
             OR (MSIR.Kind (ft) = MSIR.TypeKind.FixedArray
                 AND MSIR.Kind (MSIR.FixedArrayElt (ft)) = MSIR.TypeKind.I8)) THEN
-      IF TryCompileConstMSIR (p, cv) AND cv # NIL THEN RETURN cv END;
+      IF TryCompileConst (p, cv) AND cv # NIL THEN RETURN cv END;
     END;
     RETURN NIL;
   END GenLiteral;
 
-PROCEDURE TryCompileConstMSIR(e: Expr.T; VAR v: MSIR.Value): BOOLEAN =
+PROCEDURE TryCompileConst(e: Expr.T; VAR v: MSIR.Value): BOOLEAN =
   VAR
     p     : P;
     msirT : MSIR.T;
@@ -699,7 +699,7 @@ PROCEDURE TryCompileConstMSIR(e: Expr.T; VAR v: MSIR.Value): BOOLEAN =
        runtime InsertBitField path (p279 record half; p277 packed records). *)
     IF MSIR.Kind(msirT) = MSIR.TypeKind.FixedArray
        AND MSIR.Kind(MSIR.FixedArrayElt(msirT)) = MSIR.TypeKind.I8 THEN
-      RETURN TryPackedRecordConstMSIR(p, msirT, v);
+      RETURN TryPackedRecordConst(p, msirT, v);
     END;
     IF MSIR.Kind(msirT) # MSIR.TypeKind.Struct THEN RETURN FALSE END;
     nf := MSIR.StructFieldCount(msirT);
@@ -716,7 +716,7 @@ PROCEDURE TryCompileConstMSIR(e: Expr.T; VAR v: MSIR.Value): BOOLEAN =
       ELSIF p.map^[k].expr = NIL THEN
         fields[i] := MSIR.ConstZero(ft);  INC(k);
       ELSE
-        fv := Expr.ConstLiteralMSIR(p.map^[k].expr, ft);  INC(k);
+        fv := Expr.ConstLiteral(p.map^[k].expr, ft);  INC(k);
         IF fv = NIL THEN
           (* A pointer/reference field whose constant value we cannot otherwise
              represent (e.g. an ADDRESS field defaulting to NIL, like InfoMap.map)
@@ -740,12 +740,12 @@ PROCEDURE TryCompileConstMSIR(e: Expr.T; VAR v: MSIR.Value): BOOLEAN =
     END;
     v := MSIR.ConstStruct(msirT, fields^);
     RETURN TRUE;
-  END TryCompileConstMSIR;
+  END TryCompileConst;
 
 (* A record laid out as bits (it has BITS fields) is a byte array in MSIR,
    and a byte cannot hold an address that the linker fills in: a text, a
-   procedure, a global.  While TryPackedRecordConstMSIR builds a constant's
-   image, PackConstMSIR notes each field or element of a pointer type here:
+   procedure, a global.  While TryPackedRecordConst builds a constant's
+   image, PackConst notes each field or element of a pointer type here:
    its place, its MSIR type and its value (NIL included, so that every
    constant of one type has the same slots).  The image is then a struct of
    the bytes between the slots and the slots. *)
@@ -789,8 +789,8 @@ PROCEDURE NoteSlot (bitOff, size: INTEGER;  type: MSIR.T;
   END NoteSlot;
 
 (* EXPORTED: *)
-PROCEDURE PackConstMSIR (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
-                         bytes: REF ARRAY OF INTEGER): BOOLEAN =
+PROCEDURE PackConst (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
+                     bytes: REF ARRAY OF INTEGER): BOOLEAN =
   VAR
     c := Expr.ConstValue (e);
     s: Expr.T;
@@ -812,7 +812,7 @@ PROCEDURE PackConstMSIR (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
           WITH m = rp.map^[i] DO
             Field.Split (m.field, fieldInfo);
             IF m.expr # NIL THEN
-              IF NOT PackConstMSIR (m.expr, fieldInfo.type,
+              IF NOT PackConst (m.expr, fieldInfo.type,
                                     bitOff + fieldInfo.offset, bytes) THEN
                 RETURN FALSE;
               END;
@@ -832,10 +832,10 @@ PROCEDURE PackConstMSIR (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
     ELSE (* not a record *)
     END;
     IF ArrayExpr.Is (s) THEN
-      RETURN ArrayExpr.PackConstMSIR (s, t, bitOff, bytes);
+      RETURN ArrayExpr.PackConst (s, t, bitOff, bytes);
     END;
     EVAL Type.CheckInfo (t, info);
-    fv := Expr.ConstLiteralMSIR (c, MSIRType.Translate (t));
+    fv := Expr.ConstLiteral (c, MSIRType.Translate (t));
     IF fv = NIL THEN RETURN FALSE END;
     IF IsPtrMSIR (MSIRType.Translate (t)) THEN
       (* an address, or NIL: a slot of its own where slots are noted; else
@@ -894,13 +894,13 @@ PROCEDURE PackConstMSIR (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
     ELSE
         RETURN FALSE;  (* an address: a text, a procedure, a global *)
     END;
-  END PackConstMSIR;
+  END PackConst;
 
-PROCEDURE TryPackedRecordConstMSIR(p: P;  msirT: MSIR.T;
-                                   VAR v: MSIR.Value): BOOLEAN =
+PROCEDURE TryPackedRecordConst(p: P;  msirT: MSIR.T;
+                               VAR v: MSIR.Value): BOOLEAN =
   (* Build a constant for a const record that is laid out as bytes because
      some field is bit-packed (BITS n FOR ...).  Each field's image goes in
-     at its bit offset (PackConstMSIR), nested records and arrays to any
+     at its bit offset (PackConst), nested records and arrays to any
      depth, matching the runtime constructor (InsertBitField) and the
      readers (ExtractBitField).  With no field of a pointer type the
      constant is the [N x i8] itself.  With some, it is a struct of the
@@ -913,7 +913,7 @@ PROCEDURE TryPackedRecordConstMSIR(p: P;  msirT: MSIR.T;
     fieldInfo: Field.Info;
     info     : Type.Info;
     ok       := TRUE;
-    (* a record within a record is packed by PackConstMSIR, not by a nested
+    (* a record within a record is packed by PackConst, not by a nested
        call here; but keep an outer image's slots safe all the same *)
     saveSlots := slots;  saveN := nSlots;  saveOn := slotting;
   BEGIN
@@ -923,7 +923,7 @@ PROCEDURE TryPackedRecordConstMSIR(p: P;  msirT: MSIR.T;
       WITH m = p.map^[i] DO
         Field.Split(m.field, fieldInfo);
         IF m.expr # NIL THEN
-          IF NOT PackConstMSIR (m.expr, fieldInfo.type, fieldInfo.offset,
+          IF NOT PackConst (m.expr, fieldInfo.type, fieldInfo.offset,
                                 byteVals) THEN
             ok := FALSE;  EXIT;
           END;
@@ -941,7 +941,7 @@ PROCEDURE TryPackedRecordConstMSIR(p: P;  msirT: MSIR.T;
     IF ok THEN v := PackedImage (msirT, nBytes, byteVals) END;
     slots := saveSlots;  nSlots := saveN;  slotting := saveOn;
     RETURN ok AND v # NIL;
-  END TryPackedRecordConstMSIR;
+  END TryPackedRecordConst;
 
 PROCEDURE ByteRun (byteVals: REF ARRAY OF INTEGER;  from, n: INTEGER): MSIR.Value =
   VAR elts := NEW (REF ARRAY OF MSIR.Value, n);

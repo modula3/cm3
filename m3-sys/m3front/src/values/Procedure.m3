@@ -487,13 +487,13 @@ PROCEDURE CheckResult (p: T;  result: Type.T) =
     p.result := v;
   END CheckResult;
 
-PROCEDURE NoteUsedMSIR (v: Value.T) =
+PROCEDURE NoteUsed (v: Value.T) =
   VAR t: T := v;
   BEGIN
     IF (t.impl_peer # NIL) THEN t := t.impl_peer; END;
     t.used := TRUE;
     Value.Declare (t);
-  END NoteUsedMSIR;
+  END NoteUsed;
 
 (* Externally dispatched-to: t as a procedure value, a closure if it is
    nested. *)
@@ -504,7 +504,7 @@ PROCEDURE Load (t: T): MSIR.Value =
       (* reported; NIL in its place, as master loads *)
       RETURN MSIR.ConstNil (MSIR.TPtr (MSIR.TVoid ()));
     END;
-    NoteUsedMSIR (t);
+    NoteUsed (t);
     IF IsNested (t) THEN
       IF NOT MSIRBuilder.InProc () THEN RETURN NIL END;
       VAR msirProc := CGName (t);
@@ -583,7 +583,7 @@ PROCEDURE SetCGProc (t: T;  p: MSIR.Proc) =
 
 (* Begin p's MSIR procedure, called name: its result's type, its captures'
    (ca) and its formals' are translated in that order (CaptureParams). *)
-PROCEDURE BeginMSIR (p: T;  name: TEXT;  ca: CaptureAnalysis.T): BOOLEAN =
+PROCEDURE Begin (p: T;  name: TEXT;  ca: CaptureAnalysis.T): BOOLEAN =
   VAR result := ProcType.Result (p.signature);
       resultT: MSIR.T;  capParams, formals: REF ARRAY OF MSIR.Param;
       resultDbg: MSIR.DbgT := NIL;
@@ -613,7 +613,7 @@ PROCEDURE BeginMSIR (p: T;  name: TEXT;  ca: CaptureAnalysis.T): BOOLEAN =
     END;
     RETURN MSIRBuilder.BeginProc (name, resultT, resultDbg, capParams, formals^,
                                   isExternal := TRUE, caps := caps);
-  END BeginMSIR;
+  END Begin;
 
 PROCEDURE CheckValueUse (v: Value.T): BOOLEAN =
   VAR t: T := v;  ok := TRUE;
@@ -980,7 +980,7 @@ PROCEDURE LangInit (p: T) =
    adds for a proper procedure is there and a debugger stops at END, not
    on the last statement; for a function, the warning and the
    NoReturnValue fault.  Nothing if the code's end is closed. *)
-PROCEDURE EndBodyMSIR (p: T) =
+PROCEDURE EndBody (p: T) =
   BEGIN
     IF NOT MSIRBuilder.InProc () OR MSIRBuilder.CurrentBlockTerminated ()
        OR NOT (Stmt.Outcome.FallThrough IN Stmt.GetOutcome (p.block)) THEN
@@ -996,7 +996,7 @@ PROCEDURE EndBodyMSIR (p: T) =
     IF ProcType.Result (p.signature) # NIL AND Host.doReturnChk THEN
       MSIRBuilder.EmitFault (ORD (M3CG.RuntimeError.NoReturnValue));
     END;
-  END EndBodyMSIR;
+  END EndBody;
 
 PROCEDURE GenBodyMSIR (p: T) =
   VAR ca: CaptureAnalysis.T;  outerTraces: Tracer.Saved;  save: INTEGER;
@@ -1028,14 +1028,14 @@ PROCEDURE GenBodyMSIR (p: T) =
        for the rest of the enclosing scope. *)
     save := Scanner.offset;
     Scanner.offset := p.origin;
-    IF NOT BeginMSIR (p, Value.GlobalName (p, dots := FALSE), ca) THEN
+    IF NOT Begin (p, Value.GlobalName (p, dots := FALSE), ca) THEN
       Scanner.offset := save;  RETURN
     END;
     EmitDeclarations (p);
     MSIRBuilder.SetCallConv (MSIRType.CallConv (p.signature));
     SetCGProc (p, MSIRBuilder.CurrentProc ());
     SetCaptures (p, CaptureAnalysis.GetCaptures (ca));
-    NoteRaisesMSIR (p);
+    NoteRaises (p);
     (* The enclosing procedure's <*TRACE*> calls stay with it. *)
     outerTraces := Tracer.Suspend ();
     (* Compile p's OWN nested procedures inline first.  Nested procs live in
@@ -1062,7 +1062,7 @@ PROCEDURE GenBodyMSIR (p: T) =
       EXCEPT ELSE
         MSIRBuilder.Abandon ("uncaught exception in procedure body MSIR compilation");
       END;
-      EndBodyMSIR (p);
+      EndBody (p);
     FINALLY
       Marker.Pop ();
     END;
@@ -1099,7 +1099,7 @@ PROCEDURE GenBody (p: T) =
     tresult  : Type.T;
     zz       : Scope.T;
     cconv    : M3CG.CallingConvention;
-    msirSkip : BOOLEAN;
+    skip : BOOLEAN;
     outer    : Tracer.T := NIL;
   BEGIN
     IF (Host.inline_nested_procs)
@@ -1116,21 +1116,21 @@ PROCEDURE GenBody (p: T) =
        parent's scope (LangInit -> GenBodyMSIR; D29), whatever
        inline_nested_procs says for the C walk.  So this MSIR half never
        compiles one. *)
-    msirSkip := (p.body # NIL) AND (p.body.level > 0);
+    skip := (p.body # NIL) AND (p.body.level > 0);
 
     Scanner.offset := p.origin;
     zz := Scope.Push (p.syms);
     tresult := ProcType.Result (p.signature);
     cconv   := ProcType.CallConv (p.signature);
 
-    IF NOT msirSkip THEN
-      EVAL BeginMSIR (p, Value.GlobalName (p, dots := FALSE, with_module := TRUE),
+    IF NOT skip THEN
+      EVAL Begin (p, Value.GlobalName (p, dots := FALSE, with_module := TRUE),
                       NIL);
       IF MSIRBuilder.InProc () THEN
         EmitDeclarations (p);
         MSIRBuilder.SetCallConv (MSIRType.CallConv (p.signature));
         SetCGProc (p, MSIRBuilder.CurrentProc ());
-        NoteRaisesMSIR (p);
+        NoteRaises (p);
       END;
     END;
     Scope.Enter (p.syms);
@@ -1141,7 +1141,7 @@ PROCEDURE GenBody (p: T) =
        UserProc.Capture adds the callee's captures to the caller's set once
        the callee's are set.  Must run before Scope.InitValues, which
        triggers LangInit → GenBodyMSIR for each nested proc. *)
-    IF NOT msirSkip AND MSIRBuilder.InProc () THEN
+    IF NOT skip AND MSIRBuilder.InProc () THEN
       PreRegisterScopeCapturesMSIR (p.syms);  (* transitive captures to a fixpoint *)
     END;
     (* The MSIR walk's initialization of p's scope (nested procedures'
@@ -1149,23 +1149,23 @@ PROCEDURE GenBody (p: T) =
        procedure's frame on Marker (D29a). *)
     Marker.PushProcedure (tresult, p.result, cconv);
     TRY
-      IF NOT msirSkip AND MSIRBuilder.InProc () THEN
+      IF NOT skip AND MSIRBuilder.InProc () THEN
         Scope.InitValues (p.syms);
       END;
 
-      IF NOT msirSkip AND MSIRBuilder.InProc () THEN
+      IF NOT skip AND MSIRBuilder.InProc () THEN
         Coverage.CountProcedure (p);
         TRY
           Stmt.Compile (p.block);
         EXCEPT ELSE
           MSIRBuilder.Abandon ("uncaught exception in procedure body MSIR compilation");
         END;
-        EndBodyMSIR (p);
+        EndBody (p);
       END;
     FINALLY
       Marker.Pop ();
     END;
-    IF NOT msirSkip THEN
+    IF NOT skip THEN
       MSIRBuilder.EndProc ();
     END;
     Scope.Pop (zz);
@@ -1175,7 +1175,7 @@ PROCEDURE GenBody (p: T) =
 (* p's RAISES clause is enforced when Host.doRaisesChk holds and p's body
    can raise an exception the clause doesn't list (needs_raises), under
    ex_frame or ex_stack alike; the lowering decides what that takes. *)
-PROCEDURE NoteRaisesMSIR (t: T) =
+PROCEDURE NoteRaises (t: T) =
   VAR raises: ESet.T;  l: ESet.EList;  n := 0;
       excs: REF ARRAY OF MSIR.ExcDesc;
   BEGIN
@@ -1188,12 +1188,12 @@ PROCEDURE NoteRaisesMSIR (t: T) =
     excs := NEW (REF ARRAY OF MSIR.ExcDesc, n);
     l := ESet.ListE (raises);
     FOR i := 0 TO n - 1 DO
-      excs[i] := Exceptionz.DescMSIR (l.e);
+      excs[i] := Exceptionz.Desc (l.e);
       IF excs[i] = NIL THEN RETURN END;
       l := l.next;
     END;
     MSIRBuilder.SetProcRaises (excs^);
-  END NoteRaisesMSIR;
+  END NoteRaises;
 
 PROCEDURE Redefined (t: T;  other: Value.T;) =
   VAR save: INTEGER;

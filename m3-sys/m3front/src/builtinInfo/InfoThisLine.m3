@@ -31,6 +31,8 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 NIL,
+                                 NIL,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)

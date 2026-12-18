@@ -1335,7 +1335,7 @@ PROCEDURE DescribeTypes () =
   BEGIN
     (* describing a type can translate, and so note, more *)
     WHILE k < nTypeNotes DO
-      Type.DescribeMSIR (typeNotes[k]);
+      Type.Describe (typeNotes[k]);
       INC (k);
     END;
     nTypeNotes := 0;

@@ -29,7 +29,7 @@ TYPE
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := NoteWrites;
         compile           := Compile;
-        compileLV := LValueMSIR;
+        compileLV := CompileLV;
       END;
 
 PROCEDURE New (a: Expr.T): Expr.T =
@@ -115,10 +115,10 @@ PROCEDURE Compile (p: P): MSIR.Value =
     RETURN v;
   END Compile;
 
-PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN
-    RETURN Expr.HeapLValueMSIR (p.a, container);
-  END LValueMSIR;
+    RETURN Expr.HeapLValue (p.a, container);
+  END CompileLV;
 
 BEGIN
 END NilChkExpr.

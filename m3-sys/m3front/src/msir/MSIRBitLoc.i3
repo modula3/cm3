@@ -2,7 +2,7 @@
 
    A sub-byte record or object field, or an element of a bit-packed array,
    cannot be named by a pointer.  Its location is the address of the storage
-   that contains it plus a bit position.  Expr.BitLocMSIR computes that
+   that contains it plus a bit position.  Expr.BitLoc computes that
    location, evaluating the designator's base exactly once; reads and writes
    then go through MSIRBuilder.ExtractBitLoc and MSIRBuilder.InsertBitLoc, so
    an update such as INC (a[f()].bits) calls f once, as the C backend does.

@@ -45,8 +45,8 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
 PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     container, expContainer : MSIR.Value;
-    varPtr    := Expr.HeapLValueMSIR (ce.args[0], container);
-    expPtr    := Expr.HeapLValueMSIR (ce.args[1], expContainer);
+    varPtr    := Expr.HeapLValue (ce.args[0], container);
+    expPtr    := Expr.HeapLValue (ce.args[1], expContainer);
     desired   := Expr.Compile (ce.args[2]);
     b         := MSIRBuilder.CurrentBlock ();
     elemT     := MSIRType.TranslateResult (Rep.T);
@@ -128,12 +128,13 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("CompareSwap", Z, FALSE, t0);
     formals := ProcType.Formals (t0);
   END Initialize;

@@ -107,7 +107,7 @@ PROCEDURE Compile (p: P) =
       MSIRBuilder.Abandon("raise: exception not resolved");
       RETURN;
     END;
-    desc := Exceptionz.DescMSIR(p.except);
+    desc := Exceptionz.Desc(p.except);
     IF desc = NIL THEN
       MSIRBuilder.Abandon("raise: cannot build exception descriptor");
       RETURN;
@@ -129,7 +129,7 @@ PROCEDURE Compile (p: P) =
                 linked: BOOLEAN;
             BEGIN
               refT := Type.Check(refT);
-              cell := RefType.TypecellRefMSIR(refT, linked);
+              cell := RefType.TypecellRef(refT, linked);
               IF cell = NIL THEN
                 MSIRBuilder.Abandon("raise: no typecell for the argument's box");
                 RETURN;
@@ -151,7 +151,7 @@ PROCEDURE Compile (p: P) =
             BEGIN
               IF v = NIL THEN RETURN END;
               IF ArrayType.Is(Type.Base(argType)) THEN
-                v := AssignStmt.FixedArrayValueMSIR(argType, p.arg, v);
+                v := AssignStmt.FixedArrayValue(argType, p.arg, v);
                 IF v = NIL THEN RETURN END;
               END;
               b := MSIRBuilder.CurrentBlock();

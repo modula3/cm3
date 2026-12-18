@@ -144,23 +144,23 @@ PROCEDURE Bounder (p: P;  VAR min, max: Target.Int) =
 (* Shared MSIR range-check emitter.  Emits a range_check (D32) of the lower
    and/or upper bound of an already-compiled integer value v of expr e,
    signed or unsigned by e's declared type. *)
-PROCEDURE DoCheckMSIR (v: MSIR.Value;  e: Expr.T;
-                       READONLY min, max: Target.Int;
-                       doLo, doHi: BOOLEAN;  err: M3CG.RuntimeError) =
+PROCEDURE DoCheck (v: MSIR.Value;  e: Expr.T;
+                   READONLY min, max: Target.Int;
+                   doLo, doHi: BOOLEAN;  err: M3CG.RuntimeError) =
   VAR lo, hi: Target.Int;
   BEGIN
     Guard (v, min, max, doLo, doHi, err,
            unsigned := Type.GetBounds (Type.StripPacked (Expr.TypeOf (e)), lo, hi)
                        AND NOT TInt.LT (lo, TInt.Zero));
-  END DoCheckMSIR;
+  END DoCheck;
 
-PROCEDURE EmitBoundsMSIR (v: MSIR.Value;  READONLY min, max: Target.Int;
-                          doLo, doHi: BOOLEAN;  err: M3CG.RuntimeError) =
+PROCEDURE EmitBounds (v: MSIR.Value;  READONLY min, max: Target.Int;
+                      doLo, doHi: BOOLEAN;  err: M3CG.RuntimeError) =
   BEGIN
     IF Checkable (v) THEN
       Guard (v, min, max, doLo, doHi, err, unsigned := FALSE);
     END;
-  END EmitBoundsMSIR;
+  END EmitBounds;
 
 PROCEDURE Guard (v: MSIR.Value;  READONLY min, max: Target.Int;
                  doLo, doHi: BOOLEAN;  err: M3CG.RuntimeError;
@@ -204,7 +204,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
   VAR v := Expr.Compile (p.expr);
   BEGIN
     IF NOT Checkable (v) THEN RETURN v END;
-    DoCheckMSIR (v, p.expr, p.min, p.max,
+    DoCheck (v, p.expr, p.min, p.max,
                  doLo := (p.class = Class.cLOWER OR p.class = Class.cBOTH),
                  doHi := (p.class = Class.cUPPER OR p.class = Class.cBOTH),
                  err  := p.err);
@@ -234,7 +234,7 @@ PROCEDURE EmitChecks (v: MSIR.Value;  e: Expr.T;
       ELSIF doHi AND NOT doLo AND TInt.LT (max, minE) THEN
         Error.Warn (2, "Value out of range--high.");
       END;
-      DoCheckMSIR (v, e, min, max, doLo, doHi, err);
+      DoCheck (v, e, min, max, doLo, doHi, err);
     END;
     RETURN v;
   END EmitChecks;

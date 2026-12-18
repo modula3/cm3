@@ -31,7 +31,7 @@ TYPE
         capture  := Capture;
         captureLV := CaptureLV;
         compile      := Compile;
-        bitLocMSIR   := BitLocMSIR;
+        bitLoc       := BitLoc;
       END;
 
 PROCEDURE New (t: Type.T;  name: M3ID.T): Expr.T =
@@ -102,11 +102,11 @@ PROCEDURE Compile (p: P): MSIR.Value =
     RETURN Variable.Load (p.v);
   END Compile;
 
-(* bitLocMSIR: a bit-field WITH alias's location, bound at WITH entry. *)
-PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+(* bitLoc: a bit-field WITH alias's location, bound at WITH entry. *)
+PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   BEGIN
     RETURN Variable.BitLoc (p.v, loc);
-  END BitLocMSIR;
+  END BitLoc;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN

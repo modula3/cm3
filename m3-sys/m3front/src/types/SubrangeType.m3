@@ -358,7 +358,7 @@ PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
         MSIRBuilder.Abandon ("subrange initial value out of INTEGER range");
         RETURN;
       END;
-      Type.StoreScalarMSIR (p, base, bitOff,
+      Type.StoreScalar (p, base, bitOff,
         MSIR.ConstInt (MSIR.TI (Target.Integer.size), minI));
     ELSIF NOT zeroed THEN
       Type.Zero (p, base, bitOff);

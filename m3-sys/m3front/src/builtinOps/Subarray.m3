@@ -124,7 +124,7 @@ PROCEDURE GetCard (e: Expr.T;  VAR i: INTEGER;  VAR x: Target.Int): BOOLEAN =
 
 (* Warn, for a fixed array of n_elts elements, of a constant start or
    length, or both, that must fault. *)
-PROCEDURE WarnRangeMSIR (READONLY n_elts: Target.Int;  start, len: Expr.T) =
+PROCEDURE WarnRange (READONLY n_elts: Target.Int;  start, len: Expr.T) =
   VAR i_start, i_len: INTEGER;  x_start, x_len, max: Target.Int;
       cStart := GetCard (start, i_start, x_start);
       cLen := GetCard (len, i_len, x_len);
@@ -142,10 +142,10 @@ PROCEDURE WarnRangeMSIR (READONLY n_elts: Target.Int;  start, len: Expr.T) =
         Error.Warn (2, "SUBARRAY initial index out of range");
       END;
     END;
-  END WarnRangeMSIR;
+  END WarnRange;
 
-PROCEDURE CheckRangeMSIR (start, len: Expr.T;  array: Type.T;
-                          dopeAddr, startVal, lenVal: MSIR.Value) =
+PROCEDURE CheckRange (start, len: Expr.T;  array: Type.T;
+                      dopeAddr, startVal, lenVal: MSIR.Value) =
   (* With Host.doRangeChk, fault (ValueOutOfRange) when
      start + len exceeds the length of the source's first dimension.  Check
      has already made start and len non-negative.  The source's length is
@@ -164,7 +164,7 @@ PROCEDURE CheckRangeMSIR (start, len: Expr.T;  array: Type.T;
                                              M3RT.OA_sizes DIV Target.Byte));
     ELSE
       EVAL ArrayType.Split (array, index, element);
-      WarnRangeMSIR (Type.Number (index), start, len);
+      WarnRange (Type.Number (index), start, len);
       IF NOT TInt.ToInt (Type.Number (index), i_n) THEN RETURN END;
       nVal := MSIR.ConstInt (intT, i_n);
     END;
@@ -172,7 +172,7 @@ PROCEDURE CheckRangeMSIR (start, len: Expr.T;  array: Type.T;
     MSIRBuilder.EmitRangeCheck (MSIR.BuildIAdd (blk, "", startVal, lenVal),
                                 MSIR.ConstIntT (intT, Target.Integer.min), nVal,
                                 FALSE, ORD (M3CG.RuntimeError.ValueOutOfRange));
-  END CheckRangeMSIR;
+  END CheckRange;
 
 PROCEDURE CompileLV (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
   VAR
@@ -229,18 +229,18 @@ PROCEDURE CompileLV (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
 
     IF src_depth = 0 THEN
       (* A fixed array: its lvalue is the address of the elements. *)
-      basePtr := Expr.HeapLValueMSIR (base, container);
+      basePtr := Expr.HeapLValue (base, container);
       IF basePtr = NIL THEN RETURN NIL END;
     ELSE
       (* An open array: the address of its dope {elements, n0, ...}, a new
          one if the array is a constructor or constant laid out flat. *)
-      dopeAddr := ArrayExpr.OpenLValueMSIR (base, container);
+      dopeAddr := ArrayExpr.OpenLValue (base, container);
       IF dopeAddr = NIL THEN RETURN NIL END;
       blk := MSIRBuilder.CurrentBlock ();
       basePtr := MSIR.BuildLoad (blk, "", ptrT,
                    MSIRBuilder.BuildPtrByteOff (blk, "", dopeAddr, 0));
     END;
-    CheckRangeMSIR (ce.args[1], ce.args[2], array, dopeAddr, startVal, lenVal);
+    CheckRange (ce.args[1], ce.args[2], array, dopeAddr, startVal, lenVal);
     blk := MSIRBuilder.CurrentBlock ();
 
     (* Offset = start * stride, in bytes, or in bits for elements that
@@ -347,14 +347,14 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  NeedsAddress,
                                  Check,
+                                 Compile,
+                                 CompileLV,
                                  CallExpr.NoValue, (* fold *)
                                  CallExpr.NoBounds,
                                  IsWritable,
                                  IsDesignator,
                                  NoteWrites,
                                  SubarrayExprAlign);
-    CallExpr.SetMethodMSIR       (Z, Compile);
-    CallExpr.SetMethodLValueMSIR (Z, CompileLV);
     Procedure.DefinePredefined ("SUBARRAY", Z, TRUE);
   END Initialize;
 

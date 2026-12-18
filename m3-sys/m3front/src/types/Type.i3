@@ -161,26 +161,26 @@ PROCEDURE InitValue (t: T;  base: MSIR.Value;  bitOff: INTEGER;
    storage is known to be zero already.  Dispatches through t's
    initValue method (D22). *)
 
-PROCEDURE DescribeMSIR (t: T);
+PROCEDURE Describe (t: T);
 (* Enter t, if it is a record, object, opaque or array type, in the
    current module's MSIR type table (MSIR.ModuleAddType, O24), with the
    record and array types it holds inline and, for an object type, its
    supertypes.
    Nothing if the table has t already, or for any other type.  Dispatches
-   through t's describeMSIR method. *)
+   through t's describe method. *)
 
 PROCEDURE Zero (t: T;  base: MSIR.Value;  bitOff: INTEGER);
 (* Store zero over the storage of type t at (base, bitOff). *)
 
-PROCEDURE StoreScalarMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
-                           v: MSIR.Value);
+PROCEDURE StoreScalar (t: T;  base: MSIR.Value;  bitOff: INTEGER;
+                       v: MSIR.Value);
 (* Store the scalar v into the storage of type t at (base, bitOff), converting
    it to the storage width (sign-extending for types with negative values).
    Sub-byte storage is written with a read-modify-write.  A value of a type
    not stored as one scalar (a wide set, an aggregate) is stored as it is. *)
 
-PROCEDURE ByteAddrMSIR (b: MSIR.Block;  base: MSIR.Value;
-                        bitOff: INTEGER): MSIR.Value;
+PROCEDURE ByteAddr (b: MSIR.Block;  base: MSIR.Value;
+                    bitOff: INTEGER): MSIR.Value;
 (* The address bitOff bits (a whole number of bytes) past base: base itself
    when bitOff is 0, so that a field's own address (a field.addr, O25)
    stays the address its value is stored through. *)
@@ -203,9 +203,9 @@ PROCEDURE LinkName (t: T;  tag: TEXT): TEXT;
 PROCEDURE GenCells ();
 (* generate the MSIR of the current module's typecells *)
 
-PROCEDURE GenCellsMSIR ();
-(* MSIR-only: register MSIR TypeDescs for all OBJECT/REF types declared
-   in this module, bypassing the visible_cells dedup used by GenCells.
+PROCEDURE GenOwnCells ();
+(* Register the TypeDescs of all OBJECT/REF types declared in this
+   module (its own cells), bypassing the visible_cells dedup used by GenCells.
    Called from Module.CompileInterface and CompileModule so TypeDescs
    appear in the module .ll even when the interface phase already
    registered the same types (preventing the visible_cells check from

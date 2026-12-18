@@ -14,7 +14,7 @@ PROCEDURE Initialize ();
 
 PROCEDURE DoCheck (name: TEXT;  ce: CallExpr.T;  VAR cs: Expr.CheckState);
 
-PROCEDURE UpdateMSIR (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value;
+PROCEDURE Update (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value;
 (* MSIR for INC (dec = FALSE) or DEC (dec = TRUE). *)
 
 END Dec.

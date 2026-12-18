@@ -131,12 +131,13 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  Fold,
                                  GetBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("VAL", Z, TRUE);
   END Initialize;
 

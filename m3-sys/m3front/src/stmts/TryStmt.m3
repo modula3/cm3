@@ -185,7 +185,7 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
     Marker.Pop ();
 
     (* check each handler *)
-    PushHandler (NIL, 0, FALSE);
+    PushHandler ();
       h := p.handles;
       WHILE (h # NIL) DO CheckHandler (h, cs); h := h.next; END;
       Stmt.TypeCheck (p.elseBody, cs);
@@ -323,7 +323,7 @@ PROCEDURE Compile (p: P) =
       MSIR.ScopeSetEntry(hs, entry);
       e := h.tags;
       WHILE e # NIL DO
-        MSIR.ScopeAddHandler(s, Exceptionz.DescMSIR(e.obj), entry);
+        MSIR.ScopeAddHandler(s, Exceptionz.Desc(e.obj), entry);
         e := e.next;
       END;
       MSIRBuilder.SetCurrentBlock(entry);
@@ -358,7 +358,7 @@ PROCEDURE Compile (p: P) =
         END;
         Variable.ScheduleTrace(h.var);
       END;
-      PushHandlerMSIR(NIL);
+      PushHandler ();
       Stmt.Compile(h.body);
       PopHandler();
       IF NOT MSIRBuilder.CurrentBlockTerminated() THEN
@@ -382,7 +382,7 @@ PROCEDURE Compile (p: P) =
       MSIRBuilder.EmitGoto(elseCode, ARRAY OF MSIR.Value{});
       EVAL MSIRBuilder.SetScope(outer);
       MSIRBuilder.SetCurrentBlock(elseCode);
-      PushHandlerMSIR(actSlot);
+      PushHandler (actSlot);
       Stmt.Compile(p.elseBody);
       PopHandler();
       IF NOT MSIRBuilder.CurrentBlockTerminated() THEN
@@ -419,9 +419,6 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
 
 TYPE
   HandlerInfo = RECORD
-    info   : M3CG.Var;
-    offset : INTEGER;
-    direct : BOOLEAN;
     msirActSlot: MSIR.Value;  (* NIL: handler.activation *)
   END;
 
@@ -429,24 +426,13 @@ VAR (* for "Compiler.ThisException()" *)
   tos   : INTEGER := 0;
   stack : ARRAY [0..50] OF HandlerInfo;
 
-PROCEDURE PushHandler (info: M3CG.Var;  offset: INTEGER;   direct: BOOLEAN) =
+PROCEDURE PushHandler (actSlot: MSIR.Value := NIL) =
   BEGIN
-    WITH z = stack [tos] DO
-      z.info   := info;
-      z.offset := offset;
-      z.direct := direct;
-      z.msirActSlot := NIL;
-    END;
+    stack[tos].msirActSlot := actSlot;
     INC (tos);
   END PushHandler;
 
-PROCEDURE PushHandlerMSIR (actSlot: MSIR.Value) =
-  BEGIN
-    PushHandler (NIL, 0, FALSE);
-    stack[tos-1].msirActSlot := actSlot;
-  END PushHandlerMSIR;
-
-PROCEDURE ActivationMSIR (): MSIR.Value =
+PROCEDURE Activation (): MSIR.Value =
   VAR b := MSIRBuilder.CurrentBlock ();
   BEGIN
     IF (tos > 0) AND (stack[tos-1].msirActSlot # NIL) THEN
@@ -454,12 +440,11 @@ PROCEDURE ActivationMSIR (): MSIR.Value =
                              stack[tos-1].msirActSlot);
     END;
     RETURN MSIR.BuildHandlerActivation (b, "");
-  END ActivationMSIR;
+  END Activation;
 
 PROCEDURE PopHandler () =
   BEGIN
     DEC (tos);
-    stack[tos].info := NIL;
     stack[tos].msirActSlot := NIL;
   END PopHandler;
 

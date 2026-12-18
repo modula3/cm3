@@ -556,7 +556,7 @@ PROCEDURE Declare (s: Set) =
     IF (n_partial > 0) THEN GenList (s, FALSE) END;
   END Declare;
 
-PROCEDURE AddInheritedMSIR (s: Set) =
+PROCEDURE AddInherited (s: Set) =
   (* For non-interface modules: add inherited full revelations and their
      concrete TypeCells to the current MSIR module.  The interface .ll is
      overwritten by the module .ll, so revelation mappings (lhs→rhs opaque
@@ -586,7 +586,7 @@ PROCEDURE AddInheritedMSIR (s: Set) =
         END;
       END;
     END;
-  END AddInheritedMSIR;
+  END AddInherited;
 
 PROCEDURE GenList (s: Set;  eq: BOOLEAN) =
   (* the exported full (eq) or partial revelations, sorted, for MSIR *)

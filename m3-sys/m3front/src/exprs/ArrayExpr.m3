@@ -134,8 +134,8 @@ REVEAL
     note_write   := ExprRep.NotWritable;
     staticLength := StaticLength;
     usesAssignProtocol := UsesAssignProtocol;
+    useCanSucceed := UseCanSucceed;
     checkUseFailure := CheckUseFailure;
-    checkUseFailureMSIR := CheckUseFailureMSIR;
     capture  := Capture;
     compile           := Compile;
     compileLV := CompileLV
@@ -1336,18 +1336,18 @@ PROCEDURE CheckStaticRTErrAssign
   END CheckStaticRTErrAssign;
 
 (* Externally dispatched-to: *)
-PROCEDURE CheckUseFailure (top: T): BOOLEAN =
+PROCEDURE UseCanSucceed (top: T): BOOLEAN =
   BEGIN
     <* ASSERT top.state >= StateTyp.Checked *>
     RETURN NOT (AssignStmt.DoGenRTAbort (top.RTErrorCode)
                 AND Evaluate (top) # NIL);
-  END CheckUseFailure;
+  END UseCanSucceed;
 
-PROCEDURE CheckUseFailureMSIR (top: T): BOOLEAN =
-(* MSIR analogue of CheckUseFailure: a use of an array constructor with a
-   statically detected runtime error (DoGenRTAbort, e.g. an out-of-range
+PROCEDURE CheckUseFailure (top: T): BOOLEAN =
+(* As UseCanSucceed, and emitting the fault: a use of an array constructor
+   with a statically detected runtime error (DoGenRTAbort, e.g. an out-of-range
    element) faults unconditionally.  Called where the constructor is used
-   (named-const uses materialized by ConstArrayMSIR, p270) and from
+   (named-const uses materialized by ConstArray, p270) and from
    CompileLV; fires per use, not de-duped. *)
   BEGIN
     IF top.state >= StateTyp.Checked
@@ -1356,10 +1356,10 @@ PROCEDURE CheckUseFailureMSIR (top: T): BOOLEAN =
       RETURN FALSE;
     END;
     RETURN TRUE;
-  END CheckUseFailureMSIR;
+  END CheckUseFailure;
 
-PROCEDURE DynOpenConstructorMSIR (p: T;  innerT: Type.T;
-                                  e0: MSIR.Value): MSIR.Value =
+PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
+                              e0: MSIR.Value): MSIR.Value =
 (* An open-typed constructor whose elements are DYNAMIC open-array values —
    dereferenced heap arrays (V[0,0]^) or nested constructors of such (p269
    Dynamic.m3 T6{T5{V[0,0]^,...}, ..., O5Changed^, ...}).  Mirrors the CG
@@ -1540,7 +1540,7 @@ PROCEDURE DynOpenConstructorMSIR (p: T;  innerT: Type.T;
       END;
       RETURN resDope;
     END;
-  END DynOpenConstructorMSIR;
+  END DynOpenConstructor;
 
 (* An argument of constructor p whose shape an earlier argument fixed (made
    static by context from the constructor): the address of arg's elements,
@@ -1548,8 +1548,8 @@ PROCEDURE DynOpenConstructorMSIR (p: T;  innerT: Type.T;
    constant one is a fixed array to MSIR, and is src itself), src is its
    dope: check each open dimension against the constructor's static length
    at that level, then take the elements' address. *)
-PROCEDURE StaticEltsOfMSIR (p: T;  arg: Expr.T;  src: MSIR.Value;
-                            ceT: MSIR.T): MSIR.Value =
+PROCEDURE StaticEltsOf (p: T;  arg: Expr.T;  src: MSIR.Value;
+                        ceT: MSIR.T): MSIR.Value =
   VAR vt := MSIR.ValueType (src);
       argT: Type.T;
       intT := MSIR.TI (Target.Integer.size);
@@ -1567,7 +1567,7 @@ PROCEDURE StaticEltsOfMSIR (p: T;  arg: Expr.T;  src: MSIR.Value;
        AND MSIR.EltType (vt) # NIL
        AND MSIR.Kind (MSIR.EltType (vt)) = MSIR.TypeKind.OpenArray THEN
       (* a dope by its MSIR type: an open designator, or a nested
-         constructor built dynamically (DynOpenConstructorMSIR) *)
+         constructor built dynamically (DynOpenConstructor) *)
       depth := MSIR.OpenArrayRank (MSIR.EltType (vt));
     ELSIF ArrayConstrExpr (arg) # NIL THEN
       (* a constructor that built concrete storage of the shape it has *)
@@ -1608,10 +1608,10 @@ PROCEDURE StaticEltsOfMSIR (p: T;  arg: Expr.T;  src: MSIR.Value;
     RETURN MSIR.BuildLoad (b, "", MSIR.TPtr (ceT),
              MSIRBuilder.BuildPtrByteOff (b, "", src,
                                           M3RT.OA_elt_ptr DIV Target.Byte));
-  END StaticEltsOfMSIR;
+  END StaticEltsOf;
 
 (* The constructor that p is, or is nested in, has a statically detected
-   runtime error: its use faults (CheckUseFailureMSIR), and the CG walk
+   runtime error: its use faults (CheckUseFailure), and the CG walk
    compiles no element of it, so no check of one, nor that check's
    warning. *)
 PROCEDURE StaticallyFails (p: T): BOOLEAN =
@@ -1640,7 +1640,7 @@ BEGIN
   (* An array constructor with a statically out-of-range element is a checked
      runtime error (CT-warned): emit an unconditional ReportFault; execution
      falls through to build the now-unreachable array.  Mirrors SetExpr. *)
-  EVAL CheckUseFailureMSIR (p);
+  EVAL CheckUseFailure (p);
   nElts := p.eltCt;
   IF nElts < 0 THEN
     MSIRBuilder.Abandon ("ArrayExpr: element count not computed");
@@ -1696,7 +1696,7 @@ BEGIN
                   ELSE src := Expr.CompileLValue (p.args^[MIN (i, LAST (p.args^))]);
                   END;
                   IF src # NIL AND i > 0 THEN
-                    src := StaticEltsOfMSIR (p, p.args^[MIN (i, LAST (p.args^))],
+                    src := StaticEltsOf (p, p.args^[MIN (i, LAST (p.args^))],
                                              src, ceT);
                   END;
                   IF src = NIL THEN
@@ -1716,7 +1716,7 @@ BEGIN
       (* Elements are DYNAMIC open-array values (dereferenced heap arrays, or
          nested constructors of such — p269 Dynamic.m3).  No static concrete
          element type exists; build a dynamically-sized flat temp + dope. *)
-      RETURN DynOpenConstructorMSIR (p, innerT, e0);
+      RETURN DynOpenConstructor (p, innerT, e0);
     END;
   END;
   (* An empty constructor of open arrays (ARRAY OF ARRAY OF T {}) has no
@@ -1866,7 +1866,7 @@ BEGIN
         IF i <= LAST (p.args^) THEN
           (* An explicit element: evaluated once.  An open array among
              fixed ones is checked against the element's shape and its
-             elements, not its dope, copied (StaticEltsOfMSIR). *)
+             elements, not its dope, copied (StaticEltsOf). *)
           VAR arg := p.args^[i];
               src := Expr.CompileLValue (arg);
           BEGIN
@@ -1874,7 +1874,7 @@ BEGIN
               MSIRBuilder.Abandon ("ArrayExpr: array element has no lvalue");
               RETURN NIL;
             END;
-            src := StaticEltsOfMSIR (p, arg, src, eltT);
+            src := StaticEltsOf (p, arg, src, eltT);
             IF src = NIL THEN RETURN NIL END;
             b := MSIRBuilder.CurrentBlock ();
             elemAddr := MSIR.BuildArrayElemAddr (b, "", alloca,
@@ -1943,10 +1943,10 @@ END CompileLV;
 
 PROCEDURE GenLiteral (p: T;  ft: MSIR.T): MSIR.Value =
 (* Static/global-initializer constant: inline ConstAggArray for a fixed-array
-   field (ConstAggMSIR). *)
+   field (ConstAgg). *)
   BEGIN
     IF ft # NIL AND MSIR.Kind (ft) = MSIR.TypeKind.FixedArray THEN
-      RETURN ConstAggMSIR (p, Expr.TypeOf (p), ft);
+      RETURN ConstAgg (p, Expr.TypeOf (p), ft);
     END;
     RETURN NIL;
   END GenLiteral;
@@ -1974,7 +1974,7 @@ PROCEDURE Capture (p: T;  ca: CaptureAnalysis.T) =
    A constant array constructor is lowered to a pure constant MSIR value (no
    IR): an inline ConstAggArray for a nested or field initializer
    (genLiteral), or a private constant global for a named CONST array
-   (ConstArrayMSIR).  Element i of a constructor with fewer elements than its
+   (ConstArray).  Element i of a constructor with fewer elements than its
    type repeats the last explicit element ('..'). *)
 
 PROCEDURE ConstElt (p: T;  i: INTEGER): Expr.T =
@@ -2022,8 +2022,8 @@ PROCEDURE PackedConstBytes (p: T;  n, eltPack, nBytes: INTEGER)
   END PackedConstBytes;
 
 (* EXPORTED: *)
-PROCEDURE PackConstMSIR (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
-                         bytes: REF ARRAY OF INTEGER): BOOLEAN =
+PROCEDURE PackConst (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
+                     bytes: REF ARRAY OF INTEGER): BOOLEAN =
   VAR p := ArrayConstrExpr (e);  indexT, eltT: Type.T;  n, pack: INTEGER;
   BEGIN
     IF p = NIL THEN RETURN FALSE END;
@@ -2035,13 +2035,13 @@ PROCEDURE PackConstMSIR (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
     pack := ArrayType.EltPack (t);
     IF pack <= 0 THEN RETURN n = 0 END;
     FOR i := 0 TO n - 1 DO
-      IF NOT RecordExpr.PackConstMSIR (ConstElt (p, i), eltT,
+      IF NOT RecordExpr.PackConst (ConstElt (p, i), eltT,
                                        bitOff + i * pack, bytes) THEN
         RETURN FALSE;
       END;
     END;
     RETURN TRUE;
-  END PackConstMSIR;
+  END PackConst;
 
 (* The image of the constant constructor p, of the fixed array type arrT
    whose elements are addressed by bits (BITS 12 FOR ..., or records of
@@ -2054,7 +2054,7 @@ PROCEDURE BitAddressedConstBytes (p: T;  arrT: Type.T;  nBytes: INTEGER)
     belts := NEW (REF ARRAY OF MSIR.Value, nBytes);
   BEGIN
     FOR j := 0 TO LAST (bytes^) DO bytes[j] := 0 END;
-    IF NOT PackConstMSIR (p, arrT, 0, bytes) THEN RETURN NIL END;
+    IF NOT PackConst (p, arrT, 0, bytes) THEN RETURN NIL END;
     FOR j := 0 TO nBytes - 1 DO
       belts[j] := MSIR.ConstInt (MSIR.TI (Target.Byte), bytes[j]);
     END;
@@ -2069,7 +2069,7 @@ PROCEDURE ConcreteConstAggType (elt: Expr.T): MSIR.T =
    instead materialise as nested fixed DATA (the dopes are built at the use site
    from that flat data).  Recurse when the inner element type is itself open, so
    ARRAY OF ARRAY OF ARRAY OF T does not leave a {ptr,size} at the middle level
-   (p280 TestArrayMO const array-of-dopes / GenOpenArgMSIR depth mismatch). *)
+   (p280 TestArrayMO const array-of-dopes / GenOpenArg depth mismatch). *)
   VAR ae := ArrayConstrExpr (elt);
       idxT, innerEltT: Type.T;  n: INTEGER;  innerMsir: MSIR.T;
   BEGIN
@@ -2083,7 +2083,7 @@ PROCEDURE ConcreteConstAggType (elt: Expr.T): MSIR.T =
       innerMsir := ConcreteConstAggType (ae.args^[0]);
     ELSIF n > 0 AND Type.IsOrdinal (innerEltT) THEN
       (* A row of elements under a byte: the bytes that hold them, as
-         ConstAggMSIR packs them.  (As so many of the element's own type,
+         ConstAgg packs them.  (As so many of the element's own type,
          three BITS 1 FOR BOOLEAN were three i1, and the packed bytes
          5, 0, 0 stored in them were 1, 0, 0.) *)
       VAR pack := ArrayType.EltPack (Expr.TypeOf (elt));
@@ -2098,7 +2098,7 @@ PROCEDURE ConcreteConstAggType (elt: Expr.T): MSIR.T =
     RETURN MSIR.TFixedArray (n, innerMsir);
   END ConcreteConstAggType;
 
-PROCEDURE ConstEltMSIR (elt: Expr.T;  eltMsir: MSIR.T): MSIR.Value =
+PROCEDURE ConstEltValue (elt: Expr.T;  eltMsir: MSIR.T): MSIR.Value =
 (* A compile-time-constant MSIR value for one element of a constant array:
    nested fixed-array constructors recurse to an inline ConstAggArray, record
    constructors give a ConstStruct, scalars come from Expr.Compile.
@@ -2114,10 +2114,10 @@ PROCEDURE ConstEltMSIR (elt: Expr.T;  eltMsir: MSIR.T): MSIR.Value =
     ae := ArrayConstrExpr (elt);
     IF ae # NIL AND MSIR.Kind (eltMsir) = MSIR.TypeKind.FixedArray THEN
       (* Nested fixed-array element: naturally aligned, OR sub-byte packed
-         (bit-addressed, declared [N x i8]) — ConstAggMSIR's packed branch
+         (bit-addressed, declared [N x i8]) — ConstAgg's packed branch
          bit-packs the latter under eltMsir's declared byte count (p277
          CArrsInCArr: a const array whose elements are const packed arrays). *)
-      RETURN ConstAggMSIR (ae, Expr.TypeOf (elt), eltMsir);
+      RETURN ConstAgg (ae, Expr.TypeOf (elt), eltMsir);
     END;
     IF ae # NIL
        AND NOT ArrayType.EltsAreBitAddressed (Expr.TypeOf (elt))
@@ -2130,7 +2130,7 @@ PROCEDURE ConstEltMSIR (elt: Expr.T;  eltMsir: MSIR.T): MSIR.Value =
       BEGIN
         IF concreteArrT # NIL
            AND MSIR.Kind (concreteArrT) = MSIR.TypeKind.FixedArray THEN
-          RETURN ConstAggMSIR (ae, Expr.TypeOf (elt), concreteArrT);
+          RETURN ConstAgg (ae, Expr.TypeOf (elt), concreteArrT);
         END;
       END;
     END;
@@ -2146,14 +2146,14 @@ PROCEDURE ConstEltMSIR (elt: Expr.T;  eltMsir: MSIR.T): MSIR.Value =
     IF AddressExpr.Split (Expr.ConstValue (elt), addr) THEN
       (* an address constant: its static image (other than NIL it has no
          value without a block to convert in) *)
-      cv := Expr.ConstLiteralMSIR (elt, eltMsir);
+      cv := Expr.ConstLiteral (elt, eltMsir);
       IF cv # NIL THEN RETURN cv END;
     END;
     IF SetExpr.Is (Expr.ConstValue (elt)) THEN
       (* A constant set, as data: Compile builds a multi-word set from
          set intrinsics, and a global's initializer has no block for them
          (sgml's SymSet, an array of SET OF Symbol). *)
-      cv := Expr.ConstLiteralMSIR (elt, eltMsir);
+      cv := Expr.ConstLiteral (elt, eltMsir);
       IF cv # NIL THEN RETURN cv END;
     END;
     v := Expr.Compile (elt);
@@ -2177,9 +2177,9 @@ PROCEDURE ConstEltMSIR (elt: Expr.T;  eltMsir: MSIR.T): MSIR.Value =
       RETURN NIL;
     END;
     RETURN v;
-  END ConstEltMSIR;
+  END ConstEltValue;
 
-PROCEDURE ConstAggMSIR (p: T;  arrType: Type.T;  arrMsir: MSIR.T): MSIR.Value =
+PROCEDURE ConstAgg (p: T;  arrType: Type.T;  arrMsir: MSIR.T): MSIR.Value =
 (* An inline ConstAggArray for the fixed-array constructor p of Modula-3
    type arrType (MSIR type arrMsir). *)
   VAR
@@ -2249,25 +2249,25 @@ PROCEDURE ConstAggMSIR (p: T;  arrType: Type.T;  arrMsir: MSIR.T): MSIR.Value =
     END;
     elts := NEW (REF ARRAY OF MSIR.Value, nTotal);
     FOR i := 0 TO nTotal - 1 DO
-      elts[i] := ConstEltMSIR (ConstElt (p, i), eltMsir);
+      elts[i] := ConstEltValue (ConstElt (p, i), eltMsir);
       IF elts[i] = NIL THEN RETURN NIL END;
     END;
     IF nTotal > 0 AND MSIR.Kind (eltMsir) = MSIR.TypeKind.FixedArray
        AND MSIR.Kind (MSIR.ValueType (elts[0])) = MSIR.TypeKind.Struct THEN
       (* images that are structs of byte runs and pointers (see
-         ConstArrayMSIR): the constant has their type *)
+         ConstArray): the constant has their type *)
       RETURN MSIR.ConstAggArray (
                MSIRBuilder.TFixedArrayI (nTotal, MSIR.ValueType (elts[0])),
                elts^);
     END;
     RETURN MSIR.ConstAggArray (arrMsir, elts^);
-  END ConstAggMSIR;
+  END ConstAgg;
 
 (* NOTE on open-array type propagation: CONST b = ARRAY OF ARRAY OF T {c,...}
    declares b with an open type (ARRAY OF ARRAY OF T), so Constant.Check stores
    valExpr.tipe as the open type.  ArrayType.Split on this open type yields
    eltT = ARRAY OF T (also open), causing eltMsir = OpenArray instead of FixedArray.
-   ConstArrayMSIR works around this (it uses the first element's concrete type,
+   ConstArray works around this (it uses the first element's concrete type,
    and takes the element MSIR type from the built elements).  The root fix would
    be in Constant.Check, storing the concrete inferred type. *)
 
@@ -2292,14 +2292,14 @@ PROCEDURE BitAddressedDecl (arrT: Type.T;  p: T;
   END BitAddressedDecl;
 
 (* EXPORTED: *)
-PROCEDURE IsFlatMSIR (lv: MSIR.Value): BOOLEAN =
+PROCEDURE IsFlat (lv: MSIR.Value): BOOLEAN =
   VAR t: MSIR.T;
   BEGIN
     IF lv = NIL THEN RETURN FALSE END;
     t := MSIR.ValueType (lv);
     RETURN MSIR.Kind (t) = MSIR.TypeKind.Ptr
        AND MSIR.Kind (MSIR.EltType (t)) = MSIR.TypeKind.FixedArray;
-  END IsFlatMSIR;
+  END IsFlat;
 
 PROCEDURE FlatLevelLen (e: Expr.T;  level: INTEGER;  VAR n: INTEGER): BOOLEAN =
 (* The number of elements of dimension "level" of e, where e's source says:
@@ -2330,8 +2330,8 @@ PROCEDURE FlatLevelLen (e: Expr.T;  level: INTEGER;  VAR n: INTEGER): BOOLEAN =
   END FlatLevelLen;
 
 (* EXPORTED: *)
-PROCEDURE FlatSizesMSIR (flat: MSIR.Value;  e: Expr.T;  skip, eltPack: INTEGER;
-                         VAR sizes: ARRAY OF INTEGER): BOOLEAN =
+PROCEDURE FlatSizes (flat: MSIR.Value;  e: Expr.T;  skip, eltPack: INTEGER;
+                     VAR sizes: ARRAY OF INTEGER): BOOLEAN =
   VAR
     inner := MSIR.EltType (MSIR.ValueType (flat));
     total := 1;
@@ -2362,7 +2362,7 @@ PROCEDURE FlatSizesMSIR (flat: MSIR.Value;  e: Expr.T;  skip, eltPack: INTEGER;
       total := total * n;
     END;
     RETURN TRUE;
-  END FlatSizesMSIR;
+  END FlatSizes;
 
 CONST RowChunk = 56;  (* bits copied at a time: 7 + 56 <= 64 *)
 
@@ -2400,8 +2400,8 @@ PROCEDURE PaddedRows (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
   END PaddedRows;
 
 (* EXPORTED: *)
-PROCEDURE FlatDataMSIR (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
-                        eltPack: INTEGER): MSIR.Value =
+PROCEDURE FlatData (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
+                    eltPack: INTEGER): MSIR.Value =
   VAR
     intT := MSIR.TI (Target.Integer.size);
     rows, rowBits, rowBytes, total, full, tail, wb: INTEGER;
@@ -2444,11 +2444,11 @@ PROCEDURE FlatDataMSIR (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
     END;
     MSIRBuilder.EndCountedLoop (l);
     RETURN copy;
-  END FlatDataMSIR;
+  END FlatData;
 
 (* EXPORTED: *)
-PROCEDURE UnflatDataMSIR (dst, src: MSIR.Value;
-                          READONLY sizes: ARRAY OF INTEGER;  eltPack: INTEGER) =
+PROCEDURE UnflatData (dst, src: MSIR.Value;
+                      READONLY sizes: ARRAY OF INTEGER;  eltPack: INTEGER) =
   VAR
     intT := MSIR.TI (Target.Integer.size);
     rows, rowBits, rowBytes, full, tail, n: INTEGER;
@@ -2489,14 +2489,14 @@ PROCEDURE UnflatDataMSIR (dst, src: MSIR.Value;
       MSIRBuilder.InsertBitsAt (row, at, tail, v);
     END;
     MSIRBuilder.EndCountedLoop (l);
-  END UnflatDataMSIR;
+  END UnflatData;
 
 VAR constDopeSeq := 0;  (* unique names for the static dopes of constants *)
 
 (* EXPORTED: *)
-PROCEDURE DopeOverFlatMSIR (flat: MSIR.Value;  e: Expr.T;
-                            skip, depth, eltPack: INTEGER;
-                            static := FALSE): MSIR.Value =
+PROCEDURE DopeOverFlat (flat: MSIR.Value;  e: Expr.T;
+                        skip, depth, eltPack: INTEGER;
+                        static := FALSE): MSIR.Value =
   VAR
     ptrT  := MSIR.TPtr (MSIR.TVoid ());
     intT  := MSIR.TI (Target.Integer.size);
@@ -2510,8 +2510,8 @@ PROCEDURE DopeOverFlatMSIR (flat: MSIR.Value;  e: Expr.T;
     m     : MSIR.Module;
     g     : MSIR.Global;
   BEGIN
-    IF NOT FlatSizesMSIR (flat, e, skip, eltPack, sizes^) THEN RETURN NIL END;
-    data := FlatDataMSIR (flat, sizes^, eltPack);
+    IF NOT FlatSizes (flat, e, skip, eltPack, sizes^) THEN RETURN NIL END;
+    data := FlatData (flat, sizes^, eltPack);
     IF data = NIL THEN RETURN NIL END;
     IF data # flat THEN static := FALSE END;  (* a copy, made at each use *)
     flds[0] := MSIR.Field {name := "", type := ptrT};
@@ -2538,19 +2538,19 @@ PROCEDURE DopeOverFlatMSIR (flat: MSIR.Value;  e: Expr.T;
                        MSIRBuilder.BuildPtrByteOff (b, "", dope, szB + ipB * k));
     END;
     RETURN dope;
-  END DopeOverFlatMSIR;
+  END DopeOverFlat;
 
 (* EXPORTED: *)
-PROCEDURE OpenLValueMSIR (e: Expr.T;  VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE OpenLValue (e: Expr.T;  VAR container: MSIR.Value): MSIR.Value =
   VAR
-    lv := Expr.HeapLValueMSIR (e, container);
+    lv := Expr.HeapLValue (e, container);
     t: Type.T;  mt: MSIR.T;  depth: INTEGER;  dope: MSIR.Value;
   BEGIN
-    IF NOT IsFlatMSIR (lv) THEN RETURN lv END;
+    IF NOT IsFlat (lv) THEN RETURN lv END;
     t := Type.Base (Expr.TypeOf (e));
     depth := OpenArrayType.OpenDepth (t);
     IF depth < 1 THEN RETURN lv END;
-    dope := DopeOverFlatMSIR (lv, e, 0, depth, OpenArrayType.EltPack (t),
+    dope := DopeOverFlat (lv, e, 0, depth, OpenArrayType.EltPack (t),
                               static := Expr.ConstValue (e) # NIL
                                         AND NamedExpr.Is (e));
     IF dope = NIL THEN RETURN NIL END;
@@ -2561,21 +2561,21 @@ PROCEDURE OpenLValueMSIR (e: Expr.T;  VAR container: MSIR.Value): MSIR.Value =
                                           dope, 0);
     END;
     RETURN MSIR.RetypeValue (dope, MSIR.TPtr (mt));
-  END OpenLValueMSIR;
+  END OpenLValue;
 
 (* EXPORTED: *)
-PROCEDURE FlatLengthMSIR (e: Expr.T;  flat: MSIR.Value;
-                          eltPack: INTEGER): INTEGER =
+PROCEDURE FlatLength (e: Expr.T;  flat: MSIR.Value;
+                      eltPack: INTEGER): INTEGER =
   VAR sizes: ARRAY [0 .. 0] OF INTEGER;
   BEGIN
-    IF NOT FlatSizesMSIR (flat, e, 0, eltPack, sizes) THEN RETURN 0 END;
+    IF NOT FlatSizes (flat, e, 0, eltPack, sizes) THEN RETURN 0 END;
     RETURN sizes[0];
-  END FlatLengthMSIR;
+  END FlatLength;
 
 (* EXPORTED: *)
-PROCEDURE ConstDopeMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value =
+PROCEDURE ConstDope (key: Value.T;  constExpr: Expr.T): MSIR.Value =
 (* The dope of an open-array constant, {data, n0, .., n(depth-1)}, as
-   Constant.SetGlobals lays it out for CG, with the data ConstArrayMSIR
+   Constant.SetGlobals lays it out for CG, with the data ConstArray
    builds (the elements flattened).  n0 is the number of elements; an inner
    size is the length of the first element's concrete type at that level,
    or, where that level is open too, the number of elements of its
@@ -2623,7 +2623,7 @@ PROCEDURE ConstDopeMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value =
         elts := MSIRBuilder.ConstArrayGlobal (intT,
                   ARRAY OF MSIR.Value {MSIR.ConstInt (intT, 0)});
       ELSE
-        elts := ConstArrayMSIR (key, constExpr);
+        elts := ConstArray (key, constExpr);
       END;
       IF elts = NIL THEN RETURN NIL END;
       fields[0] := MSIR.Field {"data", MSIR.TPtr (MSIR.TVoid ())};
@@ -2632,9 +2632,9 @@ PROCEDURE ConstDopeMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value =
       RETURN MSIRBuilder.ConstArrayGlobal (dopeT, ARRAY OF MSIR.Value {
                MSIR.ConstStruct (dopeT, vals^) });
     END;
-  END ConstDopeMSIR;
+  END ConstDope;
 
-PROCEDURE ConstArrayMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value =
+PROCEDURE ConstArray (key: Value.T;  constExpr: Expr.T): MSIR.Value =
   VAR
     p        := ArrayConstrExpr (constExpr);
     arrT     := Expr.TypeOf (constExpr);
@@ -2696,7 +2696,7 @@ PROCEDURE ConstArrayMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value =
       END;
       elts := NEW (REF ARRAY OF MSIR.Value, n);
       FOR i := 0 TO n - 1 DO
-        elts[i] := ConstEltMSIR (ConstElt (p, i), eltMsir);
+        elts[i] := ConstEltValue (ConstElt (p, i), eltMsir);
         IF elts[i] = NIL THEN RETURN NIL END;
       END;
       (* Open eltMsir, but the built elements are fixed arrays (see the NOTE
@@ -2719,7 +2719,7 @@ PROCEDURE ConstArrayMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value =
     IF n > 0 AND MSIR.Kind (eltMsir) = MSIR.TypeKind.FixedArray
        AND MSIR.Kind (MSIR.ValueType (elts[0])) = MSIR.TypeKind.Struct THEN
       (* Records laid out as bits whose images are structs of byte runs and
-         pointers (RecordExpr.TryPackedRecordConstMSIR): the data has the
+         pointers (RecordExpr.TryPackedRecordConst): the data has the
          images' type; its address has the declared one, bytes, as every
          reader expects. *)
       v := MSIR.RetypeValue (
@@ -2740,7 +2740,7 @@ PROCEDURE ConstArrayMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value =
     constArrays[constArraysN] := ConstArrayEntry {key, v};
     INC (constArraysN);
     RETURN v;
-  END ConstArrayMSIR;
+  END ConstArray;
 
 
 BEGIN

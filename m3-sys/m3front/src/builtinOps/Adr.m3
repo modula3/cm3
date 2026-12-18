@@ -61,7 +61,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
        location: the address of the byte it starts at, with the check
        CG.Check_byte_aligned makes when its position is not known until
        run time. *)
-    IF Expr.BitLocMSIR (ce.args[0], loc) THEN
+    IF Expr.BitLoc (ce.args[0], loc) THEN
       lv := MSIRBuilder.BitLocAddr (loc, ORD (M3CG.RuntimeError.UnalignedAddress));
       IF lv = NIL THEN
         MSIRBuilder.Abandon ("ADR: the designator is not at a whole byte");
@@ -69,7 +69,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
       RETURN lv;
     END;
     IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
-    lv := QualifyExpr.FieldByteAddrMSIR (ce.args[0]);
+    lv := QualifyExpr.FieldByteAddr (ce.args[0]);
     IF lv # NIL THEN RETURN lv END;
     MSIRBuilder.Abandon ("ADR: argument has no addressable lvalue");
     RETURN NIL;
@@ -82,12 +82,13 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("ADR", Z, TRUE);
   END Initialize;
 

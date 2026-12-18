@@ -42,7 +42,7 @@ TYPE
         captureLV := CaptureLV;
         compile           := Compile;
         compileLV := CompileLV;
-        bitLocMSIR        := BitLocElemMSIR;
+        bitLoc            := BitLocElem;
         inFrame           := InFrame;
       END;
 
@@ -358,7 +358,7 @@ PROCEDURE NoteWrites (p: P) =
 
 (* MSIR support: fixed (non-open) 1-D subscript only for v0. The index is
    already biased to 0..N-1 in p.biased_b. *)
-PROCEDURE CheckIndexMSIR (idx, oa: MSIR.Value) =
+PROCEDURE CheckIndex (idx, oa: MSIR.Value) =
   (* With Host.doRangeChk, fault unless idx is below the length of
      dimension 0 of oa, an open array (or a constant one compiled to a fixed
      array).  Unsigned, so a negative idx faults too. *)
@@ -378,35 +378,35 @@ PROCEDURE CheckIndexMSIR (idx, oa: MSIR.Value) =
     i := MSIRBuilder.CoerceToMSIR (blk, idx, MSIR.ValueType (len));
     MSIRBuilder.EmitSubscriptCheck (i, len,
                                     ORD (M3CG.RuntimeError.SubscriptOutOfRange));
-  END CheckIndexMSIR;
+  END CheckIndex;
 
-PROCEDURE CheckFlatIndexMSIR (idx: MSIR.Value;  n: INTEGER) =
-  (* As CheckIndexMSIR, for an array of n elements. *)
+PROCEDURE CheckFlatIndex (idx: MSIR.Value;  n: INTEGER) =
+  (* As CheckIndex, for an array of n elements. *)
   VAR intT := MSIR.TI (Target.Integer.size);
   BEGIN
     IF NOT Host.doRangeChk OR idx = NIL THEN RETURN END;
     MSIRBuilder.EmitSubscriptCheck (
       MSIRBuilder.CoerceToMSIR (MSIRBuilder.CurrentBlock (), idx, intT),
       MSIR.ConstInt (intT, n), ORD (M3CG.RuntimeError.SubscriptOutOfRange));
-  END CheckFlatIndexMSIR;
+  END CheckFlatIndex;
 
-PROCEDURE FlatElemMSIR (p: P;  flat, idxVal: MSIR.Value): MSIR.Value =
+PROCEDURE FlatElem (p: P;  flat, idxVal: MSIR.Value): MSIR.Value =
   (* p.a has an open array type but is laid out flat at "flat", with no dope
      (a constructor or constant whose shape is static): the address of its
      element idxVal.  An element that is itself an open array gets a dope
      here, so what a subscript yields is laid out as its type says. *)
   VAR elem, dope: MSIR.Value;  mt: MSIR.T;
   BEGIN
-    CheckFlatIndexMSIR (idxVal,
-      ArrayExpr.FlatLengthMSIR (p.a, flat, OpenArrayType.EltPack (p.taBase)));
+    CheckFlatIndex (idxVal,
+      ArrayExpr.FlatLength (p.a, flat, OpenArrayType.EltPack (p.taBase)));
     elem := MSIR.BuildArrayElemAddr (MSIRBuilder.CurrentBlock (), "", flat,
                                      idxVal);
     IF p.lhsOpenDepth <= 1 THEN RETURN elem END;
-    IF NOT ArrayExpr.IsFlatMSIR (elem) THEN
+    IF NOT ArrayExpr.IsFlat (elem) THEN
       MSIRBuilder.Abandon ("open array laid out flat: element is not an array");
       RETURN NIL;
     END;
-    dope := ArrayExpr.DopeOverFlatMSIR (elem, p.a, 1, p.lhsOpenDepth - 1,
+    dope := ArrayExpr.DopeOverFlat (elem, p.a, 1, p.lhsOpenDepth - 1,
                                         OpenArrayType.EltPack (p.taBase));
     IF dope = NIL THEN RETURN NIL END;
     mt := MSIRType.Translate (p.type);
@@ -415,7 +415,7 @@ PROCEDURE FlatElemMSIR (p: P;  flat, idxVal: MSIR.Value): MSIR.Value =
                                           dope, 0);
     END;
     RETURN MSIR.RetypeValue (dope, MSIR.TPtr (mt));
-  END FlatElemMSIR;
+  END FlatElem;
 
 PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
   VAR blk: MSIR.Block;
@@ -424,7 +424,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
       heapBase := FALSE;
   BEGIN
     (* A sub-byte element of a packed array has no byte address
-       (BitLocElemMSIR locates it).  Decide before evaluating anything, so a
+       (BitLocElem locates it).  Decide before evaluating anything, so a
        caller that then asks for the bit location evaluates once (B8). *)
     IF (p.lhsOpenDepth = 0 AND ArrayType.EltsAreBitAddressed (p.taBase))
        OR (p.lhsOpenDepth = 1
@@ -458,10 +458,10 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
          Compile for the same expression). *)
       VAR oaBase     : MSIR.Value;
       BEGIN
-        oaBase := Expr.HeapLValueMSIR (p.a, container);
+        oaBase := Expr.HeapLValue (p.a, container);
         oaBase_outer := oaBase;  (* save for depth-2+ fix *)
-        IF ArrayExpr.IsFlatMSIR (oaBase) THEN
-          RETURN FlatElemMSIR (p, oaBase, idxVal);
+        IF ArrayExpr.IsFlat (oaBase) THEN
+          RETURN FlatElem (p, oaBase, idxVal);
         ELSIF oaBase # NIL THEN
           VAR oaBaseT := MSIR.ValueType (oaBase);
           BEGIN
@@ -491,7 +491,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
       IF oa = NIL THEN RETURN NIL END;
       blk := MSIRBuilder.CurrentBlock ();
       (* The subscript indexes dimension 0 of what is left of the array. *)
-      CheckIndexMSIR (idxVal, oa);
+      CheckIndex (idxVal, oa);
       blk := MSIRBuilder.CurrentBlock ();
       (* CONST open arrays may compile to FixedArray in MSIR (size known at
          compile time).  Spill to an alloca and use BuildArrayElemAddr so the
@@ -567,7 +567,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
         END;
       END;
       (* Final dimension.  Sub-byte packed elements have no element ADDRESS —
-         return NIL (recoverable, NOT Abandon); BitLocElemMSIR locates them. *)
+         return NIL (recoverable, NOT Abandon); BitLocElem locates them. *)
       IF OpenArrayType.EltsAreBitAddressed (p.taBase) THEN RETURN NIL END;
       VAR slot := MSIR.BuildOpenArrayElemAddr (blk, "", oa,
                                                ARRAY OF MSIR.Value{idxVal});
@@ -588,7 +588,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
        has none (NIL without abandoning), materialize its value in a temp
        alloca; if it abandoned, the procedure is lost: stop. *)
     BEGIN
-      arrAddr := Expr.HeapLValueMSIR (p.a, container);
+      arrAddr := Expr.HeapLValue (p.a, container);
       IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
       IF arrAddr = NIL THEN
         container := NIL;
@@ -663,7 +663,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
         END;
       END;
       (* An element of a constant array of multi-word sets is [N x i64] words
-         as data (ArrayExpr.ConstArrayMSIR); its address addresses the set's
+         as data (ArrayExpr.ConstArray); its address addresses the set's
          wide-integer value. *)
       IF MSIR.Kind (MSIR.EltType (MSIR.ValueType (slot)))
            = MSIR.TypeKind.FixedArray THEN
@@ -702,7 +702,7 @@ PROCEDURE GetPackedElemBase (p: P;  VAR idxVal: MSIR.Value;
     RETURN arrBase;
   END GetPackedElemBase;
 
-PROCEDURE OpenIndexMSIR (p: P): MSIR.Value =
+PROCEDURE OpenIndex (p: P): MSIR.Value =
 (* p's index, less the lower bound, as an INTEGER. *)
   VAR idx := Expr.Compile (p.biased_b);  bits: INTEGER;
   BEGIN
@@ -713,9 +713,9 @@ PROCEDURE OpenIndexMSIR (p: P): MSIR.Value =
                              MSIR.TI (Target.Integer.size));
     END;
     RETURN idx;
-  END OpenIndexMSIR;
+  END OpenIndex;
 
-PROCEDURE OpenChainMSIR (p: P;  VAR oa, idx: MSIR.Value): BOOLEAN =
+PROCEDURE OpenChain (p: P;  VAR oa, idx: MSIR.Value): BOOLEAN =
 (* p subscripts an open array of elements under a byte, in a chain of
    subscripts a[i0]..[ik] of one open array a.  Set oa to a's dope and idx
    to the row-major index, among the elements at p's level, of the one p
@@ -728,13 +728,13 @@ PROCEDURE OpenChainMSIR (p: P;  VAR oa, idx: MSIR.Value): BOOLEAN =
     i, left, n, base: MSIR.Value;  blk: MSIR.Block;  cont: MSIR.Value;
     eltT: MSIR.T;
   BEGIN
-    i := OpenIndexMSIR (p);
+    i := OpenIndex (p);
     IF i = NIL THEN RETURN FALSE END;
     IF p.leftSs # NIL THEN
-      IF NOT OpenChainMSIR (p.leftSs, oa, left) THEN RETURN FALSE END;
+      IF NOT OpenChain (p.leftSs, oa, left) THEN RETURN FALSE END;
     ELSE
       (* the outermost array: the address of its dope, or its dope *)
-      base := ArrayExpr.OpenLValueMSIR (p.a, cont);
+      base := ArrayExpr.OpenLValue (p.a, cont);
       IF base # NIL THEN
         eltT := MSIR.EltType (MSIR.ValueType (base));
         IF MSIR.Kind (eltT) # MSIR.TypeKind.OpenArray THEN
@@ -765,7 +765,7 @@ PROCEDURE OpenChainMSIR (p: P;  VAR oa, idx: MSIR.Value): BOOLEAN =
       idx := MSIR.BuildIAdd (blk, "", MSIR.BuildIMul (blk, "", left, n), i);
     END;
     RETURN TRUE;
-  END OpenChainMSIR;
+  END OpenChain;
 
 PROCEDURE GetOpenPackedBase (p: P;  VAR idxVal: MSIR.Value;
                              VAR eltPack: INTEGER): MSIR.Value =
@@ -779,7 +779,7 @@ PROCEDURE GetOpenPackedBase (p: P;  VAR idxVal: MSIR.Value;
   BEGIN
     eltPack := OpenArrayType.EltPack (p.taBase);
     IF eltPack <= 0 OR eltPack >= Target.Byte THEN RETURN NIL END;
-    IF NOT OpenChainMSIR (p, oa, idxVal) THEN RETURN NIL END;
+    IF NOT OpenChain (p, oa, idxVal) THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     zeros := NEW (REF ARRAY OF MSIR.Value,
                   MSIR.OpenArrayRank (MSIR.ValueType (oa)));
@@ -789,8 +789,8 @@ PROCEDURE GetOpenPackedBase (p: P;  VAR idxVal: MSIR.Value;
     RETURN MSIR.BuildOpenArrayElemAddr (blk, "", oa, zeros^);
   END GetOpenPackedBase;
 
-PROCEDURE BitLocElemMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
-(* bitLocMSIR: the location of an element that has no byte address, with
+PROCEDURE BitLocElem (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+(* bitLoc: the location of an element that has no byte address, with
    the array and index evaluated once: an element of a packed array whose
    elements are addressed by bits, or an element of any fixed array that is
    itself at a bit location.  FALSE, emitting nothing, for an element that
@@ -826,7 +826,7 @@ PROCEDURE BitLocElemMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
             RETURN FALSE;
           END;
         END;
-        IF Expr.BitLocMSIR (p.a, aLoc) THEN
+        IF Expr.BitLoc (p.a, aLoc) THEN
           RETURN ElemOfBitLoc (p, aLoc, loc);
         END;
       END;
@@ -844,7 +844,7 @@ PROCEDURE BitLocElemMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
     loc := MSIRBitLoc.T {base := base,  width := eltPack,  type := p.type,
                          idx := idxVal,  containerBits := info.size};
     RETURN TRUE;
-  END BitLocElemMSIR;
+  END BitLocElem;
 
 PROCEDURE ElemOfBitLoc (p: P;  READONLY aLoc: MSIRBitLoc.T;
                         VAR loc: MSIRBitLoc.T): BOOLEAN =
@@ -861,7 +861,7 @@ PROCEDURE ElemOfBitLoc (p: P;  READONLY aLoc: MSIRBitLoc.T;
     IF StaticSs (p, k) THEN
       INC (loc.bitOff, k * eltPack);
     ELSE
-      idxVal := IndexMSIR (p);
+      idxVal := Index (p);
       IF idxVal = NIL THEN
         MSIRBuilder.Abandon ("element of an array at a bit location: no index");
         RETURN FALSE;
@@ -914,7 +914,7 @@ PROCEDURE GCD (a, b: INTEGER): INTEGER =
     RETURN a;
   END GCD;
 
-PROCEDURE IndexMSIR (p: P): MSIR.Value =
+PROCEDURE Index (p: P): MSIR.Value =
 (* The element's index from the array's first, as an integer of the
    target's INTEGER size; NIL if it does not compile. *)
   VAR idxVal := Expr.Compile (p.biased_b);  bits: INTEGER;
@@ -926,7 +926,7 @@ PROCEDURE IndexMSIR (p: P): MSIR.Value =
                                 MSIR.TI (Target.Integer.size));
     END;
     RETURN idxVal;
-  END IndexMSIR;
+  END Index;
 
 PROCEDURE Compile (p: P): MSIR.Value =
   VAR addr    : MSIR.Value;
@@ -947,7 +947,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
        (flat bit-packed data, p277, p269 EI4): no element address. *)
     VAR loc: MSIRBitLoc.T;
     BEGIN
-      IF BitLocElemMSIR (p, loc) THEN RETURN MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type)) END;
+      IF BitLocElem (p, loc) THEN RETURN MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type)) END;
       IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
     END;
     addr := Expr.CompileLValue (p);

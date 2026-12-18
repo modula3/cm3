@@ -253,7 +253,7 @@ PROCEDURE OpenArraySizes (ta: Type.T;  dims, addrAlign: INTEGER;
   END OpenArraySizes;
 
 (* EXPORTED *)
-PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T) =
+PROCEDURE DescribeTypecell (t: Type.T;  VAR d: Typecell.T) =
   VAR
     p          := Reduce (t);
     targetInfo : Type.Info;
@@ -286,7 +286,7 @@ PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T) =
     d.name       := p.user_name;
     d.parentUID  := 0;
     d.methodSize := 0;
-  END Describe;
+  END DescribeTypecell;
 
 (* EXPORTED *)
 
@@ -300,12 +300,12 @@ PROCEDURE TypecellAddr (t: Type.T): MSIR.Value =
   END TypecellAddr;
 
 (* EXPORTED *)
-PROCEDURE TypecellRefMSIR (t: Type.T;  VAR linked: BOOLEAN): MSIR.Value =
+PROCEDURE TypecellRef (t: Type.T;  VAR linked: BOOLEAN): MSIR.Value =
   BEGIN
     linked := Type.IsForeignCell (t);
     IF linked THEN RETURN MSIRBuilder.TypeLinkForRef (CellUID (t)) END;
     RETURN TypecellDesc (t);
-  END TypecellRefMSIR;
+  END TypecellRef;
 
 (* EXPORTED *)
 PROCEDURE InitTypecell (t: Type.T) =
@@ -344,7 +344,7 @@ PROCEDURE TypecellDesc (t: Type.T): MSIR.Value =
       END;
     END;
 
-    Describe (p, d);
+    DescribeTypecell (p, d);
     desc := MSIR.NewTypeDesc (Prefix[d.kind = M3RT.TypeKind.Array]
                                 & Fmt.Int (uid), uid, d.traced,
                               ORD (d.kind), d.dataSize, d.dataAlign);

@@ -117,7 +117,7 @@ PROCEDURE Compile (p: CallExpr.T): MSIR.Value =
          and the dispatch. *)
       VAR res: MSIR.Value;  margs := NewMethodArgs (procType, p.args);
       BEGIN
-        IF QualifyExpr.CompileMethodCallMSIR (p.proc, margs,
+        IF QualifyExpr.CompileMethodCall (p.proc, margs,
                                               ProcType.Result (procType), res)
         THEN
           IF res = NIL THEN RETURN NIL END;
@@ -204,7 +204,7 @@ PROCEDURE CouldBeClosure (proc: Expr.T): BOOLEAN =
         AND (Variable.HasClosure (value));
   END CouldBeClosure;
 
-PROCEDURE LValueMSIR (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE CompileLV (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
   (* Return the address of the call result so it can be passed READONLY by-ref. *)
   VAR
     v         : Value.T;
@@ -273,7 +273,7 @@ PROCEDURE LValueMSIR (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSI
       MSIR.BuildStore(MSIRBuilder.CurrentBlock(), callResult, tmpSlot);
       RETURN tmpSlot;
     END;
-  END LValueMSIR;
+  END CompileLV;
 
 PROCEDURE Capture (ce: CallExpr.T;  ca: CaptureAnalysis.T) =
   (* Capture proc and call arguments using formal parameter modes. *)
@@ -323,13 +323,13 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  NeedsAddress,
                                  Check,
+                                 Compile,
+                                 CompileLV,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR      (Methods, Compile);
-    CallExpr.SetMethodLValueMSIR(Methods, LValueMSIR);
     CallExpr.SetMethodCapture   (Methods, Capture);
   END Initialize;
 

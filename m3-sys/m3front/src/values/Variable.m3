@@ -501,7 +501,7 @@ PROCEDURE EmitGlobal (d: Declaration) =
       VAR cv: MSIR.Value;  save := Scanner.offset;
       BEGIN
         Scanner.offset := t.origin;  (* for its errors *)
-        cv := Expr.ConstLiteralMSIR (t.initExpr, mt);
+        cv := Expr.ConstLiteral (t.initExpr, mt);
         Scanner.offset := save;
         IF cv # NIL THEN
           MSIR.ModuleAddGlobalInit (m, byteOff, cv);
@@ -535,13 +535,13 @@ PROCEDURE EmitExternal (d: Declaration) =
 
 PROCEDURE EmitFormal (d: Declaration) =
   BEGIN
-    BindFormalMSIR (d.var, MSIRBuilder.CurrentProc (),
+    BindFormal (d.var, MSIRBuilder.CurrentProc (),
                     MSIRBuilder.CurrentBlock ());
   END EmitFormal;
 
 PROCEDURE EmitLocal (d: Declaration) =
   BEGIN
-    EVAL AddLocalMSIR (d.var, MSIRBuilder.CurrentBlock ());
+    EVAL AddLocal (d.var, MSIRBuilder.CurrentBlock ());
   END EmitLocal;
 
 (* t's reference: through the import chain, if it is imported from another
@@ -624,7 +624,7 @@ PROCEDURE BindByValue (t: T) =
     t.byValue := TRUE;
   END BindByValue;
 
-PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block): BOOLEAN =
+PROCEDURE AddLocal (t: T;  b: MSIR.Block): BOOLEAN =
   VAR mt: MSIR.T;  slotAddr: MSIR.Value;  allocType: MSIR.T;
       typeInfoForZero : Type.Info;
   BEGIN
@@ -714,11 +714,11 @@ PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block): BOOLEAN =
       IF DefersDefault (t) THEN
         t.initPending := TRUE;
       ELSE
-        StoreDefaultMSIR (t, b, slotAddr, mt);
+        StoreDefault (t, b, slotAddr, mt);
       END;
     END;
     RETURN TRUE;
-  END AddLocalMSIR;
+  END AddLocal;
 
 (* A variable whose own initializer stores it, and which no nested
    procedure can read first: its language-defined value is stored only if
@@ -736,8 +736,8 @@ PROCEDURE DefersDefault (t: T): BOOLEAN =
 (* Store t's language-defined value at its slot addr, of MSIR type mt: its
    type's lower bound for a subrange that excludes zero (p143), else
    zero. *)
-PROCEDURE StoreDefaultMSIR (t: T;  b: MSIR.Block;  addr: MSIR.Value;
-                            mt: MSIR.T) =
+PROCEDURE StoreDefault (t: T;  b: MSIR.Block;  addr: MSIR.Value;
+                        mt: MSIR.T) =
   VAR initVal: MSIR.Value := NIL;  lo, hi: Target.Int;
   BEGIN
     IF Type.GetBounds (t.type, lo, hi)
@@ -751,7 +751,7 @@ PROCEDURE StoreDefaultMSIR (t: T;  b: MSIR.Block;  addr: MSIR.Value;
     END;
     IF initVal = NIL THEN initVal := MSIR.ConstZero (mt) END;
     IF initVal # NIL THEN MSIR.BuildStore (b, initVal, addr) END;
-  END StoreDefaultMSIR;
+  END StoreDefault;
 
 (* EXPORTED *)
 PROCEDURE NoteUse (t: T) =
@@ -848,7 +848,7 @@ PROCEDURE DeclLine (t: T): INTEGER =
     RETURN line;
   END DeclLine;
 
-PROCEDURE BindFormalMSIR (t: T;  p: MSIR.Proc;  b: MSIR.Block) =
+PROCEDURE BindFormal (t: T;  p: MSIR.Proc;  b: MSIR.Block) =
   VAR fName   := M3ID.ToText (t.name);  (* direct field access *)
       n       := MSIR.ProcParamCount (p);
       paramVal: MSIR.Value;
@@ -892,7 +892,7 @@ PROCEDURE BindFormalMSIR (t: T;  p: MSIR.Proc;  b: MSIR.Block) =
           (* VALUE, or READONLY scalar/proc-ref: spill to alloca so ADR works
              and the body can assign (VALUE) or take address (READONLY).
              The slot has the formal's own type and width, as locals'
-             slots do (AddLocalMSIR); BindSlot and Load widen reads. *)
+             slots do (AddLocal); BindSlot and Load widen reads. *)
           VAR allocType := mt;
               storeVal  := paramVal;
           BEGIN
@@ -909,7 +909,7 @@ PROCEDURE BindFormalMSIR (t: T;  p: MSIR.Proc;  b: MSIR.Block) =
         RETURN;
       END;
     END;
-  END BindFormalMSIR;
+  END BindFormal;
 
 (* EXPORTED *)
 PROCEDURE HasClosure (t: T): BOOLEAN =
@@ -1170,7 +1170,7 @@ PROCEDURE Declare (t: T): BOOLEAN =
 
     ELSIF NOT Procedure.DeferDeclaration (t.scope, NEW (LocalDecl, var := t)) THEN
       (* a local of a statement's scope, in the body being compiled *)
-      EVAL AddLocalMSIR (t, MSIRBuilder.CurrentBlock ());
+      EVAL AddLocal (t, MSIRBuilder.CurrentBlock ());
     END;
 
     RETURN TRUE;
@@ -1243,7 +1243,7 @@ PROCEDURE ConstInit (t: T) =
         constInitExpr := Expr.ConstValue (t.initExpr);
       END;
       IF (constInitExpr # NIL) THEN
-        IF NOT Expr.CheckUseFailure (t.initExpr) THEN
+        IF NOT Expr.UseCanSucceed (t.initExpr) THEN
          (* NOTE: Modula3 defines this as a checked runtime error, but in a
             global variable, as in this case, execution of the assignment is
             inevitable, thus it can't fail to fail at runtime.  Also,
@@ -1308,14 +1308,14 @@ PROCEDURE LangInit (t: T) =
       RETURN;
     END;
     IF NOT t.global AND NOT MSIRBuilder.IsBound (t.cg_var) THEN
-      (* no slot: only a type MSIR cannot hold gets none (AddLocalMSIR) *)
+      (* no slot: only a type MSIR cannot hold gets none (AddLocal) *)
       <*ASSERT MSIRType.Translate (StorageType (t)) = NIL*>
       RETURN;
     END;
     IF DoneAtDeclaration (t) THEN RETURN END;
     IF t.global AND DefersDefault (t)
        AND Type.InitCost (t.type, FALSE) > 0 THEN
-      (* as a local's, in AddLocalMSIR *)
+      (* as a local's, in AddLocal *)
       t.initPending := TRUE;
     END;
     IF ((t.initExpr = NIL) OR t.up_level)
@@ -1379,13 +1379,13 @@ PROCEDURE UserInit (t: T) =
             MSIRBuilder.EmitMemcpy (addr, lval, byteCount);
           ELSIF lval = NIL
                 AND MSIR.Kind (MSIR.ValueType (addr)) # MSIR.TypeKind.GcSlot THEN
-            StoreInitMSIR (t, addr, AssignStmt.EmitRTCheck (
+            StoreInit (t, addr, AssignStmt.EmitRTCheck (
                          t.type, t.initExpr, Expr.Compile (t.initExpr)));
           END;
         END;
       END;
     ELSE
-      StoreInitMSIR (t, addr, AssignStmt.EmitRTCheck (
+      StoreInit (t, addr, AssignStmt.EmitRTCheck (
                          t.type, t.initExpr, Expr.Compile (t.initExpr)));
     END;
     (* no store above: the deferred default after all *)
@@ -1393,18 +1393,18 @@ PROCEDURE UserInit (t: T) =
   END UserInit;
 
 (* Store initVal, the value of t's initializer, at t's slot addr. *)
-PROCEDURE StoreInitMSIR (t: T;  addr, initVal: MSIR.Value) =
+PROCEDURE StoreInit (t: T;  addr, initVal: MSIR.Value) =
   BEGIN
     IF initVal = NIL THEN RETURN END;
     t.initPending := FALSE;
     IF t.initExpr # NIL AND ArrayType.Is (Type.Base (t.type)) THEN
       (* an open array for a fixed array variable: its shape, as an
          assignment's *)
-      AssignStmt.EmitShapeChecksMSIR (t.type, t.initExpr, NIL, initVal);
+      AssignStmt.EmitShapeChecks (t.type, t.initExpr, NIL, initVal);
     END;
     IF t.initExpr # NIL
       AND ArrayType.LayoutsDiffer (t.type, Expr.TypeOf (t.initExpr)) THEN
-      AssignStmt.CopyPaddedMSIR (t.type, Expr.TypeOf (t.initExpr), addr, initVal);
+      AssignStmt.CopyPadded (t.type, Expr.TypeOf (t.initExpr), addr, initVal);
     ELSIF MSIR.Kind (MSIR.ValueType (addr)) = MSIR.TypeKind.GcSlot THEN
       MSIR.BuildGcStore (MSIRBuilder.CurrentBlock (), addr, initVal);
     ELSIF NOT MSIRBuilder.OpenArrayToFixedStore (addr, initVal,
@@ -1418,7 +1418,7 @@ PROCEDURE StoreInitMSIR (t: T;  addr, initVal: MSIR.Value) =
                          addr);
       END;
     END;
-  END StoreInitMSIR;
+  END StoreInit;
 
 (* EXPORTED *)
 PROCEDURE CopyOpenArray (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;

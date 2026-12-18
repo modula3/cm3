@@ -261,8 +261,8 @@ PROCEDURE CallAllocHook (t: Type.T;  kind: MSIR.AllocKind;
                           Type.GlobalUID (t), mt);
   END CallAllocHook;
 
-PROCEDURE NarrowFieldStoreMSIR (b: MSIR.Block;  valV: MSIR.Value;
-                                fieldAddr: MSIR.Value;  fieldType: Type.T) =
+PROCEDURE NarrowFieldStore (b: MSIR.Block;  valV: MSIR.Value;
+                            fieldAddr: MSIR.Value;  fieldType: Type.T) =
 (* Store a keyword-initializer value into a NEW'd record/object field.
    valV carries the ZType computation width (i64 for BOOLEAN/enum/subrange),
    but fieldAddr is an untyped byte pointer, so a plain store writes valV's
@@ -278,22 +278,22 @@ PROCEDURE NarrowFieldStoreMSIR (b: MSIR.Block;  valV: MSIR.Value;
       valV := MSIR.BuildINarrow (b, "", valV, MSIR.TI (fti.size));
     END;
     MSIR.BuildStore (b, valV, fieldAddr);
-  END NarrowFieldStoreMSIR;
+  END NarrowFieldStore;
 
 (* The value of a field's initializer in NEW, checked as an assignment to
    the field is: an ordinal's range, a reference's NARROW, a nested
    procedure, an open array's shape. *)
-PROCEDURE FieldValueMSIR (fieldType: Type.T;  value: Expr.T): MSIR.Value =
+PROCEDURE FieldValue (fieldType: Type.T;  value: Expr.T): MSIR.Value =
   VAR v := Expr.Compile (value);
   BEGIN
     IF v = NIL THEN RETURN NIL END;
     v := AssignStmt.EmitRTCheck (fieldType, value, v);
     IF v = NIL THEN RETURN NIL END;
     IF ArrayType.Is (Type.Base (fieldType)) THEN
-      v := AssignStmt.FixedArrayValueMSIR (fieldType, value, v);
+      v := AssignStmt.FixedArrayValue (fieldType, value, v);
     END;
     RETURN v;
-  END FieldValueMSIR;
+  END FieldValue;
 
 PROCEDURE GenRef (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
   CONST PHook = ARRAY BOOLEAN OF MSIR.AllocKind { MSIR.AllocKind.UntracedRef,
@@ -336,7 +336,7 @@ PROCEDURE GenRef (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
               MSIRBuilder.Abandon ("NEW(REF record): unsupported field type");
               RETURN NIL;
             END;
-            valV := FieldValueMSIR (fieldInfo.type, value);
+            valV := FieldValue (fieldInfo.type, value);
             IF valV = NIL THEN RETURN NIL END;
             b := MSIRBuilder.CurrentBlock ();
             VAR packedBase : Type.T;  packedSize : INTEGER;
@@ -356,7 +356,7 @@ PROCEDURE GenRef (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
                 fieldAddr := MSIRBuilder.BuildFieldAddr (b, refVal, byteOff,
                                MSIR.FieldIn.Record, fieldInfo.index, NIL,
                                MSIRType.FieldOf (r, fieldInfo.name));
-                NarrowFieldStoreMSIR (b, valV, fieldAddr, fieldInfo.type);
+                NarrowFieldStore (b, valV, fieldAddr, fieldInfo.type);
               END;
             END;
           END;
@@ -436,7 +436,7 @@ PROCEDURE GenObject (t: Type.T;  ce: CallExpr.T): MSIR.Value =
            AND ObjectType.LookUp (t, key, v, visible) THEN
           Field.Split (v, fieldInfo);
           ObjectType.GetFieldsOffsetAndAlign (visible, obj_offset, obj_align);
-          valV := FieldValueMSIR (fieldInfo.type, value);
+          valV := FieldValue (fieldInfo.type, value);
           IF valV = NIL THEN RETURN NIL END;
           b := MSIRBuilder.CurrentBlock ();
           IF obj_offset >= 0 THEN
@@ -468,7 +468,7 @@ PROCEDURE GenObject (t: Type.T;  ce: CallExpr.T): MSIR.Value =
             fieldAddr := MSIRBuilder.BuildFieldAddr (b, base,
                            fieldBitOff DIV 8, in, fieldInfo.index, NIL,
                            MSIRType.FieldOf (visible, fieldInfo.name));
-            NarrowFieldStoreMSIR (b, valV, fieldAddr, fieldInfo.type);
+            NarrowFieldStore (b, valV, fieldAddr, fieldInfo.type);
           END;
         END;
       END;
@@ -500,13 +500,14 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
     Procedure.DefinePredefined ("NEW", Z, TRUE);
-    CallExpr.SetMethodMSIR (Z, Compile);
   END Initialize;
 
 BEGIN

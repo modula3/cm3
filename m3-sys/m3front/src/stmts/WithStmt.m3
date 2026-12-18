@@ -134,14 +134,14 @@ PROCEDURE Compile (p: P) =
            base evaluated once, reads via ExtractBitLoc and writes via
            InsertBitLoc, matching the C backend (writes reach the field).
            Fixes RTCollector.RebuildFreelist's `WITH space = page.desc.space`. *)
-        IF Expr.BitLocMSIR (p.expr, bfLoc) THEN
+        IF Expr.BitLoc (p.expr, bfLoc) THEN
           bitField := TRUE;
         ELSIF MSIRBuilder.IsAbandoned () THEN
           RETURN;
         ELSE
           (* container: the heap object that stores THROUGH the alias must
              dirty (write barrier); BindAddr records it for the alias. *)
-          addr := Expr.HeapLValueMSIR (p.expr, container);
+          addr := Expr.HeapLValue (p.expr, container);
           IF addr = NIL THEN
             (* Any other no-lvalue designator (enum literal, method ref, ...):
                not assignable, so a read-only by-value copy is correct. *)
@@ -158,7 +158,7 @@ PROCEDURE Compile (p: P) =
         (* Bind the alias variable to the lvalue address (dope vector pointer).
            For open-array constructors that cannot be materialized in MSIR
            (e.g. packed sub-byte arrays), abandon the procedure. *)
-        addr := ArrayExpr.OpenLValueMSIR (p.expr, container);
+        addr := ArrayExpr.OpenLValue (p.expr, container);
         IF addr = NIL THEN
           MSIRBuilder.Abandon ("WITH open array: no lvalue");  RETURN
         END;

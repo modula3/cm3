@@ -44,11 +44,11 @@ TYPE
         note_write   := ExprRep.NotWritable;
         staticLength := StaticLength;
         usesAssignProtocol := UsesAssignProtocol;
+        useCanSucceed := UseCanSucceed;
         checkUseFailure := CheckUseFailure;
-        checkUseFailureMSIR := CheckUseFailureMSIR;
         capture          := Capture;
         compile          := Compile;
-        compileLV := LValueMSIR_Cons;
+        compileLV := CompileLV;
       END;
 
 (* EXPORTED: *)
@@ -234,19 +234,19 @@ PROCEDURE UsesAssignProtocol (p: P): BOOLEAN =
   END UsesAssignProtocol;
 
 (* Externally dispatched-to: *)
+PROCEDURE UseCanSucceed (p: P): BOOLEAN =
+  BEGIN
+    IF p = NIL THEN RETURN TRUE END;
+    InnerSeal (p);
+    RETURN Expr.UseCanSucceed (p.base) (* Delegate.*);
+  END UseCanSucceed;
+
 PROCEDURE CheckUseFailure (p: P): BOOLEAN =
   BEGIN
     IF p = NIL THEN RETURN TRUE END;
     InnerSeal (p);
     RETURN Expr.CheckUseFailure (p.base) (* Delegate.*);
   END CheckUseFailure;
-
-PROCEDURE CheckUseFailureMSIR (p: P): BOOLEAN =
-  BEGIN
-    IF p = NIL THEN RETURN TRUE END;
-    InnerSeal (p);
-    RETURN Expr.CheckUseFailureMSIR (p.base) (* Delegate.*);
-  END CheckUseFailureMSIR;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN
@@ -260,15 +260,15 @@ PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
     END;
   END Capture;
 
-PROCEDURE LValueMSIR_Cons (p: P;  VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN
     InnerSeal (p);
     IF p.base = NIL THEN
-      MSIRBuilder.Abandon ("ConsExpr: base not set for LValueMSIR");
+      MSIRBuilder.Abandon ("ConsExpr: base not set for CompileLV");
       RETURN NIL;
     END;
-    RETURN Expr.HeapLValueMSIR (p.base, container);
-  END LValueMSIR_Cons;
+    RETURN Expr.HeapLValue (p.base, container);
+  END CompileLV;
 
 PROCEDURE Compile (p: P): MSIR.Value =
   BEGIN

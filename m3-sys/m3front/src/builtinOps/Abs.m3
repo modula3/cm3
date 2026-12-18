@@ -78,7 +78,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
     END;
     arg := Expr.Compile (ce.args[0]);
     IF arg = NIL THEN RETURN NIL END;
-    IF Host.doOverflowChk THEN OverflowChk.CheckNotFirstMSIR (arg) END;
+    IF Host.doOverflowChk THEN OverflowChk.CheckNotFirst (arg) END;
     mt := MSIR.ValueType (arg);
     slot     := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", mt);
     zero     := MSIR.ConstInt (mt, 0);
@@ -106,12 +106,13 @@ PROCEDURE Initialize () =
                                  TypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  Fold,
                                  GetBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("ABS", Z, TRUE);
   END Initialize;
 

@@ -36,8 +36,8 @@ PROCEDURE EmitChecks (v: MSIR.Value;  e: Expr.T;
    gated by Host.doRangeChk.
    Returns v unchanged.  No-op for non-integer values or outside a proc. *)
 
-PROCEDURE EmitBoundsMSIR (v: MSIR.Value;  READONLY min, max: Target.Int;
-                          doLo, doHi: BOOLEAN;  err: M3CG.RuntimeError);
+PROCEDURE EmitBounds (v: MSIR.Value;  READONLY min, max: Target.Int;
+                      doLo, doHi: BOOLEAN;  err: M3CG.RuntimeError);
 (* Guard v, a signed INTEGER- or LONGINT-width value, against min (if doLo)
    and max (if doHi) with signed comparisons, whatever v's static range, as
    INC and DEC check the updated value.  The caller decides doLo/doHi (and

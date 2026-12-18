@@ -36,13 +36,13 @@ TYPE
         isZeroes     := IsZeroes;
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := NoteWrites;
+        useCanSucceed := UseCanSucceed;
         checkUseFailure := CheckUseFailure;
-        checkUseFailureMSIR := CheckUseFailureMSIR;
         capture  := Capture;
         captureLV := CaptureLV;
         compile           := Compile;
         compileLV := CompileLV;
-        bitLocMSIR        := BitLocMSIR;
+        bitLoc            := BitLoc;
         inFrame      := InFrame;
       END;
 
@@ -239,13 +239,13 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
     RETURN NIL;
   END CompileLV;
 
-(* bitLocMSIR: a bit-field WITH alias's location, bound at WITH entry. *)
-PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+(* bitLoc: a bit-field WITH alias's location, bound at WITH entry. *)
+PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   BEGIN
     IF p.value = NIL THEN Resolve (p) END;
     IF Value.ClassOf (p.value) # Value.Class.Var THEN RETURN FALSE END;
     RETURN Variable.BitLoc (p.value, loc);
-  END BitLocMSIR;
+  END BitLoc;
 
 PROCEDURE Bounder (p: P;  VAR min, max: Target.Int) =
   BEGIN
@@ -314,19 +314,19 @@ PROCEDURE NoteWrites (p: P) =
   END NoteWrites;
 
 (* Externally dispatched-to: *)
-PROCEDURE CheckUseFailure (p: P): BOOLEAN =
+PROCEDURE UseCanSucceed (p: P): BOOLEAN =
   VAR base: Expr.T;
   BEGIN
     <* ASSERT p.checked *>
     base := Value.ToExpr (p.value);
-    RETURN Expr.CheckUseFailure (base);
-  END CheckUseFailure;
+    RETURN Expr.UseCanSucceed (base);
+  END UseCanSucceed;
 
-PROCEDURE CheckUseFailureMSIR (p: P): BOOLEAN =
+PROCEDURE CheckUseFailure (p: P): BOOLEAN =
   BEGIN
     <* ASSERT p.checked *>
-    RETURN Expr.CheckUseFailureMSIR (Value.ToExpr (p.value));
-  END CheckUseFailureMSIR;
+    RETURN Expr.CheckUseFailure (Value.ToExpr (p.value));
+  END CheckUseFailure;
 
 (* EXPORTED: *)
 PROCEDURE Is (e: Expr.T): BOOLEAN =

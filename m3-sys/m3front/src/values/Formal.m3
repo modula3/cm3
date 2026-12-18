@@ -553,8 +553,8 @@ PROCEDURE IsExternalProcedure (e: Expr.T): BOOLEAN =
    ReturnStmt's subrange-widening logic.  The target type is exactly
    MSIRType.Translate(info.type), the same type MSIRBuilder.BeginProc declares
    the parameter with, so MSIR-compiled and external callees agree. *)
-PROCEDURE CoerceScalarArgMSIR (form: T;  actual: Expr.T;
-                               v: MSIR.Value): MSIR.Value =
+PROCEDURE CoerceScalarArg (form: T;  actual: Expr.T;
+                           v: MSIR.Value): MSIR.Value =
   VAR
     info       : Info;
     formT, srcT: MSIR.T;
@@ -596,9 +596,9 @@ PROCEDURE CoerceScalarArgMSIR (form: T;  actual: Expr.T;
       THEN RETURN MSIR.BuildSExt (blk, "", v, formT);
       ELSE RETURN MSIR.BuildZExt (blk, "", v, formT);
     END;
-  END CoerceScalarArgMSIR;
+  END CoerceScalarArg;
 
-PROCEDURE ReadonlyArgAddrMSIR (form: T;  actual: Expr.T): MSIR.Value =
+PROCEDURE ReadonlyArgAddr (form: T;  actual: Expr.T): MSIR.Value =
 (* Pass a scalar/ordinal/small-set READONLY formal BY REFERENCE (the formal's
    indirect=TRUE; the C backend does this too).  A designator of the SAME type
    passes its own lvalue, so it aliases a VAR formal bound to the same actual
@@ -623,7 +623,7 @@ PROCEDURE ReadonlyArgAddrMSIR (form: T;  actual: Expr.T): MSIR.Value =
     (* Non-designator / different type: spill the (coerced) value to a temp. *)
     v := Expr.Compile (actual);
     IF v = NIL THEN RETURN NIL END;
-    v := CoerceScalarArgMSIR (form, actual, v);
+    v := CoerceScalarArg (form, actual, v);
     Split (form, info);
     formT := MSIRType.TranslateVar (info.type);
     IF formT = NIL THEN formT := MSIR.ValueType (v) END;
@@ -631,9 +631,9 @@ PROCEDURE ReadonlyArgAddrMSIR (form: T;  actual: Expr.T): MSIR.Value =
     slot := MSIR.BuildAlloca (b, "", formT);
     MSIR.BuildStore (b, v, slot);
     RETURN slot;
-  END ReadonlyArgAddrMSIR;
+  END ReadonlyArgAddr;
 
-PROCEDURE OpenActualToFixedRefMSIR (form: T;  lval: MSIR.Value): MSIR.Value =
+PROCEDURE OpenActualToFixedRef (form: T;  lval: MSIR.Value): MSIR.Value =
   (* A by-reference (VAR or READONLY) FIXED-array formal receiving an
      OPEN-array actual (e.g. P(r^) where r: REF ARRAY OF T): the actual's
      lvalue is a pointer to its dope, but the callee expects a pointer to
@@ -696,9 +696,9 @@ PROCEDURE OpenActualToFixedRefMSIR (form: T;  lval: MSIR.Value): MSIR.Value =
     BEGIN
       RETURN MSIR.RetypeValue (dPtr, MSIR.TPtr (formT));
     END;
-  END OpenActualToFixedRefMSIR;
+  END OpenActualToFixedRef;
 
-PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
+PROCEDURE StructRoArg (form: T;  actual: Expr.T): MSIR.Value =
   (* READONLY aggregate (record / fixed array / object) formal.  Pass BY
      REFERENCE only when the type is OK for it — for arrays any assignable
      non-packed actual, for records an equal-type non-packed actual — and
@@ -723,7 +723,7 @@ PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
         AND NOT PackedType.Is (Type.Strip (actSemType));
     IF typeOKForByRef
        AND (Expr.IsDesignator (actual) OR Expr.IsAnonConstructor (actual)) THEN
-      RETURN OpenActualToFixedRefMSIR (form, Expr.CompileLValue (actual));
+      RETURN OpenActualToFixedRef (form, Expr.CompileLValue (actual));
     END;
     Split (form, formInfo);
     EVAL Type.CheckInfo (formInfo.type, formTypeInfo);
@@ -736,7 +736,7 @@ PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
       IF MSIR.Kind (MSIR.EltType (MSIR.ValueType (lv)))
          = MSIR.TypeKind.OpenArray THEN
         (* Open actual: shape-check and reduce to its data pointer first. *)
-        lv := OpenActualToFixedRefMSIR (form, lv);
+        lv := OpenActualToFixedRef (form, lv);
       END;
       IF lv # NIL
          AND MSIR.Kind (MSIR.EltType (MSIR.ValueType (lv)))
@@ -768,15 +768,15 @@ PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
         MSIR.RetypeValue (slot, MSIR.TPtr (MSIR.ValueType (v))));
     END;
     RETURN slot;
-  END StructRoArgMSIR;
+  END StructRoArg;
 
 (* A large VALUE formal's actual, by address: as a READONLY formal's,
    which is the actual's own address when that is the formal's value (its
    type, unpacked), else a copy's.  An open actual of elements under a byte
    for a fixed formal whose rows are padded (#1522) is repacked to a
    temporary. *)
-PROCEDURE LargeValueArgMSIR (form: T;  READONLY formInfo: Info;
-                             formT: MSIR.T;  actual: Expr.T): MSIR.Value =
+PROCEDURE LargeValueArg (form: T;  READONLY formInfo: Info;
+                         formT: MSIR.T;  actual: Expr.T): MSIR.Value =
   VAR v, slot: MSIR.Value;
   BEGIN
     IF MSIR.Kind (formT) = MSIR.TypeKind.FixedArray
@@ -784,21 +784,21 @@ PROCEDURE LargeValueArgMSIR (form: T;  READONLY formInfo: Info;
        AND ArrayType.LayoutsDiffer (formInfo.type, Expr.TypeOf (actual)) THEN
       v := Expr.Compile (actual);
       IF v = NIL THEN RETURN NIL END;
-      v := AssignStmt.FixedArrayValueMSIR (formInfo.type, actual, v);
+      v := AssignStmt.FixedArrayValue (formInfo.type, actual, v);
       IF v = NIL THEN RETURN NIL END;
       slot := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", MSIR.ValueType (v));
       MSIR.BuildStore (MSIRBuilder.CurrentBlock (), v, slot);
       RETURN slot;
     END;
     CASE form.kind OF
-    | Type.Class.Record, Type.Class.Array => RETURN StructRoArgMSIR (form, actual);
-    ELSE (* a set wider than a word *)       RETURN ReadonlyArgAddrMSIR (form, actual);
+    | Type.Class.Record, Type.Class.Array => RETURN StructRoArg (form, actual);
+    ELSE (* a set wider than a word *)       RETURN ReadonlyArgAddr (form, actual);
     END;
-  END LargeValueArgMSIR;
+  END LargeValueArg;
 
 PROCEDURE EmitArg (formalValue: Value.T;  actual: Expr.T;
                    proc: Expr.T := NIL): MSIR.Value =
-  VAR v := ArgValueMSIR (formalValue, actual, proc);
+  VAR v := ArgValue (formalValue, actual, proc);
   BEGIN
     (* No value, and no word of why: say so, or the call is dropped.  A
        proper procedure's call has no type, so Expr.Compile does not
@@ -809,8 +809,8 @@ PROCEDURE EmitArg (formalValue: Value.T;  actual: Expr.T;
     RETURN v;
   END EmitArg;
 
-PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
-                        proc: Expr.T): MSIR.Value =
+PROCEDURE ArgValue (formalValue: Value.T;  actual: Expr.T;
+                    proc: Expr.T): MSIR.Value =
   VAR form: T := formalValue;  pv: Value.T;
   BEGIN
     (* Warn of a nested procedure passed by value or READONLY to an
@@ -820,9 +820,9 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
       Error.Warn (1, "passing nested procedure to external procedure");
     END;
     IF form.mode = Mode.mVAR THEN
-      IF form.openArray THEN RETURN GenOpenArgMSIR (form, actual) END;
+      IF form.openArray THEN RETURN GenOpenArg (form, actual) END;
       VAR cont : MSIR.Value;
-          lv   := Expr.HeapLValueMSIR (actual, cont);
+          lv   := Expr.HeapLValue (actual, cont);
           vInfo: Type.Info;
       BEGIN
         (* Passing a traced-content lvalue by VAR: the callee may store refs
@@ -834,35 +834,35 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
             MSIR.BuildGcDirty (MSIRBuilder.CurrentBlock (), cont);
           END;
         END;
-        RETURN OpenActualToFixedRefMSIR (form, lv);
+        RETURN OpenActualToFixedRef (form, lv);
       END;
     END;
     IF form.openArray THEN
       IF form.mode = Mode.mVALUE THEN
-        RETURN GenValueOpenArgMSIR (form, actual);
+        RETURN GenValueOpenArg (form, actual);
       END;
-      RETURN GenOpenArgMSIR (form, actual);
+      RETURN GenOpenArg (form, actual);
     END;
     IF form.mode = Mode.mREADONLY THEN
       (* All READONLY formals pass BY REFERENCE (indirect=TRUE), matching the C
          backend and BeginProc (which declares every READONLY param as a
          pointer).  Aggregates/large sets use their lvalue directly; scalars,
-         ordinals and small sets go through ReadonlyArgAddrMSIR (alias a same-
+         ordinals and small sets go through ReadonlyArgAddr (alias a same-
          type designator, else spill to a temp). *)
       CASE form.kind OF
       | Type.Class.Record, Type.Class.Array, Type.Class.Object =>
-          RETURN StructRoArgMSIR (form, actual);
+          RETURN StructRoArg (form, actual);
       | Type.Class.Set =>
-          (* Both small and multi-word sets go through ReadonlyArgAddrMSIR: a
+          (* Both small and multi-word sets go through ReadonlyArgAddr: a
              same-type designator passes its own lvalue (aliasing preserved),
              and any other actual — notably an anonymous SET constructor used
              as a default value, which has no lvalue (SetExpr has no
              compileLV) — is spilled to a temp.  Previously big sets
              called Expr.CompileLValue directly, so a constructor default
              returned NIL and the whole call was silently dropped (p287: Def.ASs()). *)
-          RETURN ReadonlyArgAddrMSIR (form, actual);
+          RETURN ReadonlyArgAddr (form, actual);
       ELSE
-        RETURN ReadonlyArgAddrMSIR (form, actual);
+        RETURN ReadonlyArgAddr (form, actual);
       END;
     END;
     (* A large VALUE formal of a Modula-3 procedure is passed by address
@@ -876,7 +876,7 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
         Split (form, formInfo);
         formT := MSIRType.TranslateVar (formInfo.type);
         IF formT # NIL AND MSIR.IsLarge (formT) THEN
-          RETURN LargeValueArgMSIR (form, formInfo, formT, actual);
+          RETURN LargeValueArg (form, formInfo, formT, actual);
         END;
       END;
     END;
@@ -898,7 +898,7 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
             AND ArrayType.LayoutsDiffer (formInfo.type, Expr.TypeOf (actual)) THEN
             (* rows of elements under a byte, padded in the formal and side
                by side in the actual (#1522): checked, and repacked *)
-            RETURN AssignStmt.FixedArrayValueMSIR (formInfo.type, actual, actVal);
+            RETURN AssignStmt.FixedArrayValue (formInfo.type, actual, actVal);
           END;
           IF formT # NIL AND MSIR.Kind (formT) = MSIR.TypeKind.FixedArray THEN
             (* Runtime shape check: the open actual's outer count must equal the
@@ -933,11 +933,11 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
           END;
         END;
       END;
-      RETURN CoerceScalarArgMSIR (form, actual, actVal);
+      RETURN CoerceScalarArg (form, actual, actVal);
     END;
-  END ArgValueMSIR;
+  END ArgValue;
 
-PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
+PROCEDURE GenValueOpenArg (form: T;  actual: Expr.T): MSIR.Value =
   (* VALUE open-array formal: caller-side copy.
      Dispatch is based on the MSIR lvalue type, not the M3 type, because array
      constructors like ARRAY OF T{e1,...,en} can have M3 type ARRAY OF T (open)
@@ -981,11 +981,11 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
         VAR dimSizes := NEW (REF ARRAY OF INTEGER, formDepth);
         BEGIN
           eltPackBits := OpenArrayType.EltPack (formType);
-          IF NOT ArrayExpr.FlatSizesMSIR (lval, actual, 0, eltPackBits,
+          IF NOT ArrayExpr.FlatSizes (lval, actual, 0, eltPackBits,
                                           dimSizes^) THEN
             RETURN NIL;
           END;
-          lval := ArrayExpr.FlatDataMSIR (lval, dimSizes^, eltPackBits);
+          lval := ArrayExpr.FlatData (lval, dimSizes^, eltPackBits);
           IF lval = NIL THEN RETURN NIL END;
           totalElts := 1;
           FOR k := 0 TO formDepth - 1 DO
@@ -1136,7 +1136,7 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
           EVAL TInt.ToInt (Type.Number (indexT), sizes[k]);
           innerT := eltT;
         END;
-        dataPtr := ArrayExpr.FlatDataMSIR (dataPtr, sizes^, eltPackBits);
+        dataPtr := ArrayExpr.FlatData (dataPtr, sizes^, eltPackBits);
         IF dataPtr = NIL THEN RETURN NIL END;
       END;
     END;
@@ -1172,9 +1172,9 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
       innerT := eltT;
     END;
     RETURN dopeA;
-  END GenValueOpenArgMSIR;
+  END GenValueOpenArg;
 
-PROCEDURE GenOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
+PROCEDURE GenOpenArg (form: T;  actual: Expr.T): MSIR.Value =
   (* Build a dope vector on the stack when a fixed array is passed to an
      open-array formal, and return a pointer to it.  When the actual is
      already open at the required depth, return its Expr.CompileLValue. *)
@@ -1200,7 +1200,7 @@ PROCEDURE GenOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
           lvalEltT : MSIR.T;
           cont     : MSIR.Value;  (* heap object holding the actual *)
       BEGIN
-        lval := Expr.HeapLValueMSIR (actual, cont);
+        lval := Expr.HeapLValue (actual, cont);
         IF lval = NIL THEN RETURN NIL END;
         (* VAR open-array formal over a heap actual: dirty the container at
            the call site (see EmitArg's mVAR case) — the callee stores
@@ -1228,7 +1228,7 @@ PROCEDURE GenOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
            dope: build one.  A named constant's has a home in the module, as
            the C back end lays out constant open values (p269's
            CheckConstOpenness counts on a dope that is not on the stack). *)
-        RETURN ArrayExpr.DopeOverFlatMSIR (
+        RETURN ArrayExpr.DopeOverFlat (
                  lval, actual, 0, formDepth, OpenArrayType.EltPack (formType),
                  static := Expr.ConstValue (actual) # NIL
                            AND NamedExpr.Is (actual));
@@ -1247,11 +1247,11 @@ PROCEDURE GenOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
          dope, then append the static counts from the inner fixed type. *)
       VAR dopeAddr := Expr.CompileLValue (actual); BEGIN
         IF dopeAddr = NIL THEN RETURN NIL END;
-        IF ArrayExpr.IsFlatMSIR (dopeAddr) THEN
+        IF ArrayExpr.IsFlat (dopeAddr) THEN
           (* A constructor or constant of open type laid out flat, with no
              dope to read (ARRAY OF A3 {a, b} for ARRAY OF ARRAY OF
              INTEGER): all the sizes are in its layout. *)
-          RETURN ArrayExpr.DopeOverFlatMSIR (
+          RETURN ArrayExpr.DopeOverFlat (
                    dopeAddr, actual, 0, formDepth,
                    OpenArrayType.EltPack (formType),
                    static := Expr.ConstValue (actual) # NIL
@@ -1304,7 +1304,7 @@ PROCEDURE GenOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
       END;
     END;
     RETURN dopeA;
-  END GenOpenArgMSIR;
+  END GenOpenArg;
 
 BEGIN
   debug := RTParams.IsPresent ("m3front-debug-formal");

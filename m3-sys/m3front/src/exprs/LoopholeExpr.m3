@@ -48,9 +48,9 @@ TYPE
         exprAlign    := LoopholeExprAlign;
         capture      := Capture;
         captureLV    := CaptureLV;
-        compile           := CompileMSIRWide;
+        compile           := CompileWide;
         compileLV := CompileLV;
-        bitLocMSIR        := BitLocMSIR;
+        bitLoc            := BitLoc;
       END;
 
 (*EXPORTED:*)
@@ -297,14 +297,14 @@ PROCEDURE CaptureLV (p: P;  ca: CaptureAnalysis.T) =
   END CaptureLV;
 
 (* MSIR: rvalue LOOPHOLE *)
-PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
-(* bitLocMSIR: a LOOPHOLE of a designator that has no byte address (a
+PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+(* bitLoc: a LOOPHOLE of a designator that has no byte address (a
    sub-byte field or element) is the same bits seen as p.tipe.  Without
    this, a WITH alias or an assignment through the LOOPHOLE worked on a
    copy, and the write was lost. *)
   VAR info: Type.Info;
   BEGIN
-    IF NOT Expr.BitLocMSIR (p.expr, loc) THEN RETURN FALSE END;
+    IF NOT Expr.BitLoc (p.expr, loc) THEN RETURN FALSE END;
     EVAL Type.CheckInfo (p.tipe, info);
     IF info.size # loc.width THEN
       MSIRBuilder.Abandon ("LOOPHOLE of a packed designator: size differs");
@@ -312,9 +312,9 @@ PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
     END;
     loc.type := p.tipe;
     RETURN TRUE;
-  END BitLocMSIR;
+  END BitLoc;
 
-PROCEDURE CompileMSIRWide (p: P): MSIR.Value =
+PROCEDURE CompileWide (p: P): MSIR.Value =
   (* An ordinal LOOPHOLE yields its value at the destination's compute width
      (MSIRType.ComputeType), as every other ordinal expression does: the
      bits are taken at the destination's storage width (Translate, which
@@ -343,9 +343,9 @@ PROCEDURE CompileMSIRWide (p: P): MSIR.Value =
        extended as it is, so -2 stayed -2 and was not 254 (p403). *)
     IF MSIR.Kind (vt) # MSIR.Kind (st) THEN v := MSIR.RetypeValue (v, st) END;
     RETURN MSIRBuilder.CoerceToMSIR (blk, v, zt);
-  END CompileMSIRWide;
+  END CompileWide;
 
-PROCEDURE StructBitsMSIR (p: P;  dstT: MSIR.T): MSIR.Value =
+PROCEDURE StructBits (p: P;  dstT: MSIR.T): MSIR.Value =
 (* p.expr is a structure and dstT a scalar type of its size: the
    structure's bits as a dstT, loaded from where it is, or from a
    temporary if it has no address. *)
@@ -367,7 +367,7 @@ PROCEDURE StructBitsMSIR (p: P;  dstT: MSIR.T): MSIR.Value =
     MSIR.BuildStore (blk, v, slot);
     RETURN MSIR.BuildLoad (blk, "", dstT,
                            MSIR.RetypeValue (slot, MSIR.TPtr (dstT)));
-  END StructBitsMSIR;
+  END StructBits;
 
 PROCEDURE Compile (p: P): MSIR.Value =
   VAR dstT := MSIRType.Translate (p.tipe);
@@ -414,7 +414,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
              an ADDRESS): CG holds both as addresses, so this is its Noop,
              and it yields the structure's address.  The value is the
              structure's bits. *)
-          RETURN StructBitsMSIR (p, dstT);
+          RETURN StructBits (p, dstT);
         ELSE
           VAR v := Expr.Compile (p.expr); BEGIN
             IF v = NIL THEN RETURN NIL END;
@@ -471,7 +471,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
           END;
         END;
     | Kind.S_to_V =>
-        RETURN StructBitsMSIR (p, dstT);
+        RETURN StructBits (p, dstT);
     | Kind.V_to_V =>
         (* Different stk_types, same size: emit ptrtoint/inttoptr/bitcast. *)
         VAR v := Expr.Compile (p.expr); BEGIN
@@ -568,7 +568,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
            already matches, RetypeValue is a harmless relabel.  Only pointer
            addresses are retyped; a GcSlot source keeps its slot (a loophole
            preserving ref-ness). *)
-        VAR addr := Expr.HeapLValueMSIR (p.expr, container);
+        VAR addr := Expr.HeapLValue (p.expr, container);
             dstT := MSIRType.Translate (p.tipe);
         BEGIN
           IF addr = NIL THEN RETURN NIL END;
@@ -598,7 +598,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
         intT := MSIR.TI (Target.Integer.size);
         blk  := MSIRBuilder.CurrentBlock ();
         IF p.kind = Kind.D_to_A THEN
-          elemPtr := Expr.HeapLValueMSIR (p.expr, container);
+          elemPtr := Expr.HeapLValue (p.expr, container);
         ELSE
           (* S_to_A / V_to_A: spill the value into a temp to obtain an address. *)
           VAR srcMsirT := MSIRType.Translate (src);

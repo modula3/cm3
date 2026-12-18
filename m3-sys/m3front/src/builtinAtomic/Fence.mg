@@ -6,7 +6,7 @@
 
 GENERIC MODULE Fence (Atomic);
 
-IMPORT M3CG, CallExpr, Expr, ExprRep, Procedure, Target, TInt, M3ID;
+IMPORT CallExpr, Expr, ExprRep, Procedure, Target, TInt, M3ID;
 IMPORT Value, Formal, Type, ProcType, Error, EnumExpr;
 IMPORT MSIR, MSIRBuilder;
 
@@ -51,12 +51,13 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("Fence", Z, FALSE, t0);
     formals := ProcType.Formals (t0);
   END Initialize;

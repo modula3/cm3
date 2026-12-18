@@ -13,10 +13,10 @@ PROCEDURE Signed (t: M3CG.Type): BOOLEAN =
 
 CONST Code = ORD (M3CG.RuntimeError.IntegerOverflow);
 
-PROCEDURE ArithMSIR (op: MSIR.Op;  a, b: MSIR.Value): MSIR.Value =
+PROCEDURE Arith (op: MSIR.Op;  a, b: MSIR.Value): MSIR.Value =
   BEGIN
     RETURN MSIRBuilder.EmitCheckedArith (op, a, b, Code);
-  END ArithMSIR;
+  END Arith;
 
 PROCEDURE FirstOf (t: MSIR.T): Target.Int =
   BEGIN
@@ -34,16 +34,16 @@ PROCEDURE LastOf (t: MSIR.T): Target.Int =
     END;
   END LastOf;
 
-PROCEDURE CheckNotFirstMSIR (v: MSIR.Value) =
+PROCEDURE CheckNotFirst (v: MSIR.Value) =
   VAR t := MSIR.ValueType (v);  lo: Target.Int;
   BEGIN
     EVAL TInt.Add (FirstOf (t), TInt.One, lo);
     MSIRBuilder.EmitRangeCheck (v, MSIR.ConstIntT (t, lo),
                                 MSIR.ConstIntT (t, LastOf (t)),
                                 unsigned := FALSE, errCode := Code);
-  END CheckNotFirstMSIR;
+  END CheckNotFirst;
 
-PROCEDURE CheckDivMSIR (a, b: MSIR.Value) =
+PROCEDURE CheckDiv (a, b: MSIR.Value) =
   VAR
     t := MSIR.ValueType (a);
     i1 := MSIR.TI1 ();
@@ -58,7 +58,7 @@ PROCEDURE CheckDivMSIR (a, b: MSIR.Value) =
     MSIRBuilder.EmitRangeCheck (flag, MSIR.ConstInt (i1, 0),
                                 MSIR.ConstInt (i1, 0),
                                 unsigned := TRUE, errCode := Code);
-  END CheckDivMSIR;
+  END CheckDiv;
 
 BEGIN
 END OverflowChk.

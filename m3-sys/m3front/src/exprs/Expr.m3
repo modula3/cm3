@@ -108,23 +108,23 @@ PROCEDURE UsesAssignProtocolDefault (<*UNUSED*>t: T): BOOLEAN =
   END UsesAssignProtocolDefault;
 
 (* EXPORTED: (ExprRep)*)
+PROCEDURE DefaultUseCanSucceed (<*UNUSED*>e: M3.Expr): BOOLEAN =
+  BEGIN
+    RETURN TRUE;
+  END DefaultUseCanSucceed;
+
+(* EXPORTED: (ExprRep)*)
 PROCEDURE DefaultCheckUseFailure (<*UNUSED*>e: M3.Expr): BOOLEAN =
   BEGIN
     RETURN TRUE;
   END DefaultCheckUseFailure;
 
 (* EXPORTED: (ExprRep)*)
-PROCEDURE DefaultCheckUseFailureMSIR (<*UNUSED*>e: M3.Expr): BOOLEAN =
-  BEGIN
-    RETURN TRUE;
-  END DefaultCheckUseFailureMSIR;
-
-(* EXPORTED: (ExprRep)*)
-PROCEDURE NoBitLocMSIR (<*UNUSED*> e: M3.Expr;
+PROCEDURE NoBitLoc (<*UNUSED*> e: M3.Expr;
                         <*UNUSED*> VAR loc: MSIRBitLoc.T): BOOLEAN =
   BEGIN
     RETURN FALSE;
-  END NoBitLocMSIR;
+  END NoBitLoc;
 
 (* EXPORTED: *)
 PROCEDURE TypeCheck (t: T;  VAR cs: CheckState) =
@@ -474,11 +474,11 @@ PROCEDURE NotWritable (<*UNUSED*> t: T) =
     (* skip *)
   END NotWritable;
 
-PROCEDURE MSIRDefault (<*UNUSED*> e: T): MSIR.Value =
+PROCEDURE NoCompile (<*UNUSED*> e: T): MSIR.Value =
   BEGIN
     MSIRBuilder.Abandon ("unsupported expression");
     RETURN NIL;
-  END MSIRDefault;
+  END NoCompile;
 
 PROCEDURE NoLiteral (<*UNUSED*> e: T;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
   (* Default: this expr kind has no pure static-constant MSIR form. *)
@@ -492,18 +492,18 @@ PROCEDURE GenLiteral (t: T;  ft: MSIR.T): MSIR.Value =
     RETURN t.genLiteral (ft);
   END GenLiteral;
 
-PROCEDURE ConstLiteralMSIR (t: T;  ft: MSIR.T): MSIR.Value =
+PROCEDURE ConstLiteral (t: T;  ft: MSIR.T): MSIR.Value =
   VAR folded := ConstValue (t);
   BEGIN
     IF folded = NIL THEN RETURN NIL END;
     RETURN folded.genLiteral (ft);
-  END ConstLiteralMSIR;
+  END ConstLiteral;
 
-PROCEDURE LValueMSIRDefault (<*UNUSED*> e: T;
-                             <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE NotLValue (<*UNUSED*> e: T;
+                     <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
   BEGIN
     RETURN NIL;
-  END LValueMSIRDefault;
+  END NotLValue;
 
 PROCEDURE Compile (t: T): MSIR.Value =
   VAR v: MSIR.Value;
@@ -524,30 +524,30 @@ PROCEDURE Compile (t: T): MSIR.Value =
 PROCEDURE CompileLValue (t: T): MSIR.Value =
   VAR container: MSIR.Value;
   BEGIN
-    RETURN HeapLValueMSIR (t, container);
+    RETURN HeapLValue (t, container);
   END CompileLValue;
 
-PROCEDURE HeapLValueMSIR (t: T;  VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE HeapLValue (t: T;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN
     container := NIL;
     IF (t = NIL) THEN RETURN NIL END;
     Type.Compile (t.type);
     RETURN t.compileLV (container);
-  END HeapLValueMSIR;
+  END HeapLValue;
 
-PROCEDURE BitLocMSIR (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   BEGIN
     IF (t = NIL) THEN RETURN FALSE END;
-    RETURN t.bitLocMSIR (loc);
-  END BitLocMSIR;
+    RETURN t.bitLoc (loc);
+  END BitLoc;
 
-PROCEDURE CheckUseFailureMSIR (t: T): BOOLEAN =
-  (* Same stripping as CheckUseFailure. *)
+PROCEDURE CheckUseFailure (t: T): BOOLEAN =
+  (* Same stripping as UseCanSucceed. *)
   VAR stripped := StripNamedCons (t);
   BEGIN
     IF stripped = NIL THEN RETURN TRUE END;
-    RETURN stripped.checkUseFailureMSIR ();
-  END CheckUseFailureMSIR;
+    RETURN stripped.checkUseFailure ();
+  END CheckUseFailure;
 
 PROCEDURE EqCheckA (a: Ta;  e: T;  x: M3.EqAssumption): BOOLEAN =
   BEGIN
@@ -589,23 +589,23 @@ PROCEDURE StripNamedCons (expr: T): T =
     RETURN resultExpr
   END StripNamedCons;
 
-PROCEDURE CheckUseFailure (t: T): BOOLEAN =
+PROCEDURE UseCanSucceed (t: T): BOOLEAN =
 (* FALSE if a use of t is a statically detected runtime error (a
-   constructor with an out-of-range element, say); emits nothing.  The
-   MSIR walk's CheckUseFailureMSIR emits the fault. *)
+   constructor with an out-of-range element, say); emits nothing.
+   CheckUseFailure emits the fault. *)
   VAR strippedExpr: T;
   BEGIN
     strippedExpr := StripNamedCons (t);
     IF strippedExpr = NIL THEN
       strippedExpr := t;
       RETURN TRUE;
-(* FIXME ^Remove this RETURN and fix so checkUseFailure works on
+(* FIXME ^Remove this RETURN and fix so useCanSucceed works on
           fields, formals, variables.  Currently (2020-4-24), it
           fails because Value.toExpr has no overrides for these. *)
     END;
     <* ASSERT strippedExpr.checked *>
-    RETURN strippedExpr.checkUseFailure ();
-  END CheckUseFailure;
+    RETURN strippedExpr.useCanSucceed ();
+  END UseCanSucceed;
 
 (*----------------------------------------------- capture analysis scan ---*)
 

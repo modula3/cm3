@@ -10,10 +10,10 @@ INTERFACE Tracer;
 
 TYPE T = BRANDED "Tracer.T" OBJECT next: T
            METHODS
-             apply () := NoOpMSIR;             (* MSIR code-gen callback, default no-op *)
+             apply () := NoOp;                 (* MSIR code-gen callback, default no-op *)
            END;
 
-PROCEDURE NoOpMSIR (self: T);
+PROCEDURE NoOp (self: T);
 (* default no-op for apply; exported so subclasses may re-use it *)
 
 PROCEDURE Schedule (t: T);

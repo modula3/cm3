@@ -929,7 +929,7 @@ PROCEDURE LLOpVal(wr: Wr.T;  v: MSIR.Value) =
    own type, except where a member is written with another type than its
    place declares: the image of a record laid out as bits that holds
    pointers is a struct of byte runs and pointers, where the place declares
-   bytes (RecordExpr.TryPackedRecordConstMSIR).  LLVM wants an initializer
+   bytes (RecordExpr.TryPackedRecordConst).  LLVM wants an initializer
    and its type to agree member by member, so the type is built from the
    members as written. *)
 PROCEDURE LLConstType(wr: Wr.T;  v: MSIR.Value) =

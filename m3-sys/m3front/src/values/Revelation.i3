@@ -47,6 +47,6 @@ PROCEDURE Reuse (s: Set);
    Module.CompileModule, after the unit's declarations, so that full_rev records
    appear in the module .ll (which overwrites the interface .ll, losing
    revelations registered in the interface compilation phase). *)
-PROCEDURE AddInheritedMSIR (s: Set);
+PROCEDURE AddInherited (s: Set);
 
 END Revelation.

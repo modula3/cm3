@@ -25,7 +25,7 @@ TYPE
         isSubtype  := Subtyper;
         compile    := Compiler;
         initCost   := InitCoster;
-        describeMSIR := DescribeMSIR;
+        describe := Describe;
         mapper     := TypeRep.GenRefMap;
         gen_desc   := TypeRep.GenRefDesc;
         fprint     := FPrinter;
@@ -120,7 +120,7 @@ PROCEDURE Compiler (p: P) =
 (* The opaque type in m's type table (O24): the MSIR object type its code
    uses where its revelation is visible here, or else an object type of
    its name alone, with no supertype and an unknown data offset. *)
-PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
+PROCEDURE Describe (p: P;  m: MSIR.Module) =
   VAR uid := Type.GlobalUID (p);  t := MSIRType.Translate (p);  name := "";
   BEGIN
     IF t # NIL AND MSIR.Kind (t) IN SET OF MSIR.TypeKind {MSIR.TypeKind.GcRef,
@@ -133,7 +133,7 @@ PROCEDURE DescribeMSIR (p: P;  m: MSIR.Module) =
       t := MSIRType.OpaqueObject (p, name);
     END;
     MSIR.ModuleAddType (m, t);
-  END DescribeMSIR;
+  END Describe;
 
 PROCEDURE EqualChk (<*UNUSED*> a: P;  <*UNUSED*> b: Type.T;
                     <*UNUSED*> x: Type.Assumption): BOOLEAN =

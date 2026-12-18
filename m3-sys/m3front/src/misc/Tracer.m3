@@ -59,9 +59,9 @@ PROCEDURE Pop (tt: T) =
     END;
   END Pop;
 
-PROCEDURE NoOpMSIR (<*UNUSED*> self: T) =
+PROCEDURE NoOp (<*UNUSED*> self: T) =
   BEGIN
-  END NoOpMSIR;
+  END NoOp;
 
 PROCEDURE SetAside (): T =
   VAR t := pending;

@@ -38,10 +38,10 @@ TYPE
   Predicate    = PROCEDURE (t: T;  traced := FALSE): BOOLEAN;
   NoteWriter   = PROCEDURE (t: T);
   BuiltinAlign = PROCEDURE (t: T): Type.BitAlignT;
-  Capturer            = PROCEDURE (t: T;  ca: CaptureAnalysis.T);
-  Compiler            = PROCEDURE (t: T): MSIR.Value;
-  CompilerLV          = PROCEDURE (t: T;  VAR container: MSIR.Value): MSIR.Value;
-  CompilerBitLocMSIR  = PROCEDURE (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
+  Capturer       = PROCEDURE (t: T;  ca: CaptureAnalysis.T);
+  Compiler       = PROCEDURE (t: T): MSIR.Value;
+  CompilerLV     = PROCEDURE (t: T;  VAR container: MSIR.Value): MSIR.Value;
+  CompilerBitLoc = PROCEDURE (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
 
 PROCEDURE NewMethodList
   (minArgs      : INTEGER;
@@ -54,13 +54,19 @@ PROCEDURE NewMethodList
    repTypeOf    : Typer;
    need_addr    : Visitor;
    checker      : TypeChecker;
+   compiler     : Compiler;
+   compilerLV   : CompilerLV;
    evaluator    : Evaluator;
    bounder      : Bounder;
    isWritable   : Predicate;
    isDesignator : Predicate;
    noteWriter   : NoteWriter;
-   builtinAlign : BuiltinAlign := BuiltinAlignDefault
+   builtinAlign : BuiltinAlign := BuiltinAlignDefault;
+   compilerBitLoc : CompilerBitLoc := NIL
   ): MethodList;
+(* compilerLV may be NIL: the builtin is not a designator.  compilerBitLoc
+   is for a builtin that can be a designator with no byte address (LOOPHOLE
+   of a sub-byte field or element): its Expr.BitLoc. *)
 
 PROCEDURE Is (e: Expr.T): BOOLEAN;
 PROCEDURE IsNever        (t: T;  lhs: BOOLEAN): BOOLEAN;
@@ -72,10 +78,5 @@ PROCEDURE NotWritable    (t: T);
 PROCEDURE BuiltinAlignDefault (t: T): Type.BitAlignT;
 
 PROCEDURE SetMethodCapture    (ml: MethodList;  s: Capturer);
-PROCEDURE SetMethodMSIR       (ml: MethodList;  c: Compiler);
-PROCEDURE SetMethodLValueMSIR (ml: MethodList;  c: CompilerLV);
-PROCEDURE SetMethodBitLocMSIR (ml: MethodList;  c: CompilerBitLocMSIR);
-(* For a builtin that can be a designator with no byte address (LOOPHOLE of
-   a sub-byte field or element): its Expr.BitLocMSIR. *)
 
 END CallExpr.

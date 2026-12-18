@@ -35,7 +35,7 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
     ce.type := Bool.T;
   END Check;
 
-PROCEDURE CompileMSIRWide (ce: CallExpr.T): MSIR.Value =
+PROCEDURE CompileWide (ce: CallExpr.T): MSIR.Value =
   (* ISTYPE yields a BOOLEAN: widen its i1 to ZType (machine width), as =, #
      and the other BOOLEAN-valued expressions do, so that comparing it with
      another BOOLEAN (an i64) verifies (B46: m3tk M3CExpValue.Eval). *)
@@ -46,7 +46,7 @@ PROCEDURE CompileMSIRWide (ce: CallExpr.T): MSIR.Value =
                            MSIR.TI (Target.Integer.size));
     END;
     RETURN r;
-  END CompileMSIRWide;
+  END CompileWide;
 
 PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
@@ -69,7 +69,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
       RETURN MSIR.BuildIstype (blk, "", refVal, NIL, MSIR.TypeTest.Null,
                                Type.GlobalUID (t));
     END;
-    RETURN Narrow.TypeTestMSIR (refVal, t);
+    RETURN Narrow.TypeTest (refVal, t);
   END Compile;
 
 PROCEDURE Initialize () =
@@ -78,12 +78,13 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 CompileWide,
+                                 NIL,
                                  CallExpr.NoValue, (* fold *)
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIRWide);
     Procedure.DefinePredefined ("ISTYPE", Z, TRUE);
   END Initialize;
 

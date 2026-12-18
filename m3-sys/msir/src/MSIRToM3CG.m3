@@ -948,7 +948,7 @@ PROCEDURE InitConst (off: INTEGER;  v: MSIR.Value;  t: MSIR.T) =
     | ValueKind.ConstStruct =>
         (* A record laid out as bits is declared as bytes; its image, where
            it has pointers, is a struct of byte runs and pointers
-           (RecordExpr.TryPackedRecordConstMSIR).  Take the layout from the
+           (RecordExpr.TryPackedRecordConst).  Take the layout from the
            value. *)
         IF MSIR.Kind (t) # MSIR.TypeKind.Struct THEN
           t := MSIR.ValueType (v);
@@ -1795,7 +1795,7 @@ PROCEDURE StoreConstAt (addr: MSIR.Value;  off: INTEGER;  v: MSIR.Value;
     | ValueKind.ConstStruct =>
         (* A record laid out as bits is declared as bytes; its image, where
            it has pointers, is a struct of byte runs and pointers
-           (RecordExpr.TryPackedRecordConstMSIR).  Take the layout from the
+           (RecordExpr.TryPackedRecordConst).  Take the layout from the
            value. *)
         IF MSIR.Kind (t) # MSIR.TypeKind.Struct THEN
           t := MSIR.ValueType (v);

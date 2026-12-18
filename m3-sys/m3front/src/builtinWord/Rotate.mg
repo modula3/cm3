@@ -177,12 +177,13 @@ PROCEDURE Initialize (r: INTEGER) =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("Rotate", Z, FALSE, t, assignable:=TRUE);
     formals := ProcType.Formals (t);
 
@@ -190,12 +191,13 @@ PROCEDURE Initialize (r: INTEGER) =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  CheckL,
+                                 CompileL,
+                                 NIL,
                                  FoldL,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (ZL, CompileL);
     Procedure.DefinePredefined ("LeftRotate", ZL, FALSE, Lt, assignable:=TRUE);
     formalsL := ProcType.Formals (Lt);
 
@@ -203,12 +205,13 @@ PROCEDURE Initialize (r: INTEGER) =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  CheckR,
+                                 CompileR,
+                                 NIL,
                                  FoldR,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (ZR, CompileR);
     Procedure.DefinePredefined ("RightRotate", ZR, FALSE, Rt, assignable:=TRUE);
     formalsR := ProcType.Formals (Rt);
   END Initialize;

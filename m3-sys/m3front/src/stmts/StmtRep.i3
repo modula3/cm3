@@ -15,7 +15,7 @@ REVEAL
   METHODS
     check       (VAR cs: M3.CheckState);
     outcomes    (): Stmt.Outcomes;
-    compile ()                         := MSIRDefault;
+    compile ()                         := NoCompile;
     (* Emit MSIR for this statement. On encountering an unsupported
        construct, calls MSIRBuilder.Abandon — the enclosing proc
        will be dropped at EndProc. *)
@@ -29,7 +29,7 @@ REVEAL
 PROCEDURE Init (stmt: M3.Stmt);
 (* initializes the common fields of a Stmt.T *)
 
-PROCEDURE MSIRDefault (s: M3.Stmt);
+PROCEDURE NoCompile (s: M3.Stmt);
 PROCEDURE CaptureDefault  (s: M3.Stmt;  ca: CaptureAnalysis.T);
 
 END StmtRep.

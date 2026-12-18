@@ -29,6 +29,8 @@ REVEAL
                  repTypeOf    : Typer;
                  need_addr    : Visitor;
                  checker      : TypeChecker;
+                 compiler     : Compiler;
+                 compilerLV   : CompilerLV;
                  evaluator    : Evaluator;
                  bounder      : Bounder;
                  isWritable   : Predicate;
@@ -37,9 +39,7 @@ REVEAL
                  isIndirect   : Predicate;
                  builtinAlign : BuiltinAlign;
                  capture      : Capturer := NIL;
-                 compiler     : Compiler := NIL;
-                 compilerLV   : CompilerLV := NIL;
-                 bitLocMSIR   : CompilerBitLocMSIR := NIL;
+                 compilerBitLoc : CompilerBitLoc := NIL;
                END;
 
 REVEAL
@@ -64,7 +64,7 @@ REVEAL
         capture           := Capture;
         compile           := Compile;
         compileLV := CompileLV;
-        bitLocMSIR        := BitLocMSIR_CE;
+        bitLoc            := BitLoc;
       END;
 
 PROCEDURE New (proc: Expr.T;  args: Expr.List): Expr.T =
@@ -96,12 +96,15 @@ PROCEDURE NewMethodList (minArgs, maxArgs: INTEGER;
                          repTypeOf    : Typer;
                          need_addr    : Visitor;
                          checker      : TypeChecker;
+                         compiler     : Compiler;
+                         compilerLV   : CompilerLV;
                          evaluator    : Evaluator;
                          bounder      : Bounder;
                          isWritable   : Predicate;
                          isDesignator : Predicate;
                          noteWriter   : NoteWriter;
                          builtinAlign : BuiltinAlign := BuiltinAlignDefault;
+                         compilerBitLoc : CompilerBitLoc := NIL;
                    (* usesAssignProtocol : Predicate; *)
                         ): MethodList =
   VAR m: MethodList;
@@ -117,12 +120,15 @@ PROCEDURE NewMethodList (minArgs, maxArgs: INTEGER;
     m.repTypeOf    := repTypeOf;
     m.need_addr    := need_addr;
     m.checker      := checker;
+    m.compiler     := compiler;
+    m.compilerLV   := compilerLV;
     m.evaluator    := evaluator;
     m.bounder      := bounder;
     m.isWritable   := isWritable;
     m.isDesignator := isDesignator;
     m.noteWriter   := noteWriter;
     m.builtinAlign := builtinAlign;
+    m.compilerBitLoc := compilerBitLoc;
     m.capture      := CaptureDefault;  (* default: all args are reads *)
     RETURN m;
   END NewMethodList;
@@ -304,9 +310,6 @@ PROCEDURE CallExprAlign (p: T): Type.BitAlignT =
     END;
   END CallExprAlign;
 
-PROCEDURE SetMethodMSIR (ml: MethodList;  c: Compiler) =
-  BEGIN ml.compiler := c END SetMethodMSIR;
-
 PROCEDURE SetMethodCapture (ml: MethodList;  c: Capturer) =
   BEGIN ml.capture := c END SetMethodCapture;
 
@@ -388,24 +391,18 @@ PROCEDURE CompileLV (p: T;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN
     IF p.methods = NIL OR p.methods.compilerLV = NIL THEN
       (* Builtin has no lvalue — return NIL so callers that try lvalue first
-         (e.g. InitFieldDefaultMSIR, ReadonlyArgAddrMSIR) fall through to
+         (e.g. RecordType.StoreDefault, ReadonlyArgAddr) fall through to
          Compile.  Abandon here would poison the whole procedure. *)
       RETURN NIL;
     END;
     RETURN p.methods.compilerLV (p, container);
   END CompileLV;
 
-PROCEDURE SetMethodLValueMSIR (ml: MethodList;  c: CompilerLV) =
-  BEGIN ml.compilerLV := c END SetMethodLValueMSIR;
-
-PROCEDURE BitLocMSIR_CE (p: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+PROCEDURE BitLoc (p: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   BEGIN
-    IF p.methods = NIL OR p.methods.bitLocMSIR = NIL THEN RETURN FALSE END;
-    RETURN p.methods.bitLocMSIR (p, loc);
-  END BitLocMSIR_CE;
-
-PROCEDURE SetMethodBitLocMSIR (ml: MethodList;  c: CompilerBitLocMSIR) =
-  BEGIN ml.bitLocMSIR := c END SetMethodBitLocMSIR;
+    IF p.methods = NIL OR p.methods.compilerBitLoc = NIL THEN RETURN FALSE END;
+    RETURN p.methods.compilerBitLoc (p, loc);
+  END BitLoc;
 
 PROCEDURE Capture (ce: T;  ca: CaptureAnalysis.T) =
   BEGIN

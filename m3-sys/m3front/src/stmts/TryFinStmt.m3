@@ -70,7 +70,7 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
     Marker.PushFinally (M3CG.No_label, M3CG.No_label, M3CG.No_label, NIL);
     Stmt.TypeCheck (p.body, cs);
     Marker.Pop ();
-    TryStmt.PushHandler (NIL, 0, FALSE);
+    TryStmt.PushHandler ();
     IF Target.Has_stack_walker THEN
       Stmt.TypeCheck (p.finally, cs);
     ELSE
@@ -124,11 +124,11 @@ PROCEDURE Compile (p: P) =
      continues what entered it. *)
   BEGIN
     IF NOT MSIRBuilder.InProc() THEN RETURN END;
-    EmitFinallyMSIR(p.body, p.finally, NIL, 0, 0, p.forigin);
+    EmitFinally(p.body, p.finally, NIL, 0, 0, p.forigin);
   END Compile;
 
-PROCEDURE EmitFinallyMSIR (body, finally: Stmt.T;  obj: MSIR.Value;
-                           midx, objUid, fOrigin: INTEGER) =
+PROCEDURE EmitFinally (body, finally: Stmt.T;  obj: MSIR.Value;
+                       midx, objUid, fOrigin: INTEGER) =
   VAR
     outer := MSIRBuilder.CurrentScope();
     merge := MSIRBuilder.NewBlock("fin.done");
@@ -166,7 +166,7 @@ PROCEDURE EmitFinallyMSIR (body, finally: Stmt.T;  obj: MSIR.Value;
                                       ARRAY OF MSIR.Value{}, "release",
                                       objUid);
     ELSE
-      TryStmt.PushHandlerMSIR(NIL);
+      TryStmt.PushHandler ();
       Stmt.Compile(finally);      (* NIL for an empty FINALLY *)
       TryStmt.PopHandler();
     END;
@@ -176,7 +176,7 @@ PROCEDURE EmitFinallyMSIR (body, finally: Stmt.T;  obj: MSIR.Value;
 
     EVAL MSIRBuilder.SetScope(outer);
     MSIRBuilder.SetCurrentBlock(merge);
-  END EmitFinallyMSIR;
+  END EmitFinally;
 
 PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
   VAR oc, xc, o: Stmt.Outcomes;

@@ -60,10 +60,10 @@ PROCEDURE DoCheck (name: TEXT;  ce: CallExpr.T;
 
 PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   BEGIN
-    RETURN UpdateMSIR (ce, dec := TRUE);
+    RETURN Update (ce, dec := TRUE);
   END Compile;
 
-PROCEDURE UpdateMSIR (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
+PROCEDURE Update (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
   VAR
     lhsExpr := ce.args[0];
     name    := ARRAY BOOLEAN OF TEXT {"INC", "DEC"}[dec];
@@ -73,7 +73,7 @@ PROCEDURE UpdateMSIR (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
     loc     : MSIRBitLoc.T;
   BEGIN
     IF NOT MSIRBuilder.InProc () THEN RETURN NIL END;
-    IF Expr.BitLocMSIR (lhsExpr, loc) THEN
+    IF Expr.BitLoc (lhsExpr, loc) THEN
       (* Packed sub-byte field or element: read-modify-write at its bit
          location, whose base is evaluated once (B8). *)
       old := MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type));
@@ -103,7 +103,7 @@ PROCEDURE UpdateMSIR (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
       MSIRBuilder.Abandon (name & ": unsupported variable type");
       RETURN NIL;
     END;
-    (* AddLocalMSIR widens ordinal allocas to i64 so loop counters don't wrap.
+    (* AddLocal widens ordinal allocas to i64 so loop counters don't wrap.
        Use the actual alloca element type for load/store to match. *)
     VAR addrT := MSIR.ValueType (addr);
     BEGIN
@@ -141,7 +141,7 @@ PROCEDURE UpdateMSIR (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
     MSIR.BuildStore (MSIRBuilder.CurrentBlock (), updated, addr);
     Expr.NoteWrite (lhsExpr);
     RETURN NIL;
-  END UpdateMSIR;
+  END Update;
 
 PROCEDURE ToType (blk: MSIR.Block;  v: MSIR.Value;  t: MSIR.T): MSIR.Value =
 (* v as an integer of type t: extended by v's own signedness, truncated, or
@@ -194,8 +194,8 @@ PROCEDURE Arith (ce: CallExpr.T;  old: MSIR.Value;  dec: BOOLEAN): MSIR.Value =
       AND MSIR.Kind (wt) IN SET OF MSIR.TypeKind {MSIR.TypeKind.I32,
                                                   MSIR.TypeKind.I64} THEN
       IF dec
-        THEN r := OverflowChk.ArithMSIR (MSIR.Op.ISubOvf, old, delta);
-        ELSE r := OverflowChk.ArithMSIR (MSIR.Op.IAddOvf, old, delta);
+        THEN r := OverflowChk.Arith (MSIR.Op.ISubOvf, old, delta);
+        ELSE r := OverflowChk.Arith (MSIR.Op.IAddOvf, old, delta);
       END;
       blk := MSIRBuilder.CurrentBlock ();
     ELSIF dec
@@ -209,7 +209,7 @@ PROCEDURE Arith (ce: CallExpr.T;  old: MSIR.Value;  dec: BOOLEAN): MSIR.Value =
           THEN tmin := Target.Longint.min;  tmax := Target.Longint.max;
           ELSE tmin := Target.Integer.min;  tmax := Target.Integer.max;
         END;
-        CheckExpr.EmitBoundsMSIR (r, bmin, bmax,
+        CheckExpr.EmitBounds (r, bmin, bmax,
                                   doLo := TInt.LT (tmin, bmin),
                                   doHi := TInt.LT (bmax, tmax),
                                   err  := M3CG.RuntimeError.ValueOutOfRange);
@@ -231,12 +231,13 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR    (Z, Compile);
     CallExpr.SetMethodCapture (Z, Capture);
     Procedure.DefinePredefined ("DEC", Z, TRUE);
   END Initialize;

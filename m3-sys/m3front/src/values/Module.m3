@@ -838,7 +838,7 @@ PROCEDURE CompileInterface (t: T) =
        after Revelation.Declare, so their type queries do not add to the
        revelations this unit records, as the C walk's do not *)
     EmitDeclarations (t);
-    Type.GenCellsMSIR ();
+    Type.GenOwnCells ();
 
     (* generate any internal procedures *)
     ProcBody.EmitAll ();
@@ -867,8 +867,8 @@ PROCEDURE CompileModule (t: T) =
        after Revelation.Declare, so their type queries do not add to the
        revelations this unit records, as the C walk's do not *)
     EmitDeclarations (t);
-    Revelation.AddInheritedMSIR (t.revelations);
-    Type.GenCellsMSIR ();
+    Revelation.AddInherited (t.revelations);
+    Type.GenOwnCells ();
 
     (* generate the tables for coverage *)
     Coverage.GenerateTables ();
@@ -958,14 +958,14 @@ PROCEDURE EmitBody (x: InitBody) =
     MSIRBuilder.NoteModuleSrcFile ();
 
     (* The unit's scopes' initialization, then the main body. *)
-    Coverage.RegisterMSIR ();
+    Coverage.Register ();
     Scope.InitValues (t.importScope);
     Scope.InitValues (t.localScope);
     Tracer.Push (t.trace);
     TRY
       Stmt.Compile (t.block);
       (* Where the body falls through, the return EndProc adds is at
-         END, as a procedure's is (Procedure.EndBodyMSIR), so a
+         END, as a procedure's is (Procedure.EndBody), so a
          debugger stops there and not on the last statement. *)
       IF NOT MSIRBuilder.CurrentBlockTerminated () THEN
         Scanner.offset := t.end_origin;

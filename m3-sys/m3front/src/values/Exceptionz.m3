@@ -122,7 +122,7 @@ PROCEDURE IsImplicit (v: Value.T): BOOLEAN =
 
 (* Externally dispatched-to: *)
 PROCEDURE SetGlobals (t: T) =
-  (* The exception's descriptor is DescMSIR's, laid out by
+  (* The exception's descriptor is Desc's, laid out by
      MSIRToM3CG or MSIRToLLVM, so it has no slot in the module's global
      data; only its uid is set here. *)
   BEGIN
@@ -154,11 +154,11 @@ TYPE DescDecl = Module.Declaration OBJECT exc: T OVERRIDES emit := EmitDesc END;
 
 PROCEDURE EmitDesc (d: DescDecl) =
   BEGIN
-    EVAL DescMSIR (d.exc);
+    EVAL Desc (d.exc);
   END EmitDesc;
 
 (* EXPORTED: *)
-PROCEDURE DescMSIR (t: Value.T): MSIR.ExcDesc =
+PROCEDURE Desc (t: Value.T): MSIR.ExcDesc =
   VAR
     name  := Value.GlobalName (t, dots := FALSE, with_module := TRUE) & "_excptr";
     uid   := M3FP.ToInt (M3FP.FromText (Value.GlobalName (t)));
@@ -174,7 +174,7 @@ PROCEDURE DescMSIR (t: Value.T): MSIR.ExcDesc =
     RETURN MSIRBuilder.ExcDesc (name, uid,
              Value.GlobalName (t, dots := TRUE, with_module := TRUE),
              mt, byRef, IsImplicit (t));
-  END DescMSIR;
+  END Desc;
 
 (* EXPORTED: *)
 PROCEDURE AddFPSetTag (tt: Value.T;  VAR x: M3.FPInfo): CARDINAL =

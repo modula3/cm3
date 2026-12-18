@@ -59,7 +59,7 @@ TYPE
         captureLV := CaptureLV;
         compile           := Compile;
         compileLV := CompileLV;
-        bitLocMSIR        := BitLocMSIR;
+        bitLoc            := BitLoc;
         inFrame           := InFrame;
       END;
 
@@ -546,7 +546,7 @@ PROCEDURE NoteWrites (p: P) =
     END;
   END NoteWrites;
 
-PROCEDURE ObjDataBaseMSIR (p: P;  obj: MSIR.Value): MSIR.Value =
+PROCEDURE ObjDataBase (p: P;  obj: MSIR.Value): MSIR.Value =
 (* The address of the fields p.holder adds to its supertype, in the object
    obj, where their offset is not static (an opaque supertype): the object
    plus the type cell's OTC_dataOffset, loaded at run time.  The offset may
@@ -565,7 +565,7 @@ PROCEDURE ObjDataBaseMSIR (p: P;  obj: MSIR.Value): MSIR.Value =
     dynOff  := MSIR.BuildLoad (b, "", intT,
                                MSIR.RetypeValue (offSlot, MSIR.TPtr (intT)));
     RETURN MSIR.BuildPtrAddDyn (b, "", obj, dynOff);
-  END ObjDataBaseMSIR;
+  END ObjDataBase;
 
 PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
   VAR
@@ -609,7 +609,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
         END;
     | Class.recField =>
         Field.Split (p.rhsValue, fieldInfo);
-        (* Sub-byte field: no byte address; Expr.BitLocMSIR locates it.
+        (* Sub-byte field: no byte address; Expr.BitLoc locates it.
            Decide before evaluating the base, so a caller that then asks
            for the bit location doesn't evaluate the base twice (B8). *)
         IF fieldInfo.offset MOD Target.Byte # 0 THEN
@@ -619,7 +619,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
           EVAL Type.CheckInfo (fieldInfo.type, fti0);
           IF fti0.size MOD Target.Byte # 0 THEN RETURN NIL END;
         END;
-        baseAddr := Expr.HeapLValueMSIR (p.lhsExpr, container);
+        baseAddr := Expr.HeapLValue (p.lhsExpr, container);
         IF baseAddr = NIL THEN RETURN NIL END;
         byteOff := fieldInfo.offset DIV 8;
         VAR
@@ -655,7 +655,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
         Field.Split (p.rhsValue, fieldInfo);
         ObjectType.GetFieldsOffsetAndAlign (p.holder, objOff, objAlign);
         (* A field that starts off a byte, or is not whole bytes, has no
-           byte address (Expr.BitLocMSIR locates it). *)
+           byte address (Expr.BitLoc locates it). *)
         IF fieldInfo.offset MOD Target.Byte # 0 THEN RETURN NIL END;
         VAR fti0: Type.Info; BEGIN
           EVAL Type.CheckInfo (fieldInfo.type, fti0);
@@ -682,7 +682,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
             (* Non-static: load dataOffset from the runtime type cell (OTC_dataOffset),
                then PtrAddDyn(objBase, dataOffset) + fieldByteOff.  The offset
                may be large, so check for NIL first. *)
-            VAR data := ObjDataBaseMSIR (p, baseAddr); BEGIN
+            VAR data := ObjDataBase (p, baseAddr); BEGIN
               slotAddr := MSIRBuilder.BuildFieldAddr (
                             MSIRBuilder.CurrentBlock (), data,
                             fieldInfo.offset DIV Target.Byte,
@@ -705,7 +705,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
       (* enumLit / objTypeMethod / objMethod / unknown: these are values or
          method references, not writable designators — they have no lvalue.
          Return NIL (recoverable) rather than Abandon so a speculative caller
-         (e.g. RecordType.InitFieldDefaultMSIR, which tries CompileLV for an
+         (e.g. RecordType.StoreDefault, which tries CompileLV for an
          aggregate default before falling back to Compile) is not poisoned.
          Abandoning here dropped the whole enclosing proc — e.g. NEW(Activation)
          where the `state` field default is an enum literal (Thread.Fork). *)
@@ -718,9 +718,9 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
    - narrow storage (e.g. i8 for [0..255]) → ZExt or SExt to natural type
    - wide storage (e.g. i8 for BOOLEAN) → Trunc to natural type (i1) *)
 (* EXPORTED *)
-PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
-                                 resultType: Type.T;
-                                 VAR(*OUT*) result: MSIR.Value): BOOLEAN =
+PROCEDURE CompileMethodCall (e: Expr.T;  args: ArgsMSIR;
+                             resultType: Type.T;
+                             VAR(*OUT*) result: MSIR.Value): BOOLEAN =
   VAR
     p        : P;
     m        : Method.Info;
@@ -746,7 +746,7 @@ PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
 
     IF p.class = Class.objTypeMethod THEN
       (* T.m(self, ...): the receiver is the first explicit actual. *)
-      fn := MethodExpr.LoadMSIR (p.objType, p.rhsValue, p.holder);
+      fn := MethodExpr.Load (p.objType, p.rhsValue, p.holder);
       IF fn = NIL THEN RETURN TRUE END;
       explicit := args.compile ();
       IF explicit = NIL THEN RETURN TRUE END;
@@ -795,13 +795,13 @@ PROCEDURE CompileMethodCallMSIR (e: Expr.T;  args: ArgsMSIR;
                                               modes := modes);
     END;
     RETURN TRUE;
-  END CompileMethodCallMSIR;
+  END CompileMethodCall;
 
-(* bitLocMSIR: the location of a sub-byte record or object field, or of
+(* bitLoc: the location of a sub-byte record or object field, or of
    any field of a record that itself has no byte address (a BITS n FOR
    RECORD field at a bit offset).  The base is evaluated once.  FALSE,
    emitting nothing, for byte-addressed fields. *)
-PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   VAR
     fieldInfo : Field.Info;
     fti       : Type.Info;
@@ -812,7 +812,7 @@ PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
     | Class.recField =>
         Field.Split (p.rhsValue, fieldInfo);
         EVAL Type.CheckInfo (fieldInfo.type, fti);
-        IF Expr.BitLocMSIR (p.lhsExpr, inner) THEN
+        IF Expr.BitLoc (p.lhsExpr, inner) THEN
           (* The record is itself a bit field: offset into its location. *)
           (* A traced reference is never at a bit location: BITS FOR is
              refused for a type that holds one (PackedType.Check), and
@@ -886,7 +886,7 @@ PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
             loc := MSIRBitLoc.T {};
             loc.base := Expr.Compile (p.lhsExpr);
             IF loc.base = NIL THEN RETURN FALSE END;
-            loc.base   := ObjDataBaseMSIR (p, loc.base);
+            loc.base   := ObjDataBase (p, loc.base);
             loc.bitOff := fieldInfo.offset;
             loc.width  := fti.size;
             loc.type   := fieldInfo.type;
@@ -907,7 +907,7 @@ PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
     ELSE
       RETURN FALSE;
     END;
-  END BitLocMSIR;
+  END BitLoc;
 
 PROCEDURE LoadFieldValue (addr: MSIR.Value;  naturalT: MSIR.T;
                           rawFieldType: Type.T;  barrier: BOOLEAN;
@@ -956,7 +956,7 @@ PROCEDURE LoadFieldValue (addr: MSIR.Value;  naturalT: MSIR.T;
 
 
 (*EXPORTED*)
-PROCEDURE FieldByteAddrMSIR (e: Expr.T): MSIR.Value =
+PROCEDURE FieldByteAddr (e: Expr.T): MSIR.Value =
   VAR p: P;  fieldInfo: Field.Info;  baseAddr: MSIR.Value;
   BEGIN
     TYPECASE e OF
@@ -974,7 +974,7 @@ PROCEDURE FieldByteAddrMSIR (e: Expr.T): MSIR.Value =
              fieldInfo.offset DIV Target.Byte, MSIR.FieldIn.Record,
              fieldInfo.index, NIL,
              MSIRType.FieldOf (p.holder, fieldInfo.name));
-  END FieldByteAddrMSIR;
+  END FieldByteAddr;
 
 PROCEDURE Compile (p: P): MSIR.Value =
   VAR fieldInfo: Field.Info;  fieldType: MSIR.T;  addr: MSIR.Value;
@@ -1029,7 +1029,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
             (* Selecting a field of a record constructor with a statically
                out-of-range field is a checked RT error (CT-warned); the fold
                below bypasses RecordExpr.CompileLV, so emit the fault here (p268). *)
-            EVAL Expr.CheckUseFailureMSIR (stripped);
+            EVAL Expr.CheckUseFailure (stripped);
             EVAL RecordExpr.Qualify (stripped, p.name, folded);
           END;
         END;
@@ -1038,7 +1038,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
            record): extract it from its bit location. *)
         VAR loc: MSIRBitLoc.T;
         BEGIN
-          IF BitLocMSIR (p, loc) THEN
+          IF BitLoc (p, loc) THEN
             RETURN MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type));
           END;
           IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
@@ -1060,7 +1060,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
         (* Sub-byte object field: extract it from its bit location. *)
         VAR loc: MSIRBitLoc.T;
         BEGIN
-          IF BitLocMSIR (p, loc) THEN
+          IF BitLoc (p, loc) THEN
             RETURN MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type));
           END;
           IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
@@ -1081,7 +1081,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
     | Class.enumLit =>
         RETURN Value.Load (p.rhsValue);
     | Class.objTypeMethod =>
-        RETURN MethodExpr.LoadMSIR (p.objType, p.rhsValue, p.holder);
+        RETURN MethodExpr.Load (p.objType, p.rhsValue, p.holder);
     ELSE
       MSIRBuilder.Abandon ("unsupported qualify expression");
       RETURN NIL;

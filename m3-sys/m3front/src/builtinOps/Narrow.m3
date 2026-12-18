@@ -83,13 +83,13 @@ PROCEDURE TypeTestArgs (t: Type.T;  VAR cell: MSIR.Value;
     RETURN TRUE;
   END TypeTestArgs;
 
-PROCEDURE TypeTestMSIR (refVal: MSIR.Value;  t: Type.T): MSIR.Value =
+PROCEDURE TypeTest (refVal: MSIR.Value;  t: Type.T): MSIR.Value =
   VAR cell: MSIR.Value;  test: MSIR.TypeTest;
   BEGIN
     IF NOT TypeTestArgs (t, cell, test) THEN RETURN NIL END;
     RETURN MSIR.BuildIstype (MSIRBuilder.CurrentBlock (), "", refVal, cell,
                              test, Type.GlobalUID (t));
-  END TypeTestMSIR;
+  END TypeTest;
 
 PROCEDURE Emit (refVal: MSIR.Value;  tlhs, trhs: Type.T): MSIR.Value =
   (* NARROW refVal, of type trhs, to tlhs: no check if trhs <: tlhs or tlhs
@@ -142,12 +142,13 @@ PROCEDURE Initialize () =
                                  RepTypeOf,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  Fold,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  NoteWrites);
-    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("NARROW", Z, TRUE);
   END Initialize;
 

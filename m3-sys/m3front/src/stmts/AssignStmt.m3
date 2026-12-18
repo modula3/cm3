@@ -347,7 +347,7 @@ PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
 (* Copy rhsVal, of type trhs, to lhsPtr, of type tlhs, where one is an
    open array and the other a fixed array with padded rows of elements
    under a byte (ArrayType.LayoutsDiffer).  The shapes are checked. *)
-PROCEDURE CopyPaddedMSIR (tlhs, trhs: Type.T;  lhsPtr, rhsVal: MSIR.Value) =
+PROCEDURE CopyPadded (tlhs, trhs: Type.T;  lhsPtr, rhsVal: MSIR.Value) =
   VAR
     lhsOpen := OpenArrayType.Is (Type.Base (tlhs));
     openT   := Type.Base (trhs);  fixedT := Type.Base (tlhs);
@@ -379,7 +379,7 @@ PROCEDURE CopyPaddedMSIR (tlhs, trhs: Type.T;  lhsPtr, rhsVal: MSIR.Value) =
         src := MSIR.BuildAlloca (b, "", MSIR.ValueType (rhsVal));
         MSIR.BuildStore (b, rhsVal, src);
       END;
-      src := ArrayExpr.FlatDataMSIR (src, sizes^, eltPack);
+      src := ArrayExpr.FlatData (src, sizes^, eltPack);
       IF src = NIL THEN RETURN END;
       b := MSIRBuilder.CurrentBlock ();
       data := MSIR.BuildLoad (b, "", MSIR.TPtr (MSIR.TVoid ()),
@@ -388,10 +388,10 @@ PROCEDURE CopyPaddedMSIR (tlhs, trhs: Type.T;  lhsPtr, rhsVal: MSIR.Value) =
                                            DIV Target.Byte);
     ELSE
       (* the open rhs's elements into the fixed lhs, row by row *)
-      ArrayExpr.UnflatDataMSIR (lhsPtr, MSIRBuilder.OpenArrayDataPtr (b, rhsVal),
+      ArrayExpr.UnflatData (lhsPtr, MSIRBuilder.OpenArrayDataPtr (b, rhsVal),
                                 sizes^, eltPack);
     END;
-  END CopyPaddedMSIR;
+  END CopyPadded;
 
 PROCEDURE LoadedFrom (v: MSIR.Value): MSIR.Value =
   VAR i: MSIR.Insn;
@@ -408,7 +408,7 @@ PROCEDURE LoadedFrom (v: MSIR.Value): MSIR.Value =
    constant).  NIL if it cannot be had: the last level of an array of
    elements smaller than a byte, which MSIR holds as bytes, unless the
    front end knows the length (k = 0, staticLen). *)
-PROCEDURE RhsDimMSIR (rhsVal: MSIR.Value;  k, depth, pack, staticLen: INTEGER)
+PROCEDURE RhsDim (rhsVal: MSIR.Value;  k, depth, pack, staticLen: INTEGER)
   : MSIR.Value =
   VAR
     t    := MSIR.ValueType (rhsVal);
@@ -454,13 +454,13 @@ PROCEDURE RhsDimMSIR (rhsVal: MSIR.Value;  k, depth, pack, staticLen: INTEGER)
       END;
     END;
     RETURN NIL;
-  END RhsDimMSIR;
+  END RhsDim;
 
 (* At each array level, outermost first, where the lhs or the rhs is open,
    their lengths must be equal (IncompatibleArrayShape).  lhsPtr is the
    lhs's address, its dope if it is open; rhsVal is the rhs's value. *)
-PROCEDURE EmitShapeChecksMSIR (lhsRepType: Type.T;  rhsExpr: Expr.T;
-                               lhsPtr, rhsVal: MSIR.Value) =
+PROCEDURE EmitShapeChecks (lhsRepType: Type.T;  rhsExpr: Expr.T;
+                           lhsPtr, rhsVal: MSIR.Value) =
   VAR
     rhsRepType: Type.T;
     lhsIndexType, rhsIndexType, lhsEltType, rhsEltType: Type.T;
@@ -502,7 +502,7 @@ PROCEDURE EmitShapeChecksMSIR (lhsRepType: Type.T;  rhsExpr: Expr.T;
         l := MSIR.ConstInt (intT, n);
       END;
       IF rhsIndexType = NIL THEN
-        r := RhsDimMSIR (rhsVal, depth, rhsDepth, pack,
+        r := RhsDim (rhsVal, depth, rhsDepth, pack,
                          Expr.StaticLength (rhsExpr));
       ELSIF TInt.ToInt (Type.Number (rhsIndexType), n) THEN
         r := MSIR.ConstInt (intT, n);
@@ -515,14 +515,14 @@ PROCEDURE EmitShapeChecksMSIR (lhsRepType: Type.T;  rhsExpr: Expr.T;
       lhsRepType := lhsEltType;
       rhsRepType := rhsEltType;
     END;
-  END EmitShapeChecksMSIR;
+  END EmitShapeChecks;
 
-PROCEDURE FixedArrayValueMSIR (tlhs: Type.T;  rhs: Expr.T;
-                               rhsVal: MSIR.Value): MSIR.Value =
+PROCEDURE FixedArrayValue (tlhs: Type.T;  rhs: Expr.T;
+                           rhsVal: MSIR.Value): MSIR.Value =
   VAR lt: MSIR.T;  b: MSIR.Block;  dPtr: MSIR.Value;
   BEGIN
     IF rhsVal = NIL THEN RETURN NIL END;
-    EmitShapeChecksMSIR (tlhs, rhs, NIL, rhsVal);
+    EmitShapeChecks (tlhs, rhs, NIL, rhsVal);
     IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
     IF MSIR.Kind (MSIR.ValueType (rhsVal)) # MSIR.TypeKind.OpenArray THEN
       RETURN rhsVal;
@@ -540,12 +540,12 @@ PROCEDURE FixedArrayValueMSIR (tlhs: Type.T;  rhs: Expr.T;
       (* except that its rows are padded, and the open array's are not *)
       VAR tmp := MSIR.BuildAlloca (b, "", lt);
       BEGIN
-        CopyPaddedMSIR (tlhs, Expr.TypeOf (rhs), tmp, rhsVal);
+        CopyPadded (tlhs, Expr.TypeOf (rhs), tmp, rhsVal);
         RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "", lt, tmp);
       END;
     END;
     RETURN MSIRBuilder.LoadCopied (MSIR.RetypeValue (dPtr, MSIR.TPtr (lt)), lt);
-  END FixedArrayValueMSIR;
+  END FixedArrayValue;
 
 PROCEDURE Compile (p: P) =
   VAR
@@ -554,7 +554,7 @@ PROCEDURE Compile (p: P) =
     container : MSIR.Value;
     loc       : MSIRBitLoc.T;
   BEGIN
-    IF Expr.BitLocMSIR (p.lhs, loc) THEN
+    IF Expr.BitLoc (p.lhs, loc) THEN
       (* Sub-byte field or element, or a bit-field WITH alias (`WITH s =
          rec.bitf DO s := v`): no byte address; read-modify-write at its bit
          location, whose base is evaluated once (B8). *)
@@ -574,7 +574,7 @@ PROCEDURE Compile (p: P) =
     END;
     IF MSIRBuilder.IsAbandoned () THEN RETURN END;
     (* container: the heap object holding the lhs, for the write barrier *)
-    lhsPtr := Expr.HeapLValueMSIR (p.lhs, container);
+    lhsPtr := Expr.HeapLValue (p.lhs, container);
     (* No barrier unless the value stored can hold a traced reference;
        storing NIL creates none. *)
     VAR rInfo: Type.Info;
@@ -592,7 +592,7 @@ PROCEDURE Compile (p: P) =
     rhsVal := EmitRTCheck (Expr.TypeOf (p.lhs), p.rhs, rhsVal);
     IF rhsVal = NIL THEN RETURN END;
     (* An array with an open side: the shapes, before anything is copied. *)
-    EmitShapeChecksMSIR (Expr.RepTypeOf (p.lhs), p.rhs, lhsPtr, rhsVal);
+    EmitShapeChecks (Expr.RepTypeOf (p.lhs), p.rhs, lhsPtr, rhsVal);
     IF MSIRBuilder.IsAbandoned () THEN RETURN END;
     (* Coerce nil constant to match the slot's element type for untraced pointer stores.
        NIL compiles as gc_ref void but untraced pointer slots have type ptr T. *)
@@ -636,7 +636,7 @@ PROCEDURE Compile (p: P) =
        an open array of them, whose rows are side by side (#1522): the
        elements, each where its own layout puts it. *)
     IF ArrayType.LayoutsDiffer (Expr.TypeOf (p.lhs), Expr.TypeOf (p.rhs)) THEN
-      CopyPaddedMSIR (Expr.TypeOf (p.lhs), Expr.TypeOf (p.rhs), lhsPtr, rhsVal);
+      CopyPadded (Expr.TypeOf (p.lhs), Expr.TypeOf (p.rhs), lhsPtr, rhsVal);
       RETURN;
     END;
     (* Handle array-type copies.  Same-type FixedArray falls through to

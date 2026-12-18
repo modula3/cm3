@@ -33,7 +33,7 @@ TYPE
         note_write   := ExprRep.NotWritable;
         exprAlign    := ExprRep.ExprAddrAlign;
         compile          := Compile;
-        compileLV := CompileLValueMSIR;
+        compileLV := CompileLV;
       END;
 
 (* NOTE! These UIDs have nothing to do with the UIDs that are hashes
@@ -220,7 +220,7 @@ PROCEDURE WideBytes (s: M3WString.T): TEXT =
     RETURN Text.FromChars (bytes^);
   END WideBytes;
 
-PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE CompileLV (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
   (* A text literal has no addressable storage, but READONLY formal passing
      requires a pointer.  Spill the literal reference into a local alloca
      and return that address. *)
@@ -240,7 +240,7 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
     slot  := MSIR.BuildAlloca (b, "", textT);
     MSIR.BuildStore (b, textVal, slot);
     RETURN slot;
-  END CompileLValueMSIR;
+  END CompileLV;
 
 
 BEGIN

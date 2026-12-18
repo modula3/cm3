@@ -133,7 +133,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
   (* A comparison yields a BOOLEAN, which in the ZType model is machine width
      (i64) like every other ordinal value; the icmp/fcmp naturally produces i1,
      so widen it.  Branch consumers (BuildCondBr) narrow i64->i1 automatically. *)
-  VAR r := CompileMSIRRaw (p);
+  VAR r := CompileRaw (p);
   BEGIN
     IF r # NIL AND MSIR.Kind (MSIR.ValueType (r)) = MSIR.TypeKind.I1 THEN
       r := MSIR.BuildZExt (MSIRBuilder.CurrentBlock (), "", r,
@@ -142,7 +142,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
     RETURN r;
   END Compile;
 
-PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
+PROCEDURE CompileRaw (p: P): MSIR.Value =
   VAR
     lv, rv:   MSIR.Value;
     pred:     MSIR.CmpPred;
@@ -222,7 +222,7 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
       MSIRBuilder.Abandon ("unsupported comparison class in MSIR");
       RETURN NIL;
     END;
-  END CompileMSIRRaw;
+  END CompileRaw;
 
 BEGIN
 END CompareExpr.

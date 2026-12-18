@@ -759,7 +759,7 @@ PROCEDURE LinkName (t: T;  tag: TEXT): TEXT =
   END LinkName;
 
 (*EXPORTED*)
-PROCEDURE GenCellsMSIR () =
+PROCEDURE GenOwnCells () =
   (* Walk cur.module_types directly (bypassing visible_cells dedup) and call
      InitTypecell for every OBJECT/REF type declared in this module that
      does NOT yet have a TypeDesc registered.  This ensures the TypeDesc
@@ -804,7 +804,7 @@ PROCEDURE GenCellsMSIR () =
       END;
       t := t.next;
     END;
-  END GenCellsMSIR;
+  END GenOwnCells;
 
 PROCEDURE GenCells () =
   VAR cell := cur.full_cells;
@@ -924,7 +924,7 @@ PROCEDURE Zero (t: T;  base: MSIR.Value;  bitOff: INTEGER) =
     END;
     b := MSIRBuilder.CurrentBlock ();
     IF b = NIL THEN RETURN END;
-    ptr := ByteAddrMSIR (b, base, bitOff);
+    ptr := ByteAddr (b, base, bitOff);
     st := ScalarStorageMSIR (t);
     IF st # NIL THEN
       z := MSIR.ConstZero (st);
@@ -937,8 +937,8 @@ PROCEDURE Zero (t: T;  base: MSIR.Value;  bitOff: INTEGER) =
   END Zero;
 
 (*EXPORTED*)
-PROCEDURE StoreScalarMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
-                           v: MSIR.Value) =
+PROCEDURE StoreScalar (t: T;  base: MSIR.Value;  bitOff: INTEGER;
+                       v: MSIR.Value) =
   VAR
     size : INTEGER;
     st, vt : MSIR.T;
@@ -970,16 +970,16 @@ PROCEDURE StoreScalarMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
       END;
     END;
     MSIR.BuildStore (b, v,
-      MSIR.RetypeValue (ByteAddrMSIR (b, base, bitOff), MSIR.TPtr (st)));
-  END StoreScalarMSIR;
+      MSIR.RetypeValue (ByteAddr (b, base, bitOff), MSIR.TPtr (st)));
+  END StoreScalar;
 
 (*EXPORTED*)
-PROCEDURE ByteAddrMSIR (b: MSIR.Block;  base: MSIR.Value;
-                        bitOff: INTEGER): MSIR.Value =
+PROCEDURE ByteAddr (b: MSIR.Block;  base: MSIR.Value;
+                    bitOff: INTEGER): MSIR.Value =
   BEGIN
     IF bitOff = 0 THEN RETURN base END;
     RETURN MSIRBuilder.BuildPtrByteOff (b, "", base, bitOff DIV Target.Byte);
-  END ByteAddrMSIR;
+  END ByteAddr;
 
 (************************** default methods *******************************)
 
@@ -1005,20 +1005,20 @@ PROCEDURE InitToZeros (t: T;  base: MSIR.Value;  bitOff: INTEGER;
   END InitToZeros;
 
 (*EXPORTED (TypeRep.i3) *)
-PROCEDURE NoDescriptionMSIR (<*UNUSED*> t: T;  <*UNUSED*> m: MSIR.Module) =
+PROCEDURE NoDescription (<*UNUSED*> t: T;  <*UNUSED*> m: MSIR.Module) =
   BEGIN
-  END NoDescriptionMSIR;
+  END NoDescription;
 
 (*EXPORTED*)
-PROCEDURE DescribeMSIR (t: T) =
+PROCEDURE Describe (t: T) =
   VAR m := MSIREmit.CurrentModule ();  u: T;
   BEGIN
     IF t = NIL OR m = NIL THEN RETURN END;
     u := Base (Check (t));
     IF u = NIL OR u = ErrType.T THEN RETURN END;
     IF MSIR.ModuleType (m, GlobalUID (u)) # NIL THEN RETURN END;
-    u.describeMSIR (m);
-  END DescribeMSIR;
+    u.describe (m);
+  END Describe;
 
 (*EXPORTED (TypeRep.i3) *)
 PROCEDURE GenRefMap (t: T;  offset, size: INTEGER;  refs_only: BOOLEAN) =

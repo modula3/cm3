@@ -80,11 +80,11 @@ PROCEDURE Compile (p: P): MSIR.Value =
       NoStaticImage (p);
       RETURN NIL;
     END;
-    RETURN LoadMSIR (p.object, p.method, p.holder);
+    RETURN Load (p.object, p.method, p.holder);
   END Compile;
 
 (* EXPORTED *)
-PROCEDURE LoadMSIR (object: Type.T;  method: Value.T;  holder: Type.T): MSIR.Value =
+PROCEDURE Load (object: Type.T;  method: Value.T;  holder: Type.T): MSIR.Value =
   VAR
     m    : Method.Info;
     ptrT := MSIR.TPtr (MSIR.TVoid ());
@@ -126,7 +126,7 @@ PROCEDURE LoadMSIR (object: Type.T;  method: Value.T;  holder: Type.T): MSIR.Val
                MSIR.ConstInt (intT, m.offset DIV Target.Char.size));
     END;
     RETURN MSIR.BuildLoad (b, "", ptrT, MSIR.BuildPtrAddDyn (b, "", defaults, off));
-  END LoadMSIR;
+  END Load;
 
 PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
   BEGIN

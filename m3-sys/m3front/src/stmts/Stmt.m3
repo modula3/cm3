@@ -160,10 +160,10 @@ PROCEDURE Compile (t: T) =
     Tracer.EmitPending ();
   END Compile;
 
-PROCEDURE MSIRDefault (<*UNUSED*> s: T) =
+PROCEDURE NoCompile (<*UNUSED*> s: T) =
   BEGIN
     MSIRBuilder.Abandon ("unsupported statement");
-  END MSIRDefault;
+  END NoCompile;
 
 PROCEDURE Capture (t: T;  ca: CaptureAnalysis.T) =
   BEGIN

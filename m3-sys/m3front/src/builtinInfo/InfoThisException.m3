@@ -24,7 +24,7 @@ PROCEDURE Compile (<*UNUSED*> ce: CallExpr.T): MSIR.Value =
      handled by the enclosing handler (D26 handler.activation), or NIL in
      FINALLY or ELSE code that no exception entered. *)
   BEGIN
-    RETURN TryStmt.ActivationMSIR ();
+    RETURN TryStmt.Activation ();
   END Compile;
 
 PROCEDURE Initialize () =
@@ -34,12 +34,13 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("ThisException", Z, FALSE, t0);
     formals := ProcType.Formals (t0);
   END Initialize;

@@ -7,26 +7,23 @@
 
 INTERFACE TryStmt;
 
-IMPORT Stmt, M3CG, MSIR;
+IMPORT Stmt, MSIR;
 
 PROCEDURE Parse (): Stmt.T;
 
 PROCEDURE InHandler (): BOOLEAN;
 (* Returns "TRUE" if we're currently typechecking the body of a handler *)
 
-PROCEDURE PushHandler (info: M3CG.Var;  offset: INTEGER;   direct: BOOLEAN);
+PROCEDURE PushHandler (actSlot: MSIR.Value := NIL);
 PROCEDURE PopHandler ();
-(* Records the entry & exit from handler code *)
-
-PROCEDURE PushHandlerMSIR (actSlot: MSIR.Value);
-(* Records the entry to handler code while its MSIR is built; PopHandler
-   records the exit.  'actSlot' says where Compiler.ThisException finds
+(* Records the entry & exit from handler code, while it is checked and while
+   its MSIR is built.  'actSlot' says where Compiler.ThisException finds
    the activation there: for an ELSE clause, which EXIT and RETURN in its
    TRY body reach too, a slot that holds the activation if an exception
    entered it, else NIL; for handler and FINALLY code, NIL: the
    handler.activation of the nearest enclosing handler or FINALLY code. *)
 
-PROCEDURE ActivationMSIR (): MSIR.Value;
+PROCEDURE Activation (): MSIR.Value;
 (* What Compiler.ThisException gives in the handler code being built. *)
 
 END TryStmt.

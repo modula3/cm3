@@ -90,7 +90,7 @@ PROCEDURE LookUpNewProc (name: M3ID.T): Procedure.T =
     IF (c # Value.Class.Procedure) THEN RETURN NIL END;
     Value.Declare (v);  (* force a version stamp *)
     v := Value.Base (v);
-    Procedure.NoteUsedMSIR (v);
+    Procedure.NoteUsed (v);
     RETURN v;
   END LookUpNewProc;
 

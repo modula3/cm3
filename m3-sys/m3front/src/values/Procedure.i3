@@ -45,7 +45,7 @@ PROCEDURE CGName (t: T): MSIR.Proc;
    later in the unit fills in.  NIL, with the procedure abandoned, if its
    signature has no translation. *)
 
-PROCEDURE NoteUsedMSIR (t: Value.T);
+PROCEDURE NoteUsed (t: Value.T);
 (* As Load, minus the code: mark t (or its implementation peer) used and
    declare it, so an imported procedure used as a value gets its version
    stamp. *)

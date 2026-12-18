@@ -11,7 +11,7 @@ IMPORT Type, MSIR;
 
 PROCEDURE Initialize ();
 
-PROCEDURE TypeTestMSIR (refVal: MSIR.Value;  t: Type.T): MSIR.Value;
+PROCEDURE TypeTest (refVal: MSIR.Value;  t: Type.T): MSIR.Value;
 (* An istype op (D33): refVal is NIL, or of type t; exact for a REF type,
    else a subtype test.  t is a base type, not NULL. *)
 

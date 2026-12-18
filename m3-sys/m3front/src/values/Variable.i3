@@ -50,7 +50,7 @@ PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value;
 (* t's value, and its address, as master's Load and LoadLValue: each notes
    t used, declares it and stores a deferred default first.  LoadLValue
    returns NIL for a bit-field WITH alias, which has no plain lvalue
-   (Expr.BitLocMSIR reaches it); container is the heap object a WITH alias
+   (Expr.BitLoc reaches it); container is the heap object a WITH alias
    over a heap designator keeps, so a store through it dirties the object.
    Neither adds a read barrier: the expression decides it. *)
 

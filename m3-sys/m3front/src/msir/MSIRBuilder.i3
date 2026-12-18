@@ -34,7 +34,7 @@
        about a Modula-3 type are the caller's, passed in as MSIR-level
        facts: an MSIR.T, a GlobalUID, a GC map (MSIRType.BlockMap), the
        value packed bits are (MSIRBitLoc.Bits), a capture's record
-       (Capture), an exception's descriptor (Exceptionz.DescMSIR).
+       (Capture), an exception's descriptor (Exceptionz.Desc).
    (d) The builder holds the nodes' handles (Var, MSIR.Proc) and the
        bindings it makes in them, but reads no node. *)
 
@@ -140,7 +140,7 @@ PROCEDURE LoadAddr(v: Var): MSIR.Value;
 PROCEDURE BindAddr(v: Var; addr: MSIR.Value; elemType: MSIR.T;
                    container: MSIR.Value := NIL);
 (* container: for a WITH alias over a heap designator, the containing heap
-   object (the designator's Expr.HeapLValueMSIR container); Container
+   object (the designator's Expr.HeapLValue container); Container
    returns it, so stores through the alias carry the write barrier. *)
 
 (* Bind a local variable or formal v to its slot val, of the narrow MType
@@ -376,7 +376,7 @@ PROCEDURE BuildClosureValue(msirProc: MSIR.Proc;
    the display name ("Module.Exc") RTException prints, its argument's type
    (NIL if none), whether that is passed by reference, and whether the
    exception is implicit.  NIL if there is no current module.
-   Exceptionz.DescMSIR computes these. *)
+   Exceptionz.Desc computes these. *)
 PROCEDURE ExcDesc (name: TEXT;  uid: INTEGER;  display: TEXT;
                    argType: MSIR.T;  argByRef, implicit: BOOLEAN): MSIR.ExcDesc;
 

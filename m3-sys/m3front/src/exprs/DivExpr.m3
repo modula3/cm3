@@ -109,7 +109,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
        FIRST DIV -1 aborts with -OverflowChk, and otherwise wraps around
        where the bounds allow it. *)
     IF Host.doOverflowChk THEN
-      OverflowChk.CheckDivMSIR (a, b);
+      OverflowChk.CheckDiv (a, b);
       blk := MSIRBuilder.CurrentBlock ();
     ELSIF MayOverflow (p.a, p.b, Type.CGType (p.type)) THEN
       RETURN CompileWrapped (a, b, div := TRUE);

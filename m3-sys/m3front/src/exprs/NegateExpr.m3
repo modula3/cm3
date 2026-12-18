@@ -94,7 +94,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
       RETURN MSIR.BuildFNeg (blk, "", v);
     ELSE
       IF Host.doOverflowChk AND OverflowChk.Signed (Type.CGType (p.type)) THEN
-        OverflowChk.CheckNotFirstMSIR (v);
+        OverflowChk.CheckNotFirst (v);
         blk := MSIRBuilder.CurrentBlock ();
       END;
       RETURN MSIR.BuildISub (blk, "", MSIR.ConstInt (t, 0), v);

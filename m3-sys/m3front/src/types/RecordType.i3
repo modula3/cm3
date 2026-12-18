@@ -10,9 +10,9 @@ INTERFACE RecordType;
 
 IMPORT M3ID, Type, Scope, Value, MSIR;
 
-PROCEDURE InitFieldsMSIR (fields: Scope.T;  container: Type.T;
-                          in: MSIR.FieldIn;  base: MSIR.Value;
-                          bitOff: INTEGER;  zeroed: BOOLEAN);
+PROCEDURE InitFields (fields: Scope.T;  container: Type.T;
+                      in: MSIR.FieldIn;  base: MSIR.Value;
+                      bitOff: INTEGER;  zeroed: BOOLEAN);
 (* Initialize fields, the fields that container (a record or object type)
    declares: each gets its declared default, or its type's initial value
    (Type.InitValue).  Where they are depends on in, as for
@@ -30,8 +30,8 @@ PROCEDURE FieldsMSIR (fields: Value.T;  size: INTEGER): REF ARRAY OF MSIR.Field;
    negative, the record's size in bits, padding (fields named "") fills
    the gaps and the end, as MSIRType's structs have it. *)
 
-PROCEDURE DescribeHeldMSIR (fields: Value.T);
-(* Type.DescribeMSIR of each field's type held inline. *)
+PROCEDURE DescribeHeld (fields: Value.T);
+(* Type.Describe of each field's type held inline. *)
 
 PROCEDURE HeldInline (t: Type.T): BOOLEAN;
 (* t is a record or array type (packed or named or not), whose values a

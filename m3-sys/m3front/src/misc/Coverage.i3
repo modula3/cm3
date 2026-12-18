@@ -29,12 +29,12 @@ PROCEDURE NoteProcedure (v: Value.T);
 (* The MSIR walk's counterparts (D38).  GenerateTables builds the unit's
    table, with the layout GenerateTables gives it, as a writable array in
    the MSIR module; CountLine and CountProcedure count with
-   cov_count in the current block; RegisterMSIR registers the table
+   cov_count in the current block; Register registers the table
    (cov_register) in the unit's initialization. *)
 PROCEDURE GenerateTables ();
 PROCEDURE CountLine ();
 PROCEDURE CountProcedure (v: Value.T);
-PROCEDURE RegisterMSIR ();
+PROCEDURE Register ();
 
 PROCEDURE Reset ();
 

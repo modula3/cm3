@@ -175,7 +175,7 @@ PROCEDURE Declarer (t: T): BOOLEAN =
   END Declarer;
 
 (* Externally dispatched-to: t's value.  An array constant is read from
-   its image (ArrayExpr.ConstArrayMSIR, one per constant and unit, whether
+   its image (ArrayExpr.ConstArray, one per constant and unit, whether
    the constant is this unit's or imported), so that open-typed nested
    array constants (b = ARRAY OF ARRAY OF INTEGER {c,...}) are constant
    globals rather than abandoning (p081).  Any other constant is compiled
@@ -186,10 +186,10 @@ PROCEDURE Load (t: T): MSIR.Value =
     IF ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL THEN
       Type.Compile (TypeOf (t));  (* as Expr.CompileLValue *)
       (* Using a const array with a statically out-of-range element is a
-         CT-warned RT error; ConstArrayMSIR skips the fault the inline path
+         CT-warned RT error; ConstArray skips the fault the inline path
          emits, so raise it here at the use site (p270). *)
-      EVAL Expr.CheckUseFailureMSIR (t.valExpr);
-      image := ArrayExpr.ConstArrayMSIR (t, t.valExpr);
+      EVAL Expr.CheckUseFailure (t.valExpr);
+      image := ArrayExpr.ConstArray (t, t.valExpr);
       IF image # NIL THEN
         RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "",
                                MSIR.EltType (MSIR.ValueType (image)), image);
@@ -209,10 +209,10 @@ PROCEDURE LoadLValue (v: Value.T): MSIR.Value =
       (* CONST ARRAY OF T — materialise as a private constant global. *)
       IF ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL THEN
         (* Using a const array with a statically out-of-range element is a
-           CT-warned RT error; ArrayExpr.ConstArrayMSIR skips the fault the
+           CT-warned RT error; ArrayExpr.ConstArray skips the fault the
            inline path emits, so raise it here at the use site (p270). *)
-        EVAL Expr.CheckUseFailureMSIR (t.valExpr);
-        RETURN ArrayExpr.ConstArrayMSIR (t, t.valExpr);
+        EVAL Expr.CheckUseFailure (t.valExpr);
+        RETURN ArrayExpr.ConstArray (t, t.valExpr);
       END;
       (* Other named constants (record, set, scalar) referenced where an
          lvalue is needed (e.g. an aggregate passed by reference, or a
@@ -237,7 +237,7 @@ PROCEDURE LoadLValue (v: Value.T): MSIR.Value =
   END LoadLValue;
 
 (* MSIR: what Declarer emits for a structured constant this unit declares:
-   its image, which an array constant's uses share (ArrayExpr.ConstArrayMSIR).
+   its image, which an array constant's uses share (ArrayExpr.ConstArray).
    The MSIR module is marked incomplete if the constant has none. *)
 TYPE
   ImageDecl = Module.Declaration OBJECT const: T OVERRIDES emit := EmitImage END;
@@ -246,28 +246,28 @@ PROCEDURE EmitImage (d: ImageDecl) =
   VAR save := Scanner.offset;
   BEGIN
     Scanner.offset := d.const.origin;  (* for its errors *)
-    DeclareImageMSIR (d.const);
+    DeclareImage (d.const);
     Scanner.offset := save;
   END EmitImage;
 
-PROCEDURE DeclareImageMSIR (t: T) =
+PROCEDURE DeclareImage (t: T) =
   VAR m := MSIREmit.CurrentModule ();  image: MSIR.Value := NIL;  mt: MSIR.T;
   BEGIN
     IF m = NIL OR NOT t.structured OR t.imported THEN RETURN END;
     IF OpenArrayType.OpenDepth (t.tipe) > 0 THEN
-      image := ArrayExpr.ConstDopeMSIR (t, t.valExpr);
+      image := ArrayExpr.ConstDope (t, t.valExpr);
     ELSIF ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL THEN
-      image := ArrayExpr.ConstArrayMSIR (t, t.valExpr);
+      image := ArrayExpr.ConstArray (t, t.valExpr);
     ELSE
       (* Each use materializes the value itself, so nothing refers to a
          global image: only check that the value has one. *)
       mt := MSIRType.Translate (t.tipe);
-      IF mt # NIL THEN image := Expr.ConstLiteralMSIR (t.valExpr, mt) END;
+      IF mt # NIL THEN image := Expr.ConstLiteral (t.valExpr, mt) END;
     END;
     IF image = NIL THEN
       MSIR.ModuleSetIncomplete (m, "no MSIR image of constant " & t.qualName);
     END;
-  END DeclareImageMSIR;
+  END DeclareImage;
 
 (* Externally dispatched-to: *)
 PROCEDURE ToExpr (t: T): Expr.T =

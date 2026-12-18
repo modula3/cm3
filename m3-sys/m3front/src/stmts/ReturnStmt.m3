@@ -77,7 +77,7 @@ PROCEDURE Compile (p: P) =
           IF ArrayType.Is (Type.Base (rt)) THEN
             (* an open array returned as the fixed result: its shape, then
                its elements *)
-            v := AssignStmt.FixedArrayValueMSIR (rt, p.expr, v);
+            v := AssignStmt.FixedArrayValue (rt, p.expr, v);
             IF v = NIL THEN RETURN END;
           END;
         END;

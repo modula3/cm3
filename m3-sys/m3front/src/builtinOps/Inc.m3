@@ -21,7 +21,7 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
 
 PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   BEGIN
-    RETURN Dec.UpdateMSIR (ce, dec := FALSE);
+    RETURN Dec.Update (ce, dec := FALSE);
   END Compile;
 
 PROCEDURE Capture (ce: CallExpr.T;  ca: CaptureAnalysis.T) =
@@ -37,12 +37,13 @@ PROCEDURE Initialize () =
                                  NIL, NIL,
                                  CallExpr.NotAddressable,
                                  Check,
+                                 Compile,
+                                 NIL,
                                  CallExpr.NoValue,
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR    (Z, Compile);
     CallExpr.SetMethodCapture (Z, Capture);
     Procedure.DefinePredefined ("INC", Z, TRUE);
   END Initialize;
