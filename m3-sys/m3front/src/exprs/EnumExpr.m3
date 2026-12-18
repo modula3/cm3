@@ -26,9 +26,9 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        genLiteralMSIR := GenLiteralMSIR;
+        genLiteral := GenLiteral;
         note_write   := ExprRep.NotWritable;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (type: Type.T;  READONLY value: Target.Int): Expr.T =
@@ -98,7 +98,7 @@ PROCEDURE IsZeroes (p: P;  <*UNUSED*> lhs: BOOLEAN): BOOLEAN =
     RETURN TInt.EQ (p.value, TInt.Zero);
   END IsZeroes;
 
-PROCEDURE GenLiteralMSIR (p: P;  ft: MSIR.T): MSIR.Value =
+PROCEDURE GenLiteral (p: P;  ft: MSIR.T): MSIR.Value =
 (* Pure constant for a static/global initializer, honouring the field MSIR
    type ft (may be narrower than the ZType). *)
   VAR intV: INTEGER;
@@ -106,9 +106,9 @@ PROCEDURE GenLiteralMSIR (p: P;  ft: MSIR.T): MSIR.Value =
     IF NOT TInt.ToInt (p.value, intV) THEN RETURN NIL END;
     IF ft = NIL THEN ft := MSIR.TI (Target.Integer.size) END;
     RETURN MSIR.ConstInt (ft, intV);
-  END GenLiteralMSIR;
+  END GenLiteral;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR i: INTEGER;  t: MSIR.T;
   BEGIN
     IF NOT TInt.ToInt (p.value, i) THEN
@@ -127,7 +127,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       RETURN NIL;
     END;
     RETURN MSIR.ConstInt (t, i);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
   BEGIN

@@ -130,15 +130,15 @@ REVEAL
     isDesignator := ExprRep.IsNever;
     isZeroes     := IsZeroes;
     genFPLiteral := GenFPLiteral;
-    genLiteralMSIR := GenLiteralMSIR;
+    genLiteral := GenLiteral;
     note_write   := ExprRep.NotWritable;
     staticLength := StaticLength;
     usesAssignProtocol := UsesAssignProtocol;
     checkUseFailure := CheckUseFailure;
     checkUseFailureMSIR := CheckUseFailureMSIR;
     capture  := Capture;
-    compileMSIR       := CompileMSIR;
-    compileLValueMSIR := LValueMSIR
+    compile           := Compile;
+    compileLV := CompileLV
   END (*OBJECT*);
 
 (* EXPORTED: *) 
@@ -1348,7 +1348,7 @@ PROCEDURE CheckUseFailureMSIR (top: T): BOOLEAN =
    statically detected runtime error (DoGenRTAbort, e.g. an out-of-range
    element) faults unconditionally.  Called where the constructor is used
    (named-const uses materialized by ConstArrayMSIR, p270) and from
-   LValueMSIR; fires per use, not de-duped. *)
+   CompileLV; fires per use, not de-duped. *)
   BEGIN
     IF top.state >= StateTyp.Checked
        AND AssignStmt.DoGenRTAbort (top.RTErrorCode) THEN
@@ -1419,7 +1419,7 @@ PROCEDURE DynOpenConstructorMSIR (p: T;  innerT: Type.T;
       BEGIN
         IF i = 0 AND e0 # NIL
           THEN lvI := e0;
-          ELSE lvI := Expr.LValueMSIR (p.args^[MIN (i, LAST (p.args^))]);
+          ELSE lvI := Expr.CompileLValue (p.args^[MIN (i, LAST (p.args^))]);
         END;
         IF lvI = NIL THEN
           MSIRBuilder.Abandon ("open constructor: dynamic element has no lvalue");
@@ -1622,7 +1622,7 @@ PROCEDURE StaticallyFails (p: T): BOOLEAN =
        AND AssignStmt.DoGenRTAbort (top.RTErrorCode);
   END StaticallyFails;
 
-PROCEDURE LValueMSIR (p: T;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE CompileLV (p: T;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
 (* Materialize the array constructor into a fresh alloca and return its address.
    Handles 1-D and multi-D constructors where each element is a simple expression
    or a nested ArrayExpr.  Abandons on keyword/range elements or unsupported types. *)
@@ -1669,7 +1669,7 @@ BEGIN
      deeper open nesting (each level's element build re-enters here). *)
   IF innerT # NIL AND OpenArrayType.Is (innerT)
      AND p.args # NIL AND p.eltCt > 0 THEN
-    VAR e0 := Expr.LValueMSIR (p.args^[0]);
+    VAR e0 := Expr.CompileLValue (p.args^[0]);
     BEGIN
       IF e0 # NIL AND MSIR.Kind (MSIR.ValueType (e0)) = MSIR.TypeKind.Ptr THEN
         VAR ceT := MSIR.EltType (MSIR.ValueType (e0));
@@ -1693,7 +1693,7 @@ BEGIN
                     src : MSIR.Value;
                 BEGIN
                   IF i = 0 THEN src := e0
-                  ELSE src := Expr.LValueMSIR (p.args^[MIN (i, LAST (p.args^))]);
+                  ELSE src := Expr.CompileLValue (p.args^[MIN (i, LAST (p.args^))]);
                   END;
                   IF src # NIL AND i > 0 THEN
                     src := StaticEltsOfMSIR (p, p.args^[MIN (i, LAST (p.args^))],
@@ -1744,7 +1744,7 @@ BEGIN
      For element types with no scalar bit width (BitWidth <= 0):
        - Ptr/GcRef/GcSlot: keep the natural pointer type (procedure values etc.).
        - OpenArray/FixedArray: return NIL — cannot build constructor in MSIR yet.
-         Callers (CompileMSIR, UserInitMSIR's initAllocated path)
+         Callers (Compile, UserInitMSIR's initAllocated path)
          handle NIL.
      For sub-byte elements (eltPack < Target.Byte): TranslateFixedArray uses
      ByteArrayFallback [N × i8], but we would build [N × iK] with K < 8, which
@@ -1768,7 +1768,7 @@ BEGIN
        packed array (ARRAY OF ARRAY OF BITS 4) reports the same innermost
        eltPack but has nested-array elements (eltBits < 0); those are built by
        the per-element memcpy loop below, each inner row packed by its own
-       recursive LValueMSIR (p277 OArrsInOArr). *)
+       recursive CompileLV (p277 OArrsInOArr). *)
     IF eltPack > 0 AND eltBits > 0
        AND (eltPack < Target.Byte OR ArrayType.EltsAreBitAddressed (baseType)) THEN
       (* Bit-addressed elements, under a byte or not a multiple of the
@@ -1809,7 +1809,7 @@ BEGIN
         BEGIN
           FOR i := 0 TO nElts - 1 DO
             IF p.args # NIL AND i <= LAST (p.args^) THEN
-              ev := Expr.CompileMSIR (p.args^[i]);
+              ev := Expr.Compile (p.args^[i]);
               IF ev = NIL THEN RETURN NIL END;
               IF NOT StaticallyFails (p) THEN
                 ev := AssignStmt.EmitRTCheckMSIR (innerT, p.args^[i], ev);
@@ -1868,7 +1868,7 @@ BEGIN
              fixed ones is checked against the element's shape and its
              elements, not its dope, copied (StaticEltsOfMSIR). *)
           VAR arg := p.args^[i];
-              src := Expr.LValueMSIR (arg);
+              src := Expr.CompileLValue (arg);
           BEGIN
             IF src = NIL THEN
               MSIRBuilder.Abandon ("ArrayExpr: array element has no lvalue");
@@ -1907,7 +1907,7 @@ BEGIN
             IF elemVal = NIL THEN RETURN NIL END;
           END;
         ELSE
-          elemVal := Expr.CompileMSIR (p.args^[i]);
+          elemVal := Expr.Compile (p.args^[i]);
           IF elemVal = NIL THEN RETURN NIL END;
           (* checked as an assignment to an element is: range, NARROW,
              nested procedure *)
@@ -1939,9 +1939,9 @@ BEGIN
     END;
   END;
   RETURN alloca;
-END LValueMSIR;
+END CompileLV;
 
-PROCEDURE GenLiteralMSIR (p: T;  ft: MSIR.T): MSIR.Value =
+PROCEDURE GenLiteral (p: T;  ft: MSIR.T): MSIR.Value =
 (* Static/global-initializer constant: inline ConstAggArray for a fixed-array
    field (ConstAggMSIR). *)
   BEGIN
@@ -1949,16 +1949,16 @@ PROCEDURE GenLiteralMSIR (p: T;  ft: MSIR.T): MSIR.Value =
       RETURN ConstAggMSIR (p, Expr.TypeOf (p), ft);
     END;
     RETURN NIL;
-  END GenLiteralMSIR;
+  END GenLiteral;
 
-PROCEDURE CompileMSIR (p: T): MSIR.Value =
+PROCEDURE Compile (p: T): MSIR.Value =
   VAR addr: MSIR.Value;  arrT: MSIR.T;
   BEGIN
-    addr := Expr.LValueMSIR (p);
+    addr := Expr.CompileLValue (p);
     IF addr = NIL THEN RETURN NIL END;
     arrT := MSIR.EltType (MSIR.ValueType (addr));  (* TFixedArray(n, eltT) *)
     RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "", arrT, addr);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Capture (p: T;  ca: CaptureAnalysis.T) =
   BEGIN
@@ -1973,7 +1973,7 @@ PROCEDURE Capture (p: T;  ca: CaptureAnalysis.T) =
 
    A constant array constructor is lowered to a pure constant MSIR value (no
    IR): an inline ConstAggArray for a nested or field initializer
-   (genLiteralMSIR), or a private constant global for a named CONST array
+   (genLiteral), or a private constant global for a named CONST array
    (ConstArrayMSIR).  Element i of a constructor with fewer elements than its
    type repeats the last explicit element ('..'). *)
 
@@ -2007,7 +2007,7 @@ PROCEDURE PackedConstBytes (p: T;  n, eltPack, nBytes: INTEGER)
   BEGIN
     FOR j := 0 TO nBytes - 1 DO byteVals[j] := 0 END;
     FOR i := 0 TO n - 1 DO
-      ev := Expr.CompileMSIR (ConstElt (p, i));
+      ev := Expr.Compile (ConstElt (p, i));
       IF ev = NIL OR MSIR.GetValueKind (ev) # MSIR.ValueKind.ConstInt THEN
         MSIRBuilder.Abandon ("ConstArray: packed element is not a constant integer");
         RETURN NIL;
@@ -2101,7 +2101,7 @@ PROCEDURE ConcreteConstAggType (elt: Expr.T): MSIR.T =
 PROCEDURE ConstEltMSIR (elt: Expr.T;  eltMsir: MSIR.T): MSIR.Value =
 (* A compile-time-constant MSIR value for one element of a constant array:
    nested fixed-array constructors recurse to an inline ConstAggArray, record
-   constructors give a ConstStruct, scalars come from Expr.CompileMSIR.
+   constructors give a ConstStruct, scalars come from Expr.Compile.
    NIL (after Abandon) for a value that cannot appear in a global constant
    initializer. *)
   VAR ae: T;  cv, v: MSIR.Value;  folded: Expr.T;  addr: Target.Int;
@@ -2135,7 +2135,7 @@ PROCEDURE ConstEltMSIR (elt: Expr.T;  eltMsir: MSIR.T): MSIR.Value =
       END;
     END;
     IF RecordExpr.Is (elt) THEN
-      cv := Expr.GenLiteralMSIR (elt, MSIRType.Translate (Expr.TypeOf (elt)));
+      cv := Expr.GenLiteral (elt, MSIRType.Translate (Expr.TypeOf (elt)));
       IF cv # NIL THEN RETURN cv END;
       IF MSIRBuilder.CurrentBlock () = NIL THEN
         (* a global's initializer: there is no block to build the record in *)
@@ -2150,13 +2150,13 @@ PROCEDURE ConstEltMSIR (elt: Expr.T;  eltMsir: MSIR.T): MSIR.Value =
       IF cv # NIL THEN RETURN cv END;
     END;
     IF SetExpr.Is (Expr.ConstValue (elt)) THEN
-      (* A constant set, as data: CompileMSIR builds a multi-word set from
+      (* A constant set, as data: Compile builds a multi-word set from
          set intrinsics, and a global's initializer has no block for them
          (sgml's SymSet, an array of SET OF Symbol). *)
       cv := Expr.ConstLiteralMSIR (elt, eltMsir);
       IF cv # NIL THEN RETURN cv END;
     END;
-    v := Expr.CompileMSIR (elt);
+    v := Expr.Compile (elt);
     IF v = NIL THEN RETURN NIL END;  (* e.g. sub-byte packed element *)
     (* Coerce integer constants to the declared element type (IntegerExpr
        produces TI(64) for literals even when the element type is narrower). *)
@@ -2706,7 +2706,7 @@ PROCEDURE ConstArrayMSIR (key: Value.T;  constExpr: Expr.T): MSIR.Value =
         eltMsir := MSIR.ValueType (elts[0]);
       END;
       (* A multi-word set is one wide integer as a value but [N x i64] words
-         as data (SetExpr.GenLiteralMSIR; a constant's image,
+         as data (SetExpr.GenLiteral; a constant's image,
          Constant.EmitImage, does the same): use the literal's type, which
          also has M3's stride where the wide integer's alignment would pad
          it (i192). *)

@@ -35,7 +35,7 @@ TYPE
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := ExprRep.NotWritable;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (a, b: Expr.T): Expr.T =
@@ -102,12 +102,12 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     IntegerExpr.CheckOverflow (IntegerExpr.Op.Add, p.a, p.b);
   END Check;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR a, b: MSIR.Value;
       blk := MSIRBuilder.CurrentBlock ();
   BEGIN
-    a := Expr.CompileMSIR (p.a);  IF a = NIL THEN RETURN NIL END;
-    b := Expr.CompileMSIR (p.b);  IF b = NIL THEN RETURN NIL END;
+    a := Expr.Compile (p.a);  IF a = NIL THEN RETURN NIL END;
+    b := Expr.Compile (p.b);  IF b = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     CASE p.class OF
     | Class.cINT, Class.cLINT =>
@@ -130,7 +130,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       MSIRBuilder.Abandon ("unsupported '+' class");
       RETURN NIL;
     END;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Fold (p: P): Expr.T =
   VAR e1, e2, e3: Expr.T;

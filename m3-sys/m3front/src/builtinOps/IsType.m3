@@ -39,7 +39,7 @@ PROCEDURE CompileMSIRWide (ce: CallExpr.T): MSIR.Value =
   (* ISTYPE yields a BOOLEAN: widen its i1 to ZType (machine width), as =, #
      and the other BOOLEAN-valued expressions do, so that comparing it with
      another BOOLEAN (an i64) verifies (B46: m3tk M3CExpValue.Eval). *)
-  VAR r := CompileMSIR (ce);
+  VAR r := Compile (ce);
   BEGIN
     IF r # NIL AND MSIR.Kind (MSIR.ValueType (r)) = MSIR.TypeKind.I1 THEN
       r := MSIR.BuildZExt (MSIRBuilder.CurrentBlock (), "", r,
@@ -48,7 +48,7 @@ PROCEDURE CompileMSIRWide (ce: CallExpr.T): MSIR.Value =
     RETURN r;
   END CompileMSIRWide;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     e          := ce.args[0];
     t, u       : Type.T;
@@ -59,7 +59,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     Type.Compile (t);
     t := Type.Base (t);
     u := Expr.TypeOf (e);
-    refVal := Expr.CompileMSIR (e);
+    refVal := Expr.Compile (e);
     IF refVal = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     IF Type.IsSubtype (u, t) THEN
@@ -70,7 +70,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
                                Type.GlobalUID (t));
     END;
     RETURN Narrow.TypeTestMSIR (refVal, t);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN

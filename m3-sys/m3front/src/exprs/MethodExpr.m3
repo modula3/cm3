@@ -30,10 +30,10 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := GenFPLiteral;
-        genLiteralMSIR := GenLiteralMSIR;
+        genLiteral := GenLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := ExprRep.ExprAddrAlign; 
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (object: Type.T;  name: M3ID.T;
@@ -73,7 +73,7 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  x: M3.EqAssumption): BOOLEAN =
     END;
   END EqCheck;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   BEGIN
     IF MSIRBuilder.CurrentBlock () = NIL THEN
       (* no procedure to load it in: wanted as static data *)
@@ -81,7 +81,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       RETURN NIL;
     END;
     RETURN LoadMSIR (p.object, p.method, p.holder);
-  END CompileMSIR;
+  END Compile;
 
 (* EXPORTED *)
 PROCEDURE LoadMSIR (object: Type.T;  method: Value.T;  holder: Type.T): MSIR.Value =
@@ -136,12 +136,12 @@ PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
     M3Buf.PutChar (buf, '>');
   END GenFPLiteral;
 
-PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
+PROCEDURE GenLiteral (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
   (* Inside a procedure the caller compiles the value instead. *)
   BEGIN
     IF MSIRBuilder.CurrentBlock () = NIL THEN NoStaticImage (p) END;
     RETURN NIL;
-  END GenLiteralMSIR;
+  END GenLiteral;
 
 PROCEDURE NoStaticImage (p: P) =
   (* A method value has no static image: its procedure is in the typecell's

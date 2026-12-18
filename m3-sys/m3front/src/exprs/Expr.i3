@@ -120,13 +120,13 @@ PROCEDURE GCD (a, b: INTEGER): INTEGER;
 
 (*** phase 4 ****)
 
-PROCEDURE CompileMSIR (t: T): MSIR.Value;
+PROCEDURE Compile (t: T): MSIR.Value;
 (* Emit MSIR for the expression and return its result Value.
    NIL on unsupported (the enclosing proc will be dropped). *)
-PROCEDURE LValueMSIR (t: T): MSIR.Value;
+PROCEDURE CompileLValue (t: T): MSIR.Value;
 (* Return the MSIR address (pointer) for lvalue t. NIL on unsupported. *)
 PROCEDURE HeapLValueMSIR (t: T;  VAR container: MSIR.Value): MSIR.Value;
-(* LValueMSIR, also returning the heap object that holds the lvalue (NIL if
+(* CompileLValue, also returning the heap object that holds the lvalue (NIL if
    none): a store through the address must dirty it.  For assignments, VAR
    arguments, atomic stores and WITH bindings. *)
 PROCEDURE BitLocMSIR (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
@@ -146,10 +146,10 @@ PROCEDURE IsEqual (a, b: T;  x: M3.EqAssumption): BOOLEAN;
 (* A PURE constant MSIR value for this (folded) constant expr, for a
    global/static initializer (emits no IR).  NIL if none.  ft is the desired
    MSIR type (may be NIL). *)
-PROCEDURE GenLiteralMSIR (t: T;  ft: MSIR.T): MSIR.Value;
+PROCEDURE GenLiteral (t: T;  ft: MSIR.T): MSIR.Value;
 
 PROCEDURE ConstLiteralMSIR (t: T;  ft: MSIR.T): MSIR.Value;
-(* GenLiteralMSIR of the constant t folds to (ConstValue); NIL if t is not
+(* GenLiteral of the constant t folds to (ConstValue); NIL if t is not
    constant or has no static-constant form. *)
 
 PROCEDURE GenFPLiteral (t: T;  mbuf: M3Buf.T);

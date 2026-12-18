@@ -83,7 +83,7 @@ PROCEDURE GetBounds (ce: CallExpr.T;  VAR min, max: Target.Int) =
     END;
   END GetBounds;
 
-PROCEDURE MaxMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     a, b:     MSIR.Value;
     t:        Type.T;
@@ -101,9 +101,9 @@ PROCEDURE MaxMSIR (ce: CallExpr.T): MSIR.Value =
       MSIRBuilder.Abandon ("MAX: unsupported type in MSIR");
       RETURN NIL;
     END;
-    a := Expr.CompileMSIR (ce.args[0]);
+    a := Expr.Compile (ce.args[0]);
     IF a = NIL THEN RETURN NIL END;
-    b := Expr.CompileMSIR (ce.args[1]);
+    b := Expr.Compile (ce.args[1]);
     IF b = NIL THEN RETURN NIL END;
     (* Operands are ZType (machine width); no width reconciliation needed. *)
     mt       := MSIR.ValueType (a);
@@ -127,7 +127,7 @@ PROCEDURE MaxMSIR (ce: CallExpr.T): MSIR.Value =
     MSIRBuilder.SetCurrentBlock (mergeBlk);
     result := MSIR.BuildLoad (mergeBlk, "", mt, slot);
     RETURN result;
-  END MaxMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -141,7 +141,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, MaxMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("MAX", Z, TRUE);
   END Initialize;
 

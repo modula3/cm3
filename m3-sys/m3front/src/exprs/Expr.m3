@@ -480,23 +480,23 @@ PROCEDURE MSIRDefault (<*UNUSED*> e: T): MSIR.Value =
     RETURN NIL;
   END MSIRDefault;
 
-PROCEDURE NoLiteralMSIR (<*UNUSED*> e: T;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
+PROCEDURE NoLiteral (<*UNUSED*> e: T;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
   (* Default: this expr kind has no pure static-constant MSIR form. *)
   BEGIN
     RETURN NIL;
-  END NoLiteralMSIR;
+  END NoLiteral;
 
-PROCEDURE GenLiteralMSIR (t: T;  ft: MSIR.T): MSIR.Value =
+PROCEDURE GenLiteral (t: T;  ft: MSIR.T): MSIR.Value =
   BEGIN
     IF (t # NIL) THEN Type.Compile (t.type) END;
-    RETURN t.genLiteralMSIR (ft);
-  END GenLiteralMSIR;
+    RETURN t.genLiteral (ft);
+  END GenLiteral;
 
 PROCEDURE ConstLiteralMSIR (t: T;  ft: MSIR.T): MSIR.Value =
   VAR folded := ConstValue (t);
   BEGIN
     IF folded = NIL THEN RETURN NIL END;
-    RETURN folded.genLiteralMSIR (ft);
+    RETURN folded.genLiteral (ft);
   END ConstLiteralMSIR;
 
 PROCEDURE LValueMSIRDefault (<*UNUSED*> e: T;
@@ -505,11 +505,11 @@ PROCEDURE LValueMSIRDefault (<*UNUSED*> e: T;
     RETURN NIL;
   END LValueMSIRDefault;
 
-PROCEDURE CompileMSIR (t: T): MSIR.Value =
+PROCEDURE Compile (t: T): MSIR.Value =
   VAR v: MSIR.Value;
   BEGIN
     IF (t = NIL) THEN RETURN NIL END;
-    v := t.compileMSIR ();
+    v := t.compile ();
     (* No value means the procedure was abandoned (B17), and its unit goes
        to the C walk.  An expression with a type that yields no value
        without abandoning would otherwise vanish from the code: its
@@ -519,20 +519,20 @@ PROCEDURE CompileMSIR (t: T): MSIR.Value =
       MSIRBuilder.Abandon ("no MSIR value for a " & RTTypeSRC.TypeName (t));
     END;
     RETURN v;
-  END CompileMSIR;
+  END Compile;
 
-PROCEDURE LValueMSIR (t: T): MSIR.Value =
+PROCEDURE CompileLValue (t: T): MSIR.Value =
   VAR container: MSIR.Value;
   BEGIN
     RETURN HeapLValueMSIR (t, container);
-  END LValueMSIR;
+  END CompileLValue;
 
 PROCEDURE HeapLValueMSIR (t: T;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN
     container := NIL;
     IF (t = NIL) THEN RETURN NIL END;
     Type.Compile (t.type);
-    RETURN t.compileLValueMSIR (container);
+    RETURN t.compileLV (container);
   END HeapLValueMSIR;
 
 PROCEDURE BitLocMSIR (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =

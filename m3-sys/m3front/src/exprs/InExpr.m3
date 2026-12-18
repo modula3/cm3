@@ -28,7 +28,7 @@ TYPE
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := ExprRep.ExprBoolAlign;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (a, b: Expr.T): Expr.T =
@@ -57,7 +57,7 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
     END;
   END Check;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   (* IN yields a BOOLEAN — widen the i1 membership result to ZType (i64). *)
   VAR r := CompileMSIRRaw (p);
   BEGIN
@@ -66,7 +66,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
                            MSIR.TI (Target.Integer.size));
     END;
     RETURN r;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
   VAR
@@ -105,10 +105,10 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
 
     ti  := MSIRType.SetT (info.size);
     blk := MSIRBuilder.CurrentBlock ();
-    setVal := Expr.CompileMSIR (p.b);
+    setVal := Expr.Compile (p.b);
     IF setVal = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
-    elt := Expr.CompileMSIR (p.a);
+    elt := Expr.Compile (p.a);
     IF elt = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     (* Enum-typed element values are integers in representation; retype to TI(N)

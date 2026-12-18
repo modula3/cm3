@@ -617,11 +617,11 @@ PROCEDURE ReadonlyArgAddrMSIR (form: T;  actual: Expr.T): MSIR.Value =
     IF Expr.IsDesignator (actual)
        AND Type.IsEqual (TypeOf (form), Expr.TypeOf (actual), NIL)
        AND NOT PackedType.Is (Type.Strip (Expr.TypeOf (actual))) THEN
-      VAR lv := Expr.LValueMSIR (actual);
+      VAR lv := Expr.CompileLValue (actual);
       BEGIN  IF lv # NIL THEN RETURN lv END;  END;
     END;
     (* Non-designator / different type: spill the (coerced) value to a temp. *)
-    v := Expr.CompileMSIR (actual);
+    v := Expr.Compile (actual);
     IF v = NIL THEN RETURN NIL END;
     v := CoerceScalarArgMSIR (form, actual, v);
     Split (form, info);
@@ -723,14 +723,14 @@ PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
         AND NOT PackedType.Is (Type.Strip (actSemType));
     IF typeOKForByRef
        AND (Expr.IsDesignator (actual) OR Expr.IsAnonConstructor (actual)) THEN
-      RETURN OpenActualToFixedRefMSIR (form, Expr.LValueMSIR (actual));
+      RETURN OpenActualToFixedRefMSIR (form, Expr.CompileLValue (actual));
     END;
     Split (form, formInfo);
     EVAL Type.CheckInfo (formInfo.type, formTypeInfo);
     formT := MSIRType.TranslateVar (formInfo.type);
     IF formT = NIL THEN RETURN NIL END;
     b := MSIRBuilder.CurrentBlock ();
-    lv := Expr.LValueMSIR (actual);
+    lv := Expr.CompileLValue (actual);
     IF lv # NIL AND (MSIR.Kind (MSIR.ValueType (lv)) = MSIR.TypeKind.Ptr
                      OR MSIR.Kind (MSIR.ValueType (lv)) = MSIR.TypeKind.GcRef) THEN
       IF MSIR.Kind (MSIR.EltType (MSIR.ValueType (lv)))
@@ -757,7 +757,7 @@ PROCEDURE StructRoArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
     (* No byte lvalue (bit-packed field, rvalue): compile the extracted value
        and spill it.  The extracted value's own MSIR type sizes the store;
        the slot is the formal's type so the callee's reads stay in bounds. *)
-    v := Expr.CompileMSIR (actual);
+    v := Expr.Compile (actual);
     IF v = NIL THEN RETURN NIL END;
     b    := MSIRBuilder.CurrentBlock ();
     slot := MSIR.BuildAlloca (b, "", formT);
@@ -782,7 +782,7 @@ PROCEDURE LargeValueArgMSIR (form: T;  READONLY formInfo: Info;
     IF MSIR.Kind (formT) = MSIR.TypeKind.FixedArray
        AND OpenArrayType.Is (Type.Base (Expr.TypeOf (actual)))
        AND ArrayType.LayoutsDiffer (formInfo.type, Expr.TypeOf (actual)) THEN
-      v := Expr.CompileMSIR (actual);
+      v := Expr.Compile (actual);
       IF v = NIL THEN RETURN NIL END;
       v := AssignStmt.FixedArrayValueMSIR (formInfo.type, actual, v);
       IF v = NIL THEN RETURN NIL END;
@@ -801,7 +801,7 @@ PROCEDURE EmitArgMSIR (formalValue: Value.T;  actual: Expr.T;
   VAR v := ArgValueMSIR (formalValue, actual, proc);
   BEGIN
     (* No value, and no word of why: say so, or the call is dropped.  A
-       proper procedure's call has no type, so Expr.CompileMSIR does not
+       proper procedure's call has no type, so Expr.Compile does not
        notice that it yielded nothing. *)
     IF v = NIL AND MSIRBuilder.InProc () AND NOT MSIRBuilder.IsAbandoned () THEN
       MSIRBuilder.Abandon ("no MSIR value for an actual parameter");
@@ -857,9 +857,9 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
              same-type designator passes its own lvalue (aliasing preserved),
              and any other actual — notably an anonymous SET constructor used
              as a default value, which has no lvalue (SetExpr has no
-             compileLValueMSIR) — is spilled to a temp.  Previously big sets
-             called Expr.LValueMSIR directly, so a constructor default returned
-             NIL and the whole call was silently dropped (p287: Def.ASs()). *)
+             compileLV) — is spilled to a temp.  Previously big sets
+             called Expr.CompileLValue directly, so a constructor default
+             returned NIL and the whole call was silently dropped (p287: Def.ASs()). *)
           RETURN ReadonlyArgAddrMSIR (form, actual);
       ELSE
         RETURN ReadonlyArgAddrMSIR (form, actual);
@@ -882,10 +882,10 @@ PROCEDURE ArgValueMSIR (formalValue: Value.T;  actual: Expr.T;
     END;
     (* VALUE formal: compile the actual and coerce.  Special case: an open-array
        actual passed for a fixed-array VALUE formal (e.g. REF ARRAY OF Byte
-       dereferenced → open array, passed to Block8-typed formal).  CompileMSIR
+       dereferenced → open array, passed to Block8-typed formal).  Compile
        returns the dope fat pointer {data_ptr, count}; we must extract the data
        pointer and load the fixed-array bytes from it (p292). *)
-    VAR actVal := Expr.CompileMSIR (actual);
+    VAR actVal := Expr.Compile (actual);
     BEGIN
       IF actVal # NIL
          AND MSIR.Kind (MSIR.ValueType (actVal)) = MSIR.TypeKind.OpenArray THEN
@@ -967,7 +967,7 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
   BEGIN
     IF actDepth > 0 THEN
       (* M3 type says open actual.  Get the lvalue first and check MSIR layout. *)
-      lval := Expr.LValueMSIR (actual);
+      lval := Expr.CompileLValue (actual);
       IF lval = NIL THEN RETURN NIL END;
       lvalT := MSIR.ValueType (lval);
       lvalEltT := NIL;
@@ -1123,7 +1123,7 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
     (* Bit-accurate: sub-byte packs made  pack DIV Byte  zero (p277). *)
     totalBytes := (totalElts * eltPackBits + Target.Byte - 1) DIV Target.Byte;
 
-    dataPtr := Expr.LValueMSIR (actual);
+    dataPtr := Expr.CompileLValue (actual);
     IF dataPtr = NIL THEN RETURN NIL END;
     IF ArrayType.LayoutsDiffer (formType, actType) THEN
       (* rows of elements under a byte, padded in the actual and side by
@@ -1177,7 +1177,7 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
 PROCEDURE GenOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
   (* Build a dope vector on the stack when a fixed array is passed to an
      open-array formal, and return a pointer to it.  When the actual is
-     already open at the required depth, return LValueMSIR directly. *)
+     already open at the required depth, return its Expr.CompileLValue. *)
   VAR
     formType  := form.type;
     actType   := Type.Base (Expr.TypeOf (actual));
@@ -1245,7 +1245,7 @@ PROCEDURE GenOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
       (* Partial coercion: actual is open at actDepth < formDepth.
          Load the data ptr and actDepth dynamic dim counts from the existing
          dope, then append the static counts from the inner fixed type. *)
-      VAR dopeAddr := Expr.LValueMSIR (actual); BEGIN
+      VAR dopeAddr := Expr.CompileLValue (actual); BEGIN
         IF dopeAddr = NIL THEN RETURN NIL END;
         IF ArrayExpr.IsFlatMSIR (dopeAddr) THEN
           (* A constructor or constant of open type laid out flat, with no
@@ -1287,7 +1287,7 @@ PROCEDURE GenOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
         END;
       END;
     ELSE
-      dataPtr := Expr.LValueMSIR (actual);
+      dataPtr := Expr.CompileLValue (actual);
       IF dataPtr = NIL THEN RETURN NIL END;
       b := MSIRBuilder.CurrentBlock ();
       MSIR.BuildStore (b, dataPtr, MSIRBuilder.BuildPtrByteOff (b, "", dopeA, 0));

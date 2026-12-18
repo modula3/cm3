@@ -791,7 +791,7 @@ PROCEDURE EmitFloatDecimal(wr: Wr.T;  v: MSIR.Value) =
 
 (* Emit a member of a constant aggregate: v, where the aggregate's type
    declares a member of type t.  An address constant other than NIL is an
-   integer of a pointer's size (AddressExpr.GenLiteralMSIR); in a pointer
+   integer of a pointer's size (AddressExpr.GenLiteral); in a pointer
    member it is written as that integer converted, which is what the
    member's type requires. *)
 PROCEDURE LLMemberVal(wr: Wr.T;  t: MSIR.T;  v: MSIR.Value) =

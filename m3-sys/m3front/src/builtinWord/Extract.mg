@@ -74,16 +74,16 @@ PROCEDURE CheckBitsMSIR (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
     RETURN TRUE;
   END CheckBitsMSIR;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   (* Extract(x, i, n): (x >> i) & ((1 << n) - 1)
      Mask computed as lshr(allones, W - n); for n = 0 the shift amount is W,
      which is POISON in LLVM (not 0), so a select forces mask = 0 there.
      All operands are coerced to the canonical word type wt so that LLVM shift
      operands have consistent types and shift amounts stay < W. *)
   VAR
-    x  := Expr.CompileMSIR (ce.args[0]);
-    i  := Expr.CompileMSIR (ce.args[1]);
-    n  := Expr.CompileMSIR (ce.args[2]);
+    x  := Expr.Compile (ce.args[0]);
+    i  := Expr.Compile (ce.args[1]);
+    n  := Expr.Compile (ce.args[2]);
     b  := MSIRBuilder.CurrentBlock ();
     W  := Word_types[rep].size;
     wt := MSIR.TI (W);
@@ -121,7 +121,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
                  MSIR.ConstInt (wt, 0), mask);
     shifted := MSIR.BuildILShr (b, "", x, i);
     RETURN MSIR.BuildIAnd (b, "", shifted, mask);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE GetBounds (ce: CallExpr.T;  VAR min, max: Target.Int) =
   VAR min_bits, max_bits: Target.Int;  i: INTEGER;
@@ -156,7 +156,7 @@ PROCEDURE Initialize (r: INTEGER;  intf: TEXT) =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("Extract", Z, FALSE, t, assignable:=TRUE);
     formals := ProcType.Formals (t);
   END Initialize;

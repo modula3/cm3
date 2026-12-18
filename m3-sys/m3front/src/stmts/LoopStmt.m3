@@ -17,7 +17,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -50,7 +50,7 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
     RETURN oc;
   END GetOutcome;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   VAR
     headerBlock: MSIR.Block;
     exitBlock:   MSIR.Block;
@@ -61,14 +61,14 @@ PROCEDURE CompileMSIR (p: P) =
                   ARRAY OF MSIR.Value{});
     MSIRBuilder.SetCurrentBlock (headerBlock);
     Marker.PushExit (msirExit := exitBlock);
-    Stmt.CompileMSIR (p.body);
+    Stmt.Compile (p.body);
     Marker.Pop ();
     IF MSIRBuilder.InProc () AND NOT MSIRBuilder.CurrentBlockTerminated () THEN
       MSIR.BuildBr (MSIRBuilder.CurrentBlock (), headerBlock,
                     ARRAY OF MSIR.Value{});
     END;
     MSIRBuilder.SetCurrentBlock (exitBlock);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN

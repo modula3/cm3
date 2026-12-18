@@ -81,7 +81,7 @@ PROCEDURE Fold (ce: CallExpr.T): Expr.T =
     END;
   END Fold;
 
-PROCEDURE NumberMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     e             := ce.args[0];
     t, index, elt : Type.T;
@@ -93,7 +93,7 @@ PROCEDURE NumberMSIR (ce: CallExpr.T): MSIR.Value =
     IF ArrayType.Split (t, index, elt) THEN t := index END;
     IF t = NIL THEN
       (* open array: emit OpenArraySize(oa, 0) *)
-      oa := Expr.CompileMSIR (e);
+      oa := Expr.Compile (e);
       IF oa = NIL THEN RETURN NIL END;
       mt := MSIRType.Translate (Card.T);
       IF mt = NIL THEN MSIRBuilder.Abandon ("NUMBER: cannot translate CARDINAL"); RETURN NIL END;
@@ -127,7 +127,7 @@ PROCEDURE NumberMSIR (ce: CallExpr.T): MSIR.Value =
         RETURN v;
       END;
     END;
-  END NumberMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -140,7 +140,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, NumberMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("NUMBER", Z, TRUE);
   END Initialize;
 

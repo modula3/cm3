@@ -29,7 +29,7 @@ TYPE
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := ExprRep.NotWritable;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (a: Expr.T): Expr.T =
@@ -82,10 +82,10 @@ PROCEDURE Fold (p: P): Expr.T =
     RETURN e3;
   END Fold;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR v: MSIR.Value;  t: MSIR.T;  k: MSIR.TypeKind;  blk: MSIR.Block;
   BEGIN
-    v := Expr.CompileMSIR (p.a);
+    v := Expr.Compile (p.a);
     IF v = NIL THEN RETURN NIL END;
     t   := MSIR.ValueType (v);
     k   := MSIR.Kind (t);
@@ -99,7 +99,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       END;
       RETURN MSIR.BuildISub (blk, "", MSIR.ConstInt (t, 0), v);
     END;
-  END CompileMSIR;
+  END Compile;
 
 BEGIN
 END NegateExpr.

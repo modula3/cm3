@@ -21,7 +21,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -57,7 +57,7 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
     RETURN Stmt.GetOutcome (p.body);
   END GetOutcome;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   (* LOCK mu DO body END  =  mu.acquire(); TRY body FINALLY mu.release() END,
      the TRY as EH scopes (D26).  M3RT.MUTEX_acquire and MUTEX_release are bit
      offsets; EmitMethodCall takes a pointer-slot index, so divide by
@@ -65,7 +65,7 @@ PROCEDURE CompileMSIR (p: P) =
   VAR mu: MSIR.Value;
   BEGIN
     IF NOT MSIRBuilder.InProc() THEN RETURN END;
-    mu := Expr.CompileMSIR(p.mutex);
+    mu := Expr.Compile(p.mutex);
     IF mu = NIL THEN RETURN END;
     EVAL MSIRBuilder.EmitMethodCall(
            "", mu, M3RT.MUTEX_acquire DIV Target.Address.pack,
@@ -75,7 +75,7 @@ PROCEDURE CompileMSIR (p: P) =
     TryFinStmt.EmitFinallyMSIR(p.body, NIL, mu,
                                M3RT.MUTEX_release DIV Target.Address.pack,
                                Type.GlobalUID(Expr.TypeOf(p.mutex)), p.tail);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN

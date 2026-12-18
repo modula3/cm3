@@ -1371,7 +1371,7 @@ PROCEDURE UserInitMSIR (t: T) =
          (multi-word sets) have none, so compile the value instead.  That
          also emits the runtime fault of an initializer carrying one. *)
       IF NOT t.global THEN
-        VAR lval      := Expr.LValueMSIR (t.initExpr);
+        VAR lval      := Expr.CompileLValue (t.initExpr);
             byteCount := t.size DIV Target.Char.size;
         BEGIN
           IF lval # NIL AND byteCount > 0 THEN
@@ -1380,13 +1380,13 @@ PROCEDURE UserInitMSIR (t: T) =
           ELSIF lval = NIL
                 AND MSIR.Kind (MSIR.ValueType (addr)) # MSIR.TypeKind.GcSlot THEN
             StoreInitMSIR (t, addr, AssignStmt.EmitRTCheckMSIR (
-                         t.type, t.initExpr, Expr.CompileMSIR (t.initExpr)));
+                         t.type, t.initExpr, Expr.Compile (t.initExpr)));
           END;
         END;
       END;
     ELSE
       StoreInitMSIR (t, addr, AssignStmt.EmitRTCheckMSIR (
-                         t.type, t.initExpr, Expr.CompileMSIR (t.initExpr)));
+                         t.type, t.initExpr, Expr.Compile (t.initExpr)));
     END;
     (* no store above: the deferred default after all *)
     ForceInitMSIR (t);
@@ -1546,7 +1546,7 @@ PROCEDURE BindTrace (t: T;  xx: Tracer.T) =
 
 PROCEDURE DoTraceMSIR (x: TraceNode) =
   BEGIN
-    EVAL Expr.CompileMSIR (x.call);
+    EVAL Expr.Compile (x.call);
   END DoTraceMSIR;
 
 (* EXPORTED *)

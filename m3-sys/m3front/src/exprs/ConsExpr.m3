@@ -47,8 +47,8 @@ TYPE
         checkUseFailure := CheckUseFailure;
         checkUseFailureMSIR := CheckUseFailureMSIR;
         capture          := Capture;
-        compileMSIR      := CompileMSIR_Cons;
-        compileLValueMSIR := LValueMSIR_Cons;
+        compile          := Compile;
+        compileLV := LValueMSIR_Cons;
       END;
 
 (* EXPORTED: *)
@@ -270,15 +270,15 @@ PROCEDURE LValueMSIR_Cons (p: P;  VAR container: MSIR.Value): MSIR.Value =
     RETURN Expr.HeapLValueMSIR (p.base, container);
   END LValueMSIR_Cons;
 
-PROCEDURE CompileMSIR_Cons (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   BEGIN
     InnerSeal (p);
     IF p.base = NIL THEN
-      MSIRBuilder.Abandon ("ConsExpr: base not set for CompileMSIR");
+      MSIRBuilder.Abandon ("ConsExpr: base not set for Compile");
       RETURN NIL;
     END;
-    RETURN Expr.CompileMSIR (p.base);
-  END CompileMSIR_Cons;
+    RETURN Expr.Compile (p.base);
+  END Compile;
 
 BEGIN
 END ConsExpr.

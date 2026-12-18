@@ -29,11 +29,11 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        genLiteralMSIR := GenLiteralMSIR;
+        genLiteral := GenLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := ExprRep.ExprAddrAlign;
-        compileMSIR      := CompileMSIR;
-        compileLValueMSIR := CompileLValueMSIR;
+        compile          := Compile;
+        compileLV := CompileLValueMSIR;
       END;
 
 (* NOTE! These UIDs have nothing to do with the UIDs that are hashes
@@ -163,16 +163,16 @@ PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
     END;
   END GenFPLiteral;
 
-PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
-(* Static/global-initializer constant.  This expr's CompileMSIR returns a pure
+PROCEDURE GenLiteral (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
+(* Static/global-initializer constant.  This expr's Compile returns a pure
    ConstTextLit (no IR); use it, else NIL. *)
-  VAR cv := CompileMSIR (p);
+  VAR cv := Compile (p);
   BEGIN
     IF cv # NIL AND MSIR.GetValueKind (cv) = MSIR.ValueKind.ConstTextLit THEN RETURN cv END;
     RETURN NIL;
-  END GenLiteralMSIR;
+  END GenLiteral;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR uid: INTEGER;  chars: TEXT;  cnt: INTEGER;
   BEGIN
     IF NOT MSIREmit.IsEnabled () THEN
@@ -199,7 +199,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       chars := M3WString.ToLiteral (p.value32);  (* for the printer *)
     END;
     RETURN MSIR.ConstTextLit (uid, chars, cnt);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE WideBytes (s: M3WString.T): TEXT =
   (* each WIDECHAR of s as little-endian bytes, as the MSIR module's text
@@ -233,7 +233,7 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
     IF NOT MSIREmit.IsEnabled () OR NOT MSIRBuilder.InProc () THEN
       RETURN NIL;
     END;
-    textVal := CompileMSIR (p);
+    textVal := Compile (p);
     IF textVal = NIL THEN RETURN NIL END;
     textT := MSIR.TGcRef (MSIR.TVoid ());
     b     := MSIRBuilder.CurrentBlock ();

@@ -36,7 +36,7 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
     ce.type := NIL;
   END Check;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   (* For a traced ref, store NIL into the reference; for an untraced
      ref/object, call the DisposeRef/DisposeObj runtime hook with the ADDRESS
      of the reference variable (the hook frees the block and nils it). *)
@@ -53,7 +53,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     IF NOT MSIRBuilder.InProc () THEN RETURN NIL END;
     t := Type.CheckInfo (t, info);
     (* Address of the reference variable (pointer to the ref/adr slot). *)
-    addr := Expr.LValueMSIR (e);
+    addr := Expr.CompileLValue (e);
     IF addr = NIL THEN RETURN NIL END;
     b := MSIRBuilder.CurrentBlock ();
     IF info.isTraced THEN
@@ -73,7 +73,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     END;
     Expr.NoteWrite (e);
     RETURN NIL;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -86,7 +86,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("DISPOSE", Z, TRUE);
   END Initialize;
 

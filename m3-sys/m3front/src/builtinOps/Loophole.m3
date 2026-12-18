@@ -68,21 +68,21 @@ PROCEDURE NoteWrites (ce: CallExpr.T) =
     Expr.NoteWrite (ce.args[0]);
   END NoteWrites;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   (* Check transforms ce.args[0] into a LoopholeExpr; delegate to it. *)
   BEGIN
-    RETURN Expr.CompileMSIR (ce.args[0]);
-  END CompileMSIR;
+    RETURN Expr.Compile (ce.args[0]);
+  END Compile;
 
 PROCEDURE BitLocMSIR (ce: CallExpr.T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   BEGIN
     RETURN Expr.BitLocMSIR (ce.args[0], loc);
   END BitLocMSIR;
 
-PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE CompileLV (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN
     RETURN Expr.HeapLValueMSIR (ce.args[0], container);
-  END LValueMSIR;
+  END CompileLV;
 
 (* LOOPHOLE reinterprets its operand where it lies, and as a designator is
    stored through: a nested procedure needs an up-level operand itself, not
@@ -105,8 +105,8 @@ PROCEDURE Initialize () =
                                  IsDesignator,
                                  NoteWrites,
                                  LoopholeExprAlign);
-    CallExpr.SetMethodMSIR      (Z, CompileMSIR);
-    CallExpr.SetMethodLValueMSIR(Z, LValueMSIR);
+    CallExpr.SetMethodMSIR      (Z, Compile);
+    CallExpr.SetMethodLValueMSIR(Z, CompileLV);
     CallExpr.SetMethodBitLocMSIR(Z, BitLocMSIR);
     CallExpr.SetMethodCapture   (Z, Capture);
     Procedure.DefinePredefined ("LOOPHOLE", Z, TRUE);

@@ -15,7 +15,7 @@ REVEAL
   METHODS
     check       (VAR cs: M3.CheckState);
     outcomes    (): Stmt.Outcomes;
-    compileMSIR ()                     := MSIRDefault;
+    compile ()                         := MSIRDefault;
     (* Emit MSIR for this statement. On encountering an unsupported
        construct, calls MSIRBuilder.Abandon — the enclosing proc
        will be dropped at EndProc. *)

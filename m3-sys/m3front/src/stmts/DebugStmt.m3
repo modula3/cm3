@@ -15,7 +15,7 @@ TYPE
         msgs   : REF ARRAY OF Expr.T;
       OVERRIDES
         check       := Check;
-        compileMSIR := CompileMSIRStmt;
+        compile := Compile;
         outcomes    := GetOutcome;
         capture     := Capture;
       END;
@@ -102,7 +102,7 @@ PROCEDURE CheckArg (tlhs, trhs: Type.T;  e: Expr.T;
     RETURN e;
   END CheckArg;
 
-PROCEDURE CompileMSIRStmt (p: P) =
+PROCEDURE Compile (p: P) =
   (* With Host.doDebugs, call RTHooks.DebugMsg (module, line, msgs) when the
      condition holds (B36). *)
   VAR
@@ -113,7 +113,7 @@ PROCEDURE CompileMSIRStmt (p: P) =
     IF p.cond = NIL THEN EmitDebugMSIR (p);  RETURN END;
     v := Expr.ConstValue (p.cond);
     IF v = NIL THEN
-      cond := Expr.CompileMSIR (p.cond);
+      cond := Expr.Compile (p.cond);
       IF cond = NIL THEN RETURN END;
       c1 := MSIR.BuildICmp (MSIRBuilder.CurrentBlock (), "", MSIR.CmpPred.Ne,
                             cond, MSIR.ConstInt (MSIR.ValueType (cond), 0));
@@ -133,7 +133,7 @@ PROCEDURE CompileMSIRStmt (p: P) =
     ELSE
       EmitDebugMSIR (p);
     END;
-  END CompileMSIRStmt;
+  END Compile;
 
 PROCEDURE EmitDebugMSIR (p: P) =
   (* The messages as an open array in the frame (dope at
@@ -155,7 +155,7 @@ PROCEDURE EmitDebugMSIR (p: P) =
     END;
     Scanner.Here (f, line);
     FOR k := 0 TO p.n_msgs - 1 DO
-      vals[k] := Expr.CompileMSIR (p.msgs[k]);
+      vals[k] := Expr.Compile (p.msgs[k]);
       IF vals[k] = NIL THEN RETURN END;
     END;
     flds[0] := MSIR.Field {name := "", type := ptrT};

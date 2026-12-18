@@ -18,7 +18,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -58,13 +58,13 @@ PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
     RETURN Stmt.Outcomes {Stmt.Outcome.Returns};
   END GetOutcome;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   VAR v: MSIR.Value := NIL;
   BEGIN
     IF NOT MSIRBuilder.InProc ()              THEN RETURN END;
     IF MSIRBuilder.CurrentBlockTerminated ()  THEN RETURN END;
     IF p.expr # NIL THEN
-      v := Expr.CompileMSIR (p.expr);
+      v := Expr.Compile (p.expr);
       IF v = NIL THEN RETURN END;
       (* The result is assigned to the procedure's result: check it against
          the result type. *)
@@ -170,7 +170,7 @@ PROCEDURE CompileMSIR (p: P) =
     (* Inside EH scopes the RETURN is ret_through_envelope, which runs any
        FINALLY code it leaves (D26); an enclosing EXCEPT ELSE catches it. *)
     Marker.EmitReturnMSIR (v);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN

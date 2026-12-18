@@ -46,11 +46,11 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
     END;
   END Check;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR lv: MSIR.Value;  loc: MSIRBitLoc.T;
   BEGIN
     IF ce.hasError THEN MSIRBuilder.Abandon ("ADR: hasError"); RETURN NIL END;
-    lv := Expr.LValueMSIR (ce.args[0]);
+    lv := Expr.CompileLValue (ce.args[0]);
     IF lv # NIL THEN RETURN lv END;
     (* A bit-packed field has no loadable lvalue, but when it starts on a
        byte boundary its ADDRESS is still well-defined (ADR(r.f) with
@@ -73,7 +73,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     IF lv # NIL THEN RETURN lv END;
     MSIRBuilder.Abandon ("ADR: argument has no addressable lvalue");
     RETURN NIL;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -87,7 +87,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("ADR", Z, TRUE);
   END Initialize;
 

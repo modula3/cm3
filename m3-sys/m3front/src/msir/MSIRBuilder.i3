@@ -180,7 +180,7 @@ PROCEDURE EndProc();
 PROCEDURE Abandon(reason: TEXT);
 
 (* A context for a generated helper proc (a typecell's init proc), so
-   Expr.CompileMSIR works inside it.  BeginHelperProc saves the whole
+   Expr.Compile works inside it.  BeginHelperProc saves the whole
    current context (proc, block, EH scope, abandoned flag, variable map) and
    starts a fresh one in p at entry; EndHelperProc restores the saved one.
    The proc and entry block must be pre-built with the raw MSIR API. *)
@@ -682,7 +682,7 @@ PROCEDURE BeginModuleInit(name: TEXT): BOOLEAN;
 PROCEDURE NoteModuleSrcFile();
 
 (* Update the MSIR current-source-line from Scanner.offset.
-   Call once per statement at the top of CompileMSIR statement loops,
+   Call once per statement at the top of Compile statement loops,
    after setting Scanner.offset := t.origin.  No-op outside a proc. *)
 PROCEDURE GenLocation();
 

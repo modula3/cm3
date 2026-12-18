@@ -21,7 +21,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -89,7 +89,7 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
     RETURN Stmt.GetOutcome (p.body);
   END GetOutcome;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   BEGIN
     IF p.scope # NIL THEN
       Scope.Enter (p.scope);
@@ -102,9 +102,9 @@ PROCEDURE CompileMSIR (p: P) =
       Scope.InitValuesMSIR (p.scope);
     END;
     Tracer.Push (p.trace);
-    Stmt.CompileMSIR (p.body);
+    Stmt.Compile (p.body);
     Tracer.Pop (p.trace);
-  END CompileMSIR;
+  END Compile;
 
 (*------------------------------------------------------- tracing support ---*)
 
@@ -125,7 +125,7 @@ PROCEDURE ParseTrace (): Tracer.T =
 
 PROCEDURE DoTraceMSIR (x: TraceNode) =
   BEGIN
-    Stmt.CompileMSIR (x.body);
+    Stmt.Compile (x.body);
   END DoTraceMSIR;
 
 PROCEDURE CheckTrace (tt: Tracer.T;  VAR cs: Stmt.CheckState) =

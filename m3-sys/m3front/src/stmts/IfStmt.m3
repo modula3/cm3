@@ -19,7 +19,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -101,7 +101,7 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
     RETURN oc;
   END GetOutcome;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   VAR
     c:          Clause;
     condVal:    MSIR.Value;
@@ -124,7 +124,7 @@ PROCEDURE CompileMSIR (p: P) =
          ELSIF's, for all but the first). *)
       Scanner.offset := c.origin;
       MSIRBuilder.GenLocation ();
-      condVal := Expr.CompileMSIR (c.cond);
+      condVal := Expr.Compile (c.cond);
       IF condVal = NIL THEN RETURN END;
 
       thenBlock := MSIRBuilder.NewBlock ("if.then");
@@ -141,7 +141,7 @@ PROCEDURE CompileMSIR (p: P) =
 
       (* Compile then body. *)
       MSIRBuilder.SetCurrentBlock (thenBlock);
-      Stmt.CompileMSIR (c.body);
+      Stmt.Compile (c.body);
       IF MSIRBuilder.InProc () AND NOT MSIRBuilder.CurrentBlockTerminated () THEN
         MSIR.BuildBr (MSIRBuilder.CurrentBlock (), EnsureMerge (),
                       ARRAY OF MSIR.Value{});
@@ -153,7 +153,7 @@ PROCEDURE CompileMSIR (p: P) =
 
     (* Compile else body (if any) in the current block. *)
     IF (p.elseBody # NIL) AND MSIRBuilder.InProc () THEN
-      Stmt.CompileMSIR (p.elseBody);
+      Stmt.Compile (p.elseBody);
       IF NOT MSIRBuilder.CurrentBlockTerminated () THEN
         MSIR.BuildBr (MSIRBuilder.CurrentBlock (), EnsureMerge (),
                       ARRAY OF MSIR.Value{});
@@ -164,7 +164,7 @@ PROCEDURE CompileMSIR (p: P) =
     END;
     (* If no else body, nextBlock was set to merge for the last clause,
        so curBlock is already merge when one was needed. *)
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   VAR c := p.clauses;

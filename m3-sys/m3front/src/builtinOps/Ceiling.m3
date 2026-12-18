@@ -85,20 +85,20 @@ PROCEDURE Fold (ce: CallExpr.T): Expr.T =
     END;
   END Fold;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     e    := ce.args[0];
     dstT := MSIRType.Translate (TypeOf (ce));
     blk  : MSIR.Block;
     src  : MSIR.Value;
   BEGIN
-    src := Expr.CompileMSIR (e);  IF src = NIL THEN RETURN NIL END;
+    src := Expr.Compile (e);  IF src = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     IF dstT = NIL THEN
       MSIRBuilder.Abandon ("CEILING: unsupported dest type");  RETURN NIL
     END;
     RETURN MSIR.BuildFPToSI (blk, "", MSIR.BuildFPCeil (blk, "", src), dstT);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -112,7 +112,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("CEILING", Z, TRUE);
   END Initialize;
 

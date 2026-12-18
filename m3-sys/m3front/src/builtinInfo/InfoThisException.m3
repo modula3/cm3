@@ -19,13 +19,13 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := Addr.T;
   END Check;
 
-PROCEDURE CompileMSIR (<*UNUSED*> ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (<*UNUSED*> ce: CallExpr.T): MSIR.Value =
   (* The activation (RT0.ActivationPtr as ADDRESS) of the exception being
      handled by the enclosing handler (D26 handler.activation), or NIL in
      FINALLY or ELSE code that no exception entered. *)
   BEGIN
     RETURN TryStmt.ActivationMSIR ();
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   VAR t0 := ProcType.New (Addr.T);
@@ -39,7 +39,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("ThisException", Z, FALSE, t0);
     formals := ProcType.Formals (t0);
   END Initialize;

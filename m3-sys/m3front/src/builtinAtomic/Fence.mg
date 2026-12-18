@@ -25,7 +25,7 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := NIL;
   END Check;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR order: Target.Int;  t: Type.T;  z: INTEGER;  ord: MSIR.MemOrder;
   BEGIN
     IF EnumExpr.Split (ce.args[0], order, t) AND TInt.ToInt (order, z)
@@ -34,7 +34,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     END;
     MSIR.BuildAtomicFence (MSIRBuilder.CurrentBlock (), ord);
     RETURN NIL;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   VAR
@@ -56,7 +56,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("Fence", Z, FALSE, t0);
     formals := ProcType.Formals (t0);
   END Initialize;

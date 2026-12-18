@@ -53,7 +53,7 @@ PROCEDURE GetBounds (ce: CallExpr.T;  VAR min, max: Target.Int) =
     IF TInt.LT (min, TInt.Zero) THEN min := TInt.Zero; END;
   END GetBounds;
 
-PROCEDURE AbsMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     arg:      MSIR.Value;
     t:        Type.T;
@@ -68,7 +68,7 @@ PROCEDURE AbsMSIR (ce: CallExpr.T): MSIR.Value =
   BEGIN
     t := Type.Base (Expr.TypeOf (ce.args[0]));
     IF (t = Reel.T) OR (t = LReel.T) OR (t = EReel.T) THEN
-      arg := Expr.CompileMSIR (ce.args[0]);
+      arg := Expr.Compile (ce.args[0]);
       IF arg = NIL THEN RETURN NIL END;
       RETURN MSIR.BuildFPAbs (MSIRBuilder.CurrentBlock (), "", arg);
     END;
@@ -76,7 +76,7 @@ PROCEDURE AbsMSIR (ce: CallExpr.T): MSIR.Value =
       MSIRBuilder.Abandon ("ABS: unsupported type in MSIR");
       RETURN NIL;
     END;
-    arg := Expr.CompileMSIR (ce.args[0]);
+    arg := Expr.Compile (ce.args[0]);
     IF arg = NIL THEN RETURN NIL END;
     IF Host.doOverflowChk THEN OverflowChk.CheckNotFirstMSIR (arg) END;
     mt := MSIR.ValueType (arg);
@@ -97,7 +97,7 @@ PROCEDURE AbsMSIR (ce: CallExpr.T): MSIR.Value =
     MSIRBuilder.SetCurrentBlock (mergeBlk);
     result := MSIR.BuildLoad (mergeBlk, "", mt, slot);
     RETURN result;
-  END AbsMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -111,7 +111,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, AbsMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("ABS", Z, TRUE);
   END Initialize;
 

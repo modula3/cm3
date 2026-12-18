@@ -37,8 +37,8 @@ REVEAL
                  isIndirect   : Predicate;
                  builtinAlign : BuiltinAlign;
                  capture      : Capturer := NIL;
-                 compileMSIR  : CompilerMSIR := NIL;
-                 lvalueMSIR   : CompilerLValueMSIR := NIL;
+                 compiler     : Compiler := NIL;
+                 compilerLV   : CompilerLV := NIL;
                  bitLocMSIR   : CompilerBitLocMSIR := NIL;
                END;
 
@@ -62,8 +62,8 @@ REVEAL
         exprAlign    := CallExprAlign;
         usesAssignProtocol := UsesAssignProtocol;
         capture           := Capture;
-        compileMSIR       := CompileMSIR;
-        compileLValueMSIR := LValueMSIR_CE;
+        compile           := Compile;
+        compileLV := CompileLV;
         bitLocMSIR        := BitLocMSIR_CE;
       END;
 
@@ -304,8 +304,8 @@ PROCEDURE CallExprAlign (p: T): Type.BitAlignT =
     END;
   END CallExprAlign;
 
-PROCEDURE SetMethodMSIR (ml: MethodList;  c: CompilerMSIR) =
-  BEGIN ml.compileMSIR := c END SetMethodMSIR;
+PROCEDURE SetMethodMSIR (ml: MethodList;  c: Compiler) =
+  BEGIN ml.compiler := c END SetMethodMSIR;
 
 PROCEDURE SetMethodCapture (ml: MethodList;  c: Capturer) =
   BEGIN ml.capture := c END SetMethodCapture;
@@ -365,7 +365,7 @@ PROCEDURE IsWritable (p: T;  lhs: BOOLEAN): BOOLEAN =
     RETURN p.methods.isWritable (p, lhs);
   END IsWritable;
 
-PROCEDURE CompileMSIR (p: T): MSIR.Value =
+PROCEDURE Compile (p: T): MSIR.Value =
   VAR folded: Expr.T;
   BEGIN
     (* Try constant folding first.  Builtins like NUMBER/LAST applied to
@@ -375,28 +375,28 @@ PROCEDURE CompileMSIR (p: T): MSIR.Value =
        the builtin MSIR handler (which would crash on the type mismatch). *)
     folded := Fold (p);
     IF folded # NIL AND folded # p THEN
-      RETURN Expr.CompileMSIR (folded);
+      RETURN Expr.Compile (folded);
     END;
-    IF p.methods = NIL OR p.methods.compileMSIR = NIL THEN
+    IF p.methods = NIL OR p.methods.compiler = NIL THEN
       MSIRBuilder.Abandon("builtin has no MSIR handler");
       RETURN NIL;
     END;
-    RETURN p.methods.compileMSIR(p);
-  END CompileMSIR;
+    RETURN p.methods.compiler(p);
+  END Compile;
 
-PROCEDURE LValueMSIR_CE (p: T;  VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE CompileLV (p: T;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN
-    IF p.methods = NIL OR p.methods.lvalueMSIR = NIL THEN
+    IF p.methods = NIL OR p.methods.compilerLV = NIL THEN
       (* Builtin has no lvalue — return NIL so callers that try lvalue first
          (e.g. InitFieldDefaultMSIR, ReadonlyArgAddrMSIR) fall through to
-         CompileMSIR.  Abandon here would poison the whole procedure. *)
+         Compile.  Abandon here would poison the whole procedure. *)
       RETURN NIL;
     END;
-    RETURN p.methods.lvalueMSIR (p, container);
-  END LValueMSIR_CE;
+    RETURN p.methods.compilerLV (p, container);
+  END CompileLV;
 
-PROCEDURE SetMethodLValueMSIR (ml: MethodList;  c: CompilerLValueMSIR) =
-  BEGIN ml.lvalueMSIR := c END SetMethodLValueMSIR;
+PROCEDURE SetMethodLValueMSIR (ml: MethodList;  c: CompilerLV) =
+  BEGIN ml.compilerLV := c END SetMethodLValueMSIR;
 
 PROCEDURE BitLocMSIR_CE (p: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   BEGIN

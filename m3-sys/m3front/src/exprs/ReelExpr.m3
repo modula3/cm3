@@ -20,7 +20,7 @@ TYPE
         repTypeOf    := ExprRep.NoType;
         check        := ExprRep.NoCheck;
         need_addr    := ExprRep.NotAddressable;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
         evaluate     := ExprRep.Self;
         isEqual      := EqCheck;
         getBounds    := ExprRep.NoBounds;
@@ -28,7 +28,7 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        genLiteralMSIR := GenLiteralMSIR;
+        genLiteral := GenLiteral;
         note_write   := ExprRep.NotWritable;
       END;
 
@@ -59,21 +59,21 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  <*UNUSED*> x: M3.EqAssumption): BOOLEAN =
     END;
   END EqCheck;
 
-PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
-(* Static/global-initializer constant.  This expr's CompileMSIR returns a pure
+PROCEDURE GenLiteral (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
+(* Static/global-initializer constant.  This expr's Compile returns a pure
    ConstFloat (no IR); use it, else NIL. *)
-  VAR cv := CompileMSIR (p);
+  VAR cv := Compile (p);
   BEGIN
     IF cv # NIL AND MSIR.GetValueKind (cv) = MSIR.ValueKind.ConstFloat THEN RETURN cv END;
     RETURN NIL;
-  END GenLiteralMSIR;
+  END GenLiteral;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR mt := MSIRType.Translate (p.type);
   BEGIN
     IF mt = NIL THEN RETURN NIL END;
     RETURN MSIR.ConstFloat (mt, p.val);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Compare (a, b: Expr.T;  VAR sign: INTEGER): BOOLEAN =
   VAR x, y: Target.Float;

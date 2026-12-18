@@ -481,7 +481,7 @@ PROCEDURE StoreDefaultMSIR (t: Type.T;  dfault: Expr.T;  base: MSIR.Value;
     IF info.class IN SET OF Type.Class {Type.Class.Record, Type.Class.Array}
        AND bitOff MOD Target.Byte = 0 AND info.size MOD Target.Byte = 0
        AND info.size > 0 THEN
-      VAR lv := Expr.LValueMSIR (dfault);
+      VAR lv := Expr.CompileLValue (dfault);
       BEGIN
         IF lv # NIL THEN
           b := MSIRBuilder.CurrentBlock ();
@@ -494,7 +494,7 @@ PROCEDURE StoreDefaultMSIR (t: Type.T;  dfault: Expr.T;  base: MSIR.Value;
     END;
     folded := Expr.ConstValue (dfault);
     IF folded = NIL THEN folded := dfault END;
-    v := Expr.CompileMSIR (folded);
+    v := Expr.Compile (folded);
     IF v = NIL THEN RETURN END;
     Type.StoreScalarMSIR (t, base, bitOff, v);
   END StoreDefaultMSIR;

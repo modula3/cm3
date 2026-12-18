@@ -22,7 +22,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIRStmt;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -107,7 +107,7 @@ PROCEDURE CrashMSIR (p: P;  faultCond: MSIR.Value) =
    yields the generic `<*ASSERT*> failed.`. *)
   VAR msgVal: MSIR.Value := NIL;
   BEGIN
-    IF p.msg # NIL THEN msgVal := Expr.CompileMSIR (p.msg) END;
+    IF p.msg # NIL THEN msgVal := Expr.Compile (p.msg) END;
     IF msgVal # NIL THEN
       MSIRBuilder.EmitAssertFail (faultCond, msgVal);
     ELSE
@@ -124,7 +124,7 @@ PROCEDURE CrashMSIR (p: P;  faultCond: MSIR.Value) =
     END;
   END CrashMSIR;
 
-PROCEDURE CompileMSIRStmt (p: P) =
+PROCEDURE Compile (p: P) =
 (* Raise RuntimeError.AssertFailed when the condition is false, carrying
    the assert message (the source expression text) so the backstop prints
    `<*ASSERT*> failed: <msg>`. *)
@@ -133,7 +133,7 @@ PROCEDURE CompileMSIRStmt (p: P) =
     IF NOT Host.doAsserts OR NOT MSIRBuilder.InProc () THEN RETURN END;
     v := Expr.ConstValue (p.cond);
     IF v = NIL THEN
-      cond := Expr.CompileMSIR (p.cond);
+      cond := Expr.Compile (p.cond);
       IF cond = NIL THEN RETURN END;
       (* fault when the condition is false: icmp eq cond, 0 *)
       faultCond := MSIR.BuildICmp (MSIRBuilder.CurrentBlock (), "", MSIR.CmpPred.Eq,
@@ -144,7 +144,7 @@ PROCEDURE CompileMSIRStmt (p: P) =
       CrashMSIR (p, MSIR.ConstInt (MSIR.TI1 (), 1));
     END;
     (* ASSERT(TRUE): nothing to emit. *)
-  END CompileMSIRStmt;
+  END Compile;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN

@@ -28,9 +28,9 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        genLiteralMSIR := GenLiteralMSIR;
+        genLiteral := GenLiteral;
         note_write   := ExprRep.NotWritable;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 VAR cache := ARRAY BOOLEAN, [-7 .. 64] OF P {ARRAY [-7 .. 64] OF P{NIL, ..},..};
@@ -72,15 +72,15 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  <*UNUSED*> x: M3.EqAssumption): BOOLEAN =
     END;
   END EqCheck;
 
-PROCEDURE GenLiteralMSIR (p: P;  ft: MSIR.T): MSIR.Value =
+PROCEDURE GenLiteral (p: P;  ft: MSIR.T): MSIR.Value =
 (* Pure constant for a static/global initializer, honouring the field MSIR
    type ft (may be narrower than the ZType). *)
   BEGIN
     IF ft = NIL THEN ft := MSIR.TI (Target.Integer.size) END;
     RETURN MSIR.ConstIntT (ft, p.value);
-  END GenLiteralMSIR;
+  END GenLiteral;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR t: MSIR.T;
   BEGIN
     (* Ordinal literals use the ZType (machine/computation width, i64) so they
@@ -91,7 +91,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       RETURN NIL;
     END;
     RETURN MSIRBuilder.ConstInt (t, p.value);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Bounder (p: P;  VAR min, max: Target.Int) =
   BEGIN

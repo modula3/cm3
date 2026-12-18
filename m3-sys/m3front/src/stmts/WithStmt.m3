@@ -27,7 +27,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -108,7 +108,7 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
     Scope.WarnUnused (p.scope);
   END Check;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   (* Every path that cannot bind the alias abandons the procedure; returning
      quietly would omit the WITH body.  Abandon keeps the first reason, so a
      callee that already abandoned is the one reported.  As Compile: the
@@ -146,7 +146,7 @@ PROCEDURE CompileMSIR (p: P) =
             (* Any other no-lvalue designator (enum literal, method ref, ...):
                not assignable, so a read-only by-value copy is correct. *)
             IF MSIRBuilder.IsAbandoned () THEN RETURN END;
-            val := Expr.CompileMSIR (p.expr);
+            val := Expr.Compile (p.expr);
             IF val = NIL THEN
               MSIRBuilder.Abandon ("WITH designator: no value");  RETURN
             END;
@@ -166,7 +166,7 @@ PROCEDURE CompileMSIR (p: P) =
     | Kind.other, Kind.structure =>
         (* Rvalue (scalar or aggregate): compile into a fresh alloca and bind
            the alias variable to that slot. *)
-        val := Expr.CompileMSIR (p.expr);
+        val := Expr.Compile (p.expr);
         IF val = NIL THEN
           MSIRBuilder.Abandon ("WITH value: no value");  RETURN
         END;
@@ -230,8 +230,8 @@ PROCEDURE CompileMSIR (p: P) =
     END; (* CASE p.kind *)
 
     Variable.ScheduleTrace (p.var);
-    Stmt.CompileMSIR (p.body);
-  END CompileMSIR;
+    Stmt.Compile (p.body);
+  END Compile;
 
 (* Store val in the slot p.var's declaration made; FALSE if it has none. *)
 PROCEDURE StoreValue (p: P;  val: MSIR.Value): BOOLEAN =

@@ -20,10 +20,10 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := Bool.T;
   END Check;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
-    x  := Expr.CompileMSIR (ce.args[0]);
-    y  := Expr.CompileMSIR (ce.args[1]);
+    x  := Expr.Compile (ce.args[0]);
+    y  := Expr.Compile (ce.args[1]);
     b  := MSIRBuilder.CurrentBlock ();
     W  := Word_types[rep].size;
     wt := MSIR.TI (W);
@@ -49,7 +49,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     BEGIN
       RETURN MSIR.BuildZExt (b, "", cmp, MSIR.TI (Target.Integer.size));
     END;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR w0, w1: Target.Int;
@@ -92,7 +92,7 @@ PROCEDURE Initialize (r: INTEGER) =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("LE", Z, FALSE, t1, assignable:=TRUE);
     formals := ProcType.Formals (t1);
   END Initialize;

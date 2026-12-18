@@ -94,9 +94,9 @@ PROCEDURE CompileMethodArgs (self: MethodArgs): REF ARRAY OF MSIR.Value =
     RETURN r;
   END CompileMethodArgs;
 
-PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (p: CallExpr.T): MSIR.Value =
   (* MSIR handler for user procedure calls — direct, virtual, and nested.
-     Dispatched through methods.compileMSIR by CallExpr.CompileMSIR. *)
+     Dispatched through methods.compiler by CallExpr.Compile. *)
   VAR
     v:          Value.T;
     procType    : Type.T;
@@ -137,7 +137,7 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
         iArgVals: REF ARRAY OF MSIR.Value;
         procResult := ProcType.Result(procType);
       BEGIN
-        fnVal := Expr.CompileMSIR(p.proc);
+        fnVal := Expr.Compile(p.proc);
         IF fnVal = NIL THEN RETURN NIL END;
         n := NUMBER(p.args^);
         iArgVals := NEW(REF ARRAY OF MSIR.Value, n);
@@ -192,7 +192,7 @@ PROCEDURE CompileMSIR (p: CallExpr.T): MSIR.Value =
       RETURN MSIRBuilder.WidenCallResult(
                callResult, MSIRType.ComputeType(ProcType.Result(procType)));
     END;
-  END CompileMSIR;
+  END Compile;
 
 (* Master's CouldBeClosure: a call through e may reach a closure only if e
    names a value formal of procedure type (Formal.HasClosure). *)
@@ -221,7 +221,7 @@ PROCEDURE LValueMSIR (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSI
     IF NOT IsProcedureLiteral(p.proc, v) OR Procedure.IsNested(v) THEN
       (* Method, indirect or nested call: compile it as a value (arguments by
          their formals' modes; a nested callee gets its captures, as in
-         CompileMSIR) and spill the result to a fresh alloca. *)
+         Compile) and spill the result to a fresh alloca. *)
       VAR
         resultMsirT := MSIRType.Translate (ProcType.Result (procType));
         callVal     : MSIR.Value;
@@ -231,7 +231,7 @@ PROCEDURE LValueMSIR (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSI
           MSIRBuilder.Abandon ("call lvalue: result type not translatable");
           RETURN NIL;
         END;
-        callVal := CompileMSIR (p);
+        callVal := Compile (p);
         IF callVal = NIL THEN RETURN NIL END;
         (* a large result is already in a temporary of the call's own *)
         slot := MSIRBuilder.CallResultAddr (callVal);
@@ -328,7 +328,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR      (Methods, CompileMSIR);
+    CallExpr.SetMethodMSIR      (Methods, Compile);
     CallExpr.SetMethodLValueMSIR(Methods, LValueMSIR);
     CallExpr.SetMethodCapture   (Methods, Capture);
   END Initialize;

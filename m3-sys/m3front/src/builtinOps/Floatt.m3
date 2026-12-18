@@ -69,7 +69,7 @@ PROCEDURE Fold (ce: CallExpr.T): Expr.T =
     END;
   END Fold;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     e    := ce.args[0];
     srcT := Type.Base (Expr.TypeOf (e));
@@ -84,7 +84,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
       MSIRBuilder.Abandon ("FLOAT: unexpected dest type");
       RETURN NIL;
     END;
-    src := Expr.CompileMSIR (e);  IF src = NIL THEN RETURN NIL END;
+    src := Expr.Compile (e);  IF src = NIL THEN RETURN NIL END;
     (* Capture currentBlock AFTER compiling e — an invoke inside a TRY may switch it. *)
     blk := MSIRBuilder.CurrentBlock ();
     dst := MSIRType.Translate (dstT);
@@ -108,7 +108,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
         END;
       END;
     END;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -122,7 +122,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("FLOAT", Z, TRUE);
   END Initialize;
 

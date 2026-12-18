@@ -30,7 +30,7 @@ TYPE
         note_write   := NoteWrites;
         capture  := Capture;
         captureLV := CaptureLV;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
         bitLocMSIR   := BitLocMSIR;
       END;
 
@@ -85,7 +85,7 @@ PROCEDURE InFrame (p: P): BOOLEAN =
     RETURN Variable.InFrame (p.v);
   END InFrame;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   BEGIN
     IF Expr.LoadNeedsBarrier (p, p.type) THEN
       (* A traced reference in a global or indirect variable: the read
@@ -100,7 +100,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       END;
     END;
     RETURN Variable.Load (p.v);
-  END CompileMSIR;
+  END Compile;
 
 (* bitLocMSIR: a bit-field WITH alias's location, bound at WITH entry. *)
 PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =

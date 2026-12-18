@@ -23,7 +23,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -93,7 +93,7 @@ PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
     RETURN Stmt.Outcomes {(* Raises *)};
   END GetOutcome;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   (* RAISE E  or  RAISE E(arg): a `raise` op (D35), which MSIRRuntime lowers
      to RTHooks.RaiseEx (exception, argument word, module, line). *)
   VAR
@@ -143,11 +143,11 @@ PROCEDURE CompileMSIR (p: P) =
                value, shape-checked, not its dope. *)
             argVal := NIL;
           ELSE
-            argVal := Expr.LValueMSIR(p.arg);
+            argVal := Expr.CompileLValue(p.arg);
           END;
           IF argVal = NIL THEN
             (* not a designator: spill the value *)
-            VAR v := Expr.CompileMSIR(p.arg);  b: MSIR.Block;
+            VAR v := Expr.Compile(p.arg);  b: MSIR.Block;
             BEGIN
               IF v = NIL THEN RETURN END;
               IF ArrayType.Is(Type.Base(argType)) THEN
@@ -164,7 +164,7 @@ PROCEDURE CompileMSIR (p: P) =
         ELSE
           (* The argument, checked as an assignment to argType is. *)
           argVal := AssignStmt.EmitRTCheckMSIR(argType, p.arg,
-                                               Expr.CompileMSIR(p.arg));
+                                               Expr.Compile(p.arg));
           IF argVal = NIL THEN RETURN END;
         END;
       END;
@@ -172,7 +172,7 @@ PROCEDURE CompileMSIR (p: P) =
 
     Scanner.Here(srcFile, srcLine);
     MSIR.BuildRaise(MSIRBuilder.CurrentBlock(), desc, argVal, srcLine);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN

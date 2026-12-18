@@ -24,7 +24,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -117,7 +117,7 @@ PROCEDURE EmitBody (<*UNUSED*> x: HandlerProc) =
        (D26), with or without -noinline_nested_procs. *)
   END EmitBody;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   (* TRY body FINALLY finally END as EH scopes (D26): the body is a Finally
      scope, the finally a FinallyCode scope it owns, ending in end_finally.
      The lowering (MSIREH) runs the finally on every way out of the body and
@@ -125,7 +125,7 @@ PROCEDURE CompileMSIR (p: P) =
   BEGIN
     IF NOT MSIRBuilder.InProc() THEN RETURN END;
     EmitFinallyMSIR(p.body, p.finally, NIL, 0, 0, p.forigin);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE EmitFinallyMSIR (body, finally: Stmt.T;  obj: MSIR.Value;
                            midx, objUid, fOrigin: INTEGER) =
@@ -147,7 +147,7 @@ PROCEDURE EmitFinallyMSIR (body, finally: Stmt.T;  obj: MSIR.Value;
     (* The protected body's frame on Marker (D29a), for LOCK too under
        ex_stack. *)
     Marker.PushFinally(msirScope := s);
-    Stmt.CompileMSIR(body);
+    Stmt.Compile(body);
     Marker.Pop();
     IF NOT MSIRBuilder.CurrentBlockTerminated() THEN
       MSIRBuilder.EmitGoto(merge, ARRAY OF MSIR.Value{});
@@ -167,7 +167,7 @@ PROCEDURE EmitFinallyMSIR (body, finally: Stmt.T;  obj: MSIR.Value;
                                       objUid);
     ELSE
       TryStmt.PushHandlerMSIR(NIL);
-      Stmt.CompileMSIR(finally);  (* NIL for an empty FINALLY *)
+      Stmt.Compile(finally);      (* NIL for an empty FINALLY *)
       TryStmt.PopHandler();
     END;
     IF NOT MSIRBuilder.CurrentBlockTerminated() THEN

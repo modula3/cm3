@@ -102,13 +102,13 @@ PROCEDURE CoerceWordOperands (b: MSIR.Block;  W: INTEGER;  wt: MSIR.T;
     END;
   END CoerceWordOperands;
 
-PROCEDURE RotateMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   (* General rotate: Rotate(x, n) = fshl(x, x, n mod W).
      LLVM fshl takes n mod W automatically (unsigned interpretation).
      For signed negative n: -k as unsigned mod W = W-k (right rotate by k). *)
   VAR
-    x  := Expr.CompileMSIR (ce.args[0]);
-    n  := Expr.CompileMSIR (ce.args[1]);
+    x  := Expr.Compile (ce.args[0]);
+    n  := Expr.Compile (ce.args[1]);
     b  := MSIRBuilder.CurrentBlock ();
     W  := Word_types[rep].size;
     wt := MSIR.TI (W);
@@ -116,12 +116,12 @@ PROCEDURE RotateMSIR (ce: CallExpr.T): MSIR.Value =
     IF x = NIL OR n = NIL THEN RETURN NIL END;
     CoerceWordOperands (b, W, wt, x, n);
     RETURN MSIR.BuildIRotL (b, "", x, n);
-  END RotateMSIR;
+  END Compile;
 
-PROCEDURE RotateLeftMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE CompileL (ce: CallExpr.T): MSIR.Value =
   VAR
-    x  := Expr.CompileMSIR (ce.args[0]);
-    n  := Expr.CompileMSIR (ce.args[1]);
+    x  := Expr.Compile (ce.args[0]);
+    n  := Expr.Compile (ce.args[1]);
     b  := MSIRBuilder.CurrentBlock ();
     W  := Word_types[rep].size;
     wt := MSIR.TI (W);
@@ -134,12 +134,12 @@ PROCEDURE RotateLeftMSIR (ce: CallExpr.T): MSIR.Value =
     b := MSIRBuilder.CurrentBlock ();
     CoerceWordOperands (b, W, wt, x, n);
     RETURN MSIR.BuildIRotL (b, "", x, n);
-  END RotateLeftMSIR;
+  END CompileL;
 
-PROCEDURE RotateRightMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE CompileR (ce: CallExpr.T): MSIR.Value =
   VAR
-    x  := Expr.CompileMSIR (ce.args[0]);
-    n  := Expr.CompileMSIR (ce.args[1]);
+    x  := Expr.Compile (ce.args[0]);
+    n  := Expr.Compile (ce.args[1]);
     b  := MSIRBuilder.CurrentBlock ();
     W  := Word_types[rep].size;
     wt := MSIR.TI (W);
@@ -152,7 +152,7 @@ PROCEDURE RotateRightMSIR (ce: CallExpr.T): MSIR.Value =
     b := MSIRBuilder.CurrentBlock ();
     CoerceWordOperands (b, W, wt, x, n);
     RETURN MSIR.BuildIRotR (b, "", x, n);
-  END RotateRightMSIR;
+  END CompileR;
 
 PROCEDURE Initialize (r: INTEGER) =
   VAR
@@ -182,7 +182,7 @@ PROCEDURE Initialize (r: INTEGER) =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, RotateMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("Rotate", Z, FALSE, t, assignable:=TRUE);
     formals := ProcType.Formals (t);
 
@@ -195,7 +195,7 @@ PROCEDURE Initialize (r: INTEGER) =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (ZL, RotateLeftMSIR);
+    CallExpr.SetMethodMSIR (ZL, CompileL);
     Procedure.DefinePredefined ("LeftRotate", ZL, FALSE, Lt, assignable:=TRUE);
     formalsL := ProcType.Formals (Lt);
 
@@ -208,7 +208,7 @@ PROCEDURE Initialize (r: INTEGER) =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (ZR, RotateRightMSIR);
+    CallExpr.SetMethodMSIR (ZR, CompileR);
     Procedure.DefinePredefined ("RightRotate", ZR, FALSE, Rt, assignable:=TRUE);
     formalsR := ProcType.Formals (Rt);
   END Initialize;

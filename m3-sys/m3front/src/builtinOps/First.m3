@@ -102,7 +102,7 @@ PROCEDURE FirstOfType (t: Type.T): Expr.T =
     END;
   END FirstOfType;
 
-PROCEDURE FirstMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     e              := ce.args[0];
     t, index, elt  : Type.T;
@@ -133,7 +133,7 @@ PROCEDURE FirstMSIR (ce: CallExpr.T): MSIR.Value =
       MSIRBuilder.Abandon ("FIRST: cannot get bounds");  RETURN NIL
     END;
     RETURN MSIR.ConstIntT (mt, min);
-  END FirstMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -147,7 +147,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, FirstMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("FIRST", Z, TRUE);
   END Initialize;
 

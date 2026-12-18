@@ -32,9 +32,9 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := Rep.T;
   END Check;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
-    ptr    := Expr.LValueMSIR (ce.args[0]);
+    ptr    := Expr.CompileLValue (ce.args[0]);
     b      := MSIRBuilder.CurrentBlock ();
     elemT  := MSIRType.TranslateResult (Rep.T);
     atomT  := MSIRBuilder.AtomicWordType (elemT, arith := FALSE);
@@ -54,7 +54,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
                              Expr.LoadNeedsBarrier (ce.args[0], Rep.T)]);
     RETURN MSIRBuilder.AtomicUnword (b, loaded, elemT,
                                      MSIRType.ComputeType (Rep.T));
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   VAR
@@ -83,7 +83,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("Load", Z, FALSE, t0);
     formals := ProcType.Formals (t0);
   END Initialize;

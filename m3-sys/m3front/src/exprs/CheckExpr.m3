@@ -43,7 +43,7 @@ TYPE
         note_write   := ExprRep.NotWritable;
         exprAlign    := CheckExprAlign;
         capture  := Capture;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (a: Expr.T;  READONLY min, max: Target.Int;
@@ -200,8 +200,8 @@ PROCEDURE Checkable (v: MSIR.Value): BOOLEAN =
        AND MSIR.Kind (MSIR.ValueType (v)) <= MSIR.TypeKind.W64;
   END Checkable;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
-  VAR v := Expr.CompileMSIR (p.expr);
+PROCEDURE Compile (p: P): MSIR.Value =
+  VAR v := Expr.Compile (p.expr);
   BEGIN
     IF NOT Checkable (v) THEN RETURN v END;
     DoCheckMSIR (v, p.expr, p.min, p.max,
@@ -209,7 +209,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
                  doHi := (p.class = Class.cUPPER OR p.class = Class.cBOTH),
                  err  := p.err);
     RETURN v;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE EmitChecksMSIR (v: MSIR.Value;  e: Expr.T;
                           READONLY min, max: Target.Int;

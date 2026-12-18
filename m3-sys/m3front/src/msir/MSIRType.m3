@@ -598,7 +598,7 @@ PROCEDURE ByteArrayFallback(t: Type.T): MSIR.T =
      the MSIR element kind (I8), because ARRAY OF BYTE-SIZED-T also produces
      [N x i8] naturally (e.g. ARRAY OF CHAR → [N x w8], ARRAY OF BYTE → [N x i8]
      after eltPack override in TranslateFixedArray).  The M3 predicate is the
-     only reliable discriminant.  See SubscriptExpr.LValueMSIR for usage. *)
+     only reliable discriminant.  See SubscriptExpr.CompileLV for usage. *)
   VAR tinfo: Type.Info;  nb: INTEGER;
   BEGIN
     EVAL Type.CheckInfo(t, tinfo);

@@ -223,7 +223,7 @@ PROCEDURE CheckOpaque (t: Type.T; ce: CallExpr.T;  VAR cs: Expr.CheckState): Typ
     RETURN t;
   END CheckOpaque;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR t, r: Type.T;
   BEGIN
     IF NOT MSIRBuilder.InProc () THEN RETURN NIL END;
@@ -247,7 +247,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     ELSIF OpaqueType.Is    (t)    THEN RETURN GenOpaqueMSIR (t, ce);
     ELSE  MSIRBuilder.Abandon ("NEW: not a reference type");  RETURN NIL;
     END;
-  END CompileMSIR;
+  END Compile;
 
 (* Common tail: a `new` op (D34) of kind with typecell descV, of type t. *)
 PROCEDURE CallAllocHook (t: Type.T;  kind: MSIR.AllocKind;
@@ -284,7 +284,7 @@ PROCEDURE NarrowFieldStoreMSIR (b: MSIR.Block;  valV: MSIR.Value;
    the field is: an ordinal's range, a reference's NARROW, a nested
    procedure, an open array's shape. *)
 PROCEDURE FieldValueMSIR (fieldType: Type.T;  value: Expr.T): MSIR.Value =
-  VAR v := Expr.CompileMSIR (value);
+  VAR v := Expr.Compile (value);
   BEGIN
     IF v = NIL THEN RETURN NIL END;
     v := AssignStmt.EmitRTCheckMSIR (fieldType, value, v);
@@ -392,7 +392,7 @@ PROCEDURE GenOpenArrayMSIR (t: Type.T;  READONLY t_info: Type.Info;
     IF descV = NIL THEN RETURN NIL END;
     sizes := NEW (REF ARRAY OF MSIR.Value, ndims);
     FOR i := 1 TO ndims DO
-      VAR dimVal := Expr.CompileMSIR (ce.args[i]);
+      VAR dimVal := Expr.Compile (ce.args[i]);
       BEGIN
         IF dimVal = NIL THEN RETURN NIL END;
         sizes[i - 1] := MSIR.BuildConvert (MSIRBuilder.CurrentBlock (), "",
@@ -506,7 +506,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
     Procedure.DefinePredefined ("NEW", Z, TRUE);
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
   END Initialize;
 
 BEGIN

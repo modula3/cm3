@@ -23,7 +23,7 @@ TYPE P = Stmt.T OBJECT
       OVERRIDES
         check       := CheckMethod;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -547,7 +547,7 @@ PROCEDURE FixedArrayValueMSIR (tlhs: Type.T;  rhs: Expr.T;
     RETURN MSIRBuilder.LoadCopied (MSIR.RetypeValue (dPtr, MSIR.TPtr (lt)), lt);
   END FixedArrayValueMSIR;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   VAR
     lhsPtr    : MSIR.Value;
     rhsVal    : MSIR.Value;
@@ -558,7 +558,7 @@ PROCEDURE CompileMSIR (p: P) =
       (* Sub-byte field or element, or a bit-field WITH alias (`WITH s =
          rec.bitf DO s := v`): no byte address; read-modify-write at its bit
          location, whose base is evaluated once (B8). *)
-      rhsVal := Expr.CompileMSIR (p.rhs);
+      rhsVal := Expr.Compile (p.rhs);
       IF rhsVal = NIL THEN RETURN END;
       (* Range-check as for a byte-addressed ordinal (below). *)
       VAR lmin, lmax: Target.Int;
@@ -586,7 +586,7 @@ PROCEDURE CompileMSIR (p: P) =
       MSIRBuilder.Abandon ("assignment: designator has no lvalue");
       RETURN;
     END;
-    rhsVal := Expr.CompileMSIR (p.rhs);
+    rhsVal := Expr.Compile (p.rhs);
     IF rhsVal = NIL THEN RETURN END;
     (* The checks an assignment to this lhs type needs. *)
     rhsVal := EmitRTCheckMSIR (Expr.TypeOf (p.lhs), p.rhs, rhsVal);
@@ -659,9 +659,9 @@ PROCEDURE CompileMSIR (p: P) =
            (NOT MSIR.Equal (eltT, rhsT) AND (eltIsFA OR rhsIsFA)) THEN
           (* The array-copy dispatcher below writes via memcpy / whole-array
              stores, which bypass BuildGcStore's single-slot write barrier.
-             When the destination lives in a HEAP object (LValueMSIR left a
-             pending container) and the copied content carries traced refs,
-             the container must still be marked dirty, or the incremental/
+             When the destination lives in a HEAP object (Expr.CompileLValue
+             left a pending container) and the copied content carries traced
+             refs, the container must still be marked dirty, or the incremental/
              generational collector never re-scans it and the newly stored
              refs go stale after the next moving collection (stage-2
              self-hosted cm3: flaky method dispatch into vtable data). *)
@@ -879,7 +879,7 @@ PROCEDURE CompileMSIR (p: P) =
       MSIR.BuildStore (MSIRBuilder.CurrentBlock(), rhsVal, lhsPtr);
     END;
     Expr.NoteWrite (p.lhs);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE BarrierAfterCopy (p: P;  lhsPtr: MSIR.Value) =
   (* The fixed-size lhs was filled by a copy straight from the rhs's

@@ -58,10 +58,10 @@ PROCEDURE DoCheck (name: TEXT;  ce: CallExpr.T;
     ce.type := NIL;
   END DoCheck;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   BEGIN
     RETURN UpdateMSIR (ce, dec := TRUE);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE UpdateMSIR (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
   VAR
@@ -85,7 +85,7 @@ PROCEDURE UpdateMSIR (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
       RETURN NIL;
     END;
     IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
-    addr := Expr.LValueMSIR (lhsExpr);
+    addr := Expr.CompileLValue (lhsExpr);
     IF addr = NIL THEN
       MSIRBuilder.Abandon (name & ": cannot get lvalue in MSIR");
       RETURN NIL;
@@ -120,7 +120,7 @@ PROCEDURE UpdateMSIR (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
       VAR intT := MSIR.TI (Target.Integer.size);
       BEGIN
         IF NUMBER (ce.args^) > 1 THEN
-          delta := Expr.CompileMSIR (ce.args[1]);
+          delta := Expr.Compile (ce.args[1]);
           IF delta = NIL THEN RETURN NIL END;
           blk := MSIRBuilder.CurrentBlock ();
           delta := MSIRBuilder.CoerceToMSIR (blk, delta, intT);
@@ -183,7 +183,7 @@ PROCEDURE Arith (ce: CallExpr.T;  old: MSIR.Value;  dec: BOOLEAN): MSIR.Value =
     END;
     old := ToType (blk, old, wt);
     IF NUMBER (ce.args^) > 1 THEN
-      delta := Expr.CompileMSIR (ce.args[1]);
+      delta := Expr.Compile (ce.args[1]);
       IF delta = NIL THEN RETURN NIL END;
       blk := MSIRBuilder.CurrentBlock ();  (* delta may have emitted an invoke *)
       delta := ToType (blk, delta, wt);
@@ -236,7 +236,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR    (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR    (Z, Compile);
     CallExpr.SetMethodCapture (Z, Capture);
     Procedure.DefinePredefined ("DEC", Z, TRUE);
   END Initialize;

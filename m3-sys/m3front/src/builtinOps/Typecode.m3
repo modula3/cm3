@@ -34,7 +34,7 @@ PROCEDURE Check (ce: CallExpr.T;  <*UNUSED*> VAR cs: Expr.CheckState) =
     ce.type := Card.T;
   END Check;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     e    := ce.args[0];
     t    : Type.T;
@@ -67,7 +67,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
         hdrPtr, hdrWord, shifted, masked : MSIR.Value;
         blk      : MSIR.Block;
       BEGIN
-        refVal := Expr.CompileMSIR (e);
+        refVal := Expr.Compile (e);
         IF refVal = NIL THEN RETURN NIL END;
         blk := MSIRBuilder.CurrentBlock ();
 
@@ -125,7 +125,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
         RETURN MSIR.BuildLoad (mergeBlk, "", intT, resAlloca);
       END;
     END;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -138,7 +138,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("TYPECODE", Z, TRUE);
   END Initialize;
 

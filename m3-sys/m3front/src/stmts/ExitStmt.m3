@@ -16,7 +16,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
       END;
 
 PROCEDURE Parse (): Stmt.T =
@@ -40,7 +40,7 @@ PROCEDURE GetOutcome (<*UNUSED*> p: P): Stmt.Outcomes =
     RETURN Stmt.Outcomes {Stmt.Outcome.Exits};
   END GetOutcome;
 
-PROCEDURE CompileMSIR (<*UNUSED*> p: P) =
+PROCEDURE Compile (<*UNUSED*> p: P) =
   VAR deadBlock: MSIR.Block;
   BEGIN
     (* To the innermost loop's exit block (unwind_to if that leaves EH
@@ -49,7 +49,7 @@ PROCEDURE CompileMSIR (<*UNUSED*> p: P) =
     (* Instructions after EXIT are dead; switch to a fresh block. *)
     deadBlock := MSIRBuilder.NewBlock ("exit.dead");
     MSIRBuilder.SetCurrentBlock (deadBlock);
-  END CompileMSIR;
+  END Compile;
 
 BEGIN
 END ExitStmt.

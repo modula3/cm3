@@ -26,7 +26,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -177,7 +177,7 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
             + Stmt.Outcomes {Stmt.Outcome.FallThrough};
   END GetOutcome;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   VAR
     loopVar:    Variable.T := p.var;
     varType:    Type.T;
@@ -265,7 +265,7 @@ PROCEDURE CompileMSIR (p: P) =
       counter := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", msirType);
     END;
     (* Compile initial value; widen to msirType if needed; store to alloca. *)
-    fromVal := Expr.CompileMSIR (p.from);
+    fromVal := Expr.Compile (p.from);
     IF fromVal = NIL THEN RETURN END;
     VAR fromW := MSIR.BitWidth (MSIR.ValueType (fromVal));
         dstW  := MSIR.BitWidth (msirType);
@@ -283,7 +283,7 @@ PROCEDURE CompileMSIR (p: P) =
     (* Snapshot upper bound once before the loop — the body may modify the
        variable the limit expression reads, which would break termination.
        Widen compact subrange limit to msirType (INTEGER). *)
-    limitVal := Expr.CompileMSIR (p.limit);
+    limitVal := Expr.Compile (p.limit);
     IF limitVal = NIL THEN RETURN END;
     VAR limW := MSIR.BitWidth (MSIR.ValueType (limitVal));
         lmDW := MSIR.BitWidth (msirType);
@@ -302,7 +302,7 @@ PROCEDURE CompileMSIR (p: P) =
     (* Compile non-constant step once and spill to an alloca: after FROM and
        TO, in the order of the statement and of Compile. *)
     IF NOT isConst THEN
-      stepDyn := Expr.CompileMSIR (p.step);
+      stepDyn := Expr.Compile (p.step);
       IF stepDyn = NIL THEN RETURN END;
       stepSlot := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", msirType);
       MSIR.BuildStore (MSIRBuilder.CurrentBlock (), stepDyn, stepSlot);
@@ -371,7 +371,7 @@ PROCEDURE CompileMSIR (p: P) =
     END;
     Marker.PushExit (msirExit := exitBlk);
     Variable.ScheduleTrace (p.var);
-    Stmt.CompileMSIR (p.body);
+    Stmt.Compile (p.body);
     Marker.Pop ();
 
     (* Increment: load, add step, store back to alloca, branch to header;
@@ -391,7 +391,7 @@ PROCEDURE CompileMSIR (p: P) =
     END;
 
     MSIRBuilder.SetCurrentBlock (exitBlk);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE LoadCounter (v: Variable.T;  counter, varAddr: MSIR.Value;
                        wideT: MSIR.T): MSIR.Value =

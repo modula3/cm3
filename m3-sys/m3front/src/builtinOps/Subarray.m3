@@ -174,7 +174,7 @@ PROCEDURE CheckRangeMSIR (start, len: Expr.T;  array: Type.T;
                                 FALSE, ORD (M3CG.RuntimeError.ValueOutOfRange));
   END CheckRangeMSIR;
 
-PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE CompileLV (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
   VAR
     base      := ce.args[0];
     start     := ce.args[1];
@@ -213,14 +213,14 @@ PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
     (* Elements of no size are zero bytes apart: the subarray is at the
        array's address, with its own number of them. *)
 
-    startVal := Expr.CompileMSIR (start);
+    startVal := Expr.Compile (start);
     IF startVal = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     IF MSIR.BitWidth (MSIR.ValueType (startVal)) < Target.Integer.size THEN
       startVal := MSIR.BuildZExt (blk, "", startVal, intT);
     END;
 
-    lenVal := Expr.CompileMSIR (len);
+    lenVal := Expr.Compile (len);
     IF lenVal = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     IF MSIR.BitWidth (MSIR.ValueType (lenVal)) < Target.Integer.size THEN
@@ -308,18 +308,18 @@ PROCEDURE LValueMSIR (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
     END;
 
     RETURN dopeA;
-  END LValueMSIR;
+  END CompileLV;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     dopeA : MSIR.Value;
     blk   : MSIR.Block;
   BEGIN
-    dopeA := Expr.LValueMSIR (ce);
+    dopeA := Expr.CompileLValue (ce);
     IF dopeA = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     RETURN MSIR.BuildLoad (blk, "", MSIR.EltType (MSIR.ValueType (dopeA)), dopeA);
-  END CompileMSIR;
+  END Compile;
 
 (* Called indirectly through MethodList. *)
 PROCEDURE IsWritable (ce: CallExpr.T;  lhs: BOOLEAN): BOOLEAN =
@@ -353,8 +353,8 @@ PROCEDURE Initialize () =
                                  IsDesignator,
                                  NoteWrites,
                                  SubarrayExprAlign);
-    CallExpr.SetMethodMSIR       (Z, CompileMSIR);
-    CallExpr.SetMethodLValueMSIR (Z, LValueMSIR);
+    CallExpr.SetMethodMSIR       (Z, Compile);
+    CallExpr.SetMethodLValueMSIR (Z, CompileLV);
     Procedure.DefinePredefined ("SUBARRAY", Z, TRUE);
   END Initialize;
 

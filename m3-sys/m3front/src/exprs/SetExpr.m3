@@ -50,12 +50,12 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        genLiteralMSIR := GenLiteralMSIR;
+        genLiteral := GenLiteral;
         note_write   := ExprRep.NotWritable;
         checkUseFailure := CheckUseFailure;
         checkUseFailureMSIR := CheckUseFailureMSIR;
         capture  := Capture;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 TYPE
@@ -737,7 +737,7 @@ PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   END Capture;
 
 (*EXPORTED:*)
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR
     info   : Type.Info;
     ti     : MSIR.T;
@@ -818,11 +818,11 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
           BEGIN
             (* Each bound must lie in the set's domain, whether or not the
                range is empty. *)
-            loV := Expr.CompileMSIR (lo);  IF loV = NIL THEN RETURN NIL END;
+            loV := Expr.Compile (lo);  IF loV = NIL THEN RETURN NIL END;
             loV := CheckExpr.EmitChecksMSIR (loV, lo, p.minT, p.maxT,
                                              M3CG.RuntimeError.ValueOutOfRange);
             IF loV = NIL THEN RETURN NIL END;
-            hiV := Expr.CompileMSIR (hi);  IF hiV = NIL THEN RETURN NIL END;
+            hiV := Expr.Compile (hi);  IF hiV = NIL THEN RETURN NIL END;
             hiV := CheckExpr.EmitChecksMSIR (hiV, hi, p.minT, p.maxT,
                                              M3CG.RuntimeError.ValueOutOfRange);
             IF hiV = NIL THEN RETURN NIL END;
@@ -864,7 +864,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
             END;
           END;
         ELSE
-          elt := Expr.CompileMSIR (p.others[i]);
+          elt := Expr.Compile (p.others[i]);
           IF elt = NIL THEN RETURN NIL END;
           blk := MSIRBuilder.CurrentBlock ();
           IF MSIRBuilder.IsWideSet (ti) THEN
@@ -908,9 +908,9 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       END;
     END;
     RETURN result;
-  END CompileMSIR;
+  END Compile;
 
-PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
+PROCEDURE GenLiteral (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
 (* Return a PURE constant MSIR value for a fully-constant set, suitable for
    a static/global initializer (emits NO IR).  Single-word sets → a
    biased-bit-mask ConstInt; multi-word sets → a ConstAggArray of per-word
@@ -928,7 +928,7 @@ PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
     IF AssignStmt.DoGenRTAbort (p.RTErrorCode) THEN RETURN NIL END;
     ti := MSIRType.SetT (info.size);
     IF info.size <= Target.Word.size THEN
-      (* Single word: accumulate the biased bit mask (mirrors CompileMSIR). *)
+      (* Single word: accumulate the biased bit mask (mirrors Compile). *)
       VAR n := p.tree;  cur := TInt.Zero;  tmp: Target.Int;
       BEGIN
         WHILE n # NIL DO
@@ -976,7 +976,7 @@ PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
         RETURN MSIR.ConstAggArray (MSIR.TFixedArray (nWords, wTy), words^);
       END;
     END;
-  END GenLiteralMSIR;
+  END GenLiteral;
 
 BEGIN
 END SetExpr.

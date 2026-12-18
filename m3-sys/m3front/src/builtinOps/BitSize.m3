@@ -62,7 +62,7 @@ PROCEDURE DoCompileMSIR (e: Expr.T;  unit: INTEGER): MSIR.Value =
       RETURN MSIR.ConstInt (iT, (info.size + unit - 1) DIV unit);
     END;
     (* Open array: compute total element count at runtime. *)
-    oa := Expr.CompileMSIR (e);
+    oa := Expr.Compile (e);
     IF oa = NIL THEN RETURN NIL END;
     blk   := MSIRBuilder.CurrentBlock ();
     (* CONST open arrays compile to FixedArray in MSIR (size known at compile time).
@@ -115,8 +115,8 @@ PROCEDURE DoFold (e: Expr.T;  unit: INTEGER): Expr.T =
     END;
   END DoFold;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
-  BEGIN  RETURN DoCompileMSIR (ce.args[0], 1)  END CompileMSIR;
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
+  BEGIN  RETURN DoCompileMSIR (ce.args[0], 1)  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -129,7 +129,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("BITSIZE", Z, TRUE);
   END Initialize;
 

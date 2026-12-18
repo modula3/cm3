@@ -19,7 +19,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -56,7 +56,7 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
             - Stmt.Outcomes {Stmt.Outcome.Exits};
   END GetOutcome;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   VAR
     headerBlock: MSIR.Block;
     bodyBlock:   MSIR.Block;
@@ -73,7 +73,7 @@ PROCEDURE CompileMSIR (p: P) =
 
     (* Loop header: evaluate condition. *)
     MSIRBuilder.SetCurrentBlock (headerBlock);
-    condVal := Expr.CompileMSIR (p.cond);
+    condVal := Expr.Compile (p.cond);
     IF condVal = NIL THEN RETURN END;
     (* Use CurrentBlock() — AND/OR short-circuit may have switched to a merge block. *)
     MSIR.BuildCondBr (MSIRBuilder.CurrentBlock (), condVal,
@@ -83,7 +83,7 @@ PROCEDURE CompileMSIR (p: P) =
     (* Loop body. *)
     MSIRBuilder.SetCurrentBlock (bodyBlock);
     Marker.PushExit (msirExit := exitBlock);
-    Stmt.CompileMSIR (p.body);
+    Stmt.Compile (p.body);
     Marker.Pop ();
     IF MSIRBuilder.InProc () AND NOT MSIRBuilder.CurrentBlockTerminated () THEN
       MSIR.BuildBr (MSIRBuilder.CurrentBlock (), headerBlock,
@@ -92,7 +92,7 @@ PROCEDURE CompileMSIR (p: P) =
 
     (* Continue at exit. *)
     MSIRBuilder.SetCurrentBlock (exitBlock);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN

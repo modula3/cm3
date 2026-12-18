@@ -88,9 +88,9 @@ PROCEDURE GetBounds (ce: CallExpr.T;  VAR min, max: Target.Int) =
     Expr.GetBounds (ce.args[0], min, max);
   END GetBounds;
 
-PROCEDURE ValMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
-    v          := Expr.CompileMSIR (ce.args[0]);
+    v          := Expr.Compile (ce.args[0]);
     (* Produce the ZType (machine width): VAL(x, T) relabels x as T without
        changing its value, and in the ZType model every ordinal value is machine
        width — truncating to T's narrow MType here (e.g. VAL(c+32, CHAR) -> word8)
@@ -122,7 +122,7 @@ PROCEDURE ValMSIR (ce: CallExpr.T): MSIR.Value =
       END;
     END;
     RETURN MSIR.BuildConvert (blk, "", v, resultT);
-  END ValMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -136,7 +136,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, ValMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("VAL", Z, TRUE);
   END Initialize;
 

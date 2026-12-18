@@ -27,7 +27,7 @@ TYPE
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := ExprRep.NotWritable;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (a, b: Expr.T): Expr.T =
@@ -95,15 +95,15 @@ PROCEDURE MayOverflow (a, b: Expr.T;  t: M3CG.Type): BOOLEAN =
        AND TInt.LE (bmin, TInt.MOne) AND TInt.LE (TInt.MOne, bmax);
   END MayOverflow;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR a, b: MSIR.Value;  blk: MSIR.Block;
   BEGIN
     IF (p.type # Int.T) AND (p.type # LInt.T) THEN
       MSIRBuilder.Abandon ("non-integer DIV");
       RETURN NIL;
     END;
-    a := Expr.CompileMSIR (p.a);  IF a = NIL THEN RETURN NIL END;
-    b := Expr.CompileMSIR (p.b);  IF b = NIL THEN RETURN NIL END;
+    a := Expr.Compile (p.a);  IF a = NIL THEN RETURN NIL END;
+    b := Expr.Compile (p.b);  IF b = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     (* Operands are ZType (machine width); no width reconciliation needed.
        FIRST DIV -1 aborts with -OverflowChk, and otherwise wraps around
@@ -115,7 +115,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       RETURN CompileWrappedMSIR (a, b, div := TRUE);
     END;
     RETURN MSIR.BuildIDiv (blk, "", a, b);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE CompileWrappedMSIR (a, b: MSIR.Value;  div: BOOLEAN): MSIR.Value =
   (* Divide by b + 2*m, m = ORD (b = -1), which is 1 when b = -1: a MOD 1 =

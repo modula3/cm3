@@ -122,7 +122,7 @@ PROCEDURE GetOutcome (t: T): Outcomes =
     RETURN oc;
   END GetOutcome;
 
-PROCEDURE CompileMSIR (t: T) =
+PROCEDURE Compile (t: T) =
   VAR warned := FALSE;
   BEGIN
     WHILE (t # NIL) AND MSIRBuilder.InProc () DO
@@ -130,7 +130,7 @@ PROCEDURE CompileMSIR (t: T) =
       MSIRBuilder.GenLocation ();
       Coverage.CountLineMSIR ();
       Tracer.EmitPendingMSIR ();
-      t.compileMSIR ();
+      t.compile ();
       IF NOT (Outcome.FallThrough IN t.outcomes ()) THEN
         (* Match the CG path's diagnostic: statements after one that cannot
            fall through get a level-1 "unreachable statement" warning (shown
@@ -158,7 +158,7 @@ PROCEDURE CompileMSIR (t: T) =
       t := t.next;
     END;
     Tracer.EmitPendingMSIR ();
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE MSIRDefault (<*UNUSED*> s: T) =
   BEGIN

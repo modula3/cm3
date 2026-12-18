@@ -58,17 +58,17 @@ PROCEDURE CheckBitsMSIR (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
     RETURN TRUE;
   END CheckBitsMSIR;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   (* Insert(x, y, i, n): insert n low-order bits of y into x at position i.
      mask         = lshr(allones, W-n)    -- n-bit mask in LSB
      shifted_mask = shl(mask, i)          -- mask at position i
      result = or(and(x, xor(shifted_mask, allones)), shl(and(y, mask), i))
      All operands coerced to canonical word type wt (same pattern as Shift.mg). *)
   VAR
-    x  := Expr.CompileMSIR (ce.args[0]);
-    y  := Expr.CompileMSIR (ce.args[1]);
-    i  := Expr.CompileMSIR (ce.args[2]);
-    n  := Expr.CompileMSIR (ce.args[3]);
+    x  := Expr.Compile (ce.args[0]);
+    y  := Expr.Compile (ce.args[1]);
+    i  := Expr.Compile (ce.args[2]);
+    n  := Expr.Compile (ce.args[3]);
     b  := MSIRBuilder.CurrentBlock ();
     W  := Word_types[rep].size;
     wt := MSIR.TI (W);
@@ -113,7 +113,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     yBits       := MSIR.BuildIAnd  (b, "", y, mask);
     yShifted    := MSIR.BuildIShl  (b, "", yBits, i);
     RETURN MSIR.BuildIOr (b, "", xCleared, yShifted);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
   VAR e0, e1: Expr.T;  w0, w1, result: Target.Int; i2, i3: INTEGER;  t: Type.T;
@@ -152,7 +152,7 @@ PROCEDURE Initialize (r: INTEGER;  intf: TEXT) =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("Insert", Z, FALSE, t, assignable:=TRUE);
     formals := ProcType.Formals (t);
   END Initialize;

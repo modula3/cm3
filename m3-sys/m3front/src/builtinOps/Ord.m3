@@ -55,15 +55,15 @@ PROCEDURE GetBounds (ce: CallExpr.T;  VAR min, max: Target.Int) =
     Expr.GetBounds (ce.args[0], min, max);
   END GetBounds;
 
-PROCEDURE OrdMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
-    v       := Expr.CompileMSIR (ce.args[0]);
+    v       := Expr.Compile (ce.args[0]);
     resultT := MSIRType.Translate (Expr.TypeOf (ce));
   BEGIN
     IF v = NIL OR resultT = NIL THEN RETURN NIL END;
     IF MSIR.Equal (MSIR.ValueType (v), resultT) THEN RETURN v END;
     RETURN MSIR.BuildConvert (MSIRBuilder.CurrentBlock (), "", v, resultT);
-  END OrdMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -77,7 +77,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, OrdMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("ORD", Z, TRUE);
   END Initialize;
 

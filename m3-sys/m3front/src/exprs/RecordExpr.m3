@@ -51,14 +51,14 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
-        genLiteralMSIR := GenLiteralMSIR;
+        genLiteral := GenLiteral;
         note_write   := ExprRep.NotWritable;
         usesAssignProtocol := UsesAssignProtocol;
         checkUseFailure := CheckUseFailure;
         checkUseFailureMSIR := CheckUseFailureMSIR;
         capture  := Capture;
-        compileMSIR      := CompileMSIR;
-        compileLValueMSIR := CompileLValueMSIR;
+        compile          := Compile;
+        compileLV := CompileLV;
       END;
 
 (* EXPORTED: *)
@@ -436,7 +436,7 @@ PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
     END;
   END Capture;
 
-PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE CompileLV (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
   VAR
     msirT    : MSIR.T;
     slot     : MSIR.Value;
@@ -485,7 +485,7 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
                  AND MSIR.Kind (MSIR.FixedArrayElt (ft)) = MSIR.TypeKind.I8 THEN
                 (* Field is itself a [N x i8] aggregate (nested packed record or
                    packed array).  Copy its bytes into the outer byte array. *)
-                VAR srcPtr  := Expr.LValueMSIR (info.expr);
+                VAR srcPtr  := Expr.CompileLValue (info.expr);
                     srcBytes := (fti.size + 7) DIV 8;
                 BEGIN
                   IF srcPtr = NIL THEN RETURN NIL END;
@@ -506,7 +506,7 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
               ELSE
                 (* Scalar field: compile and insert directly, checked as an
                    assignment to the field is. *)
-                fieldVal := Expr.CompileMSIR (info.expr);
+                fieldVal := Expr.Compile (info.expr);
                 IF fieldVal = NIL THEN RETURN NIL END;
                 IF NOT (p.checked AND AssignStmt.DoGenRTAbort (p.RTErrorCode)) THEN
                   fieldVal := AssignStmt.EmitRTCheckMSIR (fieldInfo.type,
@@ -574,7 +574,7 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
                           AND fti.size # MSIR.BitWidth (ft) THEN
             ft := MSIR.TI (fti.size);
           END;
-          fieldVal := Expr.CompileMSIR (info.expr);
+          fieldVal := Expr.Compile (info.expr);
           IF fieldVal = NIL THEN RETURN NIL END;
           (* checked as an assignment to the field is: range, NARROW, nested
              procedure *)
@@ -633,24 +633,24 @@ PROCEDURE CompileLValueMSIR (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.
       END;
     END;
     RETURN slot;
-  END CompileLValueMSIR;
+  END CompileLV;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR
     slot  : MSIR.Value;
     msirT : MSIR.T;
   BEGIN
-    slot := Expr.LValueMSIR (p);
+    slot := Expr.CompileLValue (p);
     IF slot = NIL THEN RETURN NIL END;
     msirT := MSIRType.Translate (p.tipe);
     IF msirT = NIL THEN RETURN NIL END;
     RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "", msirT, slot);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE CheckUseFailureMSIR (p: P): BOOLEAN =
 (* MSIR analogue of CheckUseFailure: a use of a record constructor with a
    statically detected runtime error (DoGenRTAbort, e.g. an out-of-range
-   field) faults unconditionally.  Called from CompileLValueMSIR and from
+   field) faults unconditionally.  Called from CompileLV and from
    fold sites that bypass it (QualifyExpr's Rec{...}.X, p268). *)
   BEGIN
     IF p.checked AND AssignStmt.DoGenRTAbort (p.RTErrorCode) THEN
@@ -660,7 +660,7 @@ PROCEDURE CheckUseFailureMSIR (p: P): BOOLEAN =
     RETURN TRUE;
   END CheckUseFailureMSIR;
 
-PROCEDURE GenLiteralMSIR (p: P;  ft: MSIR.T): MSIR.Value =
+PROCEDURE GenLiteral (p: P;  ft: MSIR.T): MSIR.Value =
 (* Static/global-initializer constant: build a ConstStruct for a record field. *)
   VAR cv: MSIR.Value;
   BEGIN
@@ -674,7 +674,7 @@ PROCEDURE GenLiteralMSIR (p: P;  ft: MSIR.T): MSIR.Value =
       IF TryCompileConstMSIR (p, cv) AND cv # NIL THEN RETURN cv END;
     END;
     RETURN NIL;
-  END GenLiteralMSIR;
+  END GenLiteral;
 
 PROCEDURE TryCompileConstMSIR(e: Expr.T; VAR v: MSIR.Value): BOOLEAN =
   VAR
@@ -695,7 +695,7 @@ PROCEDURE TryCompileConstMSIR(e: Expr.T; VAR v: MSIR.Value): BOOLEAN =
     msirT := MSIRType.Translate(p.tipe);
     IF msirT = NIL THEN RETURN FALSE END;
     (* Packed record represented as [N x i8] (ByteArrayFallback): bit-pack each
-       field's folded value into the byte array, mirroring CompileLValueMSIR's
+       field's folded value into the byte array, mirroring CompileLV's
        runtime InsertBitField path (p279 record half; p277 packed records). *)
     IF MSIR.Kind(msirT) = MSIR.TypeKind.FixedArray
        AND MSIR.Kind(MSIR.FixedArrayElt(msirT)) = MSIR.TypeKind.I8 THEN

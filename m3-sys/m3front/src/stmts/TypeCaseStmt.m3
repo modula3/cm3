@@ -25,7 +25,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -226,7 +226,7 @@ PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
     RETURN oc;
   END GetOutcome;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   VAR
     c        : Case;
     refVal   : MSIR.Value;
@@ -246,7 +246,7 @@ PROCEDURE CompileMSIR (p: P) =
     Type.Compile (Type.Base (Expr.TypeOf (p.expr)));
 
     (* Compile the discriminant expression. *)
-    refVal := Expr.CompileMSIR (p.expr);
+    refVal := Expr.Compile (p.expr);
     IF refVal = NIL THEN
       MSIRBuilder.Abandon ("typecase: cannot compile selector expression");
       RETURN;
@@ -321,7 +321,7 @@ PROCEDURE CompileMSIR (p: P) =
         Variable.ScheduleTrace (c.var);
       END;
 
-      Stmt.CompileMSIR (c.stmt);
+      Stmt.Compile (c.stmt);
       IF NOT MSIRBuilder.CurrentBlockTerminated () THEN
         MSIR.BuildBr (MSIRBuilder.CurrentBlock (), merge,
                       ARRAY OF MSIR.Value {});
@@ -346,7 +346,7 @@ PROCEDURE CompileMSIR (p: P) =
         Scanner.offset := p.elseOrigin;
         Error.Warn (1, "unreachable ELSE in TYPECASE");
       END;
-      Stmt.CompileMSIR (p.elseBody);
+      Stmt.Compile (p.elseBody);
     ELSIF (NOT foundForSure) AND (Host.doTCaseChk) THEN
       (* no case holds the value's type *)
       MSIRBuilder.EmitFault (ORD (M3CG.RuntimeError.UnhandledTypecase));
@@ -357,7 +357,7 @@ PROCEDURE CompileMSIR (p: P) =
     END;
 
     MSIRBuilder.SetCurrentBlock (merge);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   VAR c := p.cases;

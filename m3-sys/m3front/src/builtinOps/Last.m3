@@ -62,7 +62,7 @@ PROCEDURE LastOfType (t: Type.T): Expr.T =
     END;
   END LastOfType;
 
-PROCEDURE LastMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     e              := ce.args[0];
     t, index, elt  : Type.T;
@@ -77,7 +77,7 @@ PROCEDURE LastMSIR (ce: CallExpr.T): MSIR.Value =
     IF ArrayType.Split (t, index, elt) THEN t := index END;
     IF t = NIL THEN
       (* open array: LAST = OpenArraySize(oa,0) - 1 *)
-      oa := Expr.CompileMSIR (e);
+      oa := Expr.Compile (e);
       IF oa = NIL THEN RETURN NIL END;
       mt  := MSIRType.Translate (Int.T);
       IF mt = NIL THEN MSIRBuilder.Abandon ("LAST: cannot translate INTEGER"); RETURN NIL END;
@@ -105,7 +105,7 @@ PROCEDURE LastMSIR (ce: CallExpr.T): MSIR.Value =
       MSIRBuilder.Abandon ("LAST: cannot get bounds");  RETURN NIL
     END;
     RETURN MSIR.ConstIntT (mt, max);
-  END LastMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -119,7 +119,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, LastMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("LAST", Z, TRUE);
   END Initialize;
 

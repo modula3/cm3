@@ -19,10 +19,10 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     Dec.DoCheck ("INC", ce, cs);
   END Check;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   BEGIN
     RETURN Dec.UpdateMSIR (ce, dec := FALSE);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Capture (ce: CallExpr.T;  ca: CaptureAnalysis.T) =
   (* INC writes its first argument; any increment expression is a read. *)
@@ -42,7 +42,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR    (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR    (Z, Compile);
     CallExpr.SetMethodCapture (Z, Capture);
     Procedure.DefinePredefined ("INC", Z, TRUE);
   END Initialize;

@@ -963,7 +963,7 @@ PROCEDURE EmitBodyMSIR (x: InitBody) =
     Scope.InitValuesMSIR (t.localScope);
     Tracer.Push (t.trace);
     TRY
-      Stmt.CompileMSIR (t.block);
+      Stmt.Compile (t.block);
       (* Where the body falls through, the return EndProc adds is at
          END, as a procedure's is (Procedure.EndBodyMSIR), so a
          debugger stops there and not on the last statement. *)

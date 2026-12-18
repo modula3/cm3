@@ -36,10 +36,10 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := Rep.T;
   END Check;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
-    ptr   := Expr.LValueMSIR (ce.args[0]);
-    val   := Expr.CompileMSIR (ce.args[1]);
+    ptr   := Expr.CompileLValue (ce.args[0]);
+    val   := Expr.Compile (ce.args[1]);
     b     := MSIRBuilder.CurrentBlock ();
     elemT := MSIRType.TranslateResult (Rep.T);
     wordT := MSIRBuilder.AtomicWordType (elemT, arith := TRUE);
@@ -61,7 +61,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
              MSIR.BuildAtomicRMW (b, "", MSIR.AtomicRMWOp.Or, ptr,
                                   MSIRBuilder.AtomicWord (b, val, wordT), ord),
              elemT, MSIRType.ComputeType (Rep.T));
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   VAR
@@ -91,7 +91,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("FetchOr", Z, FALSE, t0);
     formals := ProcType.Formals (t0);
   END Initialize;

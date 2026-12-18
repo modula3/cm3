@@ -29,7 +29,7 @@ TYPE
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := ExprRep.ExprAddrAlign;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (a, b: Expr.T): Expr.T =
@@ -96,17 +96,17 @@ PROCEDURE Fold (p: P): Expr.T =
     RETURN e3;
   END Fold;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR a, b: MSIR.Value;  proc: MSIR.Proc;
   BEGIN
-    IF p.folded # NIL THEN RETURN Expr.CompileMSIR (p.folded) END;
-    a := Expr.CompileMSIR (p.a);
-    b := Expr.CompileMSIR (p.b);
+    IF p.folded # NIL THEN RETURN Expr.Compile (p.folded) END;
+    a := Expr.Compile (p.a);
+    b := Expr.Compile (p.b);
     IF a = NIL OR b = NIL THEN RETURN MSIR.ConstNil (MSIR.TGcRef (MSIR.TVoid ())) END;
     proc := RunTyme.HookProc (RunTyme.Hook.Concat);
     IF proc = NIL THEN RETURN MSIR.ConstNil (MSIR.TGcRef (MSIR.TVoid ())) END;
     RETURN MSIRBuilder.EmitCall ("", proc, ARRAY OF MSIR.Value{a, b});
-  END CompileMSIR;
+  END Compile;
 
 BEGIN
 END ConcatExpr.

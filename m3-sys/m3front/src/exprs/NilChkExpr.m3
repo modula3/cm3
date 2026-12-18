@@ -28,8 +28,8 @@ TYPE
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := NoteWrites;
-        compileMSIR       := CompileMSIR;
-        compileLValueMSIR := LValueMSIR;
+        compile           := Compile;
+        compileLV := LValueMSIR;
       END;
 
 PROCEDURE New (a: Expr.T): Expr.T =
@@ -100,9 +100,9 @@ PROCEDURE NoteWrites (p: P) =
 (* An explicit NIL check where the reference's use is at an unknown offset
    or beyond the first readable page, so dereferencing NIL would not
    reliably fault in hardware. *)
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR EasyCheck := Target.First_readable_addr * Target.Char.size;
-      v := Expr.CompileMSIR (p.a);
+      v := Expr.Compile (p.a);
       k: MSIR.TypeKind;
   BEGIN
     IF v = NIL THEN RETURN NIL END;
@@ -113,7 +113,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       END;
     END;
     RETURN v;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN

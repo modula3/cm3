@@ -25,7 +25,7 @@ TYPE
         note_write   := ExprRep.NotWritable;
         exprAlign    := NarrowExprAlign;
         capture      := Capture;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (a: Expr.T;  t: Type.T): Expr.T =
@@ -81,14 +81,14 @@ PROCEDURE Fold (p: P): Expr.T =
     RETURN p;
   END Fold;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR refVal: MSIR.Value;
   BEGIN
-    refVal := Expr.CompileMSIR (p.expr);
+    refVal := Expr.Compile (p.expr);
     IF refVal = NIL THEN RETURN NIL END;
     IF NOT Host.doNarrowChk THEN RETURN refVal END;
     RETURN Narrow.EmitMSIR (refVal, p.tipe, Expr.TypeOf (p.expr));
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   BEGIN

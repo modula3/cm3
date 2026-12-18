@@ -27,9 +27,9 @@ TYPE
         isDesignator := ExprRep.IsNever;
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := GenFPLiteral;
-        genLiteralMSIR := GenLiteralMSIR;
+        genLiteral := GenLiteral;
         note_write   := ExprRep.NotWritable;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
         capture      := Capture;
       END;
 
@@ -96,14 +96,14 @@ PROCEDURE GenFPLiteral (p: P;  buf: M3Buf.T) =
     Scope.PutStack (buf, s);
   END GenFPLiteral;
 
-PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
-(* Static/global-initializer constant.  This expr's CompileMSIR returns a pure
+PROCEDURE GenLiteral (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
+(* Static/global-initializer constant.  This expr's Compile returns a pure
    ConstProc (no IR); use it, else NIL. *)
-  VAR cv := CompileMSIR (p);
+  VAR cv := Compile (p);
   BEGIN
     IF cv # NIL AND MSIR.GetValueKind (cv) = MSIR.ValueKind.ConstProc THEN RETURN cv END;
     RETURN NIL;
-  END GenLiteralMSIR;
+  END GenLiteral;
 
 PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
   (* A procedure used as a value: what naming it captures (Procedure's
@@ -112,10 +112,10 @@ PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
     Value.Capture (p.proc, ca, FALSE);
   END Capture;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   BEGIN
     RETURN Value.Load (p.proc);
-  END CompileMSIR;
+  END Compile;
 
 BEGIN
 END ProcExpr.

@@ -121,7 +121,7 @@ PROCEDURE EmitMSIR (refVal: MSIR.Value;  tlhs, trhs: Type.T): MSIR.Value =
     END;
   END EmitMSIR;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     t    : Type.T;
     trhs := Expr.TypeOf (ce.args[0]);
@@ -130,10 +130,10 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
     EVAL TypeExpr.Split (ce.args[1], t);
     Type.Compile (t);
     t := Type.Base (t);
-    refVal := Expr.CompileMSIR (ce.args[0]);
+    refVal := Expr.Compile (ce.args[0]);
     IF refVal = NIL THEN RETURN NIL END;
     RETURN EmitMSIR (refVal, t, trhs);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   BEGIN
@@ -147,7 +147,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  NoteWrites);
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("NARROW", Z, TRUE);
   END Initialize;
 

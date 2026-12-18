@@ -39,8 +39,8 @@ TYPE
   NoteWriter   = PROCEDURE (t: T);
   BuiltinAlign = PROCEDURE (t: T): Type.BitAlignT;
   Capturer            = PROCEDURE (t: T;  ca: CaptureAnalysis.T);
-  CompilerMSIR        = PROCEDURE (t: T): MSIR.Value;
-  CompilerLValueMSIR  = PROCEDURE (t: T;  VAR container: MSIR.Value): MSIR.Value;
+  Compiler            = PROCEDURE (t: T): MSIR.Value;
+  CompilerLV          = PROCEDURE (t: T;  VAR container: MSIR.Value): MSIR.Value;
   CompilerBitLocMSIR  = PROCEDURE (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
 
 PROCEDURE NewMethodList
@@ -72,8 +72,8 @@ PROCEDURE NotWritable    (t: T);
 PROCEDURE BuiltinAlignDefault (t: T): Type.BitAlignT;
 
 PROCEDURE SetMethodCapture    (ml: MethodList;  s: Capturer);
-PROCEDURE SetMethodMSIR       (ml: MethodList;  c: CompilerMSIR);
-PROCEDURE SetMethodLValueMSIR (ml: MethodList;  c: CompilerLValueMSIR);
+PROCEDURE SetMethodMSIR       (ml: MethodList;  c: Compiler);
+PROCEDURE SetMethodLValueMSIR (ml: MethodList;  c: CompilerLV);
 PROCEDURE SetMethodBitLocMSIR (ml: MethodList;  c: CompilerBitLocMSIR);
 (* For a builtin that can be a designator with no byte address (LOOPHOLE of
    a sub-byte field or element): its Expr.BitLocMSIR. *)

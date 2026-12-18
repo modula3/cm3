@@ -83,12 +83,12 @@ PROCEDURE FoldR (ce: CallExpr.T): Expr.T =
     RETURN NIL;
   END FoldR;
 
-PROCEDURE ShiftMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   (* General shift: n may be any signed integer.
      n > 0 → left shift; n < 0 → logical right shift by |n|; |n| >= W → 0. *)
   VAR
-    x      := Expr.CompileMSIR (ce.args[0]);
-    n      := Expr.CompileMSIR (ce.args[1]);
+    x      := Expr.Compile (ce.args[0]);
+    n      := Expr.Compile (ce.args[1]);
     b      := MSIRBuilder.CurrentBlock ();
     wt     := MSIR.TI (Word_types[rep].size);
     xt, nt : MSIR.T;
@@ -130,13 +130,13 @@ PROCEDURE ShiftMSIR (ce: CallExpr.T): MSIR.Value =
     safeShl := MSIR.BuildSelect (b, "", ltW, shlV,  zero);
     safeShr := MSIR.BuildSelect (b, "", ltW, lshrV, zero);
     RETURN MSIR.BuildSelect (b, "", isNeg, safeShr, safeShl);
-  END ShiftMSIR;
+  END Compile;
 
-PROCEDURE ShiftLeftMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE CompileL (ce: CallExpr.T): MSIR.Value =
   (* LeftShift: n checked to [0..W-1]; emit shl with safety mask. *)
   VAR
-    x   := Expr.CompileMSIR (ce.args[0]);
-    n   := Expr.CompileMSIR (ce.args[1]);
+    x   := Expr.Compile (ce.args[0]);
+    n   := Expr.Compile (ce.args[1]);
     b   := MSIRBuilder.CurrentBlock ();
     wt  := MSIR.TI (Word_types[rep].size);
     wm1, masked : MSIR.Value;
@@ -161,13 +161,13 @@ PROCEDURE ShiftLeftMSIR (ce: CallExpr.T): MSIR.Value =
     wm1    := MSIR.ConstInt (wt, Word_types[rep].size - 1);
     masked := MSIR.BuildIAnd (b, "", n, wm1);
     RETURN MSIR.BuildIShl (b, "", x, masked);
-  END ShiftLeftMSIR;
+  END CompileL;
 
-PROCEDURE ShiftRightMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE CompileR (ce: CallExpr.T): MSIR.Value =
   (* RightShift: n checked to [0..W-1]; emit lshr with safety mask. *)
   VAR
-    x   := Expr.CompileMSIR (ce.args[0]);
-    n   := Expr.CompileMSIR (ce.args[1]);
+    x   := Expr.Compile (ce.args[0]);
+    n   := Expr.Compile (ce.args[1]);
     b   := MSIRBuilder.CurrentBlock ();
     wt  := MSIR.TI (Word_types[rep].size);
     wm1, masked : MSIR.Value;
@@ -192,7 +192,7 @@ PROCEDURE ShiftRightMSIR (ce: CallExpr.T): MSIR.Value =
     wm1    := MSIR.ConstInt (wt, Word_types[rep].size - 1);
     masked := MSIR.BuildIAnd (b, "", n, wm1);
     RETURN MSIR.BuildILShr (b, "", x, masked);
-  END ShiftRightMSIR;
+  END CompileR;
 
 PROCEDURE Initialize (r: INTEGER) =
   VAR
@@ -222,7 +222,7 @@ PROCEDURE Initialize (r: INTEGER) =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, ShiftMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("Shift", Z, FALSE, t, assignable:=TRUE);
     formals := ProcType.Formals (t);
 
@@ -236,7 +236,7 @@ PROCEDURE Initialize (r: INTEGER) =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (ZL, ShiftLeftMSIR);
+    CallExpr.SetMethodMSIR (ZL, CompileL);
     Procedure.DefinePredefined ("LeftShift", ZL, FALSE, Lt, assignable:=TRUE);
     formalsL := ProcType.Formals (Lt);
 
@@ -250,7 +250,7 @@ PROCEDURE Initialize (r: INTEGER) =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (ZR, ShiftRightMSIR);
+    CallExpr.SetMethodMSIR (ZR, CompileR);
     Procedure.DefinePredefined ("RightShift", ZR, FALSE, Rt, assignable:=TRUE);
     formalsR := ProcType.Formals (Rt);
 

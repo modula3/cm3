@@ -43,7 +43,7 @@ TYPE
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := ExprRep.ExprBoolAlign;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (a, b: Expr.T;  op: Op): Expr.T =
@@ -186,7 +186,7 @@ PROCEDURE Fold (p: P): Expr.T =
     RETURN NIL;
   END Fold;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   (* =/# yield a BOOLEAN — widen the i1 result to ZType (i64). *)
   VAR r := CompileMSIRRaw (p);
   BEGIN
@@ -195,7 +195,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
                            MSIR.TI (Target.Integer.size));
     END;
     RETURN r;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE FixedSideExtents (e: Expr.T;  v: MSIR.Value;  openRank: INTEGER;
                             VAR (*OUT*) totElts: INTEGER): REF ARRAY OF INTEGER =
@@ -526,8 +526,8 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
       (* Multi-word SET (IWide): large sets are Complex but still comparable
          as wide integers via icmp eq/ne. *)
       IF taInfo.class = Type.Class.Set THEN
-        lv := Expr.CompileMSIR (p.a);  IF lv = NIL THEN RETURN NIL END;
-        rv := Expr.CompileMSIR (p.b);  IF rv = NIL THEN RETURN NIL END;
+        lv := Expr.Compile (p.a);  IF lv = NIL THEN RETURN NIL END;
+        rv := Expr.Compile (p.b);  IF rv = NIL THEN RETURN NIL END;
         blk := MSIRBuilder.CurrentBlock ();
         CASE p.op OF
         | Op.EQ => pred := MSIR.CmpPred.Eq;
@@ -588,8 +588,8 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
           bitElts := eltPack MOD Target.Byte # 0;
           elemBytes := eltInfo.size DIV Target.Byte;
 
-          lv := Expr.CompileMSIR (p.a);  IF lv = NIL THEN RETURN NIL END;
-          rv := Expr.CompileMSIR (p.b);  IF rv = NIL THEN RETURN NIL END;
+          lv := Expr.Compile (p.a);  IF lv = NIL THEN RETURN NIL END;
+          rv := Expr.Compile (p.b);  IF rv = NIL THEN RETURN NIL END;
           blk := MSIRBuilder.CurrentBlock ();
 
           (* One side may be a fixed array (e.g. ARRAY [0..7] OF Byte) even when
@@ -913,9 +913,9 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
             MSIRBuilder.Abandon ("record equality: record of unknown size");
             RETURN NIL;
           END;
-          addrA := Expr.LValueMSIR (p.a);
+          addrA := Expr.CompileLValue (p.a);
           IF addrA = NIL THEN
-            VAR v := Expr.CompileMSIR (p.a); BEGIN
+            VAR v := Expr.Compile (p.a); BEGIN
               IF v = NIL THEN RETURN NIL END;
               msirT := MSIRType.Translate (ta);
               blk := MSIRBuilder.CurrentBlock ();
@@ -927,9 +927,9 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
               MSIR.BuildStore (blk, v, addrA);
             END;
           END;
-          addrB := Expr.LValueMSIR (p.b);
+          addrB := Expr.CompileLValue (p.b);
           IF addrB = NIL THEN
-            VAR v := Expr.CompileMSIR (p.b); BEGIN
+            VAR v := Expr.Compile (p.b); BEGIN
               IF v = NIL THEN RETURN NIL END;
               msirT := MSIRType.Translate (ta);
               blk := MSIRBuilder.CurrentBlock ();
@@ -1040,8 +1040,8 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
         MSIRBuilder.Abandon ("non-scalar equality not supported in MSIR v0");
         RETURN NIL;
       END;
-      lv := Expr.CompileMSIR (p.a);  IF lv = NIL THEN RETURN NIL END;
-      rv := Expr.CompileMSIR (p.b);  IF rv = NIL THEN RETURN NIL END;
+      lv := Expr.Compile (p.a);  IF lv = NIL THEN RETURN NIL END;
+      rv := Expr.Compile (p.b);  IF rv = NIL THEN RETURN NIL END;
       blk := MSIRBuilder.CurrentBlock ();
       (* Coerce nil constant to match procedure pointer type (e.g. ptr void vs gc_ref void). *)
       IF MSIR.GetValueKind (lv) = MSIR.ValueKind.ConstNil AND
@@ -1086,8 +1086,8 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
       ta := Type.Base (Expr.TypeOf (p.a));
       EVAL Type.CheckInfo (ta, taInfo);
       IF taInfo.class = Type.Class.Set THEN
-        lv := Expr.CompileMSIR (p.a);  IF lv = NIL THEN RETURN NIL END;
-        rv := Expr.CompileMSIR (p.b);  IF rv = NIL THEN RETURN NIL END;
+        lv := Expr.Compile (p.a);  IF lv = NIL THEN RETURN NIL END;
+        rv := Expr.Compile (p.b);  IF rv = NIL THEN RETURN NIL END;
         blk := MSIRBuilder.CurrentBlock ();
         CASE p.op OF
         | Op.EQ => pred := MSIR.CmpPred.Eq;
@@ -1113,9 +1113,9 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
         | Op.EQ => pred := MSIR.CmpPred.Eq;
         | Op.NE => pred := MSIR.CmpPred.Ne;
         END;
-        addrA := Expr.LValueMSIR (p.a);
+        addrA := Expr.CompileLValue (p.a);
         IF addrA = NIL THEN
-          VAR v := Expr.CompileMSIR (p.a); BEGIN
+          VAR v := Expr.Compile (p.a); BEGIN
             IF v = NIL THEN RETURN NIL END;
             msirT := MSIRType.Translate (ta);
             blk := MSIRBuilder.CurrentBlock ();
@@ -1127,9 +1127,9 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
             MSIR.BuildStore (blk, v, addrA);
           END;
         END;
-        addrB := Expr.LValueMSIR (p.b);
+        addrB := Expr.CompileLValue (p.b);
         IF addrB = NIL THEN
-          VAR v := Expr.CompileMSIR (p.b); BEGIN
+          VAR v := Expr.Compile (p.b); BEGIN
             IF v = NIL THEN RETURN NIL END;
             msirT := MSIRType.Translate (ta);
             blk := MSIRBuilder.CurrentBlock ();
@@ -1169,8 +1169,8 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
         RETURN result;
       END;
     END;
-    lv := Expr.CompileMSIR (p.a);  IF lv = NIL THEN RETURN NIL END;
-    rv := Expr.CompileMSIR (p.b);  IF rv = NIL THEN RETURN NIL END;
+    lv := Expr.Compile (p.a);  IF lv = NIL THEN RETURN NIL END;
+    rv := Expr.Compile (p.b);  IF rv = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     lvKind := MSIR.Kind (MSIR.ValueType (lv));
     IF MSIR.IsFloat (lvKind) THEN
@@ -1189,7 +1189,7 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
         rv := MSIR.RetypeValue (rv, MSIR.ValueType (lv));
       END;
       (* Operands are ZType (machine width) — comparison/IN/boolean results are
-         now widened to i64 by their CompileMSIR wrappers, so a BOOLEAN operand
+         now widened to i64 by their Compile wrappers, so a BOOLEAN operand
          is i64 like a BOOLEAN variable; no reconciliation needed (nil-constant
          retype above handles pointer/ref equality). *)
       CASE p.op OF

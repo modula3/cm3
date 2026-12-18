@@ -25,14 +25,14 @@ PROCEDURE Fold (<*UNUSED*> ce: CallExpr.T): Expr.T =
     RETURN Bool.Map[bool];
   END Fold;
 
-PROCEDURE CompileMSIR (<*UNUSED*> ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (<*UNUSED*> ce: CallExpr.T): MSIR.Value =
   VAR bool := Target.Atomic_lock_free[Type.CGType(Rep.T, in_memory := TRUE)];
   BEGIN
     IF bool
       THEN RETURN MSIR.ConstInt(MSIR.TI1(), 1);
       ELSE RETURN MSIR.ConstInt(MSIR.TI1(), 0);
     END;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   VAR t0 := ProcType.New (Bool.T);
@@ -46,7 +46,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("IsLockFree", Z, FALSE, t0);
     formals := ProcType.Formals (t0);
   END Initialize;

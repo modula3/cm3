@@ -1058,7 +1058,7 @@ PROCEDURE GenBodyMSIR (p: T) =
       Scope.InitValuesMSIR (p.syms);
       Coverage.CountProcedureMSIR (p);
       TRY
-        Stmt.CompileMSIR (p.block);
+        Stmt.Compile (p.block);
       EXCEPT ELSE
         MSIRBuilder.Abandon ("uncaught exception in procedure body MSIR compilation");
       END;
@@ -1156,7 +1156,7 @@ PROCEDURE GenBody (p: T) =
       IF NOT msirSkip AND MSIRBuilder.InProc () THEN
         Coverage.CountProcedureMSIR (p);
         TRY
-          Stmt.CompileMSIR (p.block);
+          Stmt.Compile (p.block);
         EXCEPT ELSE
           MSIRBuilder.Abandon ("uncaught exception in procedure body MSIR compilation");
         END;

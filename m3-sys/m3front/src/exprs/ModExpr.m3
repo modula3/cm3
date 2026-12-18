@@ -33,7 +33,7 @@ TYPE
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := ExprRep.NotWritable;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (a, b: Expr.T): Expr.T =
@@ -115,11 +115,11 @@ PROCEDURE GetBounds (p: P;  VAR min, max: Target.Int) =
     END;
   END GetBounds;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR a, b: MSIR.Value;  blk: MSIR.Block;
   BEGIN
-    a := Expr.CompileMSIR (p.a);  IF a = NIL THEN RETURN NIL END;
-    b := Expr.CompileMSIR (p.b);  IF b = NIL THEN RETURN NIL END;
+    a := Expr.Compile (p.a);  IF a = NIL THEN RETURN NIL END;
+    b := Expr.Compile (p.b);  IF b = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     (* Operands are ZType/float (uniform width); no width reconciliation needed. *)
     IF (p.class = Class.cINT) OR (p.class = Class.cLINT) THEN
@@ -138,7 +138,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
         RETURN MSIR.BuildFSub (blk, "", a, pr);
       END;
     END;
-  END CompileMSIR;
+  END Compile;
 
 BEGIN
 END ModExpr.

@@ -27,7 +27,7 @@ TYPE
         repTypeOf    := RepTypeOf;
         check        := Check;
         need_addr    := ExprRep.NotAddressable;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
         evaluate     := Fold;
         isEqual      := ExprRep.EqCheckAB;
         getBounds    := ExprRep.NoBounds;
@@ -96,11 +96,11 @@ PROCEDURE Fold (p: P): Expr.T =
     RETURN e3;
   END Fold;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR a, b: MSIR.Value;  blk: MSIR.Block;
   BEGIN
-    a := Expr.CompileMSIR (p.a);  IF a = NIL THEN RETURN NIL END;
-    b := Expr.CompileMSIR (p.b);  IF b = NIL THEN RETURN NIL END;
+    a := Expr.Compile (p.a);  IF a = NIL THEN RETURN NIL END;
+    b := Expr.Compile (p.b);  IF b = NIL THEN RETURN NIL END;
     blk := MSIRBuilder.CurrentBlock ();
     IF p.class = cSET THEN
       IF MSIRBuilder.IsWideSet (MSIR.ValueType (a)) THEN
@@ -109,7 +109,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       RETURN MSIR.BuildIXor (blk, "", a, b);
     END;
     RETURN MSIR.BuildFDiv (blk, "", a, b);
-  END CompileMSIR;
+  END Compile;
 
 BEGIN
 END DivideExpr.

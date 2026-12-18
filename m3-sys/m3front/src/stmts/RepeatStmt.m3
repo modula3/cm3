@@ -20,7 +20,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -50,7 +50,7 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
     END;
   END Check;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   VAR
     bodyBlk: MSIR.Block;
     exitBlk: MSIR.Block;
@@ -63,14 +63,14 @@ PROCEDURE CompileMSIR (p: P) =
     MSIRBuilder.SetCurrentBlock (bodyBlk);
 
     Marker.PushExit (msirExit := exitBlk);
-    Stmt.CompileMSIR (p.body);
+    Stmt.Compile (p.body);
     Marker.Pop ();
 
     IF MSIRBuilder.InProc () AND NOT MSIRBuilder.CurrentBlockTerminated () THEN
       (* The test at the UNTIL line, so a debugger stops there. *)
       Scanner.offset := p.e_origin;
       MSIRBuilder.GenLocation ();
-      cond := Expr.CompileMSIR (p.expr);
+      cond := Expr.Compile (p.expr);
       IF cond # NIL THEN
         (* UNTIL expr: exit if TRUE, loop back if FALSE *)
         MSIR.BuildCondBr (MSIRBuilder.CurrentBlock (), cond,
@@ -80,7 +80,7 @@ PROCEDURE CompileMSIR (p: P) =
     END;
 
     MSIRBuilder.SetCurrentBlock (exitBlk);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
   VAR oc := Stmt.GetOutcome (p.body);

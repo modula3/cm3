@@ -28,7 +28,7 @@ TYPE
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := ExprRep.NotWritable;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (a: Expr.T): Expr.T =
@@ -75,10 +75,10 @@ PROCEDURE Fold (p: P): Expr.T =
     RETURN Expr.ConstValue (p.a);
   END Fold;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   BEGIN
-    RETURN Expr.CompileMSIR (p.a);
-  END CompileMSIR;
+    RETURN Expr.Compile (p.a);
+  END Compile;
 
 BEGIN
 END PlusExpr.

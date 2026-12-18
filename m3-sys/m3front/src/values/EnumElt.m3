@@ -54,7 +54,7 @@ PROCEDURE Check (<*UNUSED*> t: T;  <*UNUSED*> VAR cs: Value.CheckState) =
 
 PROCEDURE Load (t: T): MSIR.Value =
   BEGIN
-    RETURN Expr.CompileMSIR (ToExpr (t));
+    RETURN Expr.Compile (ToExpr (t));
   END Load;
 
 PROCEDURE ToExpr (t: T): Expr.T =

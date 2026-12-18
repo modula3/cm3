@@ -28,8 +28,8 @@ TYPE
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := NoteWrites;
         captureLV := CaptureLV;
-        compileMSIR       := CompileMSIR;
-        compileLValueMSIR := LValueMSIR;
+        compile           := Compile;
+        compileLV := CompileLV;
       END;
 
 PROCEDURE New (a: Expr.T): Expr.T =
@@ -103,10 +103,10 @@ PROCEDURE NoteWrites (p: P) =
     Expr.NoteWrite (p.a);
   END NoteWrites;
 
-PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
   VAR addr: MSIR.Value;  elemT: MSIR.T;
   BEGIN
-    addr := Expr.CompileMSIR (p.a);
+    addr := Expr.Compile (p.a);
     IF addr = NIL THEN RETURN NIL END;
     (* A traced reference's referent is a heap object: a store through r^
        dirties it. *)
@@ -114,7 +114,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
       container := addr;
     END;
     (* Retype to give callers the element type.  Preserve the GcRef wrapper
-       when the ref is traced: QualifyExpr.LValueMSIR checks GcRef to detect a
+       when the ref is traced: QualifyExpr.CompileLV checks GcRef to detect a
        heap record. *)
     elemT := MSIRType.TranslateVar (p.type);
     IF elemT # NIL AND MSIR.Kind (elemT) # MSIR.TypeKind.Void THEN
@@ -125,12 +125,12 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
       END;
     END;
     RETURN addr;
-  END LValueMSIR;
+  END CompileLV;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR addr: MSIR.Value;  ty: MSIR.T;
   BEGIN
-    addr := Expr.CompileMSIR (p.a);
+    addr := Expr.Compile (p.a);
     IF addr = NIL THEN RETURN NIL END;
     ty := MSIRType.TranslateVar (p.type);
     IF ty = NIL THEN
@@ -166,7 +166,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       END;
       RETURN v;
     END;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE CaptureLV (p: P;  ca: CaptureAnalysis.T) =
   BEGIN

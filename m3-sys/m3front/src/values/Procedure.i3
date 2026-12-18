@@ -61,7 +61,7 @@ PROCEDURE PreRegisterScopeCapturesMSIR (scope: Scope.T);
    declared in `scope`, before any of their bodies are compiled, so a proc used
    as a value by an earlier-compiled sibling gets a closure shim with the right
    capture args.  GenBodyMSIR does this for a procedure's own scope; BlockStmt.
-   CompileMSIR calls it for a local-procedure block scope (p035 group O: a
+   Compile calls it for a local-procedure block scope (p035 group O: a
    block-local `bar` capturing `i`, used as a value by `foo` compiled first). *)
 
 PROCEDURE DeferDeclaration (s: Scope.T;  d: Module.Declaration): BOOLEAN;

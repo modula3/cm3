@@ -27,7 +27,7 @@ TYPE
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := ExprRep.NotWritable;
         exprAlign    := ExprRep.ExprBoolAlign;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (a, b: Expr.T): Expr.T =
@@ -72,7 +72,7 @@ PROCEDURE Fold (p: P): Expr.T =
     END;
   END Fold;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR
     condA, condB: MSIR.Value;
     slot:         MSIR.Value;
@@ -83,7 +83,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     boolT    := MSIR.TI (Target.Integer.size);
     slot     := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", boolT);
     MSIR.BuildStore (MSIRBuilder.CurrentBlock (), MSIR.ConstInt(boolT, 0), slot);
-    condA    := Expr.CompileMSIR (p.a);
+    condA    := Expr.Compile (p.a);
     IF condA = NIL THEN RETURN NIL END;
     rhsBlock   := MSIRBuilder.NewBlock ("and.rhs");
     mergeBlock := MSIRBuilder.NewBlock ("and.merge");
@@ -91,7 +91,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
                       rhsBlock,   ARRAY OF MSIR.Value{},
                       mergeBlock, ARRAY OF MSIR.Value{});
     MSIRBuilder.SetCurrentBlock (rhsBlock);
-    condB := Expr.CompileMSIR (p.b);
+    condB := Expr.Compile (p.b);
     IF condB = NIL THEN RETURN NIL END;
     IF NOT MSIR.Equal (MSIR.ValueType (condB), boolT) THEN
       condB := MSIR.BuildZExt (MSIRBuilder.CurrentBlock (), "", condB, boolT);
@@ -100,7 +100,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     MSIR.BuildBr (MSIRBuilder.CurrentBlock (), mergeBlock, ARRAY OF MSIR.Value{});
     MSIRBuilder.SetCurrentBlock (mergeBlock);
     RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "", boolT, slot);
-  END CompileMSIR;
+  END Compile;
 
 BEGIN
 END AndExpr.

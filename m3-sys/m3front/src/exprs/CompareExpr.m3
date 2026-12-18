@@ -54,7 +54,7 @@ TYPE
         isZeroes     := ExprRep.IsNever;
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := ExprRep.NotWritable;
-        compileMSIR  := CompileMSIR;
+        compile      := Compile;
       END;
 
 PROCEDURE New (a, b: Expr.T;  op: Op): Expr.T =
@@ -129,7 +129,7 @@ PROCEDURE Fold (p: P): Expr.T =
     RETURN NIL;
   END Fold;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   (* A comparison yields a BOOLEAN, which in the ZType model is machine width
      (i64) like every other ordinal value; the icmp/fcmp naturally produces i1,
      so widen it.  Branch consumers (BuildCondBr) narrow i64->i1 automatically. *)
@@ -140,7 +140,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
                            MSIR.TI (Target.Integer.size));
     END;
     RETURN r;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
   VAR
@@ -157,8 +157,8 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
       | Op.LT => fpred := MSIR.FCmpPred.OLt;
       | Op.LE => fpred := MSIR.FCmpPred.OLe;
       END;
-      lv := Expr.CompileMSIR (p.a);  IF lv = NIL THEN RETURN NIL END;
-      rv := Expr.CompileMSIR (p.b);  IF rv = NIL THEN RETURN NIL END;
+      lv := Expr.Compile (p.a);  IF lv = NIL THEN RETURN NIL END;
+      rv := Expr.Compile (p.b);  IF rv = NIL THEN RETURN NIL END;
       RETURN MSIR.BuildFCmp (MSIRBuilder.CurrentBlock (), "", fpred, lv, rv);
     ELSIF (p.class = cINT) OR (p.class = cLINT)
        OR (p.class = cADDR) OR (p.class = cENUM) THEN
@@ -178,13 +178,13 @@ PROCEDURE CompileMSIRRaw (p: P): MSIR.Value =
         | Op.LE => pred := MSIR.CmpPred.Sle;
         END;
       END;
-      lv := Expr.CompileMSIR (p.a);  IF lv = NIL THEN RETURN NIL END;
-      rv := Expr.CompileMSIR (p.b);  IF rv = NIL THEN RETURN NIL END;
+      lv := Expr.Compile (p.a);  IF lv = NIL THEN RETURN NIL END;
+      rv := Expr.Compile (p.b);  IF rv = NIL THEN RETURN NIL END;
       (* Operands are ZType (machine width); no width reconciliation needed. *)
       RETURN MSIR.BuildICmp (MSIRBuilder.CurrentBlock (), "", pred, lv, rv);
     ELSIF p.class = cSET THEN
-      lv := Expr.CompileMSIR (p.a);  IF lv = NIL THEN RETURN NIL END;
-      rv := Expr.CompileMSIR (p.b);  IF rv = NIL THEN RETURN NIL END;
+      lv := Expr.Compile (p.a);  IF lv = NIL THEN RETURN NIL END;
+      rv := Expr.Compile (p.b);  IF rv = NIL THEN RETURN NIL END;
       blk := MSIRBuilder.CurrentBlock ();
       IF (p.op = Op.LT) OR (p.op = Op.GT) THEN
         (* LT = proper subset: (lv | rv) == rv AND lv != rv

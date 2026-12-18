@@ -40,8 +40,8 @@ TYPE
         note_write   := NoteWrites;
         exprAlign    := SubscriptExprAlign;
         captureLV := CaptureLV;
-        compileMSIR       := CompileMSIR;
-        compileLValueMSIR := LValueMSIR;
+        compile           := Compile;
+        compileLV := CompileLV;
         bitLocMSIR        := BitLocElemMSIR;
         inFrame           := InFrame;
       END;
@@ -417,7 +417,7 @@ PROCEDURE FlatElemMSIR (p: P;  flat, idxVal: MSIR.Value): MSIR.Value =
     RETURN MSIR.RetypeValue (dope, MSIR.TPtr (mt));
   END FlatElemMSIR;
 
-PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
   VAR blk: MSIR.Block;
       arrAddr, idxVal, oa: MSIR.Value;
       oaBase_outer : MSIR.Value := NIL;  (* heap ptr for OA, for depth-2 fix *)
@@ -431,7 +431,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
            AND OpenArrayType.EltsAreBitAddressed (p.taBase)) THEN
       RETURN NIL;
     END;
-    idxVal := Expr.CompileMSIR (p.biased_b);
+    idxVal := Expr.Compile (p.biased_b);
     IF idxVal = NIL THEN RETURN NIL END;
     (* GEP indices are sign-extended by LLVM; narrow types (e.g. i1 for
        BOOLEAN) must be zero-extended to i64 before use as an array index.
@@ -447,15 +447,15 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
       END;
     END;
     IF p.lhsOpenDepth # 0 THEN
-      (* Open array: try LValueMSIR on the base to detect a heap gc_ref.
-         - If LValueMSIR succeeds (e.g. Subarray.LValueMSIR → ptr(OAT), or
-           DerefExpr.LValueMSIR → gc_ref(OAT)): load the dope vector from the
+      (* Open array: try CompileLV on the base to detect a heap gc_ref.
+         - If CompileLV succeeds (e.g. Subarray.CompileLV → ptr(OAT), or
+           DerefExpr.CompileLV → gc_ref(OAT)): load the dope vector from the
            result.  For gc_ref(OAT), also set the GC write-barrier container.
          - If the base has no lvalue (NIL without abandoning), fall back to
-           CompileMSIR, which returns the dope vector value directly.  If it
+           Compile, which returns the dope vector value directly.  If it
            abandoned, the procedure is lost: stop.
-         This avoids double-emitting code (do NOT call both LValueMSIR and
-         CompileMSIR for the same expression). *)
+         This avoids double-emitting code (do NOT call both CompileLV and
+         Compile for the same expression). *)
       VAR oaBase     : MSIR.Value;
       BEGIN
         oaBase := Expr.HeapLValueMSIR (p.a, container);
@@ -482,10 +482,10 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
             END;
           END;
         ELSE
-          (* No lvalue: CompileMSIR returns the dope VALUE. *)
+          (* No lvalue: Compile returns the dope VALUE. *)
           IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
           container := NIL;
-          oa := Expr.CompileMSIR (p.a);
+          oa := Expr.Compile (p.a);
         END;
       END;
       IF oa = NIL THEN RETURN NIL END;
@@ -592,7 +592,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
       IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
       IF arrAddr = NIL THEN
         container := NIL;
-        VAR arrVal := Expr.CompileMSIR (p.a);
+        VAR arrVal := Expr.Compile (p.a);
             arrT2  : MSIR.T;
         BEGIN
           IF arrVal = NIL THEN RETURN NIL END;
@@ -676,7 +676,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
       END;
       RETURN slot;
     END;
-  END LValueMSIR;
+  END CompileLV;
 
 PROCEDURE GetPackedElemBase (p: P;  VAR idxVal: MSIR.Value;
                              VAR eltPack: INTEGER): MSIR.Value =
@@ -688,9 +688,9 @@ PROCEDURE GetPackedElemBase (p: P;  VAR idxVal: MSIR.Value;
       idxType: MSIR.T;  idxBits, intBits: INTEGER;
   BEGIN
     eltPack := ArrayType.EltPack (p.taBase);
-    arrBase := Expr.LValueMSIR (p.a);
+    arrBase := Expr.CompileLValue (p.a);
     IF arrBase = NIL THEN RETURN NIL END;
-    idxVal := Expr.CompileMSIR (p.biased_b);
+    idxVal := Expr.Compile (p.biased_b);
     IF idxVal = NIL THEN RETURN NIL END;
     idxType := MSIR.ValueType (idxVal);
     idxBits := MSIR.BitWidth (idxType);
@@ -704,7 +704,7 @@ PROCEDURE GetPackedElemBase (p: P;  VAR idxVal: MSIR.Value;
 
 PROCEDURE OpenIndexMSIR (p: P): MSIR.Value =
 (* p's index, less the lower bound, as an INTEGER. *)
-  VAR idx := Expr.CompileMSIR (p.biased_b);  bits: INTEGER;
+  VAR idx := Expr.Compile (p.biased_b);  bits: INTEGER;
   BEGIN
     IF idx = NIL THEN RETURN NIL END;
     bits := MSIR.BitWidth (MSIR.ValueType (idx));
@@ -723,7 +723,7 @@ PROCEDURE OpenChainMSIR (p: P;  VAR oa, idx: MSIR.Value): BOOLEAN =
    elements side by side across all its open dimensions, so a row need not
    start on a byte and has no dope of its own.  Each index is checked
    against its dimension.  The indexes are evaluated right to left, then a,
-   as LValueMSIR does. *)
+   as CompileLV does. *)
   VAR
     i, left, n, base: MSIR.Value;  blk: MSIR.Block;  cont: MSIR.Value;
     eltT: MSIR.T;
@@ -744,7 +744,7 @@ PROCEDURE OpenChainMSIR (p: P;  VAR oa, idx: MSIR.Value): BOOLEAN =
         oa := MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "", eltT, base);
       ELSE
         IF MSIRBuilder.IsAbandoned () THEN RETURN FALSE END;
-        oa := Expr.CompileMSIR (p.a);
+        oa := Expr.Compile (p.a);
       END;
       IF oa = NIL
          OR MSIR.Kind (MSIR.ValueType (oa)) # MSIR.TypeKind.OpenArray THEN
@@ -917,7 +917,7 @@ PROCEDURE GCD (a, b: INTEGER): INTEGER =
 PROCEDURE IndexMSIR (p: P): MSIR.Value =
 (* The element's index from the array's first, as an integer of the
    target's INTEGER size; NIL if it does not compile. *)
-  VAR idxVal := Expr.CompileMSIR (p.biased_b);  bits: INTEGER;
+  VAR idxVal := Expr.Compile (p.biased_b);  bits: INTEGER;
   BEGIN
     IF idxVal = NIL THEN RETURN NIL END;
     bits := MSIR.BitWidth (MSIR.ValueType (idxVal));
@@ -928,7 +928,7 @@ PROCEDURE IndexMSIR (p: P): MSIR.Value =
     RETURN idxVal;
   END IndexMSIR;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   VAR addr    : MSIR.Value;
       ty      : MSIR.T;
       blk     : MSIR.Block;
@@ -950,7 +950,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       IF BitLocElemMSIR (p, loc) THEN RETURN MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type)) END;
       IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
     END;
-    addr := Expr.LValueMSIR (p);
+    addr := Expr.CompileLValue (p);
     IF addr = NIL THEN RETURN NIL END;
     addrType := MSIR.ValueType (addr);
     (* ZType (machine width) so an ordinal element read is uniform width; the
@@ -1002,7 +1002,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       END;
     END;
     RETURN MSIR.BuildLoad (blk, "", ty, addr);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE CaptureLV (p: P;  ca: CaptureAnalysis.T) =
   BEGIN

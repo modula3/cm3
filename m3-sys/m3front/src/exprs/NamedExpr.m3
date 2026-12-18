@@ -40,8 +40,8 @@ TYPE
         checkUseFailureMSIR := CheckUseFailureMSIR;
         capture  := Capture;
         captureLV := CaptureLV;
-        compileMSIR       := CompileMSIR;
-        compileLValueMSIR := LValueMSIR;
+        compile           := Compile;
+        compileLV := CompileLV;
         bitLocMSIR        := BitLocMSIR;
         inFrame      := InFrame;
       END;
@@ -188,7 +188,7 @@ PROCEDURE InFrame (p: P): BOOLEAN =
     RETURN Variable.InFrame (p.value);
   END InFrame;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   BEGIN
     IF p.value = NIL THEN Resolve (p) END;
     IF Value.ClassOf (p.value) = Value.Class.Var
@@ -223,9 +223,9 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
       END;
     END;
     RETURN Value.Load (p.value);
-  END CompileMSIR;
+  END Compile;
 
-PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
+PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN
     IF p.value = NIL THEN Resolve (p) END;
     CASE Value.ClassOf (p.value) OF
@@ -237,7 +237,7 @@ PROCEDURE LValueMSIR (p: P;  VAR container: MSIR.Value): MSIR.Value =
     END;
     MSIRBuilder.Abandon ("named lvalue is not a Variable or CONST array");
     RETURN NIL;
-  END LValueMSIR;
+  END CompileLV;
 
 (* bitLocMSIR: a bit-field WITH alias's location, bound at WITH entry. *)
 PROCEDURE BitLocMSIR (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =

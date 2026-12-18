@@ -26,7 +26,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -313,7 +313,7 @@ PROCEDURE SortedCopy (t, tail: Tree): Tree =
     RETURN SortedCopy (t.less, n);
   END SortedCopy;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   (* One case instruction on the selector, with the labels as written;
      MSIRToM3CG makes it a jump table or a chain of compares as the CG walk
      did, and MSIRToLLVM gives it to LLVM's switch (B54). *)
@@ -343,7 +343,7 @@ PROCEDURE CompileMSIR (p: P) =
       RETURN;
     END;
 
-    selVal := Expr.CompileMSIR (p.expr);
+    selVal := Expr.Compile (p.expr);
     IF selVal = NIL THEN RETURN END;
 
     bodyBlks := NEW (REF ARRAY OF MSIR.Block, p.nCases);
@@ -381,7 +381,7 @@ PROCEDURE CompileMSIR (p: P) =
     (* generate body blocks *)
     FOR i := 0 TO p.nCases - 1 DO
       MSIRBuilder.SetCurrentBlock (bodyBlks[i]);
-      Stmt.CompileMSIR (p.bodies[i]);
+      Stmt.Compile (p.bodies[i]);
       IF MSIRBuilder.InProc () AND NOT MSIRBuilder.CurrentBlockTerminated () THEN
         MSIR.BuildBr (MSIRBuilder.CurrentBlock (), mergeBlk, ARRAY OF MSIR.Value{});
       END;
@@ -391,7 +391,7 @@ PROCEDURE CompileMSIR (p: P) =
        covers *)
     MSIRBuilder.SetCurrentBlock (elseBlk);
     IF p.hasElse THEN
-      Stmt.CompileMSIR (p.elseBody);
+      Stmt.Compile (p.elseBody);
     ELSIF (NOT p.complete) AND (Host.doCaseChk) THEN
       MSIRBuilder.EmitFault (ORD (M3CG.RuntimeError.UnhandledCase));
     END;
@@ -400,7 +400,7 @@ PROCEDURE CompileMSIR (p: P) =
     END;
 
     MSIRBuilder.SetCurrentBlock (mergeBlk);
-  END CompileMSIR;
+  END Compile;
 
 (* The source line of a scanner position. *)
 PROCEDURE LineOf (origin: INTEGER): INTEGER =

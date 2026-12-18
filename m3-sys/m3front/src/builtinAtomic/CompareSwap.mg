@@ -42,12 +42,12 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     ce.type := Bool.T;
   END Check;
 
-PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
+PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   VAR
     container, expContainer : MSIR.Value;
     varPtr    := Expr.HeapLValueMSIR (ce.args[0], container);
     expPtr    := Expr.HeapLValueMSIR (ce.args[1], expContainer);
-    desired   := Expr.CompileMSIR (ce.args[2]);
+    desired   := Expr.Compile (ce.args[2]);
     b         := MSIRBuilder.CurrentBlock ();
     elemT     := MSIRType.TranslateResult (Rep.T);
     atomT     := MSIRBuilder.AtomicWordType (elemT, arith := FALSE);
@@ -88,7 +88,7 @@ PROCEDURE CompileMSIR (ce: CallExpr.T): MSIR.Value =
       EVAL MSIRBuilder.LoadTracedRef (expPtr, elemT, barrier := TRUE);
     END;
     RETURN ok;
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Initialize () =
   VAR
@@ -133,7 +133,7 @@ PROCEDURE Initialize () =
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodMSIR (Z, CompileMSIR);
+    CallExpr.SetMethodMSIR (Z, Compile);
     Procedure.DefinePredefined ("CompareSwap", Z, FALSE, t0);
     formals := ProcType.Formals (t0);
   END Initialize;

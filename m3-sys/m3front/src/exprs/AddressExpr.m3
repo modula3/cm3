@@ -29,8 +29,8 @@ TYPE
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
         note_write   := ExprRep.NotWritable;
-        compileMSIR  := CompileMSIR;
-        genLiteralMSIR := GenLiteralMSIR;
+        compile      := Compile;
+        genLiteral := GenLiteral;
       END;
 
 PROCEDURE New (READONLY value: Target.Int): Expr.T =
@@ -141,7 +141,7 @@ PROCEDURE EqCheck (a: P;  e: Expr.T;  <*UNUSED*> x: M3.EqAssumption): BOOLEAN =
     END;
   END EqCheck;
 
-PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
+PROCEDURE GenLiteral (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
 (* The static image of an address constant: NIL, or the address's bits as
    an integer of a pointer's size (MSIR has no pointer constant but NIL;
    a static image is laid out by its offsets, where the integer is the
@@ -151,9 +151,9 @@ PROCEDURE GenLiteralMSIR (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
       RETURN MSIR.ConstNil (MSIR.TPtr (MSIR.TVoid ()));
     END;
     RETURN MSIR.ConstIntT (MSIR.TI (Target.Address.size), p.value);
-  END GenLiteralMSIR;
+  END GenLiteral;
 
-PROCEDURE CompileMSIR (p: P): MSIR.Value =
+PROCEDURE Compile (p: P): MSIR.Value =
   BEGIN
     IF NOT TInt.EQ (p.value, TInt.Zero) THEN
       (* An address other than NIL (NIL + 8, a folded ADDRESS expression):
@@ -171,7 +171,7 @@ PROCEDURE CompileMSIR (p: P): MSIR.Value =
     (* NIL always compiles as ptr void null. Call sites coerce to gc_ref void
        when storing to traced slots (AssignStmt, ReturnStmt, EqualExpr). *)
     RETURN MSIR.ConstNil (MSIR.TPtr (MSIR.TVoid ()));
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE Bounder (p: P;   VAR min, max: Target.Int) =
   BEGIN

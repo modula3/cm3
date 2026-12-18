@@ -184,7 +184,7 @@ PROCEDURE Load (t: T): MSIR.Value =
   VAR image: MSIR.Value;
   BEGIN
     IF ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL THEN
-      Type.Compile (TypeOf (t));  (* as Expr.LValueMSIR *)
+      Type.Compile (TypeOf (t));  (* as Expr.CompileLValue *)
       (* Using a const array with a statically out-of-range element is a
          CT-warned RT error; ConstArrayMSIR skips the fault the inline path
          emits, so raise it here at the use site (p270). *)
@@ -196,7 +196,7 @@ PROCEDURE Load (t: T): MSIR.Value =
       END;
       IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
     END;
-    RETURN Expr.CompileMSIR (t.valExpr);
+    RETURN Expr.Compile (t.valExpr);
   END Load;
 
 (* EXPORTED *)
@@ -220,9 +220,9 @@ PROCEDURE LoadLValue (v: Value.T): MSIR.Value =
          has one (RecordExpr does), otherwise compile the value and spill
          it to a temp.  Returning a real address here — rather than
          abandoning — keeps the enclosing procedure intact. *)
-      lv := Expr.LValueMSIR (t.valExpr);
+      lv := Expr.CompileLValue (t.valExpr);
       IF lv # NIL THEN RETURN lv END;
-      val := Expr.CompileMSIR (t.valExpr);
+      val := Expr.Compile (t.valExpr);
       IF val # NIL THEN
         VAR b    := MSIRBuilder.CurrentBlock ();
             slot := MSIR.BuildAlloca (b, "", MSIR.ValueType (val));

@@ -22,7 +22,7 @@ PROCEDURE Parse (): T;
 
 PROCEDURE TypeCheck (t: T;  VAR cs: CheckState);
 
-PROCEDURE CompileMSIR (t: T);
+PROCEDURE Compile (t: T);
 (* Emit MSIR for the chain of statements rooted at t, following .next. *)
 
 PROCEDURE GetOutcome (t: T): Outcomes;

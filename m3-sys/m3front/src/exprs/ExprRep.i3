@@ -41,11 +41,11 @@ REVEAL
        as written.  Default: delegates to scan (correct for non-designators
        and for designators whose top-level variable is not directly assigned,
        e.g. deref, field-of-heap-object). *)
-    compileMSIR  (): MSIR.Value                    := MSIRDefault;
+    compile  (): MSIR.Value                        := MSIRDefault;
     (* Emit MSIR for this expression. Returns NIL on unsupported,
        in which case MSIRBuilder.Abandon has been called and the
        enclosing procedure will be dropped. *)
-    compileLValueMSIR (VAR container: MSIR.Value): MSIR.Value
+    compileLV (VAR container: MSIR.Value): MSIR.Value
                                                    := LValueMSIRDefault;
     (* Emit MSIR address of this lvalue. Returns NIL on unsupported.  Sets
        container to the heap object holding the lvalue, which a store through
@@ -53,7 +53,7 @@ REVEAL
        (Expr.HeapLValueMSIR sets it NIL before the call).  A designator built
        on an inner one passes the inner one's container on unless it has its
        own. *)
-    genLiteralMSIR (ft: MSIR.T): MSIR.Value        := NoLiteralMSIR;
+    genLiteral (ft: MSIR.T): MSIR.Value            := NoLiteral;
     (* Return a PURE constant MSIR value for this (already-folded) constant
        expression, suitable for a global/static initializer — must emit NO
        IR.  ft is the desired MSIR type (may be NIL).
@@ -71,7 +71,7 @@ REVEAL
     (* The location of this designator when it has no byte address (sub-byte
        field or element, bit-field WITH alias); see Expr.BitLocMSIR.  FALSE,
        emitting nothing, for designators addressed through
-       compileLValueMSIR (D22). *)
+       compileLV (D22). *)
     inFrame      (): BOOLEAN                       := NotInFrame
     (* ^TRUE iff the designator's storage is in a procedure's frame (a local
        variable, or a field or fixed-array element of one), so a reference
@@ -112,11 +112,11 @@ PROCEDURE NeverEq        (e: M3.Expr; x: M3.Expr; z: M3.EqAssumption): BOOLEAN;
 PROCEDURE NoFPLiteral    (e: M3.Expr;  mbuf: M3Buf.T);
 PROCEDURE NotWritable    (e: M3.Expr);
 PROCEDURE MSIRDefault    (e: M3.Expr): MSIR.Value;
-(* default compileMSIR: signals "not yet supported" by calling
+(* default compile: signals "not yet supported" by calling
    MSIRBuilder.Abandon and returning NIL.  Subclasses override when they have
    a translation. *)
-PROCEDURE NoLiteralMSIR  (e: M3.Expr;  ft: MSIR.T): MSIR.Value;
-(* default genLiteralMSIR: NIL (no static-constant form), emitting nothing. *)
+PROCEDURE NoLiteral  (e: M3.Expr;  ft: MSIR.T): MSIR.Value;
+(* default genLiteral: NIL (no static-constant form), emitting nothing. *)
 PROCEDURE LValueMSIRDefault (e: M3.Expr;  VAR container: MSIR.Value): MSIR.Value;
 (* default lvalue: returns NIL silently. Override in designator/aggregate expressions. *)
 

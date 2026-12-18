@@ -27,7 +27,7 @@ TYPE
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
-        compileMSIR := CompileMSIR;
+        compile := Compile;
         capture  := Capture;
       END;
 
@@ -252,7 +252,7 @@ PROCEDURE CheckHandler (h: Handler;  VAR cs: Stmt.CheckState) =
     END;
   END CheckHandler;
 
-PROCEDURE CompileMSIR (p: P) =
+PROCEDURE Compile (p: P) =
   (* TRY body EXCEPT handlers [ELSE elseBody] END as EH scopes (D26): the
      body is an Except scope; each handler's code is a Handler scope it owns;
      the lowering (MSIREH) builds landing pads and dispatch.  Modula-3's EXIT
@@ -269,7 +269,7 @@ PROCEDURE CompileMSIR (p: P) =
   BEGIN
     IF NOT MSIRBuilder.InProc() THEN RETURN END;
     IF p.handles = NIL AND NOT p.hasElse THEN
-      Stmt.CompileMSIR(p.body);
+      Stmt.Compile(p.body);
       RETURN;
     END;
 
@@ -297,7 +297,7 @@ PROCEDURE CompileMSIR (p: P) =
       THEN Marker.PushTryElse(msirElse := elseCode, msirScope := s);
       ELSE Marker.PushTry(ex := p.handled, msirScope := s);
     END;
-    Stmt.CompileMSIR(p.body);
+    Stmt.Compile(p.body);
     Marker.Pop();
     IF NOT MSIRBuilder.CurrentBlockTerminated() THEN
       MSIRBuilder.EmitGoto(merge, ARRAY OF MSIR.Value{});
@@ -359,7 +359,7 @@ PROCEDURE CompileMSIR (p: P) =
         Variable.ScheduleTrace(h.var);
       END;
       PushHandlerMSIR(NIL);
-      Stmt.CompileMSIR(h.body);
+      Stmt.Compile(h.body);
       PopHandler();
       IF NOT MSIRBuilder.CurrentBlockTerminated() THEN
         MSIRBuilder.EmitGoto(merge, ARRAY OF MSIR.Value{});
@@ -383,7 +383,7 @@ PROCEDURE CompileMSIR (p: P) =
       EVAL MSIRBuilder.SetScope(outer);
       MSIRBuilder.SetCurrentBlock(elseCode);
       PushHandlerMSIR(actSlot);
-      Stmt.CompileMSIR(p.elseBody);
+      Stmt.Compile(p.elseBody);
       PopHandler();
       IF NOT MSIRBuilder.CurrentBlockTerminated() THEN
         MSIR.BuildBr(MSIRBuilder.CurrentBlock(), merge, ARRAY OF MSIR.Value{});
@@ -392,7 +392,7 @@ PROCEDURE CompileMSIR (p: P) =
 
     EVAL MSIRBuilder.SetScope(outer);
     MSIRBuilder.SetCurrentBlock(merge);
-  END CompileMSIR;
+  END Compile;
 
 PROCEDURE GetOutcome (p: P): Stmt.Outcomes =
   VAR h: Handler;  oc := Stmt.GetOutcome (p.body);
