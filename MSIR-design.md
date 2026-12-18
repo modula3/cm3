@@ -3271,7 +3271,12 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        economy* in the 6b.2 plan below), and the
        flag that tells the CG walk's setting of `initDone` from a
        declaration's (`Variable.cgInitDone`, `DoneAtDeclaration`):
-       `initDone` then means initialized at declaration only.
+       `initDone` then means initialized at declaration only.  *Revised
+       (Tony, 2026-12-19):* `initDone` means what it does on master, set at
+       declaration and by `LangInit`/`UserInit` when they have initialized
+       the variable; the MSIR walk's own flags (`msirInitDone`,
+       `msirLangDone`), which existed only because two walks shared the
+       nodes, fold into it, and `DoneAtDeclaration` goes (step 7).
        Step 6 runs in two parts: 6a makes MSIR → M3CG the default with the CG
        walk kept as a fallback (`@M3msircgstrict` makes a fallback fatal),
        and 6b deletes the CG walk once B52–B56 from the *CG coverage audit
@@ -3364,33 +3369,35 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        to the same `.cpp`, `.mb`, `.ib`, `.msir`, `.m3x`, `.mx` and
        `.M3WEB`, but for paths and build stamps.
 
-       *Waiting for Tony* (left unrenamed; the names below are listed in
-       full in the branch's report):
-       - *A master name that survives with another meaning:*
-         `checkUseFailureMSIR` and its procedures (master's
-         `checkUseFailure` remains, as a check-time predicate);
-         `Procedure.GenBodyMSIR` (`GenBody` is the top-level body; see the
-         nested-procedures row of D29's table); `Type.GenCellsMSIR`
-         (`GenCells` remains, also MSIR); `TryStmt.PushHandlerMSIR`
-         (`PushHandler` remains, typed by `M3CG.Var`, every caller passing
-         `NIL, 0, FALSE`); `Variable.msirInitDone` (`initDone` means
-         initialized at declaration, step 6); Coverage's `offsetMSIR`
-         (master's `offset` remains, set and never read).
-       - *Lvalue names with no `LV` counterpart on master:*
-         `Expr.HeapLValueMSIR`, `ArrayExpr.OpenLValueMSIR`,
-         `LValueMSIRDefault` (master's default is `NotLValueBool`), the
-         `compileLV` procedures of UserProc, NilChkExpr, TextExpr and
-         ConsExpr, and `CallExpr.SetMethodLValueMSIR`.
-       - *Defaults and registration:* `MSIRDefault` (master's Expr default
-         is `NoCompile`; Stmt had none), Tracer's `NoOpMSIR` (master's
-         `apply` had no default), `CallExpr.SetMethodMSIR` (master passes
-         `compiler` and `compilerLV` to `NewMethodList`).
-       - *MSIR-only methods:* the `bitLocMSIR` family (D29's table
-         listed it for step 7, but master has no counterpart) and the `describeMSIR` family (O24's type
-         descriptions); `Variable.msirLangDone`.
-       - *Helpers with no master counterpart* (82, such as
-         `EqualBlockMSIR`, `FlatDataMSIR`, `CheckIndexMSIR`), where the
-         suffix only told the MSIR path from the CG one.
+       **The rest (Tony, 2026-12-19).**  Of the names left open, Tony
+       took the recommendations:
+       - the suffix goes from the names with no master counterpart: the
+         bitLoc family (`bitLoc`, `Expr.BitLoc`, `NoBitLoc`,
+         `CompilerBitLoc`), the describe family (`describe`,
+         `Type.Describe`, `DescribeHeld`, `NoDescription`; RefType's and
+         ObjectType's typecell `Describe` became `DescribeTypecell`), the
+         lvalue names master lacks (`Expr.HeapLValue`,
+         `ArrayExpr.OpenLValue`, `NotLValue`, and `CompileLV` in UserProc,
+         NilChkExpr, TextExpr and ConsExpr), the defaults `NoCompile` and
+         Tracer's `NoOp`, and 82 helpers (ArrayExpr's `ConstEltMSIR` as
+         `ConstEltValue`, `ConstElt` being taken);
+       - CallExpr's compilers are `NewMethodList` parameters again, as on
+         master (`compiler`, `compilerLV`, and a defaulted `compilerBitLoc`);
+       - TryStmt has one `PushHandler (actSlot := NIL)`, without the CG
+         parameters; TryStmt.i3, Swap.mg and Fence.mg lose their `M3CG`
+         import;
+       - Coverage's `ProcHead` has one `offset`;
+       - `checkUseFailure` is the method that emits the fault, as master's
+         generated the runtime actions; the check-time test that had kept
+         the name is `useCanSucceed`;
+       - `Type.GenCellsMSIR` is `GenOwnCells`;
+       - Variable has one `initDone`, as on master: `msirInitDone` and
+         `msirLangDone`, which separated the two walks' settings, and
+         `DoneAtDeclaration` go (see step 6).
+
+       Left: `Procedure.GenBodyMSIR`, until D29's nested-procedure
+       convergence.  The compiler's output is unchanged by these too (13
+       packages, C and MSIRObj).
 
        Kept: names in which MSIR says what a thing is: locals and fields
        holding MSIR types, values, procedures or blocks (`msirT`,
@@ -3856,10 +3863,10 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     | Procedures | `cg_proc` on `Procedure.T` | `procMap` and `shimMap` in MSIRBuilder | Converge: an MSIR handle on the node |
     | Nested procedures: when compiled | after the parent by default; inline in the parent under `Host.inline_nested_procs`, an existing mode | always inline, through its own route (`GenBodyMSIR`, reached from `LangInit`, with its own guard against compiling a body twice) | Converge: MSIR uses master's inline path (the default, `inline_nested_procs` = TRUE) rather than a separate one.  MSIR always inlines; FALSE (`-noinline_nested_procs`, for backends that cannot nest) stays a C-backend option and goes with the C walk at D25 step 6.  Lambda lifting would in principle allow outlining (a lifted body uses only its capture parameters, and pre-registration fixes capture lists before calls), but no target needs it |
 | Nested procedures: up-level access | static link to the parent's frame | captures lambda-lifted into parameters, closure shims | **Keep** (Tony, 2026-11-23): lambda lifting is a deliberate choice for the best LLVM code, the one justified divergence here |
-    | Initialization | `LangInit`/`UserInit`, `initPending`/`initDone` | `LangInit`/`UserInit`, `initPending`, `msirLangDone`/`msirInitDone` | Converged at D25 steps 6 and 7 (2026-12-18), but for the two flags: master's `initDone` survives, meaning initialized at declaration (step 6), so they wait for Tony (step 7's pending list) |
+    | Initialization | `LangInit`/`UserInit`, `initPending`/`initDone` | `LangInit`/`UserInit`, `initPending`/`initDone` | **Converged** at D25 steps 6 and 7 (2026-12-18; the one `initDone`, Tony, 2026-12-19) |
     | Unit driver | `CG.Begin_unit`/`End_unit` from `Module.Compile` | `MSIREmit.BeginUnit`/`EndUnit`, plus hooks inside CG emission (review 2d) | Converge with O17 (A) |
-    | Globals and typecells | `Module` global segments, `Type.compile` | `DeclareGlobalsMSIR`, `GenCellsMSIR` | Converge with O17 (C) |
-    | Node methods | `compile`, `compileLV`, `prep*` | `compile`, `compileLV`, `genLiteral`, `bitLocMSIR` | **Converged (D25 step 7, 2026-12-18)**: the methods and the procedures that implement them have master's names, the lvalue family too (`compileLV`, `CompileLV`, `CompilerLV`; the 2026-12-07 exception that kept `LValue` is withdrawn, Tony, 2026-12-18).  `bitLocMSIR`, which master has no counterpart for, and the lvalue procedures master lacks wait for Tony (step 7's pending list) |
+    | Globals and typecells | `Module` global segments, `Type.compile` | `DeclareGlobalsMSIR`, `GenCellsMSIR` (now `GenOwnCells`) | Converge with O17 (C) |
+    | Node methods | `compile`, `compileLV`, `prep*` | `compile`, `compileLV`, `genLiteral`, `bitLoc` | **Converged (D25 step 7, 2026-12-18)**: the methods and the procedures that implement them have master's names, the lvalue family too (`compileLV`, `CompileLV`, `CompilerLV`; the 2026-12-07 exception that kept `LValue` is withdrawn, Tony, 2026-12-18).  `bitLoc`, which master has no counterpart for, lost its suffix (Tony, 2026-12-19) |
   - **D29a. One Marker stack for both walks** (approved as proposed, Tony,
     2026-11-23: one `Marker`, frames with a payload per walk, both payloads
     on one push procedure; goes with O17 (A)).
