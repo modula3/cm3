@@ -3319,9 +3319,11 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        `TypecellDescMSIR` (`Typecell` is an interface RefType imports, and
        master's `TypeDesc` is the pickle type description); Variable's
        `lang_init_msir`/`user_init_msir` bind `LangInitMSIR`/`UserInitMSIR`
-       directly, as master binds `LangInit`/`UserInit`.  One exception,
-       by decision: the lvalue family keeps `LValue` where master says
-       `LV` (Tony, 2026-12-07).  The sweep missed the global-declaration
+       directly, as master binds `LangInit`/`UserInit`.  The 2026-12-07
+       exception, that the lvalue family keep `LValue` where master says
+       `LV`, is withdrawn (Tony, 2026-12-18): it takes master's names too
+       (`compileLV`, `CompileLV`, `CompilerLV`, and `Expr.CompileLValue`,
+       which is master's).  The sweep missed the global-declaration
        family (2026-12-13): `Constant.DeclareGlobalMSIR`,
        `Variable.DeclareGlobalMSIR` and `Module.DeclareGlobalsMSIR`, whose
        suffixless names would have collided with or misread as master's
@@ -3332,6 +3334,71 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
        module's (`Variable.EmitGlobal` and the others, private), so no
        exported name stands for part of master's `Declarer`, and master's
        names keep their meaning.
+
+       **Done for the names with a master counterpart (2026-12-18,
+       branch `msir-rename7`, four commits).**  A name was renamed when
+       `pre-msir` has its counterpart, in the same role, under a name now
+       free (69 names, and `LValueMSIR` in the ten modules where master has
+       `CompileLV`):
+       - node methods: `compile`, `compileLV`, `genLiteral`, `NoLiteral`;
+         each node module's `Compile`, `CompileLV` and `GenLiteral`, the
+         builtins' per-operation procedures as master's `Compile`,
+         `CompileL`, `CompileR`; `Expr.CompileLValue`; CallExpr's
+         `Compiler`, `CompilerLV` and MethodList's `compiler`, `compilerLV`;
+       - initialization: `lang_init`, `user_init`, `LangInit`, `UserInit`,
+         `ForceInit`, `initPending`, `Scope.InitValues`, Tracer's `apply`
+         with `DoTrace` and `EmitPending`, `Variable.CopyOpenArray`,
+         `Variable.GenGlobalMap`, Module's `EmitDecl` and `EmitBody`;
+       - types: `initValue`, `InitToZeros`, `GenInit`, `Type.InitValue`,
+         `Type.Zero`, `InitTypecell`, `TypecellAddr`, `TypecellDesc`,
+         `GenInitProc`, `GenLinkProc`;
+       - the rest: `AssertStmt.Crash`, `DebugStmt.EmitDebug`,
+         `Marker.EmitExit`, `Marker.EmitReturn`, `AssignStmt.EmitRTCheck`,
+         `CheckExpr.EmitChecks`, `Formal.EmitArg`, `Narrow.Emit`,
+         `DivExpr.CompileWrapped`, `BitSize.DoCompile`, New's `GenObject`,
+         `GenOpaque`, `GenOpenArray`, `GenRef`, Coverage's `CountLine`,
+         `CountProcedure`, `GenerateTables`, `tbl`, `lines_offset`.
+
+       The compiler's output did not change: the renamed compiler and the
+       one before it build m3core through cm3 (13 packages, C and MSIRObj)
+       to the same `.cpp`, `.mb`, `.ib`, `.msir`, `.m3x`, `.mx` and
+       `.M3WEB`, but for paths and build stamps.
+
+       *Waiting for Tony* (left unrenamed; the names below are listed in
+       full in the branch's report):
+       - *A master name that survives with another meaning:*
+         `checkUseFailureMSIR` and its procedures (master's
+         `checkUseFailure` remains, as a check-time predicate);
+         `Procedure.GenBodyMSIR` (`GenBody` is the top-level body; see the
+         nested-procedures row of D29's table); `Type.GenCellsMSIR`
+         (`GenCells` remains, also MSIR); `TryStmt.PushHandlerMSIR`
+         (`PushHandler` remains, typed by `M3CG.Var`, every caller passing
+         `NIL, 0, FALSE`); `Variable.msirInitDone` (`initDone` means
+         initialized at declaration, step 6); Coverage's `offsetMSIR`
+         (master's `offset` remains, set and never read).
+       - *Lvalue names with no `LV` counterpart on master:*
+         `Expr.HeapLValueMSIR`, `ArrayExpr.OpenLValueMSIR`,
+         `LValueMSIRDefault` (master's default is `NotLValueBool`), the
+         `compileLV` procedures of UserProc, NilChkExpr, TextExpr and
+         ConsExpr, and `CallExpr.SetMethodLValueMSIR`.
+       - *Defaults and registration:* `MSIRDefault` (master's Expr default
+         is `NoCompile`; Stmt had none), Tracer's `NoOpMSIR` (master's
+         `apply` had no default), `CallExpr.SetMethodMSIR` (master passes
+         `compiler` and `compilerLV` to `NewMethodList`).
+       - *MSIR-only methods:* the `bitLocMSIR` family (D29's table
+         listed it for step 7, but master has no counterpart) and the `describeMSIR` family (O24's type
+         descriptions); `Variable.msirLangDone`.
+       - *Helpers with no master counterpart* (82, such as
+         `EqualBlockMSIR`, `FlatDataMSIR`, `CheckIndexMSIR`), where the
+         suffix only told the MSIR path from the CG one.
+
+       Kept: names in which MSIR says what a thing is: locals and fields
+       holding MSIR types, values, procedures or blocks (`msirT`,
+       `eltMsirT`, `msirProc`, `msirActSlot`, Marker's `msirExit`,
+       `msirElse` and `msirScope`), conversions to MSIR
+       (`Procedure.CapturesMSIR`, `ToMSIR`, `RecordType.FieldsMSIR`,
+       `Type.ScalarStorageMSIR`, `QualifyExpr.ArgsMSIR`, `IsPtrMSIR`) and
+       lambda lifting's `PreRegisterScopeCapturesMSIR`.
     8. *Post-excise alignment review* (Tony, 2026-11-29).  The point is to
        minimize the shock to maintainers who know the front end through
        `Compile`, `Prep` and CG: the move should read as a translation, not
@@ -3789,10 +3856,10 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     | Procedures | `cg_proc` on `Procedure.T` | `procMap` and `shimMap` in MSIRBuilder | Converge: an MSIR handle on the node |
     | Nested procedures: when compiled | after the parent by default; inline in the parent under `Host.inline_nested_procs`, an existing mode | always inline, through its own route (`GenBodyMSIR`, reached from `LangInit`, with its own guard against compiling a body twice) | Converge: MSIR uses master's inline path (the default, `inline_nested_procs` = TRUE) rather than a separate one.  MSIR always inlines; FALSE (`-noinline_nested_procs`, for backends that cannot nest) stays a C-backend option and goes with the C walk at D25 step 6.  Lambda lifting would in principle allow outlining (a lifted body uses only its capture parameters, and pre-registration fixes capture lists before calls), but no target needs it |
 | Nested procedures: up-level access | static link to the parent's frame | captures lambda-lifted into parameters, closure shims | **Keep** (Tony, 2026-11-23): lambda lifting is a deliberate choice for the best LLVM code, the one justified divergence here |
-    | Initialization | `LangInit`/`UserInit`, `initPending`/`initDone` | `LangInitMSIR`/`UserInitMSIR`, `msirLangDone`/`msirInitDone` | Converge at D25 step 6, when the CG routines go |
+    | Initialization | `LangInit`/`UserInit`, `initPending`/`initDone` | `LangInit`/`UserInit`, `initPending`, `msirLangDone`/`msirInitDone` | Converged at D25 steps 6 and 7 (2026-12-18), but for the two flags: master's `initDone` survives, meaning initialized at declaration (step 6), so they wait for Tony (step 7's pending list) |
     | Unit driver | `CG.Begin_unit`/`End_unit` from `Module.Compile` | `MSIREmit.BeginUnit`/`EndUnit`, plus hooks inside CG emission (review 2d) | Converge with O17 (A) |
     | Globals and typecells | `Module` global segments, `Type.compile` | `DeclareGlobalsMSIR`, `GenCellsMSIR` | Converge with O17 (C) |
-    | Node methods | `compile`, `compileLV`, `prep*` | `compileMSIR`, `compileLValueMSIR`, `bitLocMSIR` | Aligned; renamed at D25 step 7.  The lvalue family keeps `LValue` (`compileLValue`, `LValue`, `CompilerLValue`) rather than master's `LV` (Tony, 2026-12-07) |
+    | Node methods | `compile`, `compileLV`, `prep*` | `compile`, `compileLV`, `genLiteral`, `bitLocMSIR` | **Converged (D25 step 7, 2026-12-18)**: the methods and the procedures that implement them have master's names, the lvalue family too (`compileLV`, `CompileLV`, `CompilerLV`; the 2026-12-07 exception that kept `LValue` is withdrawn, Tony, 2026-12-18).  `bitLocMSIR`, which master has no counterpart for, and the lvalue procedures master lacks wait for Tony (step 7's pending list) |
   - **D29a. One Marker stack for both walks** (approved as proposed, Tony,
     2026-11-23: one `Marker`, frames with a payload per walk, both payloads
     on one push procedure; goes with O17 (A)).
