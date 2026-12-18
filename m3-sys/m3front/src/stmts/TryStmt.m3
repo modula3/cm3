@@ -8,7 +8,7 @@
 
 MODULE TryStmt;
 
-IMPORT M3ID, M3CG, Variable, Scope, Exceptionz, Value, Error, Marker;
+IMPORT M3ID, Variable, Scope, Exceptionz, Value, Error, Marker;
 IMPORT Type, Stmt, StmtRep, TryFinStmt, Token;
 IMPORT Scanner, ESet, Tracer;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
@@ -23,7 +23,6 @@ TYPE
         handles   : Handler;
         hasElse   : BOOLEAN;
         elseBody  : Stmt.T;
-        handled   : ESet.T;
       OVERRIDES
         check       := Check;
         outcomes    := GetOutcome;
@@ -67,7 +66,6 @@ PROCEDURE Parse (): Stmt.T =
     p.body     := s;
     p.hasElse  := FALSE;
     p.elseBody := NIL;
-    p.handled  := NIL;
     p.handles  := NIL;
 
     Match (TK.tEXCEPT);
@@ -168,14 +166,13 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
     WHILE (h # NIL) DO CheckLabels (h, p.scope, cs); h := h.next; END;
 
     IF (p.hasElse) THEN
-      Marker.PushTryElse (M3CG.No_label, M3CG.No_label, M3CG.No_label, NIL);
+      Marker.PushTryElse ();
       handled := ESet.NewAny ();
     ELSE
       handled := ESet.NewEmpty (p.scope);
       h := p.handles;
       WHILE (h # NIL) DO PushRaises (h, handled); h := h.next; END;
-      p.handled := handled;
-      Marker.PushTry (M3CG.No_label, M3CG.No_label, M3CG.No_label, NIL, handled);
+      Marker.PushTry ();
     END;
     ESet.TypeCheck (handled);
 
@@ -295,7 +292,7 @@ PROCEDURE Compile (p: P) =
     (* As Compile: the protected body's frame on Marker (D29a). *)
     IF p.hasElse
       THEN Marker.PushTryElse(msirElse := elseCode, msirScope := s);
-      ELSE Marker.PushTry(ex := p.handled, msirScope := s);
+      ELSE Marker.PushTry(msirScope := s);
     END;
     Stmt.Compile(p.body);
     Marker.Pop();

@@ -446,7 +446,7 @@ PROCEDURE CheckBody (p: T;  VAR cs: Value.CheckState) =
       p.checked := TRUE;
       INC (Type.recursionDepth);
         Scope.TypeCheck (p.syms, cs);
-        Marker.PushProcedure (result, p.result, cconv);
+        Marker.PushProcedure (result, p.result);
         Stmt.TypeCheck (p.block, cs);
         Marker.Pop ();
         Scope.WarnUnused (p.syms);
@@ -1052,8 +1052,7 @@ PROCEDURE GenBodyMSIR (p: T) =
     PreRegisterScopeCapturesMSIR (p.syms);  (* transitive captures to a fixpoint *)
     (* p's nested procedures, then its locals' initialization. *)
     (* p's procedure frame on Marker, as GenBody pushes it (D29a). *)
-    Marker.PushProcedure (ProcType.Result (p.signature), p.result,
-                          ProcType.CallConv (p.signature));
+    Marker.PushProcedure (ProcType.Result (p.signature), p.result);
     TRY
       Scope.InitValues (p.syms);
       Coverage.CountProcedure (p);
@@ -1098,7 +1097,6 @@ PROCEDURE GenBody (p: T) =
   VAR
     tresult  : Type.T;
     zz       : Scope.T;
-    cconv    : M3CG.CallingConvention;
     skip : BOOLEAN;
     outer    : Tracer.T := NIL;
   BEGIN
@@ -1121,7 +1119,6 @@ PROCEDURE GenBody (p: T) =
     Scanner.offset := p.origin;
     zz := Scope.Push (p.syms);
     tresult := ProcType.Result (p.signature);
-    cconv   := ProcType.CallConv (p.signature);
 
     IF NOT skip THEN
       EVAL Begin (p, Value.GlobalName (p, dots := FALSE, with_module := TRUE),
@@ -1147,7 +1144,7 @@ PROCEDURE GenBody (p: T) =
     (* The MSIR walk's initialization of p's scope (nested procedures'
        bodies and locals' initial values), then its body, inside the
        procedure's frame on Marker (D29a). *)
-    Marker.PushProcedure (tresult, p.result, cconv);
+    Marker.PushProcedure (tresult, p.result);
     TRY
       IF NOT skip AND MSIRBuilder.InProc () THEN
         Scope.InitValues (p.syms);

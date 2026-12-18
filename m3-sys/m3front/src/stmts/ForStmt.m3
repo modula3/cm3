@@ -9,7 +9,7 @@
 
 MODULE ForStmt;
 
-IMPORT M3ID, M3CG, Error, Scope, Expr, Stmt, StmtRep;
+IMPORT M3ID, Error, Scope, Expr, Stmt, StmtRep;
 IMPORT EnumType, Type, Int, LInt, Variable, Target, TInt, ErrType;
 IMPORT IntegerExpr, EnumExpr, Token, Marker, Tracer, Scanner;
 FROM Scanner IMPORT Match, MatchID, GetToken, cur;
@@ -155,7 +155,7 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
 
     zz := Scope.Push (p.scope);
       Scope.TypeCheck (p.scope, cs);
-      Marker.PushExit (M3CG.No_label);
+      Marker.PushExit ();
       Stmt.TypeCheck (p.body, cs);
       Marker.Pop ();
     Scope.Pop (zz);
