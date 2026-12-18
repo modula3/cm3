@@ -28,7 +28,7 @@ TYPE
         isSubtype  := Subtyper;
         compile    := Compiler;
         initCost   := InitCoster;
-        initValueMSIR := GenInitMSIR;
+        initValue := GenInit;
         mapper     := GenMap;
         gen_desc   := GenDesc;
         fprint     := FPrinter;
@@ -253,7 +253,7 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
     RETURN Type.InitCost (p.baseType, zeroed);
   END InitCoster;
 
-PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
+PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                        zeroed: BOOLEAN) =
   (* Write only the packed width: a scalar base type's initial value is
      stored into p's BITS n, not the base type's size. *)
@@ -269,12 +269,12 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
         Type.StoreScalarMSIR (p, base, bitOff,
           MSIR.ConstInt (MSIR.TI (Target.Integer.size), minI));
       ELSIF NOT zeroed THEN
-        Type.ZeroMSIR (p, base, bitOff);
+        Type.Zero (p, base, bitOff);
       END;
     ELSE
-      Type.InitValueMSIR (p.baseType, base, bitOff, zeroed);
+      Type.InitValue (p.baseType, base, bitOff, zeroed);
     END;
-  END GenInitMSIR;
+  END GenInit;
 
 (* Externally dispatched-to: *) 
 PROCEDURE GenMap (p: P;  offset, size: INTEGER;  refs_only: BOOLEAN) =

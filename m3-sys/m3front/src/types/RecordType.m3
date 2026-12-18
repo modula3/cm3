@@ -30,7 +30,7 @@ TYPE
         isSubtype  := TypeRep.NoSubtypes;
         compile    := Compiler;
         initCost   := InitCoster;
-        initValueMSIR := GenInitMSIR;
+        initValue := GenInit;
         describeMSIR := DescribeMSIR;
         mapper     := GenMap;
         gen_desc   := GenDesc;
@@ -394,11 +394,11 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
     RETURN cost;
   END InitCoster;
 
-PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
+PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                        zeroed: BOOLEAN) =
   BEGIN
     InitFieldsMSIR (p.fields, p, MSIR.FieldIn.Record, base, bitOff, zeroed);
-  END GenInitMSIR;
+  END GenInit;
 
 (* EXPORTED *)
 PROCEDURE InitFieldsMSIR (fields: Scope.T;  container: Type.T;
@@ -416,9 +416,9 @@ PROCEDURE InitFieldsMSIR (fields: Scope.T;  container: Type.T;
         IF (Type.InitCost (field.type, zeroed) > 0) THEN
           fptr := FieldAddrMSIR (field, container, in, base, bitOff, rec);
           IF fptr # NIL THEN
-            Type.InitValueMSIR (field.type, fptr, 0, zeroed);
+            Type.InitValue (field.type, fptr, 0, zeroed);
           ELSE
-            Type.InitValueMSIR (field.type, base, bitOff + field.offset,
+            Type.InitValue (field.type, base, bitOff + field.offset,
                                 zeroed);
           END;
         END;

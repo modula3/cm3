@@ -580,9 +580,9 @@ PROCEDURE AddInheritedMSIR (s: Set) =
         (* Also register the concrete (rhs) TypeCell if it's an Object/Ref. *)
         EVAL Type.CheckInfo(l.ident.rhs, info);
         IF info.class = Type.Class.Ref THEN
-          RefType.InitTypecellMSIR(l.ident.rhs);
+          RefType.InitTypecell(l.ident.rhs);
         ELSIF info.class = Type.Class.Object THEN
-          ObjectType.InitTypecellMSIR(l.ident.rhs);
+          ObjectType.InitTypecell(l.ident.rhs);
         END;
       END;
     END;

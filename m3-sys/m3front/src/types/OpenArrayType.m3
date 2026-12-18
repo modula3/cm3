@@ -30,7 +30,7 @@ TYPE
         isSubtype  := Subtyper;
         compile    := Compiler;
         initCost   := InitCoster;
-        initValueMSIR := GenInitMSIR;
+        initValue := GenInit;
         describeMSIR := DescribeMSIR;
         mapper     := GenMap;
         gen_desc   := GenDesc;
@@ -275,7 +275,7 @@ PROCEDURE InitCoster (p: P; zeroed: BOOLEAN): INTEGER =
     END;
   END InitCoster;
 
-PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
+PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                        zeroed: BOOLEAN) =
   (* base points at the dope; initialize every element it describes. *)
   VAR
@@ -315,13 +315,13 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
     eltA := MSIR.BuildPtrAddDyn (b, "", data,
               MSIR.BuildIMul (b, "", idx,
                 MSIR.ConstInt (intT, p.NonopenEltPack DIV Target.Byte)));
-    Type.InitValueMSIR (elt, eltA, 0, zeroed);
+    Type.InitValue (elt, eltA, 0, zeroed);
     MSIRBuilder.EndCountedLoop (l);
-  END GenInitMSIR;
+  END GenInit;
 
 PROCEDURE InitSubByteEltsMSIR (elt: Type.T;  pack: INTEGER;
                                data, total: MSIR.Value;  zeroed: BOOLEAN) =
-  (* total elements of pack bits each, from data: as ArrayType.GenInitMSIR,
+  (* total elements of pack bits each, from data: as ArrayType.GenInit,
      a loop over groups of elements that are a whole number of bytes
      together (two of four bits, eight of twelve), each element of a group
      at a known bit offset from the group's first byte; then the elements
@@ -344,7 +344,7 @@ PROCEDURE InitSubByteEltsMSIR (elt: Type.T;  pack: INTEGER;
     grp := MSIR.BuildPtrAddDyn (b, "", data,
              MSIR.BuildIMul (b, "", idx, MSIR.ConstInt (intT, grpBytes)));
     FOR k := 0 TO per - 1 DO
-      Type.InitValueMSIR (elt, grp, k * pack, zeroed);
+      Type.InitValue (elt, grp, k * pack, zeroed);
     END;
     MSIRBuilder.EndCountedLoop (l);
     b := MSIRBuilder.CurrentBlock ();
@@ -358,7 +358,7 @@ PROCEDURE InitSubByteEltsMSIR (elt: Type.T;  pack: INTEGER;
         MSIR.BuildICmp (b, "", MSIR.CmpPred.Ugt, rem, MSIR.ConstInt (intT, k)),
         thenB, ARRAY OF MSIR.Value{}, nextB, ARRAY OF MSIR.Value{});
       MSIRBuilder.SetCurrentBlock (thenB);
-      Type.InitValueMSIR (elt, tail, k * pack, zeroed);
+      Type.InitValue (elt, tail, k * pack, zeroed);
       MSIR.BuildBr (MSIRBuilder.CurrentBlock (), nextB, ARRAY OF MSIR.Value{});
       MSIRBuilder.SetCurrentBlock (nextB);
     END;

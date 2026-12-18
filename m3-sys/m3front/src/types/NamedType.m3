@@ -29,7 +29,7 @@ TYPE
         isSubtype  := TypeRep.NoSubtypes;
         compile    := Compiler;
         initCost   := InitCoster;
-        initValueMSIR := GenInitMSIR;
+        initValue := GenInit;
         mapper     := GenMap;
         gen_desc   := GenDesc;
         fprint     := FPrinter;
@@ -223,12 +223,12 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
     RETURN Type.InitCost (p.type, zeroed);
   END InitCoster;
 
-PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
+PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                        zeroed: BOOLEAN) =
   BEGIN
     Resolve (p);
-    Type.InitValueMSIR (p.type, base, bitOff, zeroed);
-  END GenInitMSIR;
+    Type.InitValue (p.type, base, bitOff, zeroed);
+  END GenInit;
 
 PROCEDURE GenMap (p: P;  offset, size: INTEGER;  refs_only: BOOLEAN) =
   BEGIN

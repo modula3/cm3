@@ -761,7 +761,7 @@ PROCEDURE LinkName (t: T;  tag: TEXT): TEXT =
 (*EXPORTED*)
 PROCEDURE GenCellsMSIR () =
   (* Walk cur.module_types directly (bypassing visible_cells dedup) and call
-     InitTypecellMSIR for every OBJECT/REF type declared in this module that
+     InitTypecell for every OBJECT/REF type declared in this module that
      does NOT yet have a TypeDesc registered.  This ensures the TypeDesc
      appears in the module .ll even when the interface compilation phase
      already registered the type (visible_cells dedup then skips AddCell for
@@ -796,9 +796,9 @@ PROCEDURE GenCellsMSIR () =
         END;
         IF NOT found THEN
           IF info.class = Class.Ref THEN
-            RefType.InitTypecellMSIR(u);
+            RefType.InitTypecell(u);
           ELSE
-            ObjectType.InitTypecellMSIR(u);
+            ObjectType.InitTypecell(u);
           END;
         END;
       END;
@@ -811,12 +811,12 @@ PROCEDURE GenCells () =
   BEGIN
     WHILE (cell # NIL) DO
       IF (cell.type.info.class = Class.Ref) THEN
-        RefType.InitTypecellMSIR (cell.type);
+        RefType.InitTypecell (cell.type);
       ELSE
         (* The object-layout link note belongs to this step, not to the
            typecell, so it is made once (D29). *)
         ObjectType.NoteOffsets      (cell.type, cell.type);
-        ObjectType.InitTypecellMSIR (cell.type);
+        ObjectType.InitTypecell (cell.type);
       END;
       cell := cell.next;
     END;
@@ -827,7 +827,7 @@ PROCEDURE GenCells () =
 (********************** variable initialization **************************)
 
 (*EXPORTED*)
-PROCEDURE InitValueMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
+PROCEDURE InitValue (t: T;  base: MSIR.Value;  bitOff: INTEGER;
                          zeroed: BOOLEAN) =
   (* Nothing if t needs no initialization.  Unless the storage is known to
      be zero, zero it first where that alone suffices or where initializing
@@ -841,16 +841,16 @@ PROCEDURE InitValueMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
     IF (NOT zeroed) THEN
       c2 := InitCost (t, TRUE);
       IF (c2 = 0) THEN
-        ZeroMSIR (t, base, bitOff);
+        Zero (t, base, bitOff);
         RETURN;
       ELSIF (c1 > 2 * c2) THEN
-        ZeroMSIR (t, base, bitOff);
-        t.initValueMSIR (base, bitOff, TRUE);
+        Zero (t, base, bitOff);
+        t.initValue (base, bitOff, TRUE);
         RETURN;
       END;
     END;
-    t.initValueMSIR (base, bitOff, zeroed);
-  END InitValueMSIR;
+    t.initValue (base, bitOff, zeroed);
+  END InitValue;
 
 PROCEDURE ScalarStorageMSIR (t: T): MSIR.T =
   (* The MSIR type a value of t is stored as, or NIL if t is not stored as a
@@ -887,7 +887,7 @@ PROCEDURE IsIntKind (k: MSIR.TypeKind): BOOLEAN =
   END IsIntKind;
 
 (*EXPORTED*)
-PROCEDURE ZeroMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER) =
+PROCEDURE Zero (t: T;  base: MSIR.Value;  bitOff: INTEGER) =
   VAR size: INTEGER;  st: MSIR.T;  ptr, z: MSIR.Value;  b: MSIR.Block;
   BEGIN
     IF base = NIL THEN RETURN END;
@@ -934,7 +934,7 @@ PROCEDURE ZeroMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER) =
       END;
     END;
     MSIRBuilder.EmitZeroBytes (ptr, size DIV Target.Byte);
-  END ZeroMSIR;
+  END Zero;
 
 (*EXPORTED*)
 PROCEDURE StoreScalarMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
@@ -998,11 +998,11 @@ PROCEDURE NoSubtypes (<*UNUSED*> a, b: T): BOOLEAN =
   END NoSubtypes;
 
 (*EXPORTED (TypeRep.i3) *)
-PROCEDURE InitToZerosMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
+PROCEDURE InitToZeros (t: T;  base: MSIR.Value;  bitOff: INTEGER;
                            zeroed: BOOLEAN) =
   BEGIN
-    IF NOT zeroed THEN ZeroMSIR (t, base, bitOff) END;
-  END InitToZerosMSIR;
+    IF NOT zeroed THEN Zero (t, base, bitOff) END;
+  END InitToZeros;
 
 (*EXPORTED (TypeRep.i3) *)
 PROCEDURE NoDescriptionMSIR (<*UNUSED*> t: T;  <*UNUSED*> m: MSIR.Module) =

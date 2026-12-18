@@ -38,7 +38,7 @@ TYPE
         isSubtype  := Subtyper;
         compile    := Compiler;
         initCost   := InitCoster;
-        initValueMSIR := GenInitMSIR;
+        initValue := GenInit;
         describeMSIR := DescribeMSIR;
         mapper     := GenMap;
         gen_desc   := GenDesc;
@@ -442,7 +442,7 @@ PROCEDURE GCD (a, b: INTEGER): INTEGER =
     RETURN a;
   END GCD;
 
-PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
+PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                        zeroed: BOOLEAN) =
   VAR
     intT := MSIR.TI (Target.Integer.size);
@@ -454,7 +454,7 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
     IF p.elt_pack MOD Target.Byte # 0 OR bitOff MOD Target.Byte # 0 THEN
       IF p.n_elts <= MaxSubByteInits THEN
         FOR i := 0 TO p.n_elts - 1 DO
-          Type.InitValueMSIR (p.elementType, base, bitOff + i * p.elt_pack, zeroed);
+          Type.InitValue (p.elementType, base, bitOff + i * p.elt_pack, zeroed);
         END;
       ELSE
         (* A loop over groups of elements that are a whole number of bytes
@@ -474,17 +474,17 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                    MSIR.BuildIMul (b, "", idx,
                      MSIR.ConstInt (intT, per * p.elt_pack DIV Target.Byte)));
           FOR k := 0 TO per - 1 DO
-            Type.InitValueMSIR (p.elementType, grp, bitOff + k * p.elt_pack, zeroed);
+            Type.InitValue (p.elementType, grp, bitOff + k * p.elt_pack, zeroed);
           END;
           MSIRBuilder.EndCountedLoop (l);
           FOR i := full * per TO p.n_elts - 1 DO
-            Type.InitValueMSIR (p.elementType, base, bitOff + i * p.elt_pack, zeroed);
+            Type.InitValue (p.elementType, base, bitOff + i * p.elt_pack, zeroed);
           END;
         END;
       END;
     ELSIF p.n_elts <= MaxUnrolledInits THEN
       FOR i := 0 TO p.n_elts - 1 DO
-        Type.InitValueMSIR (p.elementType, base, bitOff + i * p.elt_pack, zeroed);
+        Type.InitValue (p.elementType, base, bitOff + i * p.elt_pack, zeroed);
       END;
     ELSE
       b := MSIRBuilder.CurrentBlock ();
@@ -496,10 +496,10 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
       elt := MSIR.BuildPtrAddDyn (b, "", arr,
                MSIR.BuildIMul (b, "", idx,
                  MSIR.ConstInt (intT, p.elt_pack DIV Target.Byte)));
-      Type.InitValueMSIR (p.elementType, elt, 0, zeroed);
+      Type.InitValue (p.elementType, elt, 0, zeroed);
       MSIRBuilder.EndCountedLoop (l);
     END;
-  END GenInitMSIR;
+  END GenInit;
 
 (* The array type in m's type table (O24): the MSIR array its code uses,
    or, where that is bytes (elements packed off a byte), one built for the

@@ -235,7 +235,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
     IF    RefType.Split    (t, r) THEN
       (* RefType.Split succeeds for a locally-revealed opaque REF, reducing
          through the revelation to find the referent, but it leaves `t` as the
-         opaque type.  RefType.TypecellAddrMSIR returns NIL for any UID that is a
+         opaque type.  RefType.TypecellAddr returns NIL for any UID that is a
          revelation LHS in this module (RTLinker maps the opaque uid to the
          revealed TypeCell).  That would silently drop the
          allocation (empty NewSet => `unreachable` => SIGTRAP at startup).
@@ -319,10 +319,10 @@ PROCEDURE GenRefMSIR (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
           b        : MSIR.Block;
         BEGIN
           refVal := CallAllocHook (t, PHook [t_info.isTraced],
-                                   RefType.TypecellAddrMSIR (t));
+                                   RefType.TypecellAddr (t));
           IF refVal = NIL THEN RETURN NIL END;
           (* Field defaults are applied by the typecell's TC_initProc
-             (RefType.GenInitProcMSIR), which RTAllocator runs at allocation —
+             (RefType.GenInitProc), which RTAllocator runs at allocation —
              the same contract as the C backend.  Keyword args below then
              override at the call site. *)
           (* Keyword-arg field initialization (initializing := TRUE, no GC barrier). *)
@@ -364,7 +364,7 @@ PROCEDURE GenRefMSIR (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
         END;
     ELSE
         RETURN CallAllocHook (t, PHook [t_info.isTraced],
-                              RefType.TypecellAddrMSIR (t));
+                              RefType.TypecellAddr (t));
     END;
   END GenRefMSIR;
 
@@ -373,7 +373,7 @@ PROCEDURE GenOpenArrayMSIR (t: Type.T;  READONLY t_info: Type.Info;
   (* NEW(REF ARRAY OF T, dim0 [, dim1...]): an `openarray.new` op (D34).
      Use TypeLinkValueForRefArray so the TypeCell is resolved by RTLinker
      rather than defined inline at the call site.  Element defaults are
-     applied by the typecell's TC_initProc (RefType.GenInitProcMSIR), which
+     applied by the typecell's TC_initProc (RefType.GenInitProc), which
      RTAllocator.InitArray runs at allocation, as in the C backend. *)
   VAR
     ta     := Type.Base (r);

@@ -36,11 +36,11 @@ REVEAL
     isSubtype   (t: TT): BOOLEAN := NoSubtypes;
     compile     ();
     initCost    (zeroed: BOOLEAN): INTEGER;
-    initValueMSIR (base: MSIR.Value;  bitOff: INTEGER;  zeroed: BOOLEAN)
-                := InitToZerosMSIR;
+    initValue (base: MSIR.Value;  bitOff: INTEGER;  zeroed: BOOLEAN)
+                := InitToZeros;
       (* Initialize the storage bitOff bits past base to the type's
          language-defined initial value.  Called only via
-         Type.InitValueMSIR (D22). *)
+         Type.InitValue (D22). *)
     describeMSIR (m: MSIR.Module) := NoDescriptionMSIR;
       (* Enter the type's MSIR type in m's type table (MSIR.ModuleAddType,
          O24), and describe the types it holds inline (Type.DescribeMSIR).
@@ -62,9 +62,9 @@ PROCEDURE NoSubtypes (a, b: TT): BOOLEAN;
 
 (* == initialize Size(t) bits to zero *)
 
-PROCEDURE InitToZerosMSIR (t: TT;  base: MSIR.Value;  bitOff: INTEGER;
+PROCEDURE InitToZeros (t: TT;  base: MSIR.Value;  bitOff: INTEGER;
                            zeroed: BOOLEAN);
-(* == IF NOT zeroed THEN Type.ZeroMSIR (t, base, bitOff) END *)
+(* == IF NOT zeroed THEN Type.Zero (t, base, bitOff) END *)
 
 PROCEDURE NoDescriptionMSIR (t: TT;  m: MSIR.Module);
 (* No entry: t is not a record, object or array type. *)

@@ -291,30 +291,30 @@ PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T) =
 (* EXPORTED *)
 
 (* EXPORTED *)
-PROCEDURE TypecellAddrMSIR (t: Type.T): MSIR.Value =
+PROCEDURE TypecellAddr (t: Type.T): MSIR.Value =
   BEGIN
     IF Type.IsForeignCell (t) THEN
       RETURN MSIRBuilder.TypeLinkValueForRef (CellUID (t));
     END;
-    RETURN TypecellDescMSIR (t);
-  END TypecellAddrMSIR;
+    RETURN TypecellDesc (t);
+  END TypecellAddr;
 
 (* EXPORTED *)
 PROCEDURE TypecellRefMSIR (t: Type.T;  VAR linked: BOOLEAN): MSIR.Value =
   BEGIN
     linked := Type.IsForeignCell (t);
     IF linked THEN RETURN MSIRBuilder.TypeLinkForRef (CellUID (t)) END;
-    RETURN TypecellDescMSIR (t);
+    RETURN TypecellDesc (t);
   END TypecellRefMSIR;
 
 (* EXPORTED *)
-PROCEDURE InitTypecellMSIR (t: Type.T) =
+PROCEDURE InitTypecell (t: Type.T) =
   BEGIN
     IF NOT MSIREmit.IsEnabled () THEN RETURN END;
-    EVAL TypecellDescMSIR (t);
-  END InitTypecellMSIR;
+    EVAL TypecellDesc (t);
+  END InitTypecell;
 
-PROCEDURE TypecellDescMSIR (t: Type.T): MSIR.Value =
+PROCEDURE TypecellDesc (t: Type.T): MSIR.Value =
 (* This module's typecell descriptor for REF type t, written from the same
    Typecell.T as InitTypecell and created on first use. *)
   CONST Prefix = ARRAY BOOLEAN OF TEXT { "tc_ref_", "tc_arr_" };
@@ -361,21 +361,21 @@ PROCEDURE TypecellDescMSIR (t: Type.T): MSIR.Value =
       MSIR.SetTypeDescBrand (desc, Brand.Image (d.brand, cb), cb);
     END;
     (* Add the desc BEFORE generating the init proc: the generator compiles
-       default-value expressions, which may re-enter TypecellDescMSIR for other
+       default-value expressions, which may re-enter TypecellDesc for other
        types; the module registry must already know this desc. *)
     MSIR.ModuleAddTypeDesc (m, desc);
-    GenInitProcMSIR (p, desc);
+    GenInitProc (p, desc);
     RETURN MSIR.TypeDescValue (desc);
-  END TypecellDescMSIR;
+  END TypecellDesc;
 
-PROCEDURE GenInitProcMSIR (t: Type.T;  desc: MSIR.TypeDesc) =
+PROCEDURE GenInitProc (t: Type.T;  desc: MSIR.TypeDesc) =
 (* Emit an internal helper procedure that applies the referent's
    language-defined initial values to a freshly allocated (zeroed) object,
    and register it as TC_initProc so RTAllocator (NewTraced / GetOpenArray
    -> InitArray) runs it.  Called once per module and type, when
-   TypecellDescMSIR creates the descriptor.  The referent is initialized by
-   Type.InitValueMSIR.  Helper-proc plumbing mirrors
-   ObjectType.GenInitProcMSIR. *)
+   TypecellDesc creates the descriptor.  The referent is initialized by
+   Type.InitValue.  Helper-proc plumbing mirrors
+   ObjectType.GenInitProc. *)
   VAR
     r        : Type.T;
     procName : TEXT;
@@ -411,13 +411,13 @@ PROCEDURE GenInitProcMSIR (t: Type.T;  desc: MSIR.TypeDesc) =
 
       (* The referent is zeroed by the allocator; for an open array,
          objParam points at its dope. *)
-      Type.InitValueMSIR (r, objParam, 0, zeroed := TRUE);
+      Type.InitValue (r, objParam, 0, zeroed := TRUE);
 
       MSIR.BuildRet (MSIRBuilder.CurrentBlock (), NIL);
       MSIRBuilder.EndHelperProc ();
     END;
     MSIR.ModuleAddProc (m, proc);
-  END GenInitProcMSIR;
+  END GenInitProc;
 
 PROCEDURE TargetMap (p: P;  refs_only: BOOLEAN): Typecell.Bytes =
   (* my "TypeMap": the full map (TC_type_map, pickle ver1) or, with

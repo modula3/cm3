@@ -31,7 +31,7 @@ TYPE
         isSubtype  := Subtyper;
         compile    := Compiler;
         initCost   := InitCoster;
-        initValueMSIR := GenInitMSIR;
+        initValue := GenInit;
         mapper     := GenMap;
         gen_desc   := GenDesc;
         fprint     := FPrinter;
@@ -349,7 +349,7 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
     END;
   END InitCoster;
 
-PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
+PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                        zeroed: BOOLEAN) =
   VAR minI: INTEGER;
   BEGIN
@@ -361,9 +361,9 @@ PROCEDURE GenInitMSIR (p: P;  base: MSIR.Value;  bitOff: INTEGER;
       Type.StoreScalarMSIR (p, base, bitOff,
         MSIR.ConstInt (MSIR.TI (Target.Integer.size), minI));
     ELSIF NOT zeroed THEN
-      Type.ZeroMSIR (p, base, bitOff);
+      Type.Zero (p, base, bitOff);
     END;
-  END GenInitMSIR;
+  END GenInit;
 
 PROCEDURE GenMap (p: P;  offset, size: INTEGER;  refs_only: BOOLEAN) =
   VAR bit_offset := offset MOD Target.Byte;  op: TipeMap.Op;

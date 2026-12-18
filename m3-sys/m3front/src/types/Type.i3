@@ -154,12 +154,12 @@ PROCEDURE AddCell (t: T);
    time by Module.SetGlobals, but that only gets types created during
    the Check phase.  This is for types that can be only created later. *)
 
-PROCEDURE InitValueMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;
+PROCEDURE InitValue (t: T;  base: MSIR.Value;  bitOff: INTEGER;
                          zeroed: BOOLEAN);
 (* Initialize the storage of type t that starts bitOff bits past the
    pointer base to t's language-defined initial value.  If zeroed, the
    storage is known to be zero already.  Dispatches through t's
-   initValueMSIR method (D22). *)
+   initValue method (D22). *)
 
 PROCEDURE DescribeMSIR (t: T);
 (* Enter t, if it is a record, object, opaque or array type, in the
@@ -169,7 +169,7 @@ PROCEDURE DescribeMSIR (t: T);
    Nothing if the table has t already, or for any other type.  Dispatches
    through t's describeMSIR method. *)
 
-PROCEDURE ZeroMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER);
+PROCEDURE Zero (t: T;  base: MSIR.Value;  bitOff: INTEGER);
 (* Store zero over the storage of type t at (base, bitOff). *)
 
 PROCEDURE StoreScalarMSIR (t: T;  base: MSIR.Value;  bitOff: INTEGER;

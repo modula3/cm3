@@ -26,7 +26,7 @@ PROCEDURE Detail (t: Type.T;  VAR traced: BOOLEAN;  VAR brand: TEXT): BOOLEAN;
 PROCEDURE CellUID (t: Type.T): INTEGER;
 (* The GlobalUID of t's typecell: that of t's revealed REF type
    (ReduceToRef) if it has one, so that a type link names the typecell
-   InitTypecellMSIR registers; else t's own. *)
+   InitTypecell registers; else t's own. *)
 
 PROCEDURE ReduceToRef (t: Type.T): Type.T;
 (* Return the underlying revealed REF type: follows opaque revelation chains.
@@ -38,7 +38,7 @@ PROCEDURE NoteRefName (t: Type.T;  name: TEXT);
 PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T);
 (* describe the typecell of the REF type 't' (see Typecell) *)
 
-PROCEDURE TypecellAddrMSIR (t: Type.T): MSIR.Value;
+PROCEDURE TypecellAddr (t: Type.T): MSIR.Value;
 (* The typecell of REF type t at a use site (NEW, RAISE).  As CG: when
    another unit owns the cell (Type.IsForeignCell), reach it through a
    TypeLink; otherwise use this module's own descriptor. *)
@@ -47,8 +47,8 @@ PROCEDURE TypecellRefMSIR (t: Type.T;  VAR linked: BOOLEAN): MSIR.Value;
 (* The typecell of REF type t as a module-level value that any procedure
    may use, for module-level state (an exception's box cell): this module's
    own descriptor or, if linked, the TypeLink whose first word holds the
-   cell at run time.  TypecellAddrMSIR is it, loaded when linked. *)
+   cell at run time.  TypecellAddr is it, loaded when linked. *)
 
-PROCEDURE InitTypecellMSIR (t: Type.T);
+PROCEDURE InitTypecell (t: Type.T);
 
 END RefType.

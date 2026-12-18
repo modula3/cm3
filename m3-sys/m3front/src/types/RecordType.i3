@@ -15,7 +15,7 @@ PROCEDURE InitFieldsMSIR (fields: Scope.T;  container: Type.T;
                           bitOff: INTEGER;  zeroed: BOOLEAN);
 (* Initialize fields, the fields that container (a record or object type)
    declares: each gets its declared default, or its type's initial value
-   (Type.InitValueMSIR).  Where they are depends on in, as for
+   (Type.InitValue).  Where they are depends on in, as for
    MSIR.BuildFieldAddr: for Record, the record is bitOff bits past base;
    for Object, base is the object and the fields container declares start
    bitOff bits into it; for ObjectData, base is where those fields start

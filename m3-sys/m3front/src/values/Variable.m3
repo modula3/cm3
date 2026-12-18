@@ -772,7 +772,7 @@ PROCEDURE ForceInit (t: T) =
     addr := MSIRBuilder.LoadAddr (t.cg_var);
     IF addr # NIL THEN
       (* the language-defined value, as LangInit stores it *)
-      Type.InitValueMSIR (StorageType (t), addr, 0, FALSE);
+      Type.InitValue (StorageType (t), addr, 0, FALSE);
     END;
   END ForceInit;
 
@@ -1322,7 +1322,7 @@ PROCEDURE LangInit (t: T) =
        AND Type.InitCost (t.type, FALSE) > 0 THEN
       addr := MSIRBuilder.LoadAddr (t.cg_var);
       IF addr # NIL THEN
-        Type.InitValueMSIR (StorageType (t), addr, 0, FALSE);
+        Type.InitValue (StorageType (t), addr, 0, FALSE);
       END;
     END;
     (* no user initializer: trace the language-defined value now *)

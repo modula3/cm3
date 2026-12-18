@@ -743,7 +743,7 @@ PROCEDURE GetVtableMSIR (t: Type.T;
     END;
   END GetVtableMSIR;
 
-PROCEDURE GenInitProcMSIR (p: P;  desc: MSIR.TypeDesc) =
+PROCEDURE GenInitProc (p: P;  desc: MSIR.TypeDesc) =
 (* Generate an MSIR procedure that initializes the fields of a newly
    allocated OBJECT of type p, registered as the TC_initProc in the type
    descriptor.  None if no field needs it: each has no default and a type
@@ -824,9 +824,9 @@ PROCEDURE GenInitProcMSIR (p: P;  desc: MSIR.TypeDesc) =
       MSIRBuilder.EndHelperProc ();
     END;
     MSIR.ModuleAddProc (m, proc);
-  END GenInitProcMSIR;
+  END GenInitProc;
 
-PROCEDURE GenLinkProcMSIR (p: P;  desc: MSIR.TypeDesc): BOOLEAN =
+PROCEDURE GenLinkProc (p: P;  desc: MSIR.TypeDesc): BOOLEAN =
 (* Record one method-init entry per method (own method OR override) that
    has a proc-literal default, so the emitter can build a linkProc storing
    each proc at its absolute vtable byte offset = (declaring type's method
@@ -890,9 +890,9 @@ PROCEDURE GenLinkProcMSIR (p: P;  desc: MSIR.TypeDesc): BOOLEAN =
       v := v.next;
     END;
     RETURN any;
-  END GenLinkProcMSIR;
+  END GenLinkProc;
 
-PROCEDURE InitTypecellMSIR (t: Type.T) =
+PROCEDURE InitTypecell (t: Type.T) =
   VAR
     d           : Typecell.T;
     nSlots      : INTEGER;
@@ -916,7 +916,7 @@ PROCEDURE InitTypecellMSIR (t: Type.T) =
     END;
     (* The data parts are InitTypecell's (Describe); the method suite is
        MSIR's own: a static vtable (GetVtableMSIR) or a linkProc
-       (GenLinkProcMSIR). *)
+       (GenLinkProc). *)
     Describe (t, d);
     GetVtableMSIR (t, nSlots, names, vtableKnown);
     IF vtableKnown AND names # NIL THEN
@@ -937,7 +937,7 @@ PROCEDURE InitTypecellMSIR (t: Type.T) =
                                 d.traced, ORD (d.kind),
                                 d.dataSize, d.dataAlign,
                                 d.parentUID, ARRAY OF TEXT{}, d.methodSize);
-      IF GenLinkProcMSIR (NARROW(t, P), desc) THEN
+      IF GenLinkProc (NARROW(t, P), desc) THEN
         MSIR.SetTypeDescUseLinkProc (desc, TRUE);
       END;
     END;
@@ -948,7 +948,7 @@ PROCEDURE InitTypecellMSIR (t: Type.T) =
     MSIR.SetTypeDescTypeMap (desc, d.typeMap);
     MSIR.SetTypeDescPickleDesc (desc, d.typeDesc);
     (* Generate the field-default initializer proc (TC_initProc) if needed. *)
-    GenInitProcMSIR (NARROW(t, P), desc);
+    GenInitProc (NARROW(t, P), desc);
     IF Type.OwnsCell (t) THEN  (* TC_brand, as InitTypecell; see OwnsCell *)
       MSIR.SetTypeDescBrand (desc, Brand.Image (d.brand, cb), cb);
     END;
@@ -974,7 +974,7 @@ PROCEDURE InitTypecellMSIR (t: Type.T) =
         | P (sp) =>
             (* As Type.Compile: a supertype whose cell another unit owns is
                emitted there, and RTLinker finds it by UID. *)
-            IF NOT Type.IsForeignCell (sp) THEN InitTypecellMSIR (sp) END;
+            IF NOT Type.IsForeignCell (sp) THEN InitTypecell (sp) END;
         ELSE
           (* Non-P super (builtin TEXT/ROOT, or an opaque reference): its
              typecell is materialised by its own path, so do not NARROW it here
@@ -983,7 +983,7 @@ PROCEDURE InitTypecellMSIR (t: Type.T) =
         END;
       END;
     END;
-  END InitTypecellMSIR;
+  END InitTypecell;
 
 PROCEDURE FillMethodNames (p: P;  VAR m: ARRAY OF TEXT): BOOLEAN =
   VAR

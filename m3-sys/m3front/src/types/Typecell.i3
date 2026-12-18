@@ -1,7 +1,7 @@
 (* Typecell -- a backend-neutral description of the runtime typecell of one REF or
    OBJECT type: the data parts of RT0.Typecell and of its ArrayTypecell and
    ObjectTypecell extensions.  RefType.Describe and ObjectType.Describe build
-   it; the CG path (InitTypecell) and the MSIR path (InitTypecellMSIR) both
+   it; the CG path (InitTypecell) and the MSIR path (InitTypecell) both
    write it out, so the two cannot disagree on what a cell holds.
 
    Not described: the code parts (TC_initProc, OTC_linkProc,

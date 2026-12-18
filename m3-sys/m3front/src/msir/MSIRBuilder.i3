@@ -388,8 +388,8 @@ PROCEDURE SetProcRaises (READONLY excs: ARRAY OF MSIR.ExcDesc);
    emit a load of TypeLink.defn in the current block.  After RTLinker resolves
    the TypeLink, the loaded value is the TypeCell pointer.  uid is the
    type's GlobalUID; a REF type's is its revealed REF type's
-   (RefType.CellUID).  A unit's own typecells are RefType.TypecellAddrMSIR
-   / InitTypecellMSIR and ObjectType.InitTypecellMSIR. *)
+   (RefType.CellUID).  A unit's own typecells are RefType.TypecellAddr
+   / InitTypecell and ObjectType.InitTypecell. *)
 PROCEDURE TypeLinkValueForRef      (uid: INTEGER): MSIR.Value;
 PROCEDURE TypeLinkValueForRefArray (uid: INTEGER): MSIR.Value;
 PROCEDURE TypeLinkValueForObject   (uid: INTEGER): MSIR.Value;

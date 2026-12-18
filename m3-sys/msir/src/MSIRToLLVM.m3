@@ -5313,8 +5313,8 @@ PROCEDURE EmitTypeCells(wr: Wr.T;  m: MSIR.Module;  externs: RefSeq.T) =
         tcVals[TC_type_desc] := EmitMapBytes(wr, nm & "_type_desc",
                                              MSIR.TypeDescPickleDesc(d));
         (* Set TC_initProc to the type's field-default init procedure if one
-           was registered: OBJECT types (ObjectType.GenInitProcMSIR) and REF
-           record/array types (RefType.GenInitProcMSIR).  The proc is defined
+           was registered: OBJECT types (ObjectType.GenInitProc) and REF
+           record/array types (RefType.GenInitProc).  The proc is defined
            (internal) in this same module, so no declare is needed. *)
         VAR ipName := MSIR.TypeDescInitProcName(d);
         BEGIN

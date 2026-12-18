@@ -70,7 +70,7 @@ PROCEDURE UserName (t: Type.T): TEXT;
 PROCEDURE Describe (t: Type.T;  VAR d: Typecell.T);
 (* describe the typecell of the object type 't' (see Typecell) *)
 
-PROCEDURE InitTypecellMSIR (t: Type.T);
+PROCEDURE InitTypecell (t: Type.T);
 
 END ObjectType.
 
