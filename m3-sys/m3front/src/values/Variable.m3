@@ -1433,13 +1433,11 @@ PROCEDURE CopyOpenArray (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
 
 (* EXPORTED *)
 PROCEDURE GenGlobalMap (s: Scope.T): MSIR.GcMapBytes =
-  (* MSIR analogue of GenGlobalMap: the identical TipeMap walk over the
-     scope's traced globals, returned as raw bytes for the MSIR emitter to
-     place in RT0.ModuleInfo.gc_map/var_map.  Indirect (standalone-storage)
-     globals are covered through the pointer slot at t.offset — PushPtr,
-     walk the backing storage, Return — which works because the early MSIR
-     global ctor initialises that slot to the backing address.  No CG side
-     effects (Declare/used) — the CG GenGlobalMap owns those. *)
+  (* The garbage collector's map of the scope's traced globals, as bytes
+     for MSIRToM3CG and MSIRToLLVM to place in RT0.ModuleInfo's gc_map and
+     var_map.  Indirect (standalone-storage) globals are covered through
+     the pointer slot at t.offset (PushPtr, walk the backing storage,
+     Return), which the global constructor sets to the backing address. *)
   VAR started := FALSE;  info: Type.Info;  v := Scope.ToList (s);
   BEGIN
     WHILE (v # NIL) DO
@@ -1453,6 +1451,8 @@ PROCEDURE GenGlobalMap (s: Scope.T): MSIR.GcMapBytes =
                        TipeMap.Start ();
                        started := TRUE;
                      END;
+                     t.used := TRUE;
+                     Value.Declare (t);
                      IF (t.indirect) THEN
                        TipeMap.Add (t.offset, TipeMap.Op.PushPtr, 0);
                        Type.GenMap (t.type, 0, -1, refs_only := TRUE);

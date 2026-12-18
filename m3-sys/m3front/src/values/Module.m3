@@ -797,13 +797,6 @@ PROCEDURE Compile (t: T) =
         THEN CompileInterface (t);
         ELSE CompileModule (t);
       END;
-      IF MSIREmit.IsEnabled () AND MSIREmit.CurrentModule () # NIL THEN
-        (* Module-global GC map for RT0.ModuleInfo.gc_map/var_map: the full
-           TipeMap walk (aggregates, indirect globals via PushPtr).  Must run
-           after CompileInterface/CompileModule so all offsets are final. *)
-        MSIR.SetModuleGcMap (MSIREmit.CurrentModule (),
-                             Variable.GenGlobalMap (t.localScope));
-      END;
       MSIREmit.EndUnit ();
       Host.env.note_webinfo (WebInfo.Finish ());
     Scope.Pop (zz);
@@ -813,6 +806,7 @@ PROCEDURE Compile (t: T) =
   END Compile;
 
 PROCEDURE CompileInterface (t: T) =
+  VAR type_map: MSIR.GcMapBytes;
   BEGIN
     (* declare the modules that I import & export *)
     (** EVAL GlobalData (t); **)
@@ -842,11 +836,14 @@ PROCEDURE CompileInterface (t: T) =
     (* generate any internal procedures *)
     ProcBody.EmitAll ();
 
-    GenLinkerInfo ();
+    type_map := Variable.GenGlobalMap (t.localScope);
+
+    GenLinkerInfo (type_map);
 
   END CompileInterface;
 
 PROCEDURE CompileModule (t: T) =
+  VAR type_map: MSIR.GcMapBytes;
   BEGIN
     (* declare the modules that I import & export *)
     IF (t.genericBase # M3ID.NoID) THEN
@@ -873,13 +870,15 @@ PROCEDURE CompileModule (t: T) =
     (* generate any internal procedures *)
     ProcBody.EmitAll ();
 
+    type_map := Variable.GenGlobalMap (t.localScope);
+
     (* declare my imports *)
     External.GenImports (t.externals);
     (* we deferred the import declarations until all the code
        has been generated to pick up imports that are used
        via "Value.Load", but not "Scope.LookUp". *)
 
-    GenLinkerInfo ();
+    GenLinkerInfo (type_map);
 
   END CompileModule;
 
@@ -977,11 +976,15 @@ PROCEDURE EmitBody (x: InitBody) =
     Scope.Pop (zz);
   END EmitBody;
 
-PROCEDURE GenLinkerInfo () =
+PROCEDURE GenLinkerInfo (type_map: MSIR.GcMapBytes) =
   (* MSIRToM3CG and MSIRToLLVM build the module's linker information *)
   BEGIN
     (* the typecells' MSIR halves and link notes *)
     Type.GenCells ();
+    (* the globals' map, RT0.ModuleInfo's var_map and gc_map *)
+    IF MSIREmit.IsEnabled () AND MSIREmit.CurrentModule () # NIL THEN
+      MSIR.SetModuleGcMap (MSIREmit.CurrentModule (), type_map);
+    END;
   END GenLinkerInfo;
 
 PROCEDURE AddFPTag (t: T;  VAR x: M3.FPInfo): CARDINAL =

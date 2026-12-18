@@ -40,10 +40,9 @@ PROCEDURE InFrame (t: T): BOOLEAN;
 PROCEDURE IsFormal   (t: T): BOOLEAN;
 PROCEDURE IsUpLevel  (t: T): BOOLEAN;  (* accessed from a nested procedure *)
 
-(* TipeMap bytes for the scope's traced globals (RT0.ModuleInfo gc_map/var_map);
-   NIL if none.  Same walk as GenGlobalMap, returned as bytes for the MSIR
-   emitter instead of being emitted into the CG global segment. *)
 PROCEDURE GenGlobalMap (s: Scope.T): MSIR.GcMapBytes;
+(* The garbage collector's map of the scope's traced globals
+   (RT0.ModuleInfo's gc_map and var_map), as bytes; NIL if none. *)
 
 PROCEDURE Load       (t: T): MSIR.Value;
 PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value;
