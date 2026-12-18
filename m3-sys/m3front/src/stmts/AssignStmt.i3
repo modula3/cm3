@@ -26,7 +26,7 @@ PROCEDURE CheckStaticRTErrExec
    Code # M3CG.RuntimeError.Unknown and a message text in Msg.*)
 
 PROCEDURE EmitRTCheck (tlhs: Type.T;  rhs: Expr.T;
-                           rhsVal: MSIR.Value): MSIR.Value;
+                       rhsVal: MSIR.Value): MSIR.Value;
 (* Given rhsVal, the compiled "rhs", emit the
    runtime checks needed to assign it to a value of type 'tlhs' (an ordinal's
    range, a reference's implicit NARROW, a nested procedure's assignability).

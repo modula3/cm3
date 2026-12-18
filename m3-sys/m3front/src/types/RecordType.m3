@@ -395,7 +395,7 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
   END InitCoster;
 
 PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
-                       zeroed: BOOLEAN) =
+                   zeroed: BOOLEAN) =
   BEGIN
     InitFieldsMSIR (p.fields, p, MSIR.FieldIn.Record, base, bitOff, zeroed);
   END GenInit;

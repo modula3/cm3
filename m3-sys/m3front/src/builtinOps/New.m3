@@ -369,7 +369,7 @@ PROCEDURE GenRef (t, r: Type.T;  ce: CallExpr.T): MSIR.Value =
   END GenRef;
 
 PROCEDURE GenOpenArray (t: Type.T;  READONLY t_info: Type.Info;
-                             r: Type.T;  ce: CallExpr.T): MSIR.Value =
+                         r: Type.T;  ce: CallExpr.T): MSIR.Value =
   (* NEW(REF ARRAY OF T, dim0 [, dim1...]): an `openarray.new` op (D34).
      Use TypeLinkValueForRefArray so the TypeCell is resolved by RTLinker
      rather than defined inline at the call site.  Element defaults are

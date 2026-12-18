@@ -350,7 +350,7 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
   END InitCoster;
 
 PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
-                       zeroed: BOOLEAN) =
+                   zeroed: BOOLEAN) =
   VAR minI: INTEGER;
   BEGIN
     IF TInt.LT (TInt.Zero, p.min) OR TInt.LT (p.max, TInt.Zero) THEN

@@ -443,7 +443,7 @@ PROCEDURE GCD (a, b: INTEGER): INTEGER =
   END GCD;
 
 PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
-                       zeroed: BOOLEAN) =
+                   zeroed: BOOLEAN) =
   VAR
     intT := MSIR.TI (Target.Integer.size);
     l    : MSIRBuilder.CountedLoop;

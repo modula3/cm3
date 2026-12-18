@@ -276,7 +276,7 @@ PROCEDURE InitCoster (p: P; zeroed: BOOLEAN): INTEGER =
   END InitCoster;
 
 PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
-                       zeroed: BOOLEAN) =
+                   zeroed: BOOLEAN) =
   (* base points at the dope; initialize every element it describes. *)
   VAR
     depth := OpenDepth (p);

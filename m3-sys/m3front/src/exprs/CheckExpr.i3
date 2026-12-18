@@ -28,8 +28,8 @@ PROCEDURE NewUpper (a: Expr.T;  READONLY max: Target.Int;
 (* Compile pass: *)
 
 PROCEDURE EmitChecks (v: MSIR.Value;  e: Expr.T;
-                          READONLY min, max: Target.Int;
-                          err: M3CG.RuntimeError): MSIR.Value;
+                      READONLY min, max: Target.Int;
+                      err: M3CG.RuntimeError): MSIR.Value;
 (* Operating on an ALREADY-compiled value 'v' (the MSIR result of
    expression 'e'): emits ReportFault range guards so v is contained in
    [min..max], checking only the bounds that 'e's static range can violate,

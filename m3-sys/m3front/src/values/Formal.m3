@@ -797,7 +797,7 @@ PROCEDURE LargeValueArgMSIR (form: T;  READONLY formInfo: Info;
   END LargeValueArgMSIR;
 
 PROCEDURE EmitArg (formalValue: Value.T;  actual: Expr.T;
-                       proc: Expr.T := NIL): MSIR.Value =
+                   proc: Expr.T := NIL): MSIR.Value =
   VAR v := ArgValueMSIR (formalValue, actual, proc);
   BEGIN
     (* No value, and no word of why: say so, or the call is dropped.  A

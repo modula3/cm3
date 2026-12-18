@@ -212,8 +212,8 @@ PROCEDURE Compile (p: P): MSIR.Value =
   END Compile;
 
 PROCEDURE EmitChecks (v: MSIR.Value;  e: Expr.T;
-                          READONLY min, max: Target.Int;
-                          err: M3CG.RuntimeError): MSIR.Value =
+                      READONLY min, max: Target.Int;
+                      err: M3CG.RuntimeError): MSIR.Value =
   VAR minE, maxE: Target.Int;  doLo, doHi: BOOLEAN;  x, b: Expr.T;
   BEGIN
     (* e folded first, as master's EmitChecks folds it before compiling

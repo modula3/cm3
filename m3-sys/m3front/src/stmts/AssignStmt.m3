@@ -282,7 +282,7 @@ PROCEDURE ProcRTCheckKind (proc: Expr.T): RTCheckKind  =
 
 (* EXPORTED: *) 
 PROCEDURE EmitRTCheck (tlhs: Type.T;  rhsExpr: Expr.T;
-                           rhsVal: MSIR.Value): MSIR.Value =
+                       rhsVal: MSIR.Value): MSIR.Value =
   (* By the class of tlhs.  Floats, records and sets need no check; array
      shapes are checked where MSIR copies arrays. *)
   VAR

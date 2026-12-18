@@ -155,7 +155,7 @@ PROCEDURE AddCell (t: T);
    the Check phase.  This is for types that can be only created later. *)
 
 PROCEDURE InitValue (t: T;  base: MSIR.Value;  bitOff: INTEGER;
-                         zeroed: BOOLEAN);
+                     zeroed: BOOLEAN);
 (* Initialize the storage of type t that starts bitOff bits past the
    pointer base to t's language-defined initial value.  If zeroed, the
    storage is known to be zero already.  Dispatches through t's

@@ -224,7 +224,7 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
   END InitCoster;
 
 PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
-                       zeroed: BOOLEAN) =
+                   zeroed: BOOLEAN) =
   BEGIN
     Resolve (p);
     Type.InitValue (p.type, base, bitOff, zeroed);

@@ -828,7 +828,7 @@ PROCEDURE GenCells () =
 
 (*EXPORTED*)
 PROCEDURE InitValue (t: T;  base: MSIR.Value;  bitOff: INTEGER;
-                         zeroed: BOOLEAN) =
+                     zeroed: BOOLEAN) =
   (* Nothing if t needs no initialization.  Unless the storage is known to
      be zero, zero it first where that alone suffices or where initializing
      zeroed storage costs less than half as much. *)
@@ -999,7 +999,7 @@ PROCEDURE NoSubtypes (<*UNUSED*> a, b: T): BOOLEAN =
 
 (*EXPORTED (TypeRep.i3) *)
 PROCEDURE InitToZeros (t: T;  base: MSIR.Value;  bitOff: INTEGER;
-                           zeroed: BOOLEAN) =
+                       zeroed: BOOLEAN) =
   BEGIN
     IF NOT zeroed THEN Zero (t, base, bitOff) END;
   END InitToZeros;

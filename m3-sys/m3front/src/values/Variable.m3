@@ -1422,7 +1422,7 @@ PROCEDURE StoreInitMSIR (t: T;  addr, initVal: MSIR.Value) =
 
 (* EXPORTED *)
 PROCEDURE CopyOpenArray (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
-                             src, bytes: MSIR.Value): MSIR.Value =
+                         src, bytes: MSIR.Value): MSIR.Value =
   (* An `openarray.new` (D34) of the actual's shape, then a copy of its
      elements. *)
   VAR

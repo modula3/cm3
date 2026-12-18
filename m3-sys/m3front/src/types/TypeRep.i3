@@ -63,7 +63,7 @@ PROCEDURE NoSubtypes (a, b: TT): BOOLEAN;
 (* == initialize Size(t) bits to zero *)
 
 PROCEDURE InitToZeros (t: TT;  base: MSIR.Value;  bitOff: INTEGER;
-                           zeroed: BOOLEAN);
+                       zeroed: BOOLEAN);
 (* == IF NOT zeroed THEN Type.Zero (t, base, bitOff) END *)
 
 PROCEDURE NoDescriptionMSIR (t: TT;  m: MSIR.Module);
