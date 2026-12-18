@@ -327,7 +327,7 @@ PROCEDURE BeginProc(name: TEXT;
       END;
       INC(procContextDepth);
       pushed := TRUE;
-      (* The caller (Procedure.GenBodyMSIR) now passes the canonical
+      (* The caller (Procedure.GenBody) now passes the canonical
          Value.GlobalName — already fully qualified (module + enclosing procs +
          a scope number for shadowed siblings), matching the call site's
          Procedure.CGName name.  So no parent-prefix reconstruction here; doing
@@ -1157,7 +1157,7 @@ PROCEDURE EmitNestedCall(name: TEXT;  callee: MSIR.Proc;
         allArgs[i] := LoadAddr(v);  (* pass the alloca address *)
       END;
       IF allArgs[i] = NIL THEN
-        Abandon("capture var not found in outer proc varMap");
+        Abandon("capture var not bound in the outer procedure");
         RETURN NIL;
       END;
     END;
@@ -1382,7 +1382,7 @@ PROCEDURE BuildClosureValue(msirProc: MSIR.Proc;
           ELSE
             capAddr := LoadAddr(capVar);
             IF capAddr = NIL THEN
-              Abandon("BuildClosureValue: cap var not in outer proc varMap");
+              Abandon("BuildClosureValue: cap var not bound in the outer procedure");
               RETURN NIL;
             END;
           END;

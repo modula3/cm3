@@ -33,6 +33,7 @@ REVEAL
     used       : M3.Flag; (* reset in each compilation *)
     declared   : M3.Flag; (* reset in each compilation *)
     inited     : M3.Flag; (* reset in each compilation *)
+    compiled   : M3.Flag; (* reset in each compilation *)
     imported   : M3.Flag; (* reset in each compilation *)
     exported   : M3.Flag; (* reset in each compilation *)
     exportable : M3.Flag; (* reset in each compilation *)

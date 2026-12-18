@@ -249,10 +249,10 @@ PROCEDURE ImportProc(name: TEXT;  resultT: MSIR.T;
                      READONLY formals: ARRAY OF MSIR.Param;
                      cc: MSIR.CallingConvention;  cabi: BOOLEAN): MSIR.Proc;
 
-(* TRUE if p has a compiled body (>= 1 block).  A bodyless forward stub
-   returns FALSE, so GenBodyMSIR fills it in rather than skipping (used
-   with capture pre-registration to compile a nested proc
-   forward-referenced by an earlier-compiled sibling). *)
+(* TRUE if p has a compiled body (>= 1 block).  A bodyless forward stub,
+   made for a call that precedes the definition, returns FALSE: capture
+   pre-registration may still set the captures of the nested procedure it
+   stands for, which its definition will take. *)
 PROCEDURE HasBody(p: MSIR.Proc): BOOLEAN;
 
 (* The number of the unit being compiled (BeginModule counts them), with

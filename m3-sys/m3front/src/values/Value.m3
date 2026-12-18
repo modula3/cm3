@@ -266,8 +266,16 @@ PROCEDURE NeedsInit (t: T): BOOLEAN =
   END NeedsInit;
 
 PROCEDURE LangInit (t: T) =
+  VAR save: INTEGER;
   BEGIN
-    IF (t # NIL) THEN t.lang_init () END;
+    IF (t = NIL) THEN RETURN END;
+    IF (t.compiled) THEN RETURN END;
+    <* ASSERT t.checked *>
+    t.compiled := TRUE;
+    save := Scanner.offset;
+    Scanner.offset := t.origin;
+    t.lang_init ();
+    Scanner.offset := save;
   END LangInit;
 
 PROCEDURE UserInit (t: T) =
@@ -302,6 +310,7 @@ PROCEDURE Init (t: T;  name: M3ID.T;  c: Class) =
     t.used       := FALSE;
     t.declared   := FALSE;
     t.inited     := FALSE;
+    t.compiled   := FALSE;
     t.imported   := NOT Scanner.in_main;
     t.exported   := FALSE;
     t.exportable := FALSE;
@@ -382,6 +391,7 @@ PROCEDURE Reuse (t: T) =
       t.error      := FALSE;
       t.declared   := FALSE;
       t.inited     := FALSE;
+      t.compiled   := FALSE;
       t.imported   := (NOT Host.emitBuiltins);
       t.exported   := FALSE;
       t.exportable := FALSE;

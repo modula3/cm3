@@ -63,23 +63,6 @@ PROCEDURE NoOp (<*UNUSED*> self: T) =
   BEGIN
   END NoOp;
 
-PROCEDURE SetAside (): T =
-  VAR t := pending;
-  BEGIN
-    pending := NIL;
-    RETURN t;
-  END SetAside;
-
-PROCEDURE Restore (saved: T) =
-  VAR t: T;
-  BEGIN
-    IF saved = NIL THEN RETURN END;
-    IF pending = NIL THEN pending := saved;  RETURN END;
-    t := pending;
-    WHILE t.next # NIL DO t := t.next END;
-    t.next := saved;
-  END Restore;
-
 PROCEDURE EmitPending () =
   VAR t: T;
   BEGIN

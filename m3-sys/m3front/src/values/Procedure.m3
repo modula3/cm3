@@ -817,8 +817,8 @@ PROCEDURE FilterOwnScope (p: T;  ca: CaptureAnalysis.T) =
 PROCEDURE NestedCaptures (p: T): CaptureAnalysis.T =
   (* The variables of enclosing procedures that nested procedure p uses: its
      lambda-lifted capture parameters.  The one computation behind
-     PreRegisterNestedCaptures, GenBodyMSIR and GenBody's MSIR retry, so all
-     three agree on p's signature. *)
+     PreRegisterNestedCaptures and GenBody, so both agree on p's
+     signature. *)
   VAR ca := CaptureAnalysis.New ();
   BEGIN
     Stmt.Capture (p.block, ca);
@@ -962,16 +962,13 @@ PROCEDURE PreRegisterScopeCapturesMSIR (syms: Scope.T) =
     END;
   END PreRegisterScopeCapturesMSIR;
 
-(* Scope.ForEachValue visitor (pass 2): compile the MSIR body of a nested
-   procedure declared in an enclosing proc's scope.  Non-procedure values
-   (formals) and bodyless procs (external/imported) are skipped.  GenBodyMSIR's
-   own HasBody guard prevents recompiling an already-emitted body. *)
-(* lang_init: a nested procedure's MSIR body is compiled inline, in the
-   enclosing procedure's MSIR context, when Scope.InitValues reaches it. *)
-PROCEDURE LangInit (p: T) =
+PROCEDURE LangInit (t: T) =
+  VAR x: Body := t.body;
   BEGIN
-    IF p.body # NIL AND p.body.level > 0 AND MSIRBuilder.InProc () THEN
-      GenBodyMSIR (p);
+    IF (x = NIL) OR (x.level <= 0) THEN
+      (* outer-level proc => don't do anything *)
+    ELSIF (Host.inline_nested_procs) THEN
+      GenBody (t);
     END;
   END LangInit;
 
@@ -997,78 +994,6 @@ PROCEDURE EndBody (p: T) =
       MSIRBuilder.EmitFault (ORD (M3CG.RuntimeError.NoReturnValue));
     END;
   END EndBody;
-
-PROCEDURE GenBodyMSIR (p: T) =
-  VAR ca: CaptureAnalysis.T;  outerTraces: Tracer.Saved;  save: INTEGER;
-  BEGIN
-    (* Guard against double compilation: a second call would bind p again
-       with wrong captures (including variables accessible as formals/locals
-       in the current proc). *)
-    (* Skip only if p's body is ALREADY compiled (>= 1 block).  A bodyless
-       forward stub (p called by an earlier-compiled sibling) must NOT be
-       skipped — BeginProc reuses the stub and fills it in.  Capture
-       pre-registration (PreRegisterNestedCaptures) ensures the sibling's call
-       passed the matching capture args, so the reused stub's signature aligns. *)
-    IF p.cg_proc # NIL AND MSIRBuilder.HasBody (p.cg_proc) THEN RETURN END;
-    (* Scan the nested proc body to collect up-level variable captures, then
-       remove p's own formals/locals whose up_level flag was set by nested procs
-       referencing them — they live in p's own frame and are not captures of p. *)
-    ca := NestedCaptures (p);
-    (* Use the canonical Value.GlobalName — the SAME name the call site uses via
-       CGName (Value.GlobalName(v, dots:=FALSE)).  It is
-       already fully qualified (module + enclosing procs + a scope number that
-       disambiguates shadowed same-named siblings), so the definition and every
-       call agree by construction.  The old code passed the short name and let
-       BeginProc reconstruct a parent-prefixed name, which omitted the scope
-       number and so diverged from the call site for shadowed nested procs (e.g.
-       p035's repeated `bar`/`foo` in `coco`) — an MSIR-FAIL undefined symbol. *)
-    (* p's source position, as GenBody's: BeginProc takes the procedure's
-       line from the scanner, which is still at the enclosing procedure's
-       header (its scope's initialization reached p).  Restored at the end
-       for the rest of the enclosing scope. *)
-    save := Scanner.offset;
-    Scanner.offset := p.origin;
-    IF NOT Begin (p, Value.GlobalName (p, dots := FALSE), ca) THEN
-      Scanner.offset := save;  RETURN
-    END;
-    EmitDeclarations (p);
-    MSIRBuilder.SetCallConv (MSIRType.CallConv (p.signature));
-    SetCGProc (p, MSIRBuilder.CurrentProc ());
-    SetCaptures (p, CaptureAnalysis.GetCaptures (ca));
-    NoteRaises (p);
-    (* The enclosing procedure's <*TRACE*> calls stay with it. *)
-    outerTraces := Tracer.Suspend ();
-    (* Compile p's OWN nested procedures inline first.  Nested procs live in
-       p.syms (the procedure scope), not p.block's scope; as for a top-level
-       proc, Scope.InitValues (p.syms) below compiles them
-       (LangInit -> GenBodyMSIR).  Without that a doubly-nested proc (R
-       in Q in P) was declared and called but never defined — an MSIR-FAIL
-       "missing nested-proc symbol".  First every nested proc's captures are
-       pre-registered, so a sibling compiled before its callee still passes
-       the right capture args (mutual/forward references among siblings),
-       with the TRANSITIVE captures of sibling calls (e.g. P0_0 calling Dump0
-       which needs P0.LVisitNo — UserProc.Capture adds Dump0's captures to
-       P0_0's set once Dump0's are set). *)
-    PreRegisterScopeCapturesMSIR (p.syms);  (* transitive captures to a fixpoint *)
-    (* p's nested procedures, then its locals' initialization. *)
-    (* p's procedure frame on Marker, as GenBody pushes it (D29a). *)
-    Marker.PushProcedure (ProcType.Result (p.signature), p.result);
-    TRY
-      Scope.InitValues (p.syms);
-      Coverage.CountProcedure (p);
-      TRY
-        Stmt.Compile (p.block);
-      EXCEPT ELSE
-        MSIRBuilder.Abandon ("uncaught exception in procedure body MSIR compilation");
-      END;
-      EndBody (p);
-    FINALLY
-      Marker.Pop ();
-    END;
-    Tracer.Resume (outerTraces);
-    MSIRBuilder.EndProc ();
-    Scanner.offset := save;
-  END GenBodyMSIR;
 
 PROCEDURE ToExpr (t: T): Expr.T =
   BEGIN
@@ -1097,60 +1022,47 @@ PROCEDURE GenBody (p: T) =
   VAR
     tresult  : Type.T;
     zz       : Scope.T;
-    skip : BOOLEAN;
-    outer    : Tracer.T := NIL;
+    nested   := (p.body # NIL) AND (p.body.level > 0);
+    ca       : CaptureAnalysis.T := NIL;
+    began    : BOOLEAN;
+    outer    : Tracer.Saved;
   BEGIN
-    IF (Host.inline_nested_procs)
-      AND (p.body # NIL) AND (p.body.level > 0) THEN
-      (* The outer procedure's pending traces belong to the outer
-         procedure, after its own initializations, in their order: set
-         them aside while this one is compiled, inside the outer's
-         initialization.  Emitting them here put a formal's trace after a
-         local's that was scheduled first (p313, gcc backend). *)
-      outer := Tracer.SetAside ();
+    IF (Host.inline_nested_procs) AND nested THEN
+      (* p is compiled inside the outer procedure's initialization, in
+         the middle of its body: the outer procedure's traces belong to it,
+         after its own initializations, in their order.  Set them aside
+         while p is compiled. *)
+      outer := Tracer.Suspend ();
     END;
-
-    (* MSIR compiles a nested procedure inline, from the MSIR walk of its
-       parent's scope (LangInit -> GenBodyMSIR; D29), whatever
-       inline_nested_procs says for the C walk.  So this MSIR half never
-       compiles one. *)
-    skip := (p.body # NIL) AND (p.body.level > 0);
 
     Scanner.offset := p.origin;
     zz := Scope.Push (p.syms);
     tresult := ProcType.Result (p.signature);
 
-    IF NOT skip THEN
-      EVAL Begin (p, Value.GlobalName (p, dots := FALSE, with_module := TRUE),
-                      NIL);
-      IF MSIRBuilder.InProc () THEN
-        EmitDeclarations (p);
-        MSIRBuilder.SetCallConv (MSIRType.CallConv (p.signature));
-        SetCGProc (p, MSIRBuilder.CurrentProc ());
-        NoteRaises (p);
-      END;
+    (* A nested procedure is lambda-lifted: the variables of enclosing
+       procedures that it uses become its leading parameters. *)
+    IF nested THEN ca := NestedCaptures (p) END;
+    began := Begin (p, Value.GlobalName (p, dots := FALSE, with_module := TRUE),
+                    ca);
+    IF began THEN
+      EmitDeclarations (p);
+      MSIRBuilder.SetCallConv (MSIRType.CallConv (p.signature));
+      SetCGProc (p, MSIRBuilder.CurrentProc ());
+      IF nested THEN SetCaptures (p, CaptureAnalysis.GetCaptures (ca)) END;
+      NoteRaises (p);
     END;
     Scope.Enter (p.syms);
 
-    (* Pre-register nested proc captures so sibling calls work: direct
-       captures, then the transitive captures needed when one sibling calls
-       another (e.g. P0_0 calling Dump0 needing P0.LVisitNo).
-       UserProc.Capture adds the callee's captures to the caller's set once
-       the callee's are set.  Must run before Scope.InitValues, which
-       triggers LangInit → GenBodyMSIR for each nested proc. *)
-    IF NOT skip AND MSIRBuilder.InProc () THEN
-      PreRegisterScopeCapturesMSIR (p.syms);  (* transitive captures to a fixpoint *)
-    END;
-    (* The MSIR walk's initialization of p's scope (nested procedures'
-       bodies and locals' initial values), then its body, inside the
-       procedure's frame on Marker (D29a). *)
+    (* The captures of the procedures nested in p, before any of their
+       bodies is compiled (Scope.InitValues compiles them): a call to a
+       sibling not compiled yet passes the capture arguments its
+       definition will take (PreRegisterScopeCapturesMSIR). *)
+    IF began THEN PreRegisterScopeCapturesMSIR (p.syms) END;
+
     Marker.PushProcedure (tresult, p.result);
     TRY
-      IF NOT skip AND MSIRBuilder.InProc () THEN
+      IF began THEN
         Scope.InitValues (p.syms);
-      END;
-
-      IF NOT skip AND MSIRBuilder.InProc () THEN
         Coverage.CountProcedure (p);
         TRY
           Stmt.Compile (p.block);
@@ -1162,11 +1074,9 @@ PROCEDURE GenBody (p: T) =
     FINALLY
       Marker.Pop ();
     END;
-    IF NOT skip THEN
-      MSIRBuilder.EndProc ();
-    END;
+    IF began THEN MSIRBuilder.EndProc () END;
     Scope.Pop (zz);
-    Tracer.Restore (outer);
+    IF (Host.inline_nested_procs) AND nested THEN Tracer.Resume (outer) END;
   END GenBody;
 
 (* p's RAISES clause is enforced when Host.doRaisesChk holds and p's body

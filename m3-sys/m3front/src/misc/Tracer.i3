@@ -31,17 +31,11 @@ TYPE Saved = RECORD pending, stack: T := NIL END;
 PROCEDURE Suspend (): Saved;
 PROCEDURE Resume (READONLY s: Saved);
 (* Suspend sets the pending and persistent traces aside, and Resume restores
-   them.  The MSIR walk compiles a nested procedure's body in the middle of its
-   enclosing procedure's, so it brackets that body with these: the enclosing
-   procedure's traces belong to it and are not emitted into the nested one. *)
-
-PROCEDURE SetAside (): T;
-PROCEDURE Restore (saved: T);
-(* SetAside returns the pending trace calls, which are then no longer
-   pending; Restore makes them pending again, ahead of any scheduled
-   since.  A nested procedure compiled inside its parent's initialization
-   (inline_nested_procs) sets the parent's aside: emitting them there
-   would trace them out of their declaration order. *)
+   them.  A nested procedure compiled inside its parent's initialization
+   (inline_nested_procs) is compiled in the middle of the parent's body, so
+   Procedure.GenBody brackets it with these: the parent's traces belong to
+   the parent, in their declaration order, and are not emitted into the
+   nested procedure. *)
 
 PROCEDURE Reset ();
 
