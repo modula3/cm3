@@ -99,7 +99,7 @@ PROCEDURE Compile (p: P) =
          block-local `bar` capturing `i`, used as a value by `foo`). *)
       Procedure.PreRegisterScopeCapturesMSIR (p.scope);
       (* the MSIR walk's own initialization, at this point of the body *)
-      Scope.InitValuesMSIR (p.scope);
+      Scope.InitValues (p.scope);
     END;
     Tracer.Push (p.trace);
     Stmt.Compile (p.body);
@@ -109,7 +109,7 @@ PROCEDURE Compile (p: P) =
 (*------------------------------------------------------- tracing support ---*)
 
 TYPE TraceNode = Tracer.T OBJECT body: Stmt.T
-                 OVERRIDES msir_apply := DoTraceMSIR END;
+                 OVERRIDES apply := DoTrace END;
 
 PROCEDURE ParseTrace (): Tracer.T =
   TYPE TK = Token.T;
@@ -123,10 +123,10 @@ PROCEDURE ParseTrace (): Tracer.T =
     RETURN NEW (TraceNode, body := s);
   END ParseTrace;
 
-PROCEDURE DoTraceMSIR (x: TraceNode) =
+PROCEDURE DoTrace (x: TraceNode) =
   BEGIN
     Stmt.Compile (x.body);
-  END DoTraceMSIR;
+  END DoTrace;
 
 PROCEDURE CheckTrace (tt: Tracer.T;  VAR cs: Stmt.CheckState) =
   VAR x: TraceNode := tt;

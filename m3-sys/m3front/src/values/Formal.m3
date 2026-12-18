@@ -1089,9 +1089,9 @@ PROCEDURE GenValueOpenArgMSIR (form: T;  actual: Expr.T): MSIR.Value =
                                MSIR.ConstInt (intT, 3));
           END;
           (* A dynamic-sized copy goes on the heap
-             (Variable.CopyOpenArrayMSIR), not the stack, whose size is
+             (Variable.CopyOpenArray), not the stack, whose size is
              unbounded here and whose threads' stacks are small. *)
-          RETURN Variable.CopyOpenArrayMSIR (form.refType, dims^, srcDataPtr,
+          RETURN Variable.CopyOpenArray (form.refType, dims^, srcDataPtr,
                                              totalBytesDyn);
         END;
       END;

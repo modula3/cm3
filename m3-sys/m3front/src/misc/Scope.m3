@@ -269,17 +269,17 @@ PROCEDURE Enter (t: T) =
     END;
   END Enter;
 
-PROCEDURE InitValuesMSIR (t: T) =
+PROCEDURE InitValues (t: T) =
   VAR v: Value.T;
   BEGIN
     IF t = NIL THEN RETURN END;
     v := t.head;
-    WHILE v # NIL DO  Value.LangInitMSIR (v);  v := v.next;  END;
-    Tracer.EmitPendingMSIR ();
+    WHILE v # NIL DO  Value.LangInit (v);  v := v.next;  END;
+    Tracer.EmitPending ();
     v := t.head;
-    WHILE v # NIL DO  Value.UserInitMSIR (v);  v := v.next;  END;
-    Tracer.EmitPendingMSIR ();
-  END InitValuesMSIR;
+    WHILE v # NIL DO  Value.UserInit (v);  v := v.next;  END;
+    Tracer.EmitPending ();
+  END InitValues;
 
 PROCEDURE Within (t: T): List =
   VAR n := 0;  s: T;  r: List;

@@ -64,8 +64,8 @@ TYPE
   InitBody = ProcBody.T OBJECT
     self: T;
   OVERRIDES
-    gen_decl := EmitDeclMSIR;
-    gen_body := EmitBodyMSIR;
+    gen_decl := EmitDecl;
+    gen_body := EmitBody;
   END;
 
 TYPE
@@ -802,7 +802,7 @@ PROCEDURE Compile (t: T) =
            TipeMap walk (aggregates, indirect globals via PushPtr).  Must run
            after CompileInterface/CompileModule so all offsets are final. *)
         MSIR.SetModuleGcMap (MSIREmit.CurrentModule (),
-                             Variable.GenGlobalMapMSIR (t.localScope));
+                             Variable.GenGlobalMap (t.localScope));
       END;
       MSIREmit.EndUnit ();
       Host.env.note_webinfo (WebInfo.Finish ());
@@ -937,13 +937,13 @@ PROCEDURE ImportImplementations () =
     END;
   END ImportImplementations;
 
-PROCEDURE EmitDeclMSIR (<*UNUSED*> x: InitBody) =
+PROCEDURE EmitDecl (<*UNUSED*> x: InitBody) =
   BEGIN
     (* Nothing: MSIRBuilder.BeginModuleInit declares the module's
        initialization procedure. *)
-  END EmitDeclMSIR;
+  END EmitDecl;
 
-PROCEDURE EmitBodyMSIR (x: InitBody) =
+PROCEDURE EmitBody (x: InitBody) =
   VAR t := x.self;  zz: Scope.T;
   BEGIN
     IF NOT MSIRBuilder.BeginModuleInit (x.name) THEN RETURN END;
@@ -959,8 +959,8 @@ PROCEDURE EmitBodyMSIR (x: InitBody) =
 
     (* The unit's scopes' initialization, then the main body. *)
     Coverage.RegisterMSIR ();
-    Scope.InitValuesMSIR (t.importScope);
-    Scope.InitValuesMSIR (t.localScope);
+    Scope.InitValues (t.importScope);
+    Scope.InitValues (t.localScope);
     Tracer.Push (t.trace);
     TRY
       Stmt.Compile (t.block);
@@ -978,7 +978,7 @@ PROCEDURE EmitBodyMSIR (x: InitBody) =
     MSIRBuilder.EndProc ();
 
     Scope.Pop (zz);
-  END EmitBodyMSIR;
+  END EmitBody;
 
 PROCEDURE GenLinkerInfo () =
   (* MSIRToM3CG and MSIRToLLVM build the module's linker information *)

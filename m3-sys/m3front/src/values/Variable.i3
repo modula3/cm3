@@ -43,7 +43,7 @@ PROCEDURE IsUpLevel  (t: T): BOOLEAN;  (* accessed from a nested procedure *)
 (* TipeMap bytes for the scope's traced globals (RT0.ModuleInfo gc_map/var_map);
    NIL if none.  Same walk as GenGlobalMap, returned as bytes for the MSIR
    emitter instead of being emitted into the CG global segment. *)
-PROCEDURE GenGlobalMapMSIR (s: Scope.T): MSIR.GcMapBytes;
+PROCEDURE GenGlobalMap (s: Scope.T): MSIR.GcMapBytes;
 
 PROCEDURE Load       (t: T): MSIR.Value;
 PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value;
@@ -91,7 +91,7 @@ PROCEDURE CaptureByRef (t: T): BOOLEAN;
    NeedsAddress), or if some nested procedure assigns t: then t can change
    while another nested procedure, or a closure of one, holds the copy. *)
 
-PROCEDURE CopyOpenArrayMSIR (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
+PROCEDURE CopyOpenArray (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
                              src, bytes: MSIR.Value): MSIR.Value;
 (* Allocate on the traced heap an open array of ref's referent with shape
    dims, copy 'bytes' bytes of elements to it from src, and return the

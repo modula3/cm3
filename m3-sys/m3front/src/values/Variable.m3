@@ -59,7 +59,7 @@ REVEAL
         initZero    : M3.Flag   := FALSE; (* Initial value is all binary zeros. *)
         msirInitDone: M3.Flag   := FALSE; (* MSIR init has been emitted. *)
         msirLangDone: M3.Flag   := FALSE; (* MSIR language init emitted *)
-        msirInitPending: M3.Flag := FALSE; (* Language default deferred:
+        initPending: M3.Flag := FALSE; (* Language default deferred:
                                               the user initializer stores
                                               first. *)
         checkingInit: M3.Flag   := FALSE; (* initExpr is being checked. *)
@@ -80,8 +80,8 @@ REVEAL
         declare     := Declare;
         const_init  := ConstInit;
         need_init   := NeedInit;
-        lang_init_msir := LangInitMSIR;
-        user_init_msir := UserInitMSIR;
+        lang_init := LangInit;
+        user_init := UserInit;
         capture     := Capture;
         capture_init := CaptureInit;
         toExpr      := ValueRep.NoExpr;
@@ -489,13 +489,13 @@ PROCEDURE EmitGlobal (d: Declaration) =
        are emitted in MSIRObj mode; there is no late module-body store (which
        would re-run after RTLinker.FixTypes and clobber runtime-populated tables,
        e.g. RTType's InfoMap: cnt 131 -> 0 -> MissingType).  Mark initDone +
-       msirInitDone so ConstInit and UserInitMSIR do nothing further.
+       msirInitDone so ConstInit and UserInit do nothing further.
        Skip zero initializers: the info-struct blob is already zero (BSS).
        The ctor is recorded in BOTH backend modes (the C-authoritative
        @M3m3front-msir diagnostic path also lowers + runs the .ll).  Only where
        MSIR is authoritative (MSIREmit.Authoritative: the MSIR modes, and
        MSIR -> M3CG) do we mark initDone/msirInitDone — there the ctor is the
-       sole initializer, so UserInitMSIR's module-body store must be
+       sole initializer, so UserInit's module-body store must be
        suppressed. *)
     IF t.initExpr # NIL AND NOT t.initZero THEN
       VAR cv: MSIR.Value;  save := Scanner.offset;
@@ -513,7 +513,7 @@ PROCEDURE EmitGlobal (d: Declaration) =
           (* A constant initializer with no MSIR image (a LONGINT constant
              beyond a 32-bit host's INTEGER, say): nothing else stores it
              (ConstInit takes a global's constant initializer as done, and
-             UserInitMSIR skips it), so the global would silently stay zero.
+             UserInit skips it), so the global would silently stay zero.
              The unit is incomplete: an error. *)
           MSIR.ModuleSetIncomplete (m, "no MSIR image of initializer of "
                                          & Value.GlobalName (t, dots := TRUE,
@@ -712,7 +712,7 @@ PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block): BOOLEAN =
     END;
     IF Type.InitCost (t.type, FALSE) > 0 THEN
       IF DefersDefault (t) THEN
-        t.msirInitPending := TRUE;
+        t.initPending := TRUE;
       ELSE
         StoreDefaultMSIR (t, b, slotAddr, mt);
       END;
@@ -723,7 +723,7 @@ PROCEDURE AddLocalMSIR (t: T;  b: MSIR.Block): BOOLEAN =
 (* A variable whose own initializer stores it, and which no nested
    procedure can read first: its language-defined value is stored only if
    something reads it before the initializer does (an earlier initializer
-   in its scope, ForceInitMSIR; or its own, UserInitMSIR), as master's
+   in its scope, ForceInit; or its own, UserInit), as master's
    initPending.  A local's slot holds garbage until then, which is safe as
    the stack is scanned conservatively; a global's holds zero. *)
 PROCEDURE DefersDefault (t: T): BOOLEAN =
@@ -760,21 +760,21 @@ PROCEDURE NoteUse (t: T) =
   END NoteUse;
 
 (* t is about to be read, or its address taken: if its language-defined
-   value was deferred to its initializer (Declare for a local; LangInitMSIR
+   value was deferred to its initializer (Declare for a local; LangInit
    for a global), and that has not stored yet, store the default now.
    Master's ForceInit, with the test of initPending that master makes in
    Load and LoadLValue. *)
-PROCEDURE ForceInitMSIR (t: T) =
+PROCEDURE ForceInit (t: T) =
   VAR addr: MSIR.Value;
   BEGIN
-    IF NOT t.msirInitPending THEN RETURN END;
-    t.msirInitPending := FALSE;
+    IF NOT t.initPending THEN RETURN END;
+    t.initPending := FALSE;
     addr := MSIRBuilder.LoadAddr (t.cg_var);
     IF addr # NIL THEN
-      (* the language-defined value, as LangInitMSIR stores it *)
+      (* the language-defined value, as LangInit stores it *)
       Type.InitValueMSIR (StorageType (t), addr, 0, FALSE);
     END;
-  END ForceInitMSIR;
+  END ForceInit;
 
 (* EXPORTED *)
 PROCEDURE Load (t: T): MSIR.Value =
@@ -782,7 +782,7 @@ PROCEDURE Load (t: T): MSIR.Value =
   BEGIN
     t.used := TRUE;
     Value.Declare (t);
-    ForceInitMSIR (t);
+    ForceInit (t);
     v := LoadWide (t);
     IF v = NIL THEN
       MSIRBuilder.Abandon ("unbound variable reference: "
@@ -826,7 +826,7 @@ PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value =
     container := NIL;
     t.used := TRUE;
     Value.Declare (t);
-    ForceInitMSIR (t);
+    ForceInit (t);
     IF MSIRBuilder.IsBitField (t.cg_var) THEN RETURN NIL END;
     addr := MSIRBuilder.LoadAddr (t.cg_var);
     IF addr = NIL THEN
@@ -1292,10 +1292,10 @@ PROCEDURE DoneAtDeclaration (t: T): BOOLEAN =
     RETURN t.initDone;
   END DoneAtDeclaration;
 
-(* lang_init_msir, where Scope.InitValuesMSIR reaches t inside a procedure:
+(* lang_init, where Scope.InitValues reaches t inside a procedure:
    the language-defined initial value, in the slot t's declaration made,
    unless a user initializer will supply one. *)
-PROCEDURE LangInitMSIR (t: T) =
+PROCEDURE LangInit (t: T) =
   VAR addr: MSIR.Value;
   BEGIN
     IF NOT MSIRBuilder.InProc () THEN RETURN END;
@@ -1316,7 +1316,7 @@ PROCEDURE LangInitMSIR (t: T) =
     IF t.global AND DefersDefault (t)
        AND Type.InitCost (t.type, FALSE) > 0 THEN
       (* as a local's, in AddLocalMSIR *)
-      t.msirInitPending := TRUE;
+      t.initPending := TRUE;
     END;
     IF ((t.initExpr = NIL) OR t.up_level)
        AND Type.InitCost (t.type, FALSE) > 0 THEN
@@ -1327,11 +1327,11 @@ PROCEDURE LangInitMSIR (t: T) =
     END;
     (* no user initializer: trace the language-defined value now *)
     IF t.initExpr = NIL THEN Tracer.Schedule (t.trace) END;
-  END LangInitMSIR;
+  END LangInit;
 
-(* user_init_msir, where Scope.InitValuesMSIR reaches t inside a procedure:
+(* user_init, where Scope.InitValues reaches t inside a procedure:
    store the user's initializer. *)
-PROCEDURE UserInitMSIR (t: T) =
+PROCEDURE UserInit (t: T) =
   VAR addr: MSIR.Value;
   BEGIN
     IF NOT MSIRBuilder.InProc () THEN RETURN END;
@@ -1344,17 +1344,17 @@ PROCEDURE UserInitMSIR (t: T) =
     WITH line = DeclLine (t) DO
       IF line > 0 THEN MSIR.SetCurrentSrcLine (line) END;
     END;
-    IF t.msirInitPending AND t.initReadsSelf THEN
+    IF t.initPending AND t.initReadsSelf THEN
       (* Its own initializer reads it, as in "VAR f: [2..4] := f": store
          the default first, as master's UserInit does. *)
-      ForceInitMSIR (t);
+      ForceInit (t);
     END;
     Tracer.Schedule (t.trace);  (* emitted after the scope's initializers *)
     addr := MSIRBuilder.LoadAddr (t.cg_var);
     IF addr = NIL THEN RETURN END;
     IF t.initZero THEN
       (* the slot's own type (i64 for ordinals); globals start zeroed *)
-      t.msirInitPending := FALSE;
+      t.initPending := FALSE;
       IF NOT t.global THEN
         VAR slotT := MSIR.EltType (MSIR.ValueType (addr));  zero: MSIR.Value;
         BEGIN
@@ -1375,7 +1375,7 @@ PROCEDURE UserInitMSIR (t: T) =
             byteCount := t.size DIV Target.Char.size;
         BEGIN
           IF lval # NIL AND byteCount > 0 THEN
-            t.msirInitPending := FALSE;
+            t.initPending := FALSE;
             MSIRBuilder.EmitMemcpy (addr, lval, byteCount);
           ELSIF lval = NIL
                 AND MSIR.Kind (MSIR.ValueType (addr)) # MSIR.TypeKind.GcSlot THEN
@@ -1389,14 +1389,14 @@ PROCEDURE UserInitMSIR (t: T) =
                          t.type, t.initExpr, Expr.Compile (t.initExpr)));
     END;
     (* no store above: the deferred default after all *)
-    ForceInitMSIR (t);
-  END UserInitMSIR;
+    ForceInit (t);
+  END UserInit;
 
 (* Store initVal, the value of t's initializer, at t's slot addr. *)
 PROCEDURE StoreInitMSIR (t: T;  addr, initVal: MSIR.Value) =
   BEGIN
     IF initVal = NIL THEN RETURN END;
-    t.msirInitPending := FALSE;
+    t.initPending := FALSE;
     IF t.initExpr # NIL AND ArrayType.Is (Type.Base (t.type)) THEN
       (* an open array for a fixed array variable: its shape, as an
          assignment's *)
@@ -1421,7 +1421,7 @@ PROCEDURE StoreInitMSIR (t: T;  addr, initVal: MSIR.Value) =
   END StoreInitMSIR;
 
 (* EXPORTED *)
-PROCEDURE CopyOpenArrayMSIR (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
+PROCEDURE CopyOpenArray (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
                              src, bytes: MSIR.Value): MSIR.Value =
   (* An `openarray.new` (D34) of the actual's shape, then a copy of its
      elements. *)
@@ -1438,12 +1438,12 @@ PROCEDURE CopyOpenArrayMSIR (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
     data := MSIR.BuildLoad (b, "", ptrT, MSIRBuilder.BuildPtrByteOff (b, "", dope, 0));
     MSIRBuilder.EmitMemcpyDyn (data, src, bytes);
     RETURN dope;
-  END CopyOpenArrayMSIR;
+  END CopyOpenArray;
 
 (* EXPORTED *)
 
 (* EXPORTED *)
-PROCEDURE GenGlobalMapMSIR (s: Scope.T): MSIR.GcMapBytes =
+PROCEDURE GenGlobalMap (s: Scope.T): MSIR.GcMapBytes =
   (* MSIR analogue of GenGlobalMap: the identical TipeMap walk over the
      scope's traced globals, returned as raw bytes for the MSIR emitter to
      place in RT0.ModuleInfo.gc_map/var_map.  Indirect (standalone-storage)
@@ -1482,7 +1482,7 @@ PROCEDURE GenGlobalMapMSIR (s: Scope.T): MSIR.GcMapBytes =
       THEN RETURN TipeMap.FinishBytes ();
       ELSE RETURN NIL;
     END;
-  END GenGlobalMapMSIR;
+  END GenGlobalMap;
 
 (* EXPORTED *)
 PROCEDURE NeedGlobalInit (t: T): BOOLEAN =
@@ -1503,7 +1503,7 @@ TYPE TraceNode = Tracer.T OBJECT
                    handler : Expr.T := NIL;
                    call    : Expr.T := NIL;
                  OVERRIDES
-                   msir_apply := DoTraceMSIR;
+                   apply := DoTrace;
                  END;
 
 (* EXPORTED *)
@@ -1544,10 +1544,10 @@ PROCEDURE BindTrace (t: T;  xx: Tracer.T) =
     t.trace := x;
   END BindTrace;
 
-PROCEDURE DoTraceMSIR (x: TraceNode) =
+PROCEDURE DoTrace (x: TraceNode) =
   BEGIN
     EVAL Expr.Compile (x.call);
-  END DoTraceMSIR;
+  END DoTrace;
 
 (* EXPORTED *)
 PROCEDURE CheckTrace (tt: Tracer.T;  VAR cs: Value.CheckState) =

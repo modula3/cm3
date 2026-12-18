@@ -45,8 +45,8 @@ TYPE
     declare     := Declare;
     const_init  := ConstInit;
     need_init   := NeedInit;
-    lang_init_msir := LangInitMSIR;
-    user_init_msir := UserInitMSIR;
+    lang_init := LangInit;
+    user_init := UserInit;
     toExpr      := ToExpr;
     toType      := ToType;
     typeOf      := TypeOf;
@@ -419,15 +419,15 @@ PROCEDURE NeedInit (t: T): BOOLEAN =
     RETURN Value.NeedsInit (t.obj);
   END NeedInit;
 
-PROCEDURE LangInitMSIR (t: T) =
+PROCEDURE LangInit (t: T) =
   BEGIN
-    Value.LangInitMSIR (t.obj);
-  END LangInitMSIR;
+    Value.LangInit (t.obj);
+  END LangInit;
 
-PROCEDURE UserInitMSIR (t: T) =
+PROCEDURE UserInit (t: T) =
   BEGIN
-    Value.UserInitMSIR (t.obj);
-  END UserInitMSIR;
+    Value.UserInit (t.obj);
+  END UserInit;
 
 PROCEDURE ToExpr (t: T): Expr.T =
   BEGIN

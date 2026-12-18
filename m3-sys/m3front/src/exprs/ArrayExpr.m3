@@ -1744,7 +1744,7 @@ BEGIN
      For element types with no scalar bit width (BitWidth <= 0):
        - Ptr/GcRef/GcSlot: keep the natural pointer type (procedure values etc.).
        - OpenArray/FixedArray: return NIL — cannot build constructor in MSIR yet.
-         Callers (Compile, UserInitMSIR's initAllocated path)
+         Callers (Compile, UserInit's initAllocated path)
          handle NIL.
      For sub-byte elements (eltPack < Target.Byte): TranslateFixedArray uses
      ByteArrayFallback [N × i8], but we would build [N × iK] with K < 8, which

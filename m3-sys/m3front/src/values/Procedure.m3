@@ -61,7 +61,7 @@ REVEAL
         declare     := Declarer;
         const_init  := ValueRep.NoInit;
         need_init   := NeedInit;
-        lang_init_msir := LangInitMSIR;
+        lang_init := LangInit;
         capture     := Capture;
         toExpr      := ToExpr;
         toType      := ValueRep.NoType;
@@ -966,14 +966,14 @@ PROCEDURE PreRegisterScopeCapturesMSIR (syms: Scope.T) =
    procedure declared in an enclosing proc's scope.  Non-procedure values
    (formals) and bodyless procs (external/imported) are skipped.  GenBodyMSIR's
    own HasBody guard prevents recompiling an already-emitted body. *)
-(* lang_init_msir: a nested procedure's MSIR body is compiled inline, in the
-   enclosing procedure's MSIR context, when Scope.InitValuesMSIR reaches it. *)
-PROCEDURE LangInitMSIR (p: T) =
+(* lang_init: a nested procedure's MSIR body is compiled inline, in the
+   enclosing procedure's MSIR context, when Scope.InitValues reaches it. *)
+PROCEDURE LangInit (p: T) =
   BEGIN
     IF p.body # NIL AND p.body.level > 0 AND MSIRBuilder.InProc () THEN
       GenBodyMSIR (p);
     END;
-  END LangInitMSIR;
+  END LangInit;
 
 (* The end of p's body: where the body falls through, by the statements'
    outcomes, what follows is at the END line, so that the return EndProc
@@ -1040,8 +1040,8 @@ PROCEDURE GenBodyMSIR (p: T) =
     outerTraces := Tracer.Suspend ();
     (* Compile p's OWN nested procedures inline first.  Nested procs live in
        p.syms (the procedure scope), not p.block's scope; as for a top-level
-       proc, Scope.InitValuesMSIR (p.syms) below compiles them
-       (LangInitMSIR -> GenBodyMSIR).  Without that a doubly-nested proc (R
+       proc, Scope.InitValues (p.syms) below compiles them
+       (LangInit -> GenBodyMSIR).  Without that a doubly-nested proc (R
        in Q in P) was declared and called but never defined — an MSIR-FAIL
        "missing nested-proc symbol".  First every nested proc's captures are
        pre-registered, so a sibling compiled before its callee still passes
@@ -1055,7 +1055,7 @@ PROCEDURE GenBodyMSIR (p: T) =
     Marker.PushProcedure (ProcType.Result (p.signature), p.result,
                           ProcType.CallConv (p.signature));
     TRY
-      Scope.InitValuesMSIR (p.syms);
+      Scope.InitValues (p.syms);
       Coverage.CountProcedureMSIR (p);
       TRY
         Stmt.Compile (p.block);
@@ -1113,7 +1113,7 @@ PROCEDURE GenBody (p: T) =
     END;
 
     (* MSIR compiles a nested procedure inline, from the MSIR walk of its
-       parent's scope (LangInitMSIR -> GenBodyMSIR; D29), whatever
+       parent's scope (LangInit -> GenBodyMSIR; D29), whatever
        inline_nested_procs says for the C walk.  So this MSIR half never
        compiles one. *)
     msirSkip := (p.body # NIL) AND (p.body.level > 0);
@@ -1139,8 +1139,8 @@ PROCEDURE GenBody (p: T) =
        captures, then the transitive captures needed when one sibling calls
        another (e.g. P0_0 calling Dump0 needing P0.LVisitNo).
        UserProc.Capture adds the callee's captures to the caller's set once
-       the callee's are set.  Must run before Scope.InitValuesMSIR, which
-       triggers LangInitMSIR → GenBodyMSIR for each nested proc. *)
+       the callee's are set.  Must run before Scope.InitValues, which
+       triggers LangInit → GenBodyMSIR for each nested proc. *)
     IF NOT msirSkip AND MSIRBuilder.InProc () THEN
       PreRegisterScopeCapturesMSIR (p.syms);  (* transitive captures to a fixpoint *)
     END;
@@ -1150,7 +1150,7 @@ PROCEDURE GenBody (p: T) =
     Marker.PushProcedure (tresult, p.result, cconv);
     TRY
       IF NOT msirSkip AND MSIRBuilder.InProc () THEN
-        Scope.InitValuesMSIR (p.syms);
+        Scope.InitValues (p.syms);
       END;
 
       IF NOT msirSkip AND MSIRBuilder.InProc () THEN

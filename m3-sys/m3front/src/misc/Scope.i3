@@ -44,10 +44,10 @@ PROCEDURE TypeCheck  (t: T;  VAR cs: Value.CheckState);
 PROCEDURE WarnUnused (t: T);
 
 PROCEDURE Enter      (t: T);
-PROCEDURE InitValuesMSIR (t: T);
-(* Value.LangInitMSIR for every value of t
+PROCEDURE InitValues (t: T);
+(* Value.LangInit for every value of t
    (locals' allocas and language-defined values, nested procedure bodies),
-   then Value.UserInitMSIR. *)
+   then Value.UserInit. *)
 
 TYPE ValueVisitor = PROCEDURE (v: Value.T);
 

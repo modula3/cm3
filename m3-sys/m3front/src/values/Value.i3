@@ -49,12 +49,12 @@ PROCEDURE ConstInit (t: T);
 PROCEDURE NeedsInit (t: T): BOOLEAN;
 (* returns TRUE if 't' needs runtime code to be initialized *)
 
-PROCEDURE LangInitMSIR (t: T);
+PROCEDURE LangInit (t: T);
 (* The language-required initialization of t, if Declare and ConstInit did
-   none (lang_init_msir); a no-op by default. *)
+   none (lang_init); a no-op by default. *)
 
-PROCEDURE UserInitMSIR (t: T);
-(* The user-specified initialization of t (user_init_msir); a no-op by
+PROCEDURE UserInit (t: T);
+(* The user-specified initialization of t (user_init); a no-op by
    default. *)
 
 

@@ -10,20 +10,20 @@ INTERFACE Tracer;
 
 TYPE T = BRANDED "Tracer.T" OBJECT next: T
            METHODS
-             msir_apply () := NoOpMSIR;        (* MSIR code-gen callback, default no-op *)
+             apply () := NoOpMSIR;             (* MSIR code-gen callback, default no-op *)
            END;
 
 PROCEDURE NoOpMSIR (self: T);
-(* default no-op for msir_apply; exported so subclasses may re-use it *)
+(* default no-op for apply; exported so subclasses may re-use it *)
 
 PROCEDURE Schedule (t: T);
-(* schedule 't' to be called during the next 'EmitPendingMSIR' *)
+(* schedule 't' to be called during the next 'EmitPending' *)
 
 PROCEDURE Push (t: T);
 PROCEDURE Pop (t: T);
 (* delimits the region of code that's to be traced by 't'. *)
 
-PROCEDURE EmitPendingMSIR ();
+PROCEDURE EmitPending ();
 (* generate all pending trace calls *)
 
 TYPE Saved = RECORD pending, stack: T := NIL END;

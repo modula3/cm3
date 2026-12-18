@@ -129,7 +129,7 @@ PROCEDURE Compile (t: T) =
       Scanner.offset := t.origin;
       MSIRBuilder.GenLocation ();
       Coverage.CountLineMSIR ();
-      Tracer.EmitPendingMSIR ();
+      Tracer.EmitPending ();
       t.compile ();
       IF NOT (Outcome.FallThrough IN t.outcomes ()) THEN
         (* Match the CG path's diagnostic: statements after one that cannot
@@ -157,7 +157,7 @@ PROCEDURE Compile (t: T) =
       END;
       t := t.next;
     END;
-    Tracer.EmitPendingMSIR ();
+    Tracer.EmitPending ();
   END Compile;
 
 PROCEDURE MSIRDefault (<*UNUSED*> s: T) =

@@ -46,8 +46,8 @@ REVEAL
     declare     (): BOOLEAN               := Never;
     const_init  ()                        := NoInit;
     need_init   (): BOOLEAN               := Never;
-    lang_init_msir ()                     := NoInit;  (* language init *)
-    user_init_msir ()                     := NoInit;  (* user's initializer *)
+    lang_init ()                          := NoInit;  (* language init *)
+    user_init ()                          := NoInit;  (* user's initializer *)
     capture     (ca: M3.CaptureSet;  written: BOOLEAN) := NoCapture;
     capture_init (ca: M3.CaptureSet)      := NoCaptureInit;
     toExpr      (): M3.Expr               := NoExpr;

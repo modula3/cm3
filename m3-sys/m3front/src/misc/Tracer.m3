@@ -80,7 +80,7 @@ PROCEDURE Restore (saved: T) =
     t.next := saved;
   END Restore;
 
-PROCEDURE EmitPendingMSIR () =
+PROCEDURE EmitPending () =
   VAR t: T;
   BEGIN
     IF (emitting) THEN RETURN END;
@@ -91,18 +91,18 @@ PROCEDURE EmitPendingMSIR () =
       t := pending;
       pending := t.next;
       t.next := NIL;
-      t.msir_apply ();
+      t.apply ();
     END;
 
     (* generate the persistent MSIR traces *)
     t := stack;
     WHILE (t # NIL) DO
-      t.msir_apply ();
+      t.apply ();
       t := t.next;
     END;
 
     emitting := FALSE;
-  END EmitPendingMSIR;
+  END EmitPending;
 
 PROCEDURE Suspend (): Saved =
   VAR s := Saved {pending := pending, stack := stack};

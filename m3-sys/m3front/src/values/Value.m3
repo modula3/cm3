@@ -265,15 +265,15 @@ PROCEDURE NeedsInit (t: T): BOOLEAN =
     RETURN t.need_init ();
   END NeedsInit;
 
-PROCEDURE LangInitMSIR (t: T) =
+PROCEDURE LangInit (t: T) =
   BEGIN
-    IF (t # NIL) THEN t.lang_init_msir () END;
-  END LangInitMSIR;
+    IF (t # NIL) THEN t.lang_init () END;
+  END LangInit;
 
-PROCEDURE UserInitMSIR (t: T) =
+PROCEDURE UserInit (t: T) =
   BEGIN
-    IF (t # NIL) THEN t.user_init_msir () END;
-  END UserInitMSIR;
+    IF (t # NIL) THEN t.user_init () END;
+  END UserInit;
 
 
 VAR all: T;  (* all values in the current module *)
