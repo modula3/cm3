@@ -1,0 +1,4 @@
+interface ("XF")
+c_source ("XF")
+implementation ("Main")
+include ("../../Test.common")

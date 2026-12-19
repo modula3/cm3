@@ -319,6 +319,8 @@ PROCEDURE FullyTyped (cs: CStruct): BOOLEAN =
         IF m.name # NIL AND m.size > 0 THEN
           IF m.inner # NIL THEN
             IF NOT FullyTyped (m.inner) THEN RETURN FALSE END;
+          ELSIF m.elem # NIL THEN
+            IF NOT FullyTyped (m.elem) THEN RETURN FALSE END;
           ELSIF m.ct = NIL AND HasFloat (FieldAt (cs.t, k).type) THEN
             RETURN FALSE;
           END;
@@ -359,7 +361,8 @@ PROCEDURE CheckProcSig (w: Why;  p: MSIR.Proc) =
   BEGIN
     w.ok := TRUE;
     IF MSIR.ProcIsExternal (p) THEN what := "EXTERNAL " END;
-    (* a record by value only for a C function declared, not defined *)
+    (* a record by value only for a C function declared, not defined
+       (Modula-3 cannot define one: an EXTERNAL procedure has no body) *)
     WITH ext = MSIR.ProcIsExternal (p) AND MSIR.ProcBlockCount (p) = 0 DO
       CheckSigType (w, what & "result", MSIR.ProcResultType (p), ext);
       FOR k := 0 TO MSIR.ProcParamCount (p) - 1 DO
@@ -2133,6 +2136,11 @@ TYPE
     scalar:= FALSE;
     inner : CStruct := NIL;
     off, size := 0;        (* bytes *)
+    count := 0;            (* an array of count ct's (elem: of a struct);
+                              declared typed so that C classes the struct
+                              as C's own (ExtStruct), never accessed typed *)
+    elem  : CStruct := NIL;
+    align := 1;
   END;
   CStruct = REF RECORD
     uid   : INTEGER;
@@ -2229,7 +2237,10 @@ PROCEDURE StructOf (uid: INTEGER): CStruct =
           ELSE
             m.inner := NIL;
           END;
+        ELSIF MSIR.Kind (f.type) = TypeKind.FixedArray THEN
+          ArrayMember (m, f.type, a);
         END;
+        m.align := a;
         cs.align := MAX (cs.align, a);
         cur := m.off + m.size;
       END;
@@ -2245,6 +2256,29 @@ PROCEDURE StructOf (uid: INTEGER): CStruct =
     RETURN cs;
   END StructOf;
 
+(* A fixed array member of type t: of a C scalar type, or of records C
+   declares, declared as a C array of them. *)
+PROCEDURE ArrayMember (VAR m: Member;  t: MSIR.T;  VAR a: INTEGER) =
+  VAR e := MSIR.FixedArrayElt (t);  n := MSIR.FixedArrayLen (t);
+      ea, es: INTEGER;  ecs: CStruct;
+  BEGIN
+    IF e = NIL OR n <= 0 THEN RETURN END;
+    es := Size (e, ea);
+    IF es <= 0 OR es * n # m.size
+       OR (MSIR.ArrayStride (t) # 0 AND MSIR.ArrayStride (t) # es * 8) THEN
+      RETURN;
+    END;
+    IF CType (e) # NIL AND NOT IsOddInt (e) AND es = LeafSize (CType (e))
+       AND m.off MOD CTarget.ScalarAlign (es) = 0 THEN
+      m.ct := CType (e);  m.count := n;  a := CTarget.ScalarAlign (es);
+    ELSIF MSIR.Kind (e) = TypeKind.Struct THEN
+      ecs := StructOf (MSIR.TypeUID (e));
+      IF ecs # NIL AND ecs.ok AND ecs.size = es AND m.off MOD ecs.align = 0 THEN
+        m.ct := ecs.name;  m.elem := ecs;  m.count := n;  a := ecs.align;
+      END;
+    END;
+  END ArrayMember;
+
 PROCEDURE RoundUp (n, a: INTEGER): INTEGER =
   BEGIN
     IF a <= 1 THEN RETURN n END;
@@ -2255,9 +2289,7 @@ PROCEDURE RoundUp (n, a: INTEGER): INTEGER =
 (* The alignment C gives member m. *)
 PROCEDURE MemAlign (READONLY m: Member): INTEGER =
   BEGIN
-    IF m.inner # NIL THEN RETURN m.inner.align END;
-    IF m.ct # NIL THEN RETURN CTarget.ScalarAlign (m.size) END;
-    RETURN 1;
+    RETURN m.align;
   END MemAlign;
 
 PROCEDURE DeclareStruct (cs: CStruct) =
@@ -2267,6 +2299,7 @@ PROCEDURE DeclareStruct (cs: CStruct) =
     cs.done := TRUE;
     FOR i := 0 TO LAST (cs.mem^) DO
       IF cs.mem[i].inner # NIL THEN DeclareStruct (cs.mem[i].inner) END;
+      IF cs.mem[i].elem # NIL THEN DeclareStruct (cs.mem[i].elem) END;
     END;
     IF MSIR.Kind (cs.t) = TypeKind.Object THEN nm := MSIR.ObjectName (cs.t) END;
     IF nm = NIL OR Text.Length (nm) = 0 THEN nm := "anonymous" END;
@@ -2277,6 +2310,8 @@ PROCEDURE DeclareStruct (cs: CStruct) =
       IF cs.mem[i].name # NIL THEN
         IF cs.mem[i].off = 0 THEN
           IF cs.mem[i].inner # NIL THEN cs.zero := "{" & cs.mem[i].inner.zero & "}"
+          ELSIF cs.mem[i].elem # NIL THEN cs.zero := "{{" & cs.mem[i].elem.zero & "}}"
+          ELSIF cs.mem[i].count > 0 THEN cs.zero := "{{0}}"
           ELSIF cs.mem[i].ct # NIL THEN cs.zero := "{0}"
           END;
         END;
@@ -2294,7 +2329,9 @@ PROCEDURE DeclareStruct (cs: CStruct) =
           Wr.PutText (typeWr, "  UINT8 _pad" & Fmt.Int (i) & "["
                               & Fmt.Int (m.off - cur) & "];\n");
         END;
-        IF m.ct # NIL THEN
+        IF m.ct # NIL AND m.count > 0 THEN
+          Wr.PutText (typeWr, "  " & m.ct & " " & m.name & "[" & Fmt.Int (m.count) & "];\n");
+        ELSIF m.ct # NIL THEN
           Wr.PutText (typeWr, "  " & m.ct & " " & m.name & ";\n");
         ELSE
           Wr.PutText (typeWr, "  UINT8 " & m.name & "[" & Fmt.Int (m.size) & "];\n");
