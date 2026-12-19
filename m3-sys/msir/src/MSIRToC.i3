@@ -68,4 +68,9 @@ PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN;
 PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T);
 (* Write the unit m as C to wr.  Requires Lowerable (m). *)
 
+VAR allVolatile := FALSE;
+(* If TRUE, Lower makes every local of a procedure that calls setjmp
+   volatile, as M3C does, instead of the ones a longjmp could find changed
+   (@M3msircallvolatile; for bisecting a miss of that analysis). *)
+
 END MSIRToC.

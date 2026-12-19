@@ -44,7 +44,9 @@ VAR
      in the C backend mode, a unit MSIRToC can take is written as C by
      MSIRToC, and any other falls back, whole, to MSIRToM3CG and M3C.
      @M3msircverbose reports each unit's outcome and the reasons for a
-     fallback on stderr; @M3msircverbose=FILE appends them to FILE. *)
+     fallback on stderr; @M3msircverbose=FILE appends them to FILE.
+     @M3msircallvolatile makes every local of a procedure that calls
+     setjmp volatile (MSIRToC.allVolatile). *)
   c_wr     : Wr.T        := NIL;  (* the C unit, in the C backend mode *)
 
 PROCEDURE TeeBinWr (cg: M3CG_Ops.Public; f_ir_name: TEXT): M3CG_Ops.Public =
@@ -196,7 +198,10 @@ PROCEDURE LowerC (m: MSIR.Module): BOOLEAN =
     IF why # NIL AND why # Stdio.stderr THEN
       TRY Wr.Close (why) EXCEPT Wr.Failure, Thread.Alerted => END;
     END;
-    IF ok THEN MSIRToC.Lower (m, c_wr) END;
+    IF ok THEN
+      MSIRToC.allVolatile := RTParams.IsPresent ("msircallvolatile");
+      MSIRToC.Lower (m, c_wr);
+    END;
     RETURN ok;
   END LowerC;
 

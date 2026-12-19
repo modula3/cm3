@@ -5,8 +5,9 @@
 # the outcome), LOCK, RAISES clauses, an exception from a nested
 # procedure, and a thread, and checks that variables a TRY changes keep
 # their values in the handler or FINALLY code after the longjmp.  It is
-# built at -O (the C compiler's -O2) twice, through M3C and with
-# @M3msirc, and both programs must pass.
+# built at -O (the C compiler's -O2) three times, through M3C, with
+# @M3msirc, and with @M3msirc @M3msircallvolatile (every local of a
+# procedure that calls setjmp volatile), and every program must pass.
 #
 # MSIRToC lowers exception handling for ex_frame only: run it with
 # M3CONFIG naming an ex_frame C configuration (M3_USE_STACK_WALKER not
@@ -22,11 +23,12 @@ WORK="${WORK:-$SCRIPT_DIR/work}"
 rm -rf "${WORK:?}"
 mkdir -p "$WORK"
 fail=0
-for how in m3c msirc; do
+for how in m3c msirc allvolatile; do
   rm -rf "$WORK/src" "${WORK:?}/$TARGET"
   cp -R "$SCRIPT_DIR/src" "$WORK/"
   opt=""
   [ $how = msirc ] && opt="@M3msirc @M3msircverbose"
+  [ $how = allvolatile ] && opt="@M3msirc @M3msircallvolatile @M3msircverbose"
   # shellcheck disable=SC2086
   (cd "$WORK/src" && cm3 -build -O $opt $CM3ARGS) > "$WORK/build-$how.log" 2>&1 \
     || { cat "$WORK/build-$how.log"; exit 1; }

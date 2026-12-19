@@ -2495,6 +2495,16 @@ PROCEDURE SetupEH (p: MSIR.Proc) =
         END;
       END;
     END;
+    IF allVolatile THEN
+      (* @M3msircallvolatile: every local, as M3C does, to bisect a miss *)
+      VAR it := vals.iterate ();  k: TEXT;  r: REFANY;
+      BEGIN
+        WHILE it.next (k, r) DO
+          IF NARROW (r, VInfo).kind # VKind.Param THEN NARROW (r, VInfo).volatile := TRUE END;
+        END;
+      END;
+      RETURN;
+    END;
     (* the SSA values made in a protected scope and read outside it *)
     FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
       b := MSIR.ProcBlock (p, bi);
