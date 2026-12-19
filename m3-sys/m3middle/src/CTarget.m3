@@ -285,7 +285,12 @@ PROCEDURE ReplaceName (VAR id: M3ID.T) =
     IF replacements.get (id, replacement) THEN id := replacement END;
   END ReplaceName;
 
-CONST PrefixLines = ARRAY OF TEXT {
+(* The preamble is in four parts.  The first and third are target knowledge
+   in C that is also C++, which every C unit needs: MSIRToC's units
+   (CPrefix) are plain C.  The second and fourth are M3C's own: its helper
+   macros and C++ templates, and the C++ declarations of its ex_stack
+   exceptions. *)
+CONST CommonLines1 = ARRAY OF TEXT {
 (* It is unfortunate to #include anything -- slows down compilation;
    try to minimize/eliminate it. *)
 "#ifdef __SUNPRO_C",
@@ -322,8 +327,11 @@ CONST PrefixLines = ARRAY OF TEXT {
 "#pragma GCC optimize (\"fp-contract=off\")",
 "#elif defined(_MSC_VER)",
 "#pragma fp_contract (off)",
-"#endif",
+"#endif"
 
+};
+
+CONST M3CLines1 = ARRAY OF TEXT {
 "#define m3_eq(T, x, y) (((T)(x)) == ((T)(y)))",
 "#define m3_ne(T, x, y) (((T)(x)) != ((T)(y)))",
 "#define m3_gt(T, x, y) (((T)(x)) > ((T)(y)))",
@@ -366,8 +374,11 @@ CONST PrefixLines = ARRAY OF TEXT {
 "#define M3_VLOAD(T) __attribute__((unused)) static inline T m3_vload_##T(const volatile T* p) { return *p; }",
 "#else",
 "#define M3_VLOAD(T) static inline T m3_vload_##T(const volatile T* p) { return *p; }",
-"#endif",
+"#endif"
 
+};
+
+CONST CommonLines2 = ARRAY OF TEXT {
 "#ifdef _MSC_VER",
 "#define _CRT_SECURE_NO_DEPRECATE 1",
 "#define _CRT_NONSTDC_NO_DEPRECATE 1",
@@ -541,7 +552,10 @@ CONST PrefixLines = ARRAY OF TEXT {
 "void m3_memcpy(void* dest, const void* source, size_t n);",
 "void m3_memmove(void* dest, const void* source, size_t n);",
 "void m3_memset(void* dest, int fill, size_t count);",
-"#endif",
+"#endif"
+};
+
+CONST M3CLines2 = ARRAY OF TEXT {
 "} /* extern \"C\" */",
 "struct _M3Exc { void* act; };",
 "extern \"C\" {",
@@ -554,12 +568,17 @@ CONST SuffixLines = ARRAY OF TEXT {
 "#endif"
 };
 
-VAR prefix, suffix, extended, atomics: REF ARRAY OF TEXT;
+VAR prefix, cprefix, suffix, extended, atomics: REF ARRAY OF TEXT;
 
 PROCEDURE Prefix (): REF ARRAY OF TEXT =
   BEGIN
     RETURN prefix;
   END Prefix;
+
+PROCEDURE CPrefix (): REF ARRAY OF TEXT =
+  BEGIN
+    RETURN cprefix;
+  END CPrefix;
 
 PROCEDURE Suffix (): REF ARRAY OF TEXT =
   BEGIN
@@ -871,8 +890,27 @@ PROCEDURE Lines (READONLY a: ARRAY OF TEXT): REF ARRAY OF TEXT =
     RETURN r;
   END Lines;
 
+(* The lines of the parts, one after another. *)
+PROCEDURE Concat (READONLY parts: ARRAY OF REF ARRAY OF TEXT): REF ARRAY OF TEXT =
+  VAR n := 0;  r: REF ARRAY OF TEXT;
+  BEGIN
+    FOR i := FIRST (parts) TO LAST (parts) DO INC (n, NUMBER (parts[i]^)) END;
+    r := NEW (REF ARRAY OF TEXT, n);
+    n := 0;
+    FOR i := FIRST (parts) TO LAST (parts) DO
+      SUBARRAY (r^, n, NUMBER (parts[i]^)) := parts[i]^;
+      INC (n, NUMBER (parts[i]^));
+    END;
+    RETURN r;
+  END Concat;
+
 BEGIN
-  prefix := Lines (PrefixLines);
+  VAR c1 := Lines (CommonLines1);  c2 := Lines (CommonLines2);
+  BEGIN
+    prefix := Concat (ARRAY OF REF ARRAY OF TEXT {
+                c1, Lines (M3CLines1), c2, Lines (M3CLines2) });
+    cprefix := Concat (ARRAY OF REF ARRAY OF TEXT { c1, c2 });
+  END;
   suffix := Lines (SuffixLines);
   atomics := Lines (AtomicsLines);
 END CTarget.

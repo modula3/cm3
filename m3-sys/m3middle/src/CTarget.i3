@@ -21,6 +21,12 @@ PROCEDURE Prefix (): REF ARRAY OF TEXT;
 (* The preamble's lines, without newlines, which every unit starts with,
    before ExtendedTypedef.  Read-only. *)
 
+PROCEDURE CPrefix (): REF ARRAY OF TEXT;
+(* The part of Prefix that is target knowledge in C, without M3C's helper
+   macros and C++ declarations: the preamble of a unit in plain C, which
+   MSIRToC writes.  It is also valid C++, and it opens an extern "C" block
+   under C++, which Suffix closes.  Read-only. *)
+
 PROCEDURE Suffix (): REF ARRAY OF TEXT;
 (* The lines that end every unit.  Read-only. *)
 
