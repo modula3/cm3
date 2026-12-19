@@ -2860,6 +2860,14 @@ discipline; nothing below is duplicated between back ends):
    121 falling back for EH alone.  Found on the way: a `gc.load` whose
    value nothing reads must keep its read barrier (the front end emits
    one for an atomic compare-exchange's expected value; p439).
+
+   *The fixpoint (ARM64_DARWIN, `ex_frame`, `@M3msirc`):* the 13
+   packages (m3core through cm3) built and shipped through MSIRToC with
+   no unit falling back (1450 C units), their cm3 the stage-2 compiler;
+   stage 2 builds the 13 again: every one of the 1450 C files
+   byte-identical to stage 1's.  m3tests with stage 2's install (its
+   runtime, libraries and compiler all MSIRToC's) and `@M3msirc` on every
+   test: 608/608, 942 test units lowered, none falling back.
 6. *C's rules:* drop #1669's flags for MSIRToC output; m3tests at -O2
    under gcc and clang (#1675's job), and once with
    `-fsanitize=undefined` as a checker.
