@@ -4439,7 +4439,7 @@ PROCEDURE GenConvert (i: MSIR.Insn) =
       IF MSIR.IsSignedInt (st) THEN
         Def (res, Cast (ct, Cast (SType (IntBits (st)), x)));
       ELSE
-        Def (res, Cast (ct, Cast (UType (IntBits (st)), x)));
+        Def (res, Cast (ct, UVal (st, x)));
       END;
     ELSE
       Def (res, Cast (ct, Cast (UType (IntBits (dt)), x)));
