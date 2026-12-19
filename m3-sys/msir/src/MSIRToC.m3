@@ -17,7 +17,7 @@ FROM MSIRLayout IMPORT Seg, Item, Loc, CharsItem, BytesItem, ProcInfoItem,
      BrandItem, MethodsItem, TypeLinkItem, RevItem, ExcItem, TextMethodsItem,
      TextLitItem, ConstArrayItem, TypecaseItem, HandlesItem, IsPtr,
      LinkMode, MethodMode, TK_Obj, TK_Array, Backing, SetBytes,
-     IsFloat, IsWideSet, IntBits, B, Size;
+     IsFloat, IsWideSet, IsOddInt, OddIntBytes, IntBits, B, Size;
 
 <*FATAL Wr.Failure, Thread.Alerted*>
 
@@ -98,6 +98,13 @@ PROCEDURE CType (t: MSIR.T): TEXT =
     | TypeKind.F32 => RETURN "REAL";
     | TypeKind.F64 => RETURN "LONGREAL";
     | TypeKind.F128 => RETURN "EXTENDED";
+    | TypeKind.IWide =>
+        (* an odd width (the i24 of BITS 24 FOR ...): the next width up,
+           as MSIRToM3CG's MType, sign-extended from its width (OddVal);
+           in memory, its OddIntBytes bytes *)
+        IF IsWideSet (t) THEN RETURN NIL END;
+        IF MSIR.BitWidth (t) < 32 THEN RETURN "INT32" END;
+        RETURN "INT64";
     | TypeKind.Ptr, TypeKind.GcRef, TypeKind.GcSlot,
       TypeKind.Object => RETURN "ADDRESS";
     ELSE RETURN NIL;
@@ -258,7 +265,17 @@ CONST
     Op.OpenArraySize, Op.OpenArrayElemAddr,
     Op.NilCheck, Op.SubscriptCheck, Op.RangeCheck,  (* kept: MSIRToM3CG.Expand *)
     Op.UnwindTo, Op.RetThroughEnvelope, Op.EndFinally,
-    Op.HandlerActivation };  (* ex_frame only (Lowerable) *)
+    Op.HandlerActivation,  (* ex_frame only (Lowerable) *)
+    Op.SetUnion, Op.SetIntersect, Op.SetDifference, Op.SetSymDifference,
+    Op.SetMember, Op.SetSingleton, Op.SetRange,
+    Op.AtomicFence, Op.AtomicLoad, Op.AtomicStore, Op.AtomicRMW,
+    Op.AtomicCmpXchg,
+    Op.IAddOverflows, Op.ISubOverflows, Op.IMulOverflows };
+
+(* The set ops (D19) on a multi-word set, whose result is one. *)
+CONST SetOps = SET OF Op {
+    Op.SetUnion, Op.SetIntersect, Op.SetDifference, Op.SetSymDifference,
+    Op.SetSingleton, Op.SetRange };
 
 PROCEDURE TypeText (t: MSIR.T): TEXT =
   BEGIN
@@ -271,20 +288,83 @@ PROCEDURE TypeText (t: MSIR.T): TEXT =
   END TypeText;
 
 (* Can C declare a parameter or result of type t? *)
-PROCEDURE CheckSigType (w: Why;  what: TEXT;  t: MSIR.T) =
+PROCEDURE CheckSigType (w: Why;  what: TEXT;  t: MSIR.T;  ext := FALSE) =
   BEGIN
     IF t = NIL OR MSIR.Kind (t) = TypeKind.Void THEN RETURN END;
+    IF ext AND ExtStruct (t) # NIL THEN RETURN END;
     IF CType (t) = NIL THEN Fail (w, what & " " & TypeText (t)) END;
   END CheckSigType;
+
+(* A record a C function takes or returns by value (an <*EXTERNAL*>
+   procedure's; #1539): its C struct, if every field is of a C scalar
+   type or such a record, so that the C compiler passes it as C passes
+   the C function's own struct (the ABI classifies by member type).  NIL
+   if not. *)
+PROCEDURE ExtStruct (t: MSIR.T): CStruct =
+  VAR cs: CStruct;
+  BEGIN
+    IF t = NIL OR MSIR.Kind (t) # TypeKind.Struct THEN RETURN NIL END;
+    cs := RecordStruct (t);
+    IF cs = NIL OR NOT FullyTyped (cs) THEN RETURN NIL END;
+    RETURN cs;
+  END ExtStruct;
+
+(* Does C pass cs as it passes the C function's own struct?  The ABIs
+   (MSIRCAbi's) tell floating-point members from the rest, so a member C
+   holds as bytes (an array, a set) must hold no float. *)
+PROCEDURE FullyTyped (cs: CStruct): BOOLEAN =
+  BEGIN
+    FOR k := 0 TO LAST (cs.mem^) DO
+      WITH m = cs.mem[k] DO
+        IF m.name # NIL AND m.size > 0 THEN
+          IF m.inner # NIL THEN
+            IF NOT FullyTyped (m.inner) THEN RETURN FALSE END;
+          ELSIF m.ct = NIL AND HasFloat (FieldAt (cs.t, k).type) THEN
+            RETURN FALSE;
+          END;
+        END;
+      END;
+    END;
+    RETURN TRUE;
+  END FullyTyped;
+
+PROCEDURE HasFloat (t: MSIR.T): BOOLEAN =
+  BEGIN
+    IF t = NIL THEN RETURN FALSE END;
+    CASE MSIR.Kind (t) OF
+    | TypeKind.F32, TypeKind.F64, TypeKind.F128 => RETURN TRUE;
+    | TypeKind.FixedArray => RETURN HasFloat (MSIR.FixedArrayElt (t));
+    | TypeKind.Struct =>
+        FOR k := 0 TO MSIR.StructFieldCount (t) - 1 DO
+          IF HasFloat (MSIR.StructField (t, k).type) THEN RETURN TRUE END;
+        END;
+        RETURN FALSE;
+    ELSE RETURN FALSE;
+    END;
+  END HasFloat;
+
+(* The C type of a parameter or result of type t of p. *)
+PROCEDURE SigCType (p: MSIR.Proc;  t: MSIR.T): TEXT =
+  VAR cs: CStruct;
+  BEGIN
+    IF p # NIL AND MSIR.ProcIsExternal (p) THEN
+      cs := ExtStruct (t);
+      IF cs # NIL THEN RETURN cs.name END;
+    END;
+    RETURN CType (t);
+  END SigCType;
 
 PROCEDURE CheckProcSig (w: Why;  p: MSIR.Proc) =
   VAR what := "";  ok := w.ok;
   BEGIN
     w.ok := TRUE;
     IF MSIR.ProcIsExternal (p) THEN what := "EXTERNAL " END;
-    CheckSigType (w, what & "result", MSIR.ProcResultType (p));
-    FOR k := 0 TO MSIR.ProcParamCount (p) - 1 DO
-      CheckSigType (w, what & "parameter", MSIR.ValueType (MSIR.ProcParam (p, k)));
+    (* a record by value only for a C function declared, not defined *)
+    WITH ext = MSIR.ProcIsExternal (p) AND MSIR.ProcBlockCount (p) = 0 DO
+      CheckSigType (w, what & "result", MSIR.ProcResultType (p), ext);
+      FOR k := 0 TO MSIR.ProcParamCount (p) - 1 DO
+        CheckSigType (w, what & "parameter", MSIR.ValueType (MSIR.ProcParam (p, k)), ext);
+      END;
     END;
     (* one C declaration per symbol, if C can declare p *)
     IF NOT w.ok THEN
@@ -313,7 +393,9 @@ PROCEDURE CheckValue (w: Why;  v: MSIR.Value;  aggOk: BOOLEAN) =
     t := MSIR.ValueType (v);
     CASE MSIR.GetValueKind (v) OF
     | ValueKind.ConstInt =>
-        IF CType (t) = NIL THEN Fail (w, "constant " & TypeText (t)) END;
+        IF CType (t) = NIL AND NOT (IsWideSet (t) AND aggOk) THEN
+          Fail (w, "constant " & TypeText (t));
+        END;
         RETURN;
     | ValueKind.ConstFloat => RETURN;
     | ValueKind.ConstNil =>
@@ -355,13 +437,22 @@ PROCEDURE CheckInsn (w: Why;  i: MSIR.Insn) =
     IF res # NIL AND op # Op.Alloca THEN
       t := MSIR.ValueType (res);
       IF CType (t) = NIL
-         AND NOT (IsAgg (t) AND op = Op.Load AND Size (t, a) >= 0) THEN
+         AND NOT (IsAgg (t) AND op = Op.Load AND Size (t, a) >= 0)
+         AND NOT (IsWideSet (t) AND op IN SetOps)
+         AND NOT (op = Op.Call AND MSIR.ProcIsExternal (MSIR.InsnCallee (i))
+                  AND ExtStruct (t) # NIL) THEN
         Fail (w, MSIRPrinter.OpText (op) & " result " & TypeText (t));
       END;
     END;
     FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
       CheckValue (w, MSIR.InsnOperand (i, k),
                   aggOk := (op = Op.Store AND k = 0)
+                           OR (op IN SetOps + SET OF Op {Op.SetMember, Op.ICmp}
+                               AND IsWideSet (MSIR.ValueType (MSIR.InsnOperand (i, k))))
+                           OR (op = Op.Call AND MSIR.ProcIsExternal (MSIR.InsnCallee (i))
+                               AND k < MSIR.ProcParamCount (MSIR.InsnCallee (i))
+                               AND ExtStruct (MSIR.ValueType (MSIR.ProcParam (
+                                     MSIR.InsnCallee (i), k))) # NIL)
                            OR (op IN SET OF Op {Op.OpenArraySize,
                                                 Op.OpenArrayElemAddr}
                                AND k = 0));
@@ -383,7 +474,8 @@ PROCEDURE CheckInsn (w: Why;  i: MSIR.Insn) =
           IF IsAgg (vt) AND Size (vt, a) < 0 THEN Fail (w, "store of unsized type") END;
           IF IsAgg (vt) AND MSIR.GetValueKind (v) = ValueKind.InsnResult
              AND MSIR.ValueDefInsn (v) # NIL
-             AND MSIR.InsnOp (MSIR.ValueDefInsn (v)) # Op.Load THEN
+             AND MSIR.InsnOp (MSIR.ValueDefInsn (v)) # Op.Load
+             AND NOT MSIR.InsnOp (MSIR.ValueDefInsn (v)) IN SetOps + SET OF Op {Op.Call} THEN
             Fail (w, "aggregate from " & MSIRPrinter.OpText (
                        MSIR.InsnOp (MSIR.ValueDefInsn (v))));
           END;
@@ -396,7 +488,14 @@ PROCEDURE CheckInsn (w: Why;  i: MSIR.Insn) =
         CheckSigType (w, "result", MSIR.InsnTargetType (i));
     | Op.ICmp =>
         t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
-        IF CType (t) = NIL THEN Fail (w, "icmp on " & TypeText (t)) END;
+        IF IsWideSet (t) THEN
+          IF NOT MSIR.InsnCmpPred (i) IN SET OF MSIR.CmpPred {
+                   MSIR.CmpPred.Eq, MSIR.CmpPred.Ne } THEN
+            Fail (w, "ordered icmp on a multi-word set");
+          END;
+        ELSIF CType (t) = NIL THEN
+          Fail (w, "icmp on " & TypeText (t));
+        END;
     | Op.IRotL, Op.IRotR =>
         IF NOT IntBits (MSIR.ValueType (res)) IN SET OF [0..64] {8, 16, 32, 64} THEN
           Fail (w, "rotate of " & TypeText (MSIR.ValueType (res)));
@@ -440,12 +539,15 @@ PROCEDURE ConvertKnown (s, d: MSIR.T): BOOLEAN =
       (* a float's bits, zero-extended to a word or truncated from it, as
          MSIRToM3CG's FloatToAddr and AddrToFloat *)
       IF IsFloat (s) THEN RETURN MSIR.BitWidth (s) IN SET OF [0..128] {32, 64} END;
-      RETURN IntBits (s) = Target.Address.size;
+      (* an integer of any width, extended by its signedness *)
+      RETURN TRUE;
     END;
     IF IsFloat (s) AND IsFloat (d) THEN RETURN TRUE END;
     IF IsFloat (s) OR IsFloat (d) THEN
-      (* a bit copy between a float and an integer of its size *)
-      RETURN MSIR.BitWidth (s) = MSIR.BitWidth (d);
+      (* a bit copy between a float and an integer resized to its width
+         (MSIRToM3CG's): not a 128-bit EXTENDED *)
+      IF IsFloat (d) THEN s := d END;
+      RETURN MSIR.BitWidth (s) IN SET OF [0..128] {32, 64};
     END;
     RETURN TRUE;
   END ConvertKnown;
@@ -561,7 +663,7 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     srcFile := CString (MSIRLayout.SourceFile (m));
     protoWr := TextWr.New ();
     bodyWr := TextWr.New ();
-    usesFault := FALSE;  usesSetjmp := FALSE;
+    usesFault := FALSE;  usesSetjmp := FALSE;  atomicsUsed := FALSE;
     nAsserts := 0;
     FOR op := FIRST (cvtUsed) TO LAST (cvtUsed) DO cvtUsed[op] := FALSE END;
     FOR r := FIRST (rtUsed) TO LAST (rtUsed) DO rtUsed[r] := FALSE END;
@@ -627,6 +729,11 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     END;
     FOR op := FIRST (cvtUsed) TO LAST (cvtUsed) DO
       IF cvtUsed[op] THEN Wr.PutText (wr, CTarget.CvtIntHelper (op) & "\n") END;
+    END;
+    IF atomicsUsed THEN
+      WITH lines = CTarget.AtomicsHelper () DO
+        FOR k := 0 TO LAST (lines^) DO Wr.PutText (wr, lines[k] & "\n") END;
+      END;
     END;
     IF usesSetjmp THEN
       (* the buffer m3_setjmp takes: sigsetjmp's where it is that *)
@@ -719,6 +826,12 @@ CONST HelperLines = ARRAY OF TEXT {
 "  return r; }",
 "M3_DIVMOD(INT8, UINT8) M3_DIVMOD(INT16, UINT16)",
 "M3_DIVMOD(INT32, UINT32) M3_DIVMOD(INT64, UINT64)",
+(* an odd-width integer of n bits in its container: sign-extended from n
+   bits (its value), or its n bits (as unsigned) *)
+"M3_UNUSED_FN static inline INT32 m3_sext32(UINT32 x, int n) { UINT32 s = (UINT32)1 << (n - 1); return (INT32)(((x & ((s << 1) - 1)) ^ s) - s); }",
+"M3_UNUSED_FN static inline INT64 m3_sext64(UINT64 x, int n) { UINT64 s = (UINT64)1 << (n - 1); return (INT64)(((x & ((s << 1) - 1)) ^ s) - s); }",
+"M3_UNUSED_FN static inline UINT32 m3_zext32(UINT32 x, int n) { return x & (((UINT32)1 << n) - 1); }",
+"M3_UNUSED_FN static inline UINT64 m3_zext64(UINT64 x, int n) { return x & (((UINT64)1 << n) - 1); }",
 ""};
 
 (*------------------------------------------------------- prototypes *)
@@ -739,7 +852,7 @@ PROCEDURE ProtoText (p: MSIR.Proc;  sym: TEXT): TEXT =
     IF n = 0 THEN Wr.PutText (wr, "void") END;
     FOR k := 0 TO n - 1 DO
       IF k > 0 THEN Wr.PutText (wr, ", ") END;
-      Wr.PutText (wr, CType (MSIR.ValueType (MSIR.ProcParam (p, k))));
+      Wr.PutText (wr, SigCType (p, MSIR.ValueType (MSIR.ProcParam (p, k))));
     END;
     Wr.PutText (wr, ")");
     RETURN TextWr.ToText (wr);
@@ -749,7 +862,7 @@ PROCEDURE RetText (p: MSIR.Proc): TEXT =
   VAR t := MSIR.ProcResultType (p);
   BEGIN
     IF t = NIL OR MSIR.Kind (t) = TypeKind.Void THEN RETURN "void" END;
-    RETURN CType (t);
+    RETURN SigCType (p, t);
   END RetText;
 
 PROCEDURE CallConv (cc: MSIR.CallingConvention): TEXT =
@@ -2104,7 +2217,7 @@ PROCEDURE StructOf (uid: INTEGER): CStruct =
         m.off := f.offset DIV 8;
         m.size := f.bitSize DIV 8;
         a := 1;
-        IF CType (f.type) # NIL AND Size (f.type, a0) = m.size
+        IF CType (f.type) # NIL AND NOT IsOddInt (f.type) AND Size (f.type, a0) = m.size
            AND m.off MOD CTarget.ScalarAlign (m.size) = 0 THEN
           m.ct := CType (f.type);  m.scalar := TRUE;
           a := CTarget.ScalarAlign (m.size);
@@ -2332,6 +2445,7 @@ VAR
   retSlot  : TEXT := NIL;     (* a RETURN's value while FINALLY code runs *)
   curScope : MSIR.Scope := NIL;
   usesSetjmp := FALSE;        (* the unit *)
+  atomicsUsed := FALSE;       (* the unit *)
 
 (* The ex_frame checks MSIRToM3CG makes (its CheckScopes). *)
 PROCEDURE CheckScopes (w: Why;  p: MSIR.Proc) =
@@ -2991,7 +3105,7 @@ PROCEDURE Survey (p: MSIR.Proc) =
                        c := Unique (LocalName (res, TRUE)));
             vi.bytes := Size (t, a) * MAX (1, MSIR.InsnExtractIdx (i));
             vi.align := MAX (a, 1);
-            IF MSIR.InsnExtractIdx (i) <= 1 AND CType (t) # NIL THEN
+            IF MSIR.InsnExtractIdx (i) <= 1 AND CType (t) # NIL AND NOT IsOddInt (t) THEN
               vi.ct := CType (t);
             ELSIF MSIR.InsnExtractIdx (i) <= 1 AND RecordStruct (t) # NIL THEN
               vi.struct := RecordStruct (t);
@@ -3121,7 +3235,7 @@ PROCEDURE LvRoot (addr: MSIR.Value;  t: MSIR.T;  VAR root: MSIR.Value): TEXT =
   VAR vi: VInfo;  ct := CType (t);
   BEGIN
     root := addr;
-    IF ct = NIL OR addr = NIL THEN RETURN NIL END;
+    IF ct = NIL OR addr = NIL OR IsOddInt (t) THEN RETURN NIL END;
     vi := InfoOf (addr);
     IF vi = NIL AND IsSymbol (addr) THEN
       (* a user global C declares of the access's type *)
@@ -3175,7 +3289,9 @@ PROCEDURE Val (v: MSIR.Value): TEXT =
   VAR t := MSIR.ValueType (v);  vi: VInfo;
   BEGIN
     CASE MSIR.GetValueKind (v) OF
-    | ValueKind.ConstInt => RETURN IntLit (MSIR.GetTIntVal (v), t);
+    | ValueKind.ConstInt =>
+        IF IsWideSet (t) THEN RETURN WideConst (MSIR.GetTIntVal (v), t) END;
+        RETURN IntLit (MSIR.GetTIntVal (v), t);
     | ValueKind.ConstFloat =>
         VAR f: Target.Float;
         BEGIN
@@ -3401,8 +3517,9 @@ PROCEDURE DeclareLocals (p: MSIR.Proc) =
 
 (* res := e, if res is read; else e, for its effect. *)
 PROCEDURE Def (res: MSIR.Value;  e: TEXT) =
-  VAR vi := InfoOf (res);
+  VAR vi := InfoOf (res);  t := MSIR.ValueType (res);
   BEGIN
+    IF IsOddInt (t) THEN e := OddVal (t, e) END;
     IF vi.kind # VKind.Local THEN
       (* nothing *)
     ELSIF vi.uses > 0 THEN
@@ -3413,6 +3530,48 @@ PROCEDURE Def (res: MSIR.Value;  e: TEXT) =
       Put ("(void)" & e & ";");
     END;
   END Def;
+
+(* The address of the bytes of a multi-word set constant x of type t: a
+   static constant of the procedure, its words as MSIRLayout.WideWord. *)
+PROCEDURE WideConst (READONLY x: Target.Int;  t: MSIR.T): TEXT =
+  VAR n := Unique ("_set");  e := "";  w: Target.Int;  u: INTEGER;
+  BEGIN
+    FOR k := 0 TO SetBytes (t) DIV 8 - 1 DO
+      w := MSIRLayout.WideWord (x, k);
+      EVAL TInt.ToInt (w, u);
+      IF k > 0 THEN e := e & ", " END;
+      e := e & "(UINT64)" & Lit64 (u);
+    END;
+    Wr.PutText (decls, "  static const UINT64 " & n & "[] = {" & e & "};\n");
+    RETURN "((ADDRESS)" & n & ")";
+  END WideConst;
+
+(* The value of odd-width type t whose container's low bits e holds:
+   sign-extended from t's width, as MSIRToM3CG's Canon and LLVM's iN. *)
+PROCEDURE OddVal (t: MSIR.T;  e: TEXT): TEXT =
+  VAR w := ContBits (t);
+  BEGIN
+    RETURN "m3_sext" & Fmt.Int (w) & "(" & Cast (UType (w), e) & ", "
+           & Fmt.Int (MSIR.BitWidth (t)) & ")";
+  END OddVal;
+
+(* The bits of x, of integer type t, as the unsigned type of t's width: an
+   odd-width integer's n bits, zero-extended. *)
+PROCEDURE UVal (t: MSIR.T;  x: TEXT): TEXT =
+  VAR w: INTEGER;
+  BEGIN
+    IF NOT IsOddInt (t) THEN RETURN Cast (UType (IntBits (t)), x) END;
+    w := ContBits (t);
+    RETURN "m3_zext" & Fmt.Int (w) & "(" & Cast (UType (w), x) & ", "
+           & Fmt.Int (MSIR.BitWidth (t)) & ")";
+  END UVal;
+
+(* The width of an odd-width integer's container. *)
+PROCEDURE ContBits (t: MSIR.T): INTEGER =
+  BEGIN
+    IF MSIR.BitWidth (t) < 32 THEN RETURN 32 END;
+    RETURN 64;
+  END ContBits;
 
 (* The C name of res's local. *)
 PROCEDURE ResName (res: MSIR.Value): TEXT =
@@ -3511,20 +3670,35 @@ PROCEDURE MemOp (p: MSIR.Proc): Mem =
     RETURN Mem.None;
   END MemOp;
 
+VAR argPre := "";  (* ArgList's statements before the call *)
+
 PROCEDURE ArgList (i: MSIR.Insn;  first: INTEGER;  p: MSIR.Proc): TEXT =
-  VAR wr := TextWr.New ();  n := MSIR.InsnOperandCount (i);  ct: TEXT;
-      v: MSIR.Value;
+  VAR wr := TextWr.New ();  n := MSIR.InsnOperandCount (i);  ct, a: TEXT;
+      v: MSIR.Value;  cs: CStruct;
   BEGIN
+    argPre := "";
     Wr.PutText (wr, "(");
     FOR k := first TO n - 1 DO
       IF k > first THEN Wr.PutText (wr, ", ") END;
       v := MSIR.InsnOperand (i, k);
-      IF p # NIL THEN
-        ct := CType (MSIR.ValueType (MSIR.ProcParam (p, k - first)));
-      ELSE
-        ct := CType (MSIR.ValueType (v));
+      cs := NIL;
+      IF p # NIL AND MSIR.ProcIsExternal (p) THEN
+        cs := ExtStruct (MSIR.ValueType (MSIR.ProcParam (p, k - first)));
       END;
-      Wr.PutText (wr, Cast (ct, Val (v)));
+      IF cs # NIL THEN
+        (* a record by value: a C struct, copied from its bytes *)
+        a := "_arg" & Fmt.Int (k);
+        argPre := argPre & cs.name & " " & a & "; m3_memcpy(&" & a & ", " & Val (v)
+                  & ", sizeof " & a & "); ";
+        Wr.PutText (wr, a);
+      ELSE
+        IF p # NIL THEN
+          ct := CType (MSIR.ValueType (MSIR.ProcParam (p, k - first)));
+        ELSE
+          ct := CType (MSIR.ValueType (v));
+        END;
+        Wr.PutText (wr, Cast (ct, Val (v)));
+      END;
     END;
     Wr.PutText (wr, ")");
     RETURN TextWr.ToText (wr);
@@ -3550,9 +3724,13 @@ PROCEDURE FnType (i: MSIR.Insn): TEXT =
   END FnType;
 
 (* A call's statement: res := e if its result is read, else e. *)
-PROCEDURE CallStmt (res: MSIR.Value;  e: TEXT) =
+PROCEDURE CallStmt (res: MSIR.Value;  e: TEXT;  rs: CStruct := NIL) =
   BEGIN
-    IF IsRead (res) THEN
+    IF rs # NIL AND IsRead (res) THEN
+      (* a record result: into the bytes of res *)
+      Put ("{ " & rs.name & " _r = " & e & "; m3_memcpy((ADDRESS)" & ResName (res)
+           & ", &_r, sizeof _r); }");
+    ELSIF IsRead (res) THEN
       Put (ResName (res) & " = " & Cast (InfoOf (res).ct, e) & ";");
     ELSE
       Put (e & ";");
@@ -3589,6 +3767,71 @@ PROCEDURE WriteBarrier (c: MSIR.Value) =
          & ") == 0) " & HookSym (MSIR.RtHook.CheckStoreTraced) & "(" & e & ");");
   END WriteBarrier;
 
+(* The atomic operations, as M3C does M3CG's (CTarget.AtomicsHelper's
+   m3_atomic_* macros, on the integer type of the memory's size: an
+   address as a word).  A traced store's object (the last operand, when
+   there is one) gets the write barrier first, and a traced reference read
+   the read barrier after it where the front end decided so (D30), as
+   MSIRToM3CG's GenAtomic. *)
+CONST
+  OrderText = ARRAY MSIR.MemOrder OF TEXT {
+    "m3_relaxed", "m3_release", "m3_acquire", "m3_acq_rel", "m3_seq_cst" };
+  RMWName = ARRAY MSIR.AtomicRMWOp OF TEXT {
+    "exchange", "fetch_add", "fetch_sub", "fetch_and", "fetch_or", "fetch_xor" };
+
+PROCEDURE GenAtomic (i: MSIR.Insn) =
+  VAR op := MSIR.InsnOp (i);  n := MSIR.InsnOperandCount (i);
+      res := MSIR.InsnResult (i);  ord := OrderText[MSIR.InsnMemOrder (i)];
+      e: TEXT;
+  PROCEDURE NT (t: MSIR.T): TEXT =
+    (* "N, T" of the memory's type *)
+    VAR a: INTEGER;
+    BEGIN
+      IF IsPtr (t) THEN t := MSIR.TW (Target.Address.size) END;
+      RETURN Fmt.Int (Size (t, a)) & ", " & CType (t);
+    END NT;
+  PROCEDURE O (k: INTEGER): TEXT =
+    BEGIN
+      RETURN Val (MSIR.InsnOperand (i, k));
+    END O;
+  PROCEDURE Done (e: TEXT) =
+    (* the value, where it occurs; then the read barrier if decided *)
+    BEGIN
+      IF res = NIL THEN Put (e & ";");  RETURN END;
+      IF IsRead (res) THEN
+        Put (ResName (res) & " = " & Cast (InfoOf (res).ct, e) & ";");
+        IF MSIR.Kind (MSIR.ValueType (res)) = TypeKind.GcRef
+           AND MSIR.InsnAtomicBarrier (i) = MSIR.BarrierDecision.Read THEN
+          ReadBarrier (ResName (res));
+        END;
+      ELSE
+        Put ("(void)" & e & ";");
+      END;
+    END Done;
+  BEGIN
+    atomicsUsed := TRUE;
+    CASE op OF
+    | Op.AtomicFence => Put ("m3_fence(" & ord & ");");
+    | Op.AtomicLoad =>
+        Done ("m3_atomic_load(" & NT (MSIR.ValueType (res)) & ", " & O (0) & ", " & ord & ")");
+    | Op.AtomicStore =>
+        IF n = 3 THEN WriteBarrier (MSIR.InsnOperand (i, 2)) END;
+        Put ("m3_atomic_store(" & NT (MSIR.ValueType (MSIR.InsnOperand (i, 0))) & ", "
+             & O (1) & ", " & O (0) & ", " & ord & ");");
+    | Op.AtomicRMW =>
+        IF n = 3 THEN WriteBarrier (MSIR.InsnOperand (i, 2)) END;
+        Done ("m3_atomic_" & RMWName[MSIR.InsnAtomicOp (i)] & "("
+              & NT (MSIR.ValueType (res)) & ", " & O (0) & ", " & O (1) & ", " & ord & ")");
+    | Op.AtomicCmpXchg =>
+        IF n = 4 THEN WriteBarrier (MSIR.InsnOperand (i, 3)) END;
+        e := "m3_atomic_compare_exchange(" & NT (MSIR.InsnTargetType (i)) & ", " & O (0)
+             & ", " & O (1) & ", " & Val (MSIR.InsnOperand (i, 2)) & ", " & ord
+             & ", " & OrderText[MSIR.InsnMemOrder2 (i)] & ")";
+        Done (e);
+    ELSE <* ASSERT FALSE *>
+    END;
+  END GenAtomic;
+
 (* A load of type t through addr into res. *)
 PROCEDURE GenLoad (res: MSIR.Value;  addr: MSIR.Value;  t: MSIR.T) =
   VAR lv := Lv (addr, t);  vi := InfoOf (res);  a: INTEGER;
@@ -3601,6 +3844,8 @@ PROCEDURE GenLoad (res: MSIR.Value;  addr: MSIR.Value;  t: MSIR.T) =
         (* read nothing but its first byte, where it might fault *)
         Put ("(void)m3_ld_UINT8(" & Val (addr) & ");");
       END;
+    ELSIF IsOddInt (t) THEN
+      Def (res, OddLoad (t, Val (addr)));
     ELSIF lv # NIL THEN
       IF vi.uses > 0 THEN Put (vi.c & " = " & lv & ";") ELSE Put ("(void)" & lv & ";") END;
     ELSIF vi.uses > 0 THEN
@@ -3610,6 +3855,20 @@ PROCEDURE GenLoad (res: MSIR.Value;  addr: MSIR.Value;  t: MSIR.T) =
     END;
   END GenLoad;
 
+(* An odd-width integer's OddIntBytes bytes at a, one at a time in the
+   target's byte order (MSIRToM3CG's LoadOddInt), as its container's
+   unsigned type; Def sign-extends it. *)
+PROCEDURE OddLoad (t: MSIR.T;  a: TEXT): TEXT =
+  VAR n := OddIntBytes (t);  ut := UType (ContBits (t));  e := "";
+  BEGIN
+    FOR k := 0 TO n - 1 DO
+      IF k > 0 THEN e := e & " | " END;
+      e := e & "(" & Cast (ut, "((const UINT8*)" & a & ")[" & Fmt.Int (k) & "]")
+             & " << " & Fmt.Int (MSIRLayout.OddIntShift (k, n)) & ")";
+    END;
+    RETURN Cast (ut, "(" & e & ")");
+  END OddLoad;
+
 PROCEDURE GenStore (val, addr: MSIR.Value) =
   VAR t := MSIR.ValueType (val);  lv := Lv (addr, t);  a: INTEGER;
       av := InfoOf (addr);
@@ -3618,7 +3877,16 @@ PROCEDURE GenStore (val, addr: MSIR.Value) =
       RETURN;  (* the formal is its variable *)
     END;
     IF lv # NIL AND DeadSlot (av) THEN RETURN END;
-    IF IsAgg (t) THEN
+    IF IsOddInt (t) THEN
+      VAR n := OddIntBytes (t);  ut := UType (ContBits (t));
+          a := Val (addr);  v := Cast (ut, Val (val));
+      BEGIN
+        FOR k := 0 TO n - 1 DO
+          Put ("((UINT8*)" & a & ")[" & Fmt.Int (k) & "] = (UINT8)(" & v & " >> "
+               & Fmt.Int (MSIRLayout.OddIntShift (k, n)) & ");");
+        END;
+      END;
+    ELSIF IsAgg (t) THEN
       IF MSIR.GetValueKind (val) = ValueKind.ConstNil THEN
         Put ("m3_memset(" & Val (addr) & ", 0, " & Fmt.Int (Size (t, a)) & ");");
       ELSE
@@ -3674,8 +3942,16 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
         Def (res, "(ADDRESS)alloca((size_t)" & Op0 () & ")");
     | Op.Load => GenLoad (res, MSIR.InsnOperand (i, 0), rt);
     | Op.GcLoad =>
-        GenLoad (res, MSIR.InsnOperand (i, 0), rt);
-        IF IsRead (res) THEN ReadBarrier (ResName (res)) END;
+        IF IsRead (res) THEN
+          GenLoad (res, MSIR.InsnOperand (i, 0), rt);
+          ReadBarrier (ResName (res));
+        ELSE
+          (* unread, as the front end emits it for its barrier alone (an
+             atomic compare-exchange's expected value, p439): the barrier *)
+          Put ("{ ADDRESS _g = m3_ld_ADDRESS(" & Op0 () & ");");
+          ReadBarrier ("_g");
+          Put ("}");
+        END;
     | Op.Store => GenStore (MSIR.InsnOperand (i, 0), MSIR.InsnOperand (i, 1));
     | Op.GcStore =>
         IF nOps = 3 AND MSIR.InsnOperand (i, 2) # NIL THEN
@@ -3741,7 +4017,8 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
         VAR ut := UType (IntBits (rt));  o := " / ";
         BEGIN
           IF op = Op.IUMod THEN o := " % " END;
-          Def (res, Cast (ct, "(" & Cast (ut, Op0 ()) & o & Cast (ut, Op1 ()) & ")"));
+          Def (res, Cast (ct, "(" & Cast (ut, UVal (rt, Op0 ())) & o
+                              & Cast (ut, UVal (rt, Op1 ())) & ")"));
         END;
     | Op.IShl, Op.ILShr, Op.IAShr =>
         VAR w := IntBits (rt);  x := Op0 ();  n := Op1 ();
@@ -3752,7 +4029,7 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
           | Op.IShl =>
               e := "(" & big & " ? 0 : (" & Cast (AType (w), x) & " << " & n & "))";
           | Op.ILShr =>
-              e := "(" & big & " ? 0 : (" & Cast (ut, x) & " >> " & n & "))";
+              e := "(" & big & " ? 0 : (" & Cast (ut, UVal (rt, x)) & " >> " & n & "))";
           ELSE (* IAShr: on the complement for a negative x, so in unsigned *)
               n := "(" & big & " ? " & Fmt.Int (w - 1) & " : " & n & ")";
               e := "(" & Cast (st, x) & " < 0 ? " & Cast (ut, "~" & Cast (ut, "("
@@ -3791,16 +4068,85 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
           Def (res, Cast (ct, "m3_" & ConvertName[cop] & "(" & Op0 () & ")"));
         END;
 
+    | Op.AtomicFence, Op.AtomicLoad, Op.AtomicStore, Op.AtomicRMW,
+      Op.AtomicCmpXchg => GenAtomic (i);
+    | Op.IAddOverflows, Op.ISubOverflows, Op.IMulOverflows =>
+        (* whether the signed operation overflows, computed wrapping and
+           tested, as MSIRToM3CG's OverflowFlag *)
+        VAR t := MSIR.ValueType (MSIR.InsnOperand (i, 0));  w := IntBits (t);
+            st := SType (w);  ut := UType (w);
+            a := Cast (st, Op0 ());  b := Cast (st, Op1 ());  e: TEXT;
+        BEGIN
+          CASE op OF
+          | Op.IAddOverflows =>
+              e := "((" & a & " ^ " & Cast (st, "(" & Cast (ut, a) & " + " & Cast (ut, b) & ")")
+                   & ") & (" & b & " ^ " & Cast (st, "(" & Cast (ut, a) & " + " & Cast (ut, b) & ")")
+                   & ")) < 0";
+          | Op.ISubOverflows =>
+              e := "((" & a & " ^ " & b & ") & (" & a & " ^ "
+                   & Cast (st, "(" & Cast (ut, a) & " - " & Cast (ut, b) & ")") & ")) < 0";
+          ELSE
+              e := "(" & a & " == -1 ? " & b & " == " & Cast (st, "(" & Cast (ut, "1") & " << "
+                   & Fmt.Int (w - 1) & ")") & " : " & a & " != 0 && "
+                   & Cast (st, "(" & Cast (ut, a) & " * " & Cast (ut, b) & ")") & " / " & a
+                   & " != " & b & ")";
+          END;
+          Def (res, Cast (ct, "(" & e & ")"));
+        END;
+    | Op.SetUnion, Op.SetIntersect, Op.SetDifference, Op.SetSymDifference =>
+        (* word by word into res's bytes (M3C's m3_set_union and friends) *)
+        IF IsRead (res) THEN
+          VAR o: TEXT;  y := "m3_ld_UINT64(" & Op1 () & " + 8 * _k)";
+          BEGIN
+            CASE op OF
+            | Op.SetUnion => o := " | " & y;
+            | Op.SetIntersect => o := " & " & y;
+            | Op.SetDifference => o := " & ~" & y;
+            ELSE o := " ^ " & y;
+            END;
+            Put ("{ size_t _k; for (_k = 0; _k < " & Fmt.Int (SetBytes (rt) DIV 8)
+                 & "; ++_k) m3_st_UINT64((ADDRESS)" & ResName (res)
+                 & " + 8 * _k, m3_ld_UINT64(" & Op0 () & " + 8 * _k)" & o & "); }");
+          END;
+        END;
+    | Op.SetSingleton, Op.SetRange =>
+        IF IsRead (res) THEN
+          VAR lo := "(UINT64)" & Op0 ();  hi := lo;
+          BEGIN
+            IF op = Op.SetRange THEN hi := "(UINT64)" & Op1 () END;
+            Put ("m3_memset((ADDRESS)" & ResName (res) & ", 0, " & Fmt.Int (SetBytes (rt)) & ");");
+            Put ("{ UINT64 _a = " & lo & ", _b = " & hi & ", _e;");
+            Put ("  for (_e = _a; _e <= _b && _e >= _a; ++_e) m3_st_UINT64((ADDRESS)"
+                 & ResName (res) & " + 8 * (_e / 64), m3_ld_UINT64((ADDRESS)" & ResName (res)
+                 & " + 8 * (_e / 64)) | ((UINT64)1 << (_e % 64))); }");
+          END;
+        END;
+    | Op.SetMember =>
+        VAR e := "(UINT64)" & Op1 ();
+        BEGIN
+          Def (res, Cast (ct, "((m3_ld_UINT64(" & Op0 () & " + 8 * (" & e & " / 64)) >> ("
+                              & e & " % 64)) & 1)"));
+        END;
     | Op.ICmp =>
         VAR p := MSIR.InsnCmpPred (i);  t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
             k: TEXT;
         BEGIN
+          IF IsWideSet (t) THEN
+            k := "==";
+            IF p = MSIR.CmpPred.Ne THEN k := "!=" END;
+            Def (res, Cast (ct, "(m3_memcmp(" & Op0 () & ", " & Op1 () & ", "
+                                & Fmt.Int (SetBytes (t)) & ") " & k & " 0)"));
+            RETURN;
+          END;
           IF IsPtr (t) THEN
             k := "size_t";
           ELSIF p IN SET OF MSIR.CmpPred {MSIR.CmpPred.Ult, MSIR.CmpPred.Ule,
                                           MSIR.CmpPred.Ugt, MSIR.CmpPred.Uge,
                                           MSIR.CmpPred.Eq, MSIR.CmpPred.Ne} THEN
             k := UType (IntBits (t));
+            Def (res, Cast (ct, "(" & Cast (k, UVal (t, Op0 ())) & " " & CmpText (p) & " "
+                                & Cast (k, UVal (t, Op1 ())) & ")"));
+            RETURN;
           ELSE
             k := SType (IntBits (t));
           END;
@@ -3919,7 +4265,12 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
               CallStmt (res, "m3_memcmp(" & Op0 () & ", " & Op1 () & ", (size_t)"
                              & Val (MSIR.InsnOperand (i, 2)) & ")");
           | Mem.None =>
-              CallStmt (res, DeclareProc (callee) & ArgList (i, 0, callee));
+              VAR args := ArgList (i, 0, callee);
+              BEGIN
+                IF Text.Length (argPre) > 0 THEN Put ("{ " & argPre) END;
+                CallStmt (res, DeclareProc (callee) & args, ExtStruct (MSIR.ProcResultType (callee)));
+                IF Text.Length (argPre) > 0 THEN Put ("}") END;
+              END;
           END;
         END;
     | Op.CallIndirect =>
@@ -3934,8 +4285,7 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
         Def (res, Cast (ct, "m3_trunc(" & Op0 () & ")"));
     | Op.FPExt, Op.FPTrunc => Def (res, Cast (ct, Op0 ()));
     | Op.ZExt =>
-        Def (res, Cast (ct, Cast (UType (IntBits (MSIR.ValueType (MSIR.InsnOperand (i, 0)))),
-                                  Op0 ())));
+        Def (res, Cast (ct, UVal (MSIR.ValueType (MSIR.InsnOperand (i, 0)), Op0 ())));
     | Op.SExt =>
         VAR st := MSIR.ValueType (MSIR.InsnOperand (i, 0));
         BEGIN
@@ -3953,8 +4303,12 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
         END;
 
     | Op.NilCheck =>
-        Put ("if (" & Op0 () & " == 0)");
-        Fault (VAL (MSIR.InsnCheckCode (i), M3CG.RuntimeError), MSIR.InsnSrcLine (i));
+        (* a local's or the unit's address is never NIL (and gcc's -Waddress
+           says so) *)
+        IF NOT (IsSlot (MSIR.InsnOperand (i, 0)) OR IsSymbol (MSIR.InsnOperand (i, 0))) THEN
+          Put ("if (" & Op0 () & " == 0)");
+          Fault (VAL (MSIR.InsnCheckCode (i), M3CG.RuntimeError), MSIR.InsnSrcLine (i));
+        END;
     | Op.SubscriptCheck =>
         (* 0 <= idx < bound, compared unsigned *)
         Put ("if ((UINT64)" & Op0 () & " >= (UINT64)" & Op1 () & ")");
@@ -3966,16 +4320,22 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
             noLo := MSIRRuntime.Extreme (lo, TRUE, u, w);
             noHi := MSIRRuntime.Extreme (hi, FALSE, u, w);
             k := SType (w);  x, c: TEXT;
+        PROCEDURE Bound (e: TEXT): TEXT =
+          (* as compared: an odd width's bits when unsigned *)
+          BEGIN
+            IF u THEN RETURN Cast (k, UVal (t, e)) END;
+            RETURN Cast (k, e);
+          END Bound;
         BEGIN
           IF u THEN k := UType (w) END;
-          x := Cast (k, Val (v));
+          x := Bound (Val (v));
           IF NOT (noLo AND noHi) THEN
             IF noLo THEN
-              c := Cast (k, Val (hi)) & " < " & x;
+              c := Bound (Val (hi)) & " < " & x;
             ELSIF noHi THEN
-              c := x & " < " & Cast (k, Val (lo));
+              c := x & " < " & Bound (Val (lo));
             ELSE
-              c := x & " < " & Cast (k, Val (lo)) & " || " & Cast (k, Val (hi))
+              c := x & " < " & Bound (Val (lo)) & " || " & Bound (Val (hi))
                    & " < " & x;
             END;
             Put ("if (" & c & ")");
@@ -4025,17 +4385,41 @@ PROCEDURE GenConvert (i: MSIR.Insn) =
         Put ("{ " & UType (MSIR.BitWidth (dt)) & " _b = (" & UType (MSIR.BitWidth (dt))
              & ")(size_t)" & x & "; m3_memcpy((ADDRESS)&" & ResName (res) & ", &_b, sizeof _b); }");
       END;
-    ELSIF (IsFloat (st) # IsFloat (dt)) OR (IsFloat (st) AND IsPtr (dt))
-          OR (IsPtr (st) AND IsFloat (dt)) THEN
+    ELSIF (IsFloat (st) AND IsPtr (dt)) OR (IsPtr (st) AND IsFloat (dt)) THEN
       (* the same bits, as the other type *)
       IF IsRead (res) THEN
         Put ("{ " & CType (st) & " _b = " & x & "; m3_memcpy((ADDRESS)&" & ResName (res)
              & ", &_b, sizeof _b); }");
       END;
+    ELSIF IsFloat (st) AND NOT IsFloat (dt) THEN
+      (* a bitcast to the integer of the float's width, then resized to the
+         result: zero-extended or truncated (MSIRToM3CG's) *)
+      VAR ft := UType (MSIR.BitWidth (st));
+      BEGIN
+        Put ("{ " & CType (st) & " _f = " & x & "; " & ft
+             & " _b; m3_memcpy(&_b, &_f, sizeof _b);");
+        Def (res, Cast (ct, "_b"));
+        Put ("}");
+      END;
+    ELSIF IsFloat (dt) AND NOT IsFloat (st) THEN
+      (* the integer's bits, zero-extended or truncated to the float's
+         width, as the float *)
+      VAR ft := UType (MSIR.BitWidth (dt));
+      BEGIN
+        IF IsRead (res) THEN
+          Put ("{ " & ft & " _b = " & Cast (ft, UVal (st, x)) & "; m3_memcpy((ADDRESS)&"
+               & ResName (res) & ", &_b, sizeof _b); }");
+        END;
+      END;
     ELSIF IsPtr (st) THEN
       Def (res, Cast (ct, "(size_t)" & x));
     ELSIF IsPtr (dt) THEN
-      Def (res, "((ADDRESS)(size_t)" & Cast (UType (IntBits (st)), x) & ")");
+      (* extended by the integer's signedness, as MSIRToM3CG's IntToAddr *)
+      IF MSIR.IsSignedInt (st) THEN
+        Def (res, "((ADDRESS)(size_t)" & Cast ("INT64", x) & ")");
+      ELSE
+        Def (res, "((ADDRESS)(size_t)" & Cast ("UINT64", UVal (st, x)) & ")");
+      END;
     ELSIF IsFloat (st) THEN
       Def (res, Cast (ct, x));
     ELSIF IntBits (dt) > IntBits (st) THEN
