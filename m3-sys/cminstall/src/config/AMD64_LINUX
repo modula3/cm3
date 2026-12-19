@@ -10,9 +10,19 @@ readonly SYSTEM_ASM = "as --64" % Assembler
 % MSIRAsm), which supports only ex_stack; the gcc, llvm and integrated
 % backends use ex_frame.  cm3.cfg sets M3_BACKEND_MODE before including
 % this file.  Requires libunwind-dev: apt-get install libunwind-dev
+% -DM3_EX_FRAME, or M3_EX_FRAME set non-empty in the environment, selects
+% ex_frame (setjmp/longjmp) instead, in the C backend mode only: for
+% MSIRToC's exception handling (MSIR-design O24, step 4).  m3core and every
+% library a program links must be built with it too (#1681).
 if defined("M3_BACKEND_MODE")
-  if equal(M3_BACKEND_MODE, "C") or equal(M3_BACKEND_MODE, "MSIRObj") or equal(M3_BACKEND_MODE, "MSIRAsm")
-    M3_USE_STACK_WALKER = TRUE
+  if defined("M3_EX_FRAME") or not equal($M3_EX_FRAME, "")
+    if equal(M3_BACKEND_MODE, "MSIRObj") or equal(M3_BACKEND_MODE, "MSIRAsm")
+      error("M3_EX_FRAME (ex_frame) needs M3_BACKEND_MODE = \"C\"")
+    end
+  else
+    if equal(M3_BACKEND_MODE, "C") or equal(M3_BACKEND_MODE, "MSIRObj") or equal(M3_BACKEND_MODE, "MSIRAsm")
+      M3_USE_STACK_WALKER = TRUE
+    end
   end
 end
 

@@ -23,7 +23,17 @@ M3_BACKEND_MODE = "C"
 
 % Enable C++ zero-cost exception handling (ex_stack).
 % Must be set before including Darwin.common so its guard fires correctly.
-M3_USE_STACK_WALKER = TRUE
+% -DM3_EX_FRAME, or M3_EX_FRAME set non-empty in the environment, selects
+% ex_frame (setjmp/longjmp) instead, in the C backend mode only: for
+% MSIRToC's exception handling (MSIR-design O24, step 4).  m3core and every
+% library a program links must be built with it too (#1681).
+if defined("M3_EX_FRAME") or not equal($M3_EX_FRAME, "")
+  if not equal(M3_BACKEND_MODE, "C")
+    error("M3_EX_FRAME (ex_frame) needs M3_BACKEND_MODE = \"C\"")
+  end
+else
+  M3_USE_STACK_WALKER = TRUE
+end
 
 include("AMD64.common")
 include("Darwin.common")
