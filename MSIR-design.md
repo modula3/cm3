@@ -2694,7 +2694,7 @@ discipline; nothing below is duplicated between back ends):
    m3front byte-identical to fc47e0ea5d's without it (msirv), and the
    LLVM link test 181/181.
 
-   *Choices step 3 made, for Tony to confirm:*
+   *Choices step 3 made; confirmed by Tony (2026-12-19):*
    - *Initialized data is flattened to scalar leaves*, not written as
      typed initializers of the constant's MSIR type (a constant array of
      records as `T_uid[n]`).  Typed aggregate initializers would follow
@@ -2704,8 +2704,9 @@ discipline; nothing below is duplicated between back ends):
      declared object; compilers let char arrays alias everything, but it
      is outside C's effective-type rules.
    - *`<*EXTERNAL*>` variables are declared `extern UINT8 name[]`* and
-     accessed untyped; their C types are known (MSIR's) and could be
-     declared instead.
+     accessed untyped, so the declaration cannot clash with a system
+     header's own declaration of the symbol (their C types are known from
+     MSIR, but are not declared).
    - *Procedures known only by name* (methods, init procedures) are
      declared `void (void)` where nothing else declares them, as M3C
      does.
