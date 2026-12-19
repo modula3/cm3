@@ -2812,6 +2812,54 @@ discipline; nothing below is duplicated between back ends):
      other runtime records.
 5. *Coverage:* every op; m3tests 585/585 with no unit falling back; the
    three-stage fixpoint.
+   *In progress (2026-12-19, branch `msirc-step2`):*
+   - *Odd-width integers* (the i24 of `BITS 24 FOR`, IWide up to a
+     word): held in the next width up (INT32 below 32 bits, else
+     INT64), as MSIRToM3CG's MType, sign-extended from their width
+     after every operation that can leave it (`m3_sext32/64`); their n
+     bits zero-extended where they are read unsigned (`m3_zext32/64`:
+     udiv, urem, lshr, unsigned compares and range checks, zext, a
+     convert to a float or address); in memory their OddIntBytes bytes,
+     one at a time in the target's byte order (MSIRToM3CG's
+     LoadOddInt), never a typed access, and a slot of such a type is
+     bytes.
+   - *Multi-word sets* (D19): a value is its bytes (an aggregate);
+     union, intersection, difference and symmetric difference word by
+     word, singleton and range bit by bit, membership a word's bit,
+     `=` and `#` a memcmp, all through `m3_ld/st_UINT64`; a constant is
+     a static const array of its words (`MSIRLayout.WideWord`).
+   - *Atomics* as M3C does M3CG's: CTarget's `m3_atomic_*` macros on the
+     integer type of the memory's size (an address as a word), the
+     write barrier first for a traced store, the read barrier after a
+     traced read where the front end decided so (D30).
+   - *The overflow flags* (`iadd/isub/imul.overflows`, from
+     `-OverflowChk`) computed wrapping and tested, as MSIRToM3CG's
+     OverflowFlag.
+   - *Conversions:* a float and an integer of another size (a bitcast,
+     the integer zero-extended or truncated to the float's width, as
+     MSIRToM3CG), and an integer of any width to an address, extended
+     by its signedness as MSIRToM3CG's IntToAddr (MSIRToLLVM's
+     `inttoptr` zero-extends: a difference for Tony).
+   - *Records by value to and from a C function* (`<*EXTERNAL*>`,
+     #1539): the record's C struct, copied from and to its bytes, when
+     every member is of a C scalar type or such a struct, or bytes with
+     no float in them (the ABIs class members by float or not);
+     otherwise it still falls back.  Not for an EXTERNAL procedure
+     defined in Modula-3.
+   - A NIL check of a local's or the unit's address is dropped (gcc's
+     `-Waddress`).
+
+   Coverage now (ARM64_DARWIN): m3core 288 of 288 units and libm3 294
+   of 294 under `ex_frame`; under `ex_stack` every unit but those with EH
+   (m3core 17, libm3 44), which fall back by decision 1.  Every lowered
+   unit compiles as plain C11 under gcc 16 and clang, `-Wall -Wextra
+   -O2`, with no diagnostics.  m3tests with m3core and libm3 shipped
+   through MSIRToC and `@M3msirc` on every test: under `ex_frame`
+   608/608, 945 test units lowered and none falling back; under
+   `ex_stack` 604/608 (the four #1637 known failures), 824 lowered and
+   121 falling back for EH alone.  Found on the way: a `gc.load` whose
+   value nothing reads must keep its read barrier (the front end emits
+   one for an atomic compare-exchange's expected value; p439).
 6. *C's rules:* drop #1669's flags for MSIRToC output; m3tests at -O2
    under gcc and clang (#1675's job), and once with
    `-fsanitize=undefined` as a checker.
