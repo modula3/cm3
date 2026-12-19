@@ -291,7 +291,7 @@ int unw_step(unw_cursor_t* cursor)
   int ret = 0; /* -1:failure, 1:success, 0:not yet tried */
 
 #if M3_UNWIND_HAS_FUNCTION_ENTRY
-  size_t EstablisherFrame=0;
+  SIZE_T EstablisherFrame=0;
   PVOID HandlerData=0;
   PCONTEXT pcontext = m3_unwind_wincontext(&cursor->unw_context);
   size_t instruction = GetPC(cursor);
