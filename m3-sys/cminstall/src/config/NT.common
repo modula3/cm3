@@ -11,12 +11,8 @@
 
 M3_PARALLEL_BACK = 20 % AMD64 machines usually have lots of cores
 
-%-------------------------------------------------------------------
-% defined by cm3, but not the other MxConfig users
-if not defined("CR") CR = "\n" end
-if not defined("EOL") EOL = "\n" end
-if not defined("M3_PROFILING") M3_PROFILING = FALSE end
-if not defined("SL") SL = "/" end
+readonly TARGET_OS = "NT"
+include ("cm3cfg0.common")
 
 %-------------------------------------------------- compilation environment ---
 
@@ -37,11 +33,6 @@ end
 
 %-------------------------------------------------------------------
 
-readonly TARGET_OS = "NT"
-readonly OS_TYPE = "WIN32"
-
-%-------------------------------------------------------------------
-
 if not defined("PROFILING_P")
     if M3_PROFILING
         readonly PROFILING_P = "p"
@@ -53,9 +44,6 @@ end
 if not defined("BUILD_DIR")
     readonly BUILD_DIR = TARGET & PROFILING_P
 end
-
-% for bootstrapping from older tools
-readonly NAMING_CONVENTIONS = "2"
 
 % "MS" cl
 % "GNU" gcc

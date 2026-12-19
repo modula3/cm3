@@ -1,4 +1,3 @@
-readonly TARGET = "S390X_LINUX" % code generation target
 readonly GNU_PLATFORM = "s390x-linux" % "cpu-os" string for GNU
 
 % IBM Z, 64-bit big-endian.  C backend with setjmp exceptions (ex_frame);

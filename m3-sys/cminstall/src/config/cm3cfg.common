@@ -4,6 +4,15 @@
 %
 
 %------------------------------------------------------------------------------
+%
+% Default WORD_SIZE, TARGET, TARGET_ENDIAN, NAMING_CONVENTIONS, OS_TYPE, from TARGET_ARCH + TARGET_OS.
+%
+if not defined ("TARGET") or not defined ("WORD_SIZE") or not defined ("TARGET_ENDIAN")
+    or not defined ("OS_TYPE") or not defined ("NAMING_CONVENTIONS")
+  include ("cm3cfg0.common")
+end
+
+%------------------------------------------------------------------------------
 
 %M3_PROFILING = TRUE  % set by cm3 since 5.1.2 (option -profile)
 %M3_PROFILING = FALSE

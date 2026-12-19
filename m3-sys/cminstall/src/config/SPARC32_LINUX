@@ -1,4 +1,6 @@
-readonly TARGET = "SPARC32_LINUX" % code generation target
+readonly TARGET_ARCH = "SPARC32"
+readonly TARGET_OS = "LINUX"
+
 readonly GNU_PLATFORM = "sparc-linux" % "cpu-os" string for GNU
 
 SYSTEM_CC = "g++ -m32 -mcpu=v9 -fPIC -mno-app-regs" % C compiler

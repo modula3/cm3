@@ -1,4 +1,4 @@
-readonly TARGET = "PPC32_OPENBSD"
+readonly TARGET = "PPC32_OPENBSD" % Disambiguate PPC_ vs. PPC32_.
 readonly GNU_PLATFORM = "powerpc-openbsd" % "cpu-os" string for GNU
 
 SYSTEM_CC = "g++ -fPIC"

@@ -1,5 +1,11 @@
 readonly TARGET_OS = "HPUX"
+
 readonly SYSTEM_AR = "ar"
+
+%
+% HPUX M68K, HPPA, IA64 all big endian.
+%
+TARGET_ENDIAN = "BIG" % { "BIG" OR "LITTLE" }
 
 %
 % +s means allow SHLIB_PATH or LD_LIBRARY_PATH

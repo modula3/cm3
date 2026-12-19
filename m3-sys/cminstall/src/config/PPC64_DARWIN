@@ -2,9 +2,7 @@
 % See file COPYRIGHT-CMASS for details.
 %
 
-readonly TARGET = "PPC64_DARWIN"
 readonly GNU_PLATFORM = "powerpc64-darwin6" % "cpu-os" string for GNU
-DarwinArch = "ppc64"
 
 include("PPC64.common")
 include("Darwin.common")

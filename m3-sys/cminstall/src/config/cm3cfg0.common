@@ -1,0 +1,130 @@
+% Copyright 1996 Critical Mass, Inc. All rights reserved.
+%
+% common configuration file for various platforms
+%
+% In particular, targets should minimally define:
+%   TARGET_OS and TARGET_ARCH, and this file defaults a lot from there.
+%
+
+%-------------------------------------------------------------------
+%
+% Define OS_TYPE based on TARGET_OS or vice versa.
+%
+% OS is two part, type and specific target.
+% examples:
+%   POSIX.{AIX, Cygwin, Darwin, FreeBSD, Haiku, HPUX, Interix, IRIX, Linux, NetBSD, OpenBSD, OSF, Solaris, VMS}.
+%   Win32.NT (the only Win32; MINGW is NT, CYGWIN is POSIX)
+%
+if not defined ("OS_TYPE") and defined ("TARGET_OS")
+  if equal (TARGET_OS, "NT")
+    readonly OS_TYPE = "WIN32" % WIN32 or POSIX
+  end
+end
+
+if defined ("OS_TYPE") and not defined ("TARGET_OS")
+  if equal (OS_TYPE, "WIN32")
+    readonly TARGET_OS = "NT"
+  end
+end
+
+if not defined ("OS_TYPE")
+    readonly OS_TYPE = "POSIX" % WIN32 or POSIX
+end
+
+%------------------------------------------------------------------------------
+%
+% Define WORD_SIZE based on TARGET, TARGET_ARCH, TARGET_OS.
+%
+if not defined ("WORD_SIZE") and defined ("TARGET")
+  if tcontains (TARGET, "32") % IA64_HPUX32, etc.
+    WORD_SIZE = "32BITS"
+  else
+    if tcontains (TARGET, "64")
+      WORD_SIZE = "64BITS"
+    end
+  end
+end
+
+if not defined ("WORD_SIZE") and defined ("TARGET_ARCH")
+  if tcontains (TARGET_ARCH, "32")
+    WORD_SIZE = "32BITS"
+  else
+    if tcontains (TARGET_ARCH, "64")
+      WORD_SIZE = "64BITS"
+    end
+  end
+end
+
+%-------------------------------------------------------------------
+%
+% Define TARGET_ENDIAN to LITTLE except known BIG.
+%
+% Some vary too much to default, e.g. MIPS, PPC
+% Though we could key off TARGET_OS (PPC_NT little, PPC_DARWIN big, IA64_NT little, IA64_HPUX big).
+%
+if not defined ("TARGET_ENDIAN")
+  if defined ("TARGET_ARCH")
+    if tcontains (TARGET_ARCH, "HPPA") or
+       tcontains (TARGET_ARCH, "68")   or % M68K
+       tcontains (TARGET_ARCH, "S390") or
+       tcontains (TARGET_ARCH, "SPARC")
+      TARGET_ENDIAN = "BIG"
+    else
+      if tcontains (TARGET_ARCH, "86") or
+         tcontains (TARGET_ARCH, "AMD") or
+         tcontains (TARGET_ARCH, "ARM") or
+         tcontains (TARGET_ARCH, "RISCV")
+        TARGET_ENDIAN = "LITTLE"
+      end
+    end
+  end
+end
+if not defined ("TARGET_ENDIAN") and defined ("TARGET_OS")
+  if equal (TARGET_OS, "NT") 
+    TARGET_ENDIAN = "LITTLE"
+  else
+    if equal (TARGET_OS, "HPUX")
+      TARGET_ENDIAN = "BIG"
+    end
+  end
+end
+
+%-------------------------------------------------------------------
+%
+% Default TARGET == ARCH + OS
+%
+if defined ("TARGET_OS") and defined ("TARGET_ARCH") and not defined ("TARGET")
+  TARGET = TARGET_ARCH & "_" & TARGET_OS
+end
+
+%------------------------------------------------------------------------------
+%
+% Through 5.12.2, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3.
+%
+%                                        object files       libraries
+%  0=Unix                          =>  .o   .i3.o   .m3.o    libXX.a
+%  1=Unix with a grumpy C compiler =>  .o   .i3.o   .m3.o    libXX.a
+%  2=Windows                       =>  .obj .i3.obj .m3.obj  XX.lib
+%  3=C++ backend with Automake     =>  .o   .i3.o   .m3.o    libXX.a
+%
+% TODO: We confuse host and target. Cross compilation from Unix to Win32 would use 0.
+%
+if not defined ("NAMING_CONVENTIONS")
+  if defined ("OS_TYPE")
+    if equal (OS_TYPE, "NT") or equal (OS_TYPE, "WIN32")
+      readonly NAMING_CONVENTIONS = "2"
+    else
+      readonly NAMING_CONVENTIONS = "0"
+    end
+  else
+    if defined ("TARGET_OS")
+      if equal (TARGET_OS, "NT") or equal (TARGET_OS, "WIN32")
+        readonly NAMING_CONVENTIONS = "2"
+      else
+        readonly NAMING_CONVENTIONS = "0"
+      end
+    end
+  end
+end
+
+%------------------------------------------------------------------------------
