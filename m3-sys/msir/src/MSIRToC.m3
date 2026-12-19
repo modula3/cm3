@@ -525,6 +525,8 @@ PROCEDURE Setup (m: MSIR.Module) =
     isIface := MSIR.ModuleIsInterface (m);
     lay := MSIRLayout.New (m, NOT Target.Has_stack_walker);
     protos := NEW (TextRefTbl.Default).init ();
+    structs := NEW (TextRefTbl.Default).init ();
+    typeWr := TextWr.New ();
   END Setup;
 
 (*------------------------------------------------------------- Lower *)
@@ -598,6 +600,8 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     FOR r := FIRST (RT) TO LAST (RT) DO
       IF rtUsed[r] THEN DeclareRT (wr, r) END;
     END;
+    Wr.PutText (wr, "\n/* record and object types */\n");
+    Wr.PutText (wr, TextWr.ToText (typeWr));
     Wr.PutText (wr, "\n/* procedures */\n");
     Wr.PutText (wr, TextWr.ToText (protoWr));
     IF usesFault THEN
@@ -615,7 +619,7 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
         Wr.PutText (wr, suffix[i] & "\n");
       END;
     END;
-    mod := NIL;  lay := NIL;  protos := NIL;
+    mod := NIL;  lay := NIL;  protos := NIL;  structs := NIL;  typeWr := NIL;
     protoWr := NIL;  helperWr := NIL;  bodyWr := NIL;
   END Lower;
 
@@ -1197,23 +1201,289 @@ PROCEDURE GenBinder (wr: Wr.T) =
     Wr.PutText (wr, "  return (ADDRESS)&" & segName[lay.dseg.index] & ";\n}\n");
   END GenBinder;
 
+(*----------------------------------------- record and object types *)
+
+(* The C struct of each record and object type a typed access names, from
+   the module's type table (O24 decision 3), named T_<GlobalUID>: a member
+   for each field, by its Modula-3 name, at the front end's offset, with
+   explicit padding and a static assertion of each member's offset.  A
+   field C cannot declare as a scalar member of its own size and offset,
+   nor as an inline record's struct, is bytes; a field packed under a byte
+   is padding.  An object type's struct holds the fields it declares, from
+   the start of the object, or from its data where only the typecell knows
+   where they start (MSIR.ObjectDataOffset). *)
+
+TYPE
+  Member = RECORD
+    name  : TEXT := NIL;   (* its C name; NIL: none (padding) *)
+    ct    : TEXT := NIL;   (* a scalar's C type or an inline struct's name;
+                              NIL: bytes *)
+    scalar:= FALSE;
+    inner : CStruct := NIL;
+    off, size := 0;        (* bytes *)
+  END;
+  CStruct = REF RECORD
+    uid   : INTEGER;
+    t     : MSIR.T;
+    name  : TEXT;
+    mem   : REF ARRAY OF Member;  (* per field position in t *)
+    size  := 0;  align := 1;      (* bytes, as C lays it out *)
+    ok    := TRUE;                (* C lays it out at the front end's offsets *)
+    done  := FALSE;               (* declared *)
+  END;
+
+VAR
+  structs : TextRefTbl.T;  (* Fmt.Int (uid) -> CStruct, per unit *)
+  typeWr  : TextWr.T;      (* the structs, each after those it holds *)
+
+PROCEDURE Hex (uid: INTEGER): TEXT =
+  BEGIN
+    RETURN Fmt.Pad (Fmt.Unsigned (Word.And (uid, 16_FFFFFFFF), 16), 8, '0');
+  END Hex;
+
+PROCEDURE FieldCount (t: MSIR.T): INTEGER =
+  BEGIN
+    IF MSIR.Kind (t) = TypeKind.Object THEN RETURN MSIR.ObjectFieldCount (t) END;
+    RETURN MSIR.StructFieldCount (t);
+  END FieldCount;
+
+PROCEDURE FieldAt (t: MSIR.T;  i: INTEGER): MSIR.Field =
+  BEGIN
+    IF MSIR.Kind (t) = TypeKind.Object THEN RETURN MSIR.ObjectField (t, i) END;
+    RETURN MSIR.StructField (t, i);
+  END FieldAt;
+
+(* The position in t of the field of Modula-3 index index: an object
+   type's own field of that index, or a record's of that index among its
+   named fields; -1 if none (as MSIRVerifier.FieldPos). *)
+PROCEDURE FieldPos (t: MSIR.T;  index: INTEGER): INTEGER =
+  VAR k := 0;  nm: TEXT;
+  BEGIN
+    IF index < 0 THEN RETURN -1 END;
+    IF MSIR.Kind (t) = TypeKind.Object THEN
+      IF index < MSIR.ObjectFieldCount (t) THEN RETURN index END;
+      RETURN -1;
+    END;
+    FOR i := 0 TO MSIR.StructFieldCount (t) - 1 DO
+      nm := MSIR.StructField (t, i).name;
+      IF nm # NIL AND Text.Length (nm) > 0 THEN
+        IF k = index THEN RETURN i END;
+        INC (k);
+      END;
+    END;
+    RETURN -1;
+  END FieldPos;
+
+(* The C struct of the record or object type uid, laid out, or NIL if the
+   module's type table has no such type. *)
+PROCEDURE StructOf (uid: INTEGER): CStruct =
+  VAR r: REFANY;  t: MSIR.T;  cs: CStruct;  n, cur, a, mSize: INTEGER;
+      f: MSIR.Field;  m: Member;  a0: INTEGER;
+  BEGIN
+    IF uid = 0 THEN RETURN NIL END;
+    IF structs.get (Fmt.Int (uid), r) THEN RETURN r END;
+    t := MSIR.ModuleType (mod, uid);
+    IF t = NIL OR NOT MSIR.Kind (t) IN SET OF TypeKind {TypeKind.Struct,
+                                                       TypeKind.Object} THEN
+      RETURN NIL;
+    END;
+    n := FieldCount (t);
+    cs := NEW (CStruct, uid := uid, t := t, name := "T_" & Hex (uid),
+               mem := NEW (REF ARRAY OF Member, n));
+    EVAL structs.put (Fmt.Int (uid), cs);
+    cur := 0;  mSize := 0;
+    FOR i := 0 TO n - 1 DO
+      f := FieldAt (t, i);
+      IF f.bitSize > 0 THEN mSize := MAX (mSize, f.offset + f.bitSize) END;
+      m := Member {};
+      IF f.name # NIL AND Text.Length (f.name) > 0 AND f.bitSize > 0
+         AND f.offset MOD 8 = 0 AND f.bitSize MOD 8 = 0
+         AND f.offset DIV 8 >= cur THEN
+        m.name := CName (f.name);
+        m.off := f.offset DIV 8;
+        m.size := f.bitSize DIV 8;
+        a := 1;
+        IF CType (f.type) # NIL AND Size (f.type, a0) = m.size
+           AND m.off MOD CTarget.ScalarAlign (m.size) = 0 THEN
+          m.ct := CType (f.type);  m.scalar := TRUE;
+          a := CTarget.ScalarAlign (m.size);
+        ELSIF MSIR.Kind (f.type) = TypeKind.Struct THEN
+          m.inner := StructOf (MSIR.TypeUID (f.type));
+          IF m.inner # NIL AND m.inner.ok AND m.inner.size = m.size
+             AND m.off MOD m.inner.align = 0 THEN
+            m.ct := m.inner.name;  a := m.inner.align;
+          ELSE
+            m.inner := NIL;
+          END;
+        END;
+        cs.align := MAX (cs.align, a);
+        cur := m.off + m.size;
+      END;
+      cs.mem[i] := m;
+    END;
+    (* a record is its size in Modula-3, rounded as C rounds it; an
+       object type's struct ends after its last field *)
+    cs.size := RoundUp (MAX ((mSize + 7) DIV 8, cur), cs.align);
+    IF MSIR.Kind (t) = TypeKind.Struct
+       AND cs.size # (mSize + 7) DIV 8 THEN
+      cs.ok := FALSE;
+    END;
+    RETURN cs;
+  END StructOf;
+
+PROCEDURE RoundUp (n, a: INTEGER): INTEGER =
+  BEGIN
+    IF a <= 1 THEN RETURN n END;
+    RETURN (n + a - 1) DIV a * a;
+  END RoundUp;
+
+(* Declare cs's struct, after the structs it holds. *)
+PROCEDURE DeclareStruct (cs: CStruct) =
+  VAR cur := 0;  m: Member;  nm := MSIR.StructName (cs.t);
+  BEGIN
+    IF cs.done THEN RETURN END;
+    cs.done := TRUE;
+    FOR i := 0 TO LAST (cs.mem^) DO
+      IF cs.mem[i].inner # NIL THEN DeclareStruct (cs.mem[i].inner) END;
+    END;
+    IF MSIR.Kind (cs.t) = TypeKind.Object THEN nm := MSIR.ObjectName (cs.t) END;
+    IF nm = NIL OR Text.Length (nm) = 0 THEN nm := "anonymous" END;
+    Wr.PutText (typeWr, "typedef struct " & cs.name & " {  /* "
+                        & Ident (nm) & " */\n");
+    FOR i := 0 TO LAST (cs.mem^) DO
+      m := cs.mem[i];
+      IF m.name # NIL THEN
+        IF m.off > cur THEN
+          Wr.PutText (typeWr, "  UINT8 _pad" & Fmt.Int (i) & "["
+                              & Fmt.Int (m.off - cur) & "];\n");
+        END;
+        IF m.ct # NIL THEN
+          Wr.PutText (typeWr, "  " & m.ct & " " & m.name & ";\n");
+        ELSE
+          Wr.PutText (typeWr, "  UINT8 " & m.name & "[" & Fmt.Int (m.size) & "];\n");
+        END;
+        cur := m.off + m.size;
+      END;
+    END;
+    IF cs.size > cur THEN
+      Wr.PutText (typeWr, "  UINT8 _end[" & Fmt.Int (cs.size - cur) & "];\n");
+    ELSIF cur = 0 THEN
+      Wr.PutText (typeWr, "  UINT8 _empty[1];\n");
+    END;
+    Wr.PutText (typeWr, "} " & cs.name & ";\n");
+    FOR i := 0 TO LAST (cs.mem^) DO
+      m := cs.mem[i];
+      IF m.name # NIL THEN
+        Assert (typeWr, "M3_OFFSETOF(" & cs.name & ", " & m.name & ") == "
+                        & Fmt.Int (m.off));
+      END;
+    END;
+    Assert (typeWr, "sizeof(" & cs.name & ") == " & Fmt.Int (MAX (cs.size, 1)));
+  END DeclareStruct;
+
+(* The struct and member a field.addr names, if an access of type t
+   through it is typed: the field is a scalar member of t's C type, in a
+   record or object type the module does not pun (O25), at the offset the
+   field.addr adds from its base. *)
+PROCEDURE TypedField (i: MSIR.Insn;  t: MSIR.T;  VAR cs: CStruct;
+                      VAR k: INTEGER): BOOLEAN =
+  VAR uid := MSIR.InsnTypeUid (i);  ct := CType (t);
+  BEGIN
+    IF ct = NIL OR NOT MSIR.ModuleTypedMemory (mod) OR uid = 0
+       OR MSIR.ModuleIsPunned (mod, uid) THEN
+      RETURN FALSE;
+    END;
+    cs := StructOf (uid);
+    IF cs = NIL OR NOT cs.ok THEN RETURN FALSE END;
+    CASE MSIR.InsnFieldIn (i) OF
+    | MSIR.FieldIn.Record =>
+        IF MSIR.Kind (cs.t) # TypeKind.Struct THEN RETURN FALSE END;
+    | MSIR.FieldIn.Object =>
+        IF MSIR.Kind (cs.t) # TypeKind.Object
+           OR MSIR.ObjectDataOffset (cs.t) < 0 THEN RETURN FALSE END;
+    | MSIR.FieldIn.ObjectData =>
+        IF MSIR.Kind (cs.t) # TypeKind.Object
+           OR MSIR.ObjectDataOffset (cs.t) >= 0 THEN RETURN FALSE END;
+    END;
+    k := FieldPos (cs.t, MSIR.InsnFieldIndex (i));
+    RETURN k >= 0 AND cs.mem[k].scalar AND Text.Equal (cs.mem[k].ct, ct)
+           AND cs.mem[k].off = MSIR.InsnExtractIdx (i);
+  END TypedField;
+
+(* The place of type cs at addr, as a C lvalue, or NIL if addr names none:
+   a local of cs's struct, or an inline member of cs's struct in a place.
+   root is the value the place's text reads: the local, or the base of the
+   outermost member access; addr itself if there is no place. *)
+PROCEDURE Place (addr: MSIR.Value;  cs: CStruct;  VAR root: MSIR.Value): TEXT =
+  VAR vi := InfoOf (addr);  d: MSIR.Insn;  outer: CStruct;  k: INTEGER;
+      p: TEXT;
+  BEGIN
+    root := addr;
+    IF vi = NIL OR vi.def = NIL THEN RETURN NIL END;
+    IF vi.kind = VKind.Alloca THEN
+      IF vi.struct = cs THEN RETURN vi.c END;
+      RETURN NIL;
+    END;
+    d := vi.def;
+    IF MSIR.InsnOp (d) # Op.FieldAddr OR NOT MSIR.ModuleTypedMemory (mod)
+       OR MSIR.ModuleIsPunned (mod, MSIR.InsnTypeUid (d)) THEN
+      RETURN NIL;
+    END;
+    outer := StructOf (MSIR.InsnTypeUid (d));
+    IF outer = NIL OR NOT outer.ok OR MSIR.InsnFieldIn (d) # MSIR.FieldIn.Record THEN
+      RETURN NIL;
+    END;
+    k := FieldPos (outer.t, MSIR.InsnFieldIndex (d));
+    IF k < 0 OR outer.mem[k].inner # cs
+       OR outer.mem[k].off # MSIR.InsnExtractIdx (d) THEN
+      RETURN NIL;
+    END;
+    p := Place (MSIR.InsnOperand (d, 0), outer, root);
+    IF p = NIL THEN
+      IF IsSymbol (root) OR IsSlot (root) THEN root := addr;  RETURN NIL END;
+      p := "((" & outer.name & "*)" & Val (root) & ")->";
+    ELSE
+      p := p & ".";
+    END;
+    DeclareStruct (outer);
+    RETURN p & outer.mem[k].name;
+  END Place;
+
+(* Is v an alloca? *)
+PROCEDURE IsSlot (v: MSIR.Value): BOOLEAN =
+  VAR vi := InfoOf (v);
+  BEGIN
+    RETURN vi # NIL AND vi.kind = VKind.Alloca;
+  END IsSlot;
+
+(* Is v the address of a symbol: the unit's data?  Its user globals are
+   bytes until step 3 lays them out by type, so no typed access is made
+   through them. *)
+PROCEDURE IsSymbol (v: MSIR.Value): BOOLEAN =
+  BEGIN
+    CASE MSIR.GetValueKind (v) OF
+    | ValueKind.StructFieldRef, ValueKind.GlobalRef => RETURN TRUE;
+    | ValueKind.InsnResult => RETURN MSIR.ValueDefInsn (v) = NIL;
+    ELSE RETURN FALSE;
+    END;
+  END IsSymbol;
+
 (*------------------------------------------------------------ procedures *)
 
 (* What each SSA value of the procedure being generated is in C. *)
 TYPE
-  VKind = {Local, Param, Alloca, Agg, Symbol, Unmade};
+  VKind = {Local, Param, Alloca, Agg};
   VInfo = REF RECORD
     c     : TEXT := NIL;       (* its C name *)
     ct    : TEXT := NIL;       (* its C type (Local, Param, Alloca of a scalar) *)
     kind  := VKind.Local;
     uses  := 0;                (* reads, branch arguments included *)
-    lvals := 0;                (* reads as a load's or store's lvalue *)
-    writes := 0;               (* of an Alloca: stores to it as an lvalue *)
     def   : MSIR.Insn := NIL;
     bytes := 0;  align := 1;   (* Alloca, Agg: its storage *)
     arr   := FALSE;            (* Alloca, Agg: a byte array *)
     spill : VInfo := NIL;      (* a Param and the Alloca that is it *)
     live  := FALSE;            (* some effect depends on it *)
+    struct: CStruct := NIL;    (* an Alloca of a record type's C struct *)
   END;
 
 VAR
@@ -1274,16 +1544,11 @@ PROCEDURE LocalName (v: MSIR.Value;  isAlloca: BOOLEAN): TEXT =
     RETURN "_" & Ident (n);
   END LocalName;
 
-(* Note a read of v; lv: as the address of a load or store that becomes
-   an lvalue. *)
-PROCEDURE Use (v: MSIR.Value;  lv := FALSE;  write := FALSE) =
+(* Note a read of v by code that is made. *)
+PROCEDURE Use (v: MSIR.Value) =
   VAR vi := InfoOf (v);
   BEGIN
-    IF vi # NIL THEN
-      INC (vi.uses);
-      IF lv THEN INC (vi.lvals) END;
-      IF lv AND write THEN INC (vi.writes) END;
-    END;
+    IF vi # NIL THEN INC (vi.uses) END;
   END Use;
 
 (* An alloca that nothing reads: neither it nor its stores are made. *)
@@ -1304,10 +1569,43 @@ PROCEDURE Made (i: MSIR.Insn): BOOLEAN =
     END;
   END Made;
 
+(* The operand of a load or store that is its address; -1 for any other
+   instruction. *)
+PROCEDURE AddrOperand (i: MSIR.Insn): INTEGER =
+  BEGIN
+    CASE MSIR.InsnOp (i) OF
+    | Op.Load, Op.GcLoad => RETURN 0;
+    | Op.Store, Op.GcStore => RETURN 1;
+    ELSE RETURN -1;
+    END;
+  END AddrOperand;
+
+(* The type a load or store accesses. *)
+PROCEDURE AccessType (i: MSIR.Insn): MSIR.T =
+  BEGIN
+    IF MSIR.InsnOp (i) IN SET OF Op {Op.Load, Op.GcLoad} THEN
+      RETURN MSIR.ValueType (MSIR.InsnResult (i));
+    END;
+    RETURN MSIR.ValueType (MSIR.InsnOperand (i, 0));
+  END AccessType;
+
+(* The value a load's or store's code reads for its address: the root of
+   its lvalue if it is typed, else the address. *)
+PROCEDURE AccessRoot (i: MSIR.Insn): MSIR.Value =
+  VAR root: MSIR.Value;
+  BEGIN
+    EVAL LvRoot (MSIR.InsnOperand (i, AddrOperand (i)), AccessType (i), root);
+    RETURN root;
+  END AccessRoot;
+
 (* Is store i a write to a slot (an alloca) as its own lvalue? *)
 PROCEDURE SlotWrite (i: MSIR.Insn): BOOLEAN =
-  VAR addr := MSIR.InsnOperand (i, 1);  vi := InfoOf (addr);
+  VAR addr: MSIR.Value;  vi: VInfo;
   BEGIN
+    IF NOT MSIR.InsnOp (i) IN SET OF Op {Op.Store, Op.GcStore} THEN
+      RETURN FALSE;
+    END;
+    addr := MSIR.InsnOperand (i, 1);  vi := InfoOf (addr);
     RETURN vi # NIL AND vi.kind = VKind.Alloca
        AND Lv (addr, MSIR.ValueType (MSIR.InsnOperand (i, 0))) # NIL;
   END SlotWrite;
@@ -1331,9 +1629,11 @@ PROCEDURE MarkLive (p: MSIR.Proc) =
           i := MSIR.BlockInsn (b, ii);
           IF Made (i) THEN
             FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
-              (* a slot is live if it is read, not if it is written *)
-              IF k # 1 OR NOT MSIR.InsnOp (i) IN SET OF Op {Op.Store, Op.GcStore}
-                 OR NOT SlotWrite (i) THEN
+              IF k = AddrOperand (i) THEN
+                (* the value the access's lvalue reads, if typed; a slot is
+                   live if it is read, not if it is written *)
+                IF NOT SlotWrite (i) THEN Mark (AccessRoot (i)) END;
+              ELSE
                 Mark (MSIR.InsnOperand (i, k));
               END;
             END;
@@ -1373,6 +1673,9 @@ PROCEDURE Survey (p: MSIR.Proc) =
             vi.align := MAX (a, 1);
             IF MSIR.InsnExtractIdx (i) <= 1 AND CType (t) # NIL THEN
               vi.ct := CType (t);
+            ELSIF MSIR.InsnExtractIdx (i) <= 1 AND RecordStruct (t) # NIL THEN
+              vi.struct := RecordStruct (t);
+              vi.ct := vi.struct.name;
             ELSE
               vi.arr := TRUE;
             END;
@@ -1422,21 +1725,13 @@ PROCEDURE Survey (p: MSIR.Proc) =
         IF NOT Made (i) THEN
           (* a pure value no effect depends on *)
         ELSE
-        CASE MSIR.InsnOp (i) OF
-        | Op.Load, Op.GcLoad =>
-            Use (MSIR.InsnOperand (i, 0),
-                 Lv (MSIR.InsnOperand (i, 0), MSIR.ValueType (MSIR.InsnResult (i))) # NIL);
-        | Op.Store, Op.GcStore =>
-            Use (MSIR.InsnOperand (i, 0));
-            Use (MSIR.InsnOperand (i, 1),
-                 Lv (MSIR.InsnOperand (i, 1), MSIR.ValueType (MSIR.InsnOperand (i, 0))) # NIL,
-                 write := TRUE);
-            IF MSIR.InsnOperandCount (i) > 2 THEN Use (MSIR.InsnOperand (i, 2)) END;
-        ELSE
           FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
-            Use (MSIR.InsnOperand (i, k));
+            IF k = AddrOperand (i) THEN
+              Use (AccessRoot (i));
+            ELSE
+              Use (MSIR.InsnOperand (i, k));
+            END;
           END;
-        END;
         END;
         CASE MSIR.InsnOp (i) OF
         | Op.Br, Op.CondBr =>
@@ -1478,35 +1773,62 @@ PROCEDURE Survey (p: MSIR.Proc) =
         END;
       END;
     END;
-    (* An address read only as lvalues is never made: its loads and
-       stores name the place. *)
-    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
-      b := MSIR.ProcBlock (p, bi);
-      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
-        i := MSIR.BlockInsn (b, ii);
-        res := MSIR.InsnResult (i);
-        IF res # NIL AND MSIR.InsnOp (i) IN SET OF Op {Op.FieldAddr} THEN
-          vi := InfoOf (res);
-          IF vi.uses = vi.lvals THEN vi.kind := VKind.Unmade END;
-        END;
-      END;
-    END;
-  END Survey;
+END Survey;
 
 (* The lvalue of an access of type t through addr, if the access is typed:
-   a local of t's C type, or a member of t's C type (field.addr, step 2b);
-   NIL if it is untyped. *)
+   a local of t's C type, or a member of t's C type (TypedField); NIL if
+   it is untyped.  root is the value the lvalue's text reads (addr if
+   NIL). *)
 PROCEDURE Lv (addr: MSIR.Value;  t: MSIR.T): TEXT =
+  VAR root: MSIR.Value;
+  BEGIN
+    RETURN LvRoot (addr, t, root);
+  END Lv;
+
+PROCEDURE LvRoot (addr: MSIR.Value;  t: MSIR.T;  VAR root: MSIR.Value): TEXT =
   VAR vi: VInfo;  ct := CType (t);
   BEGIN
+    root := addr;
     IF ct = NIL OR addr = NIL THEN RETURN NIL END;
     vi := InfoOf (addr);
     IF vi = NIL OR vi.def = NIL THEN RETURN NIL END;
     IF vi.kind = VKind.Alloca AND NOT vi.arr AND Text.Equal (vi.ct, ct) THEN
       RETURN vi.c;
     END;
+    IF MSIR.InsnOp (vi.def) = Op.FieldAddr THEN
+      VAR cs: CStruct;  k: INTEGER;  p: TEXT;
+      BEGIN
+        IF TypedField (vi.def, t, cs, k) THEN
+          p := Place (MSIR.InsnOperand (vi.def, 0), cs, root);
+          IF p # NIL THEN
+            DeclareStruct (cs);
+            RETURN p & "." & cs.mem[k].name;
+          END;
+          IF NOT IsSymbol (root) AND NOT IsSlot (root) THEN
+            (* not into a local or global C declares as another type *)
+            DeclareStruct (cs);
+            RETURN "((" & cs.name & "*)" & Val (root) & ")->" & cs.mem[k].name;
+          END;
+          root := addr;
+        END;
+      END;
+    END;
     RETURN NIL;
-  END Lv;
+  END LvRoot;
+
+(* The C struct of the record type whose GlobalUID t carries (a record,
+   or one packed, which MSIR types as bytes), if C lays it out as the
+   front end does. *)
+PROCEDURE RecordStruct (t: MSIR.T): CStruct =
+  VAR cs := StructOf (MSIR.TypeUID (t));  a: INTEGER;
+  BEGIN
+    IF cs = NIL OR NOT cs.ok OR MSIR.Kind (cs.t) # TypeKind.Struct
+       OR cs.size # Size (t, a) THEN
+      RETURN NIL;
+    END;
+    DeclareStruct (cs);
+    RETURN cs;
+  END RecordStruct;
 
 (* v as a C expression of its type. *)
 PROCEDURE Val (v: MSIR.Value): TEXT =
@@ -1537,7 +1859,6 @@ PROCEDURE Val (v: MSIR.Value): TEXT =
           IF vi.arr THEN RETURN "((ADDRESS)" & vi.c & ")" END;
           RETURN "((ADDRESS)&" & vi.c & ")";
       | VKind.Agg => RETURN "((ADDRESS)" & vi.c & ")";
-      | VKind.Unmade => RETURN AddrExpr (vi.def);
       ELSE RETURN vi.c;
       END;
     END;
@@ -1683,6 +2004,9 @@ PROCEDURE DeclareLocals (p: MSIR.Proc) =
       IF vi.arr THEN
         Wr.PutText (decls, "  M3_ALIGNED(" & Fmt.Int (vi.align) & ") UINT8 "
                            & vi.c & "[" & Fmt.Int (MAX (vi.bytes, 1)) & "];\n");
+      ELSIF vi.struct # NIL THEN
+        Wr.PutText (decls, "  M3_ALIGNED(" & Fmt.Int (vi.align) & ") "
+                           & vi.ct & " " & vi.c & ";\n");
       ELSE
         Wr.PutText (decls, "  " & vi.ct & " " & vi.c & ";\n");
       END;
@@ -1967,7 +2291,6 @@ PROCEDURE GenInsn (i: MSIR.Insn;  last: BOOLEAN;  b: MSIR.Block;
       (* a pure value no one reads, or an address its loads and stores
          name *)
       IF NOT IsRead (res) AND op IN Pure THEN RETURN END;
-      IF InfoOf (res).kind = VKind.Unmade THEN RETURN END;
     END;
     LineOf (i);
     CASE op OF

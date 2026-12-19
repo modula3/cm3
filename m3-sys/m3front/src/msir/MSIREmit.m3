@@ -162,6 +162,8 @@ PROCEDURE EndUnit() =
       dump := (Target.BackendMode IN Target.BackendMSIRSet)
               OR RTParams.IsPresent("m3front-msir")
               OR RTParams.IsPresent("msirdump");
+      (* The type table: where the MSIR is dumped, and for MSIRToC. *)
+      table := dump OR RTParams.IsPresent("msirc");
   BEGIN
     IF curModule = NIL THEN RETURN END;
     (* Register hook procs now — RTHooks is available after full compilation
@@ -181,10 +183,10 @@ PROCEDURE EndUnit() =
 
     (* The type table (O24): the record, object and array types the
        unit's MSIR names, now that its code is built; where the unit's
-       MSIR is dumped, the only reader for now (and MSIRToC's, later).
-       Not by default, where MSIR only feeds M3CG: describing and checking
-       it cost the front end some 5%. *)
-    IF dump THEN MSIRType.DescribeTypes() END;
+       MSIR is dumped, and for MSIRToC (@M3msirc), its readers.  Not by
+       default, where MSIR only feeds M3CG: describing and checking it
+       cost the front end some 5%. *)
+    IF table THEN MSIRType.DescribeTypes() END;
 
     IF dump THEN
       path := MSIR.ModuleName(curModule) & ".msir";
@@ -211,7 +213,7 @@ PROCEDURE EndUnit() =
         END;
       END;
     END;
-    errs := MSIRVerifier.VerifyModule(curModule, typeTable := dump);
+    errs := MSIRVerifier.VerifyModule(curModule, typeTable := table);
     IF errs # NIL THEN
       FOR i := 0 TO LAST(errs^) DO
         Wr.PutText(Stdio.stderr, "msir-verify: " & errs[i] & "\n");
