@@ -35,7 +35,7 @@ PROCEDURE Crash () =
        a stopped thread may hold the C heap's lock), so the dump after
        SuspendOthers aborted with a second runtime error.  The dump walks
        only this thread's frames, so it needs nothing stopped. *)
-    RTMachInfo.DumpStack (LOOPHOLE (Crash, ADDRESS), fp);
+    RTMachInfo.DumpStack ();
     RTThread.SuspendOthers ();
     RTSignal.RestoreHandlers (); (* so we really do crash... *)
     Exit (-1);
