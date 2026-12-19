@@ -830,6 +830,18 @@ CONST AtomicsLines = ARRAY OF TEXT{
 "#endif"
 };
 
+PROCEDURE SetjmpLines (): TEXT =
+  BEGIN
+    RETURN "#include <setjmp.h>\n" &
+        "#if defined(_WIN32) || defined(__CYGWIN__) || defined(__MINGW__)\n" &
+        "#define m3_setjmp(env) (setjmp(env))\n" &
+        "#elif defined(__sun) || defined(__DJGPP__)\n" &
+        "#define m3_setjmp(env) (sigsetjmp((env), 0))\n" &
+        "#else\n" &
+        "#define m3_setjmp(env) (_setjmp(env))\n" &
+        "#endif\n";
+  END SetjmpLines;
+
 PROCEDURE AtomicsHelper (): REF ARRAY OF TEXT =
   BEGIN
     RETURN atomics;

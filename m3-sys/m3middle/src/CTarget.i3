@@ -48,6 +48,11 @@ PROCEDURE CvtIntHelper (op: M3CG.ConvertOp): TEXT;
    converts an EXTENDED to INT64 by op, guarded so that it is defined once
    per unit. *)
 
+PROCEDURE SetjmpLines (): TEXT;
+(* The C that declares setjmp (#include <setjmp.h>) and defines
+   m3_setjmp (env), the setjmp that ex_frame calls, per C library (see
+   m3core's CsetjmpC.c), each line ending in a newline. *)
+
 PROCEDURE AtomicsHelper (): REF ARRAY OF TEXT;
 (* The lines that define the m3_atomic_* and m3_fence macros.  Read-only. *)
 

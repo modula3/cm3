@@ -3800,15 +3800,7 @@ PROCEDURE include_setjmp_h(self: T) =
 BEGIN
   (* This is messy. See CsetjmpC.c. *)
   IF NOT self.done_include_setjmp_h THEN
-    print(self,
-        "#include <setjmp.h>\n" &
-        "#if defined(_WIN32) || defined(__CYGWIN__) || defined(__MINGW__)\n" &
-        "#define m3_setjmp(env) (setjmp(env))\n" &
-        "#elif defined(__sun) || defined(__DJGPP__)\n" &
-        "#define m3_setjmp(env) (sigsetjmp((env), 0))\n" &
-        "#else\n" &
-        "#define m3_setjmp(env) (_setjmp(env))\n" &
-        "#endif\n");
+    print(self, CTarget.SetjmpLines ());
     self.done_include_setjmp_h := TRUE;
   END;
 END include_setjmp_h;
