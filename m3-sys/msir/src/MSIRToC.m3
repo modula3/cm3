@@ -152,6 +152,21 @@ PROCEDURE CName (n: TEXT): TEXT =
     RETURN M3ID.ToText (id);
   END CName;
 
+(* The C name of a variable, formal or field n: CName's, and kept clear of
+   the names the unit's preamble defines, its object-like macros (NaN,
+   Infinity, NAN, INFINITY) and its helpers' and types' prefixes (m3_,
+   M3_, T_), which a C local or member would shadow or a macro replace.
+   M3C, which suffixes every local, did not need this. *)
+PROCEDURE VarName (n: TEXT): TEXT =
+  BEGIN
+    IF Text.Equal (n, "NaN") OR Text.Equal (n, "Infinity")
+       OR Text.Equal (n, "NAN") OR Text.Equal (n, "INFINITY")
+       OR HasPrefix (n, "m3_") OR HasPrefix (n, "M3_") OR HasPrefix (n, "T_") THEN
+      RETURN "m3_" & n;
+    END;
+    RETURN CName (n);
+  END VarName;
+
 (* n with every character that cannot be in a C identifier made '_'. *)
 PROCEDURE Ident (n: TEXT): TEXT =
   VAR buf := NEW (REF ARRAY OF CHAR, Text.Length (n));  c: CHAR;
@@ -2030,7 +2045,7 @@ PROCEDURE StructOf (uid: INTEGER): CStruct =
       IF f.name # NIL AND Text.Length (f.name) > 0 AND f.bitSize > 0
          AND f.offset MOD 8 = 0 AND f.bitSize MOD 8 = 0
          AND f.offset DIV 8 >= cur THEN
-        m.name := CName (f.name);
+        m.name := VarName (f.name);
         m.off := f.offset DIV 8;
         m.size := f.bitSize DIV 8;
         a := 1;
@@ -2269,7 +2284,7 @@ PROCEDURE ParamName (p: MSIR.Proc;  k: INTEGER): TEXT =
     IF n = NIL OR Text.Equal (n, "") THEN RETURN "p" & Fmt.Int (k) END;
     IF HasPrefix (n, "a.") OR HasPrefix (n, "c.") THEN n := Text.Sub (n, 2) END;
     IF Text.FindChar (n, '.') >= 0 THEN n := "_" & Ident (n) END;
-    RETURN CName (n);
+    RETURN VarName (n);
   END ParamName;
 
 (* "%x.slot" -> "x"; a temporary "%t5" -> "_t5". *)
@@ -2286,7 +2301,7 @@ PROCEDURE LocalName (v: MSIR.Value;  isAlloca: BOOLEAN): TEXT =
         n := Text.Sub (n, 0, Text.Length (n) - 6);
       END;
       IF Text.Length (n) > 0 AND Text.FindChar (n, '.') < 0 THEN
-        RETURN CName (n);
+        RETURN VarName (n);
       END;
     END;
     RETURN "_" & Ident (n);
