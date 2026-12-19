@@ -1880,7 +1880,8 @@ that no longer runs.  What A still has to do:
    `msirSkip`/`ProcMapContains` guard in `GenBody` keeps the queue from
    emitting them again.  In MSIRObj mode that guard becomes the rule
    rather than a patch; the non-default `-inline_nested_procs` off path
-   can stay as is.
+   can stay as is.  (Superseded, 2026-12-19: the flag is retired and
+   nested bodies always follow their parents; D29.)
 5. *Validation.*  Both ladders; the `.m3x` comparison over all base
    packages (no lost stamps); and the compile-time measurement that C
    needs, before and after (MSIRObj, the base packages).
@@ -1954,7 +1955,9 @@ walks.  At D25 step 6 the C halves go and the driver is unchanged.
      byte-identical (MSIRObj already went only through `GenBodyMSIR`); in
      the dual mode nested bodies are now emitted when MSIRObj emits them.
      `msirInitDone` stays: it is the MSIR walk's counterpart of
-     `initDone`, not an ordering patch.
+     `initDone`, not an ordering patch.  (Superseded, 2026-12-19: nested
+     bodies are compiled after their parents, through master's `EmitBody`
+     and `GenBody`, and `inline_nested_procs` is retired; see D29's table.)
   2. *D29a step 3* (TRY EXCEPT, TRY FINALLY and LOCK frames on `Marker` in
      the MSIR walk), so `Marker` describes the MSIR walk fully.  **Done**:
      `PushTry`, `PushTryElse` and `PushFinally` take the protected body's EH
@@ -3863,7 +3866,7 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     | Control frames | `Marker` | `Marker`, its frames carrying MSIR's exit block, ELSE code and EH scope (Marker.m3:18-24) | **Converged** (D29a, 2026-11-23, `9bac24977d`, `3b17dcd2e0`, `f72e42fb9e`): MSIRBuilder's exit and cleanup stacks are gone, leaving it `EmitGoto` and `EmitRet` (MSIRBuilder.m3:1113, 1122); EXIT and RETURN go through `Marker.EmitExit` and `EmitReturn` (Marker.m3:137, 154), master's names since D25 step 7 (`51b8749961`).  The deleted CG walk's parameters and frame fields went on 2026-12-19 (`fa538fb111`) |
     | Variable storage | `cg_var` on `Variable.T` | `cg_var` on `Variable.T`, an `MSIRBuilder.Var` (Variable.m3:71) | **Converged** (D23 step 4, 2026-12-13, `5527b1c736`): `varMap` is gone; the two `Abandon` messages that still named it (MSIRBuilder.m3:1160, 1385) went on 2026-12-19 (`b8c96fa7b2`) |
     | Procedures | `cg_proc` on `Procedure.T` | `cg_proc` on `Procedure.T` (Procedure.m3:43), reached through master's `Procedure.CGName` (Procedure.m3:538) | **Converged** (D23 step 2, 2026-12-13, `593307dcab`): `procMap` is gone.  MSIRBuilder keeps two tables keyed by `MSIR.Proc`, not by node: `procs` (MSIRBuilder.m3:121), the unit's procedures for `BeginProc`'s name scans, and `shimMap` (MSIRBuilder.m3:128), the closure shims of lambda-lifted procedures, which goes with lambda lifting, a **Keep** (up-level access, below) |
-    | Nested procedures: when compiled | after the parent (`ProcBody.EmitAll`) under `-unfold_nested_procs`, which cm3cfg.common passes in the C and LLVM back-end modes; inline, where the parent's initialization reaches it, under `Host.inline_nested_procs` (the front end's default, Host.m3:27; the gcc back end) | master's route: `Procedure.LangInit` and `EmitBody` (Procedure.m3:965, 1013), one `GenBody` (Procedure.m3:1021) for top-level and nested procedures, and master's guard against compiling a body twice, `Value.LangInit`'s `compiled` flag (Value.m3:268) | **Converged** (2026-12-19, `b8c96fa7b2`): `GenBodyMSIR`, its `HasBody` guard and its save of the scanner's position are gone, and `Tracer.SetAside`/`Restore` with them.  Behaviour: MSIR honours the flag as master does, so in its C (MSIRToM3CG) and MSIRObj modes nested procedures now follow their parents, as on master's C back end; the gcc leg still compiles them inline.  The MSIR changed only in the order of procedures (13 packages: the `.msir` files equal as sets of procedures, the `.m3x` as sets of link records; in the lowered output the order of names, text literals and `#line` markers); with `-inline_nested_procs` the output is byte-identical to before.  One difference stays, for lambda lifting: compiled inline, a nested body is bracketed by `Tracer.Suspend`/`Resume` (Procedure.m3:1035), which set aside the parent's persistent traces (an enclosing `BEGIN <*TRACE ...*>` block's) as well as its pending ones; master's `SetAside` sets aside only the pending ones (#1541) and lets the parent's block trace run in the nested body through the static link, which a lifted body cannot do |
+    | Nested procedures: when compiled | after the parent (`ProcBody.EmitAll`) under `-unfold_nested_procs`, which cm3cfg.common passes in the C and LLVM back-end modes; inline, where the parent's initialization reaches it, under `Host.inline_nested_procs` (the front end's default, Host.m3:27; the gcc back end) | master's unfold route, whatever the flags: `Procedure.EmitBody` (Procedure.m3:1003) compiles every body, a nested procedure's after its parent's (`ProcBody.EmitAll`), through one `GenBody` (Procedure.m3:1012) for top-level and nested procedures; master's guard against compiling a value twice, `Value.LangInit`'s `compiled` flag (Value.m3:268) | **Converged** (2026-12-19, `b8c96fa7b2`, `2a095c9b77`): first `GenBodyMSIR`, its `HasBody` guard and its save of the scanner's position went, and `Tracer.SetAside`/`Restore` with them, MSIR then honouring the flag as master does.  Then the option was retired (Tony, 2026-12-19): under lambda lifting every nested procedure is a top-level function whose captures are its leading parameters, registered before the parent's body (`PreRegisterScopeCapturesMSIR`), so the flag chose only the order of the functions in the output.  `Host.inline_nested_procs` is gone; the front end accepts `-inline_nested_procs` and `-unfold_nested_procs` as no-ops (Host.m3:134), so the configs are unchanged.  `Procedure.LangInit` went too (without the inline branch master's does nothing, and its other branch, `note_procedure_origin`, MSIR never emits), and with the inline branch `Tracer.Suspend`/`Resume`, the last difference from master's `SetAside`/`Restore` here: compiled after its parent, a lifted body sees none of the parent's traces, pending or persistent.  Master's gcc back end, compiling inline, still runs an enclosing `BEGIN <*TRACE ...*>` block's trace in a nested body through the static link (#1541); MSIR never did.  Output: C (MSIRToM3CG) and MSIRObj unchanged (they already unfolded: 13 packages byte-identical, and the whole tree on AMD64_LINUX); on the gcc leg (whole tree) only the order of procedures changed, with what follows from it: the data laid out in procedure order (procedure table, text literals, typecell links), where an import is first declared, and 14 stray line markers gone, which gave the parent's next local's initialization the line where an inline nested body had ended |
 | Nested procedures: up-level access | static link to the parent's frame | captures lambda-lifted into parameters, closure shims | **Keep** (Tony, 2026-11-23): lambda lifting is a deliberate choice for the best LLVM code, the one justified divergence here |
     | Initialization | `LangInit`/`UserInit`, `initPending`/`initDone` | `LangInit`/`UserInit`, `initPending`/`initDone` | **Converged** at D25 steps 6 and 7 (2026-12-18; the one `initDone`, Tony, 2026-12-19) |
     | Unit driver | `CG.Begin_unit`/`End_unit` from `Module.Compile` | `MSIREmit.BeginUnit`/`EndUnit` where master calls those (Module.m3:792, 800), in master's driver (`CompileInterface`/`CompileModule`, `ProcBody.EmitAll`, `GenBody`/`EmitBody`) | **Converged** (O17 (A), 2026-11-23; the C walk gone with 6b.2 to 6b.4, 2026-12-07 to 09, `07769b65a7`).  Review 2d's hook points (`Variable.Declare`, `Revelation.GenList`, `Type.GenCells`, `Module.BuildImportLink`, now `NoteImportLink`) are no longer hooks inside CG emission: with the C payload gone they are the work of master's entry points.  The module's GC map is built where master builds it (2026-12-19, `3382d65440`): `type_map := Variable.GenGlobalMap` after `ProcBody.EmitAll` (Module.m3:839, 873), placed by `GenLinkerInfo` (Module.m3:979).  **Keep**: `MSIRPuns.Begin` (Module.m3:793), beside `BeginUnit`: master has no counterpart (O25's alias facts are MSIR's own), it is unit-start state at the point where master's `Compile` sets up its unit (`Begin_unit`, `Widechar_size`), and moving it into `MSIREmit.BeginUnit` would have the IR layer read the front end's pun list (D23) |
@@ -3927,7 +3930,9 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     unaffected.  Until (A) gives MSIR its own walk, a nested body can also
     be compiled from `LangInit` in the middle of the C walk's parent body;
     the same procedure-frame boundary separates the two, provided pushes
-    and pops balance.
+    and pops balance.  (Since 2026-12-19 a nested body is compiled after its
+    parent, never in the middle of it; the procedure frame is still pushed.
+    See D29's table.)
   - **Order of work.**  Each step is a refactor, checked by MSIR output being
     byte-identical before and after (libm3, m3quake, m3front), then the
     ladders:
@@ -4446,7 +4451,8 @@ or `MSIRBuilder.InProc` (the typecell rework's claim of unchanged output,
     order is master's.
   - `Marker.PushTry`/`PushTryElse`/`PushFinally`/`PushExit` take trailing
     MSIR parameters, all defaulted, so master's call sites are unchanged.
-  - `CallExpr.MethodList`, `Tracer.T` (`msir_apply`, `Suspend`/`Resume`) and
+  - `CallExpr.MethodList`, `Tracer.T` (`msir_apply`, `Suspend`/`Resume`;
+    `Suspend`/`Resume` gone 2026-12-19 with `inline_nested_procs`, D29) and
     alignment-only edits in OVERRIDES blocks.
 - *A bug fix to master code.*  `CaseStmt.FlattenTree` clears the stale
   `less` link (`cf7ce08446`): master's left the flattened list with search-
@@ -7429,7 +7435,7 @@ Nothing is deleted yet; this is for approval.
   | `begin_block`, `end_block` | `Scope.m3`:242, 276 | `end_block` frees the block's locals' slots for reuse (M3x86.m3:1510-1543) | a `BIND_EXPR`; a local declared inside attaches to the block (parse.c:4813-4837, 4410) | x86: frame size only; gcc (b): the lexical scopes of locals |
   | `declare_exception` | `Exceptionz.m3`:362 | the log only (M3x86.m3:649) | "nothing yet" (parse.c:4296) | (a) |
   | `declare_method` | `ObjectType.m3`:569 | the log only (M3x86.m3:619) | a method entry in the object's stabs record (parse.c:4245) | gcc (b) |
-  | `note_procedure_origin` | only with `-no-inline_nested_procs` (`Procedure.LangInit`, `TryFinStmt`; the default is TRUE, `Host.m3`:28) | the log only (M3x86.m3:1545) | `fatal_error` (parse.c:4839) | (a); must not be emitted |
+  | `note_procedure_origin` | only under `-unfold_nested_procs` (`Procedure.LangInit`, `TryFinStmt`; master's default is inline, `Host.m3`:27); the msir front end has neither call, and its flags are no-ops (D29) | the log only (M3x86.m3:1545) | `fatal_error` (parse.c:4839) | (a); must not be emitted |
   | `comment` | 14 sites | to the log (M3x86.m3:4489) | no-op (parse.c:6144) | (a) |
   | `init_label` | `Marker.m3`:705, the `try_scopes` table | a label's address in data (M3x86.m3:1144) | the same (parse.c:4588) | (a) once `try_scopes` is gone (decision 5); nothing reads it |
   | `declare_constant` | no caller | | | (a) |
@@ -7550,7 +7556,7 @@ MSIR declarations are co-located with CG declarations, not in separate passes:
 | Type cells (Ref + Object) | `Type.GenCells` in `GenLinkerInfo` | `RefType.InitTypecellMSIR` / `ObjectType.InitTypecellMSIR` |
 | Proc formals + locals | `MSIRBuilder.BeginProc` | `Variable.BindFormalMSIR` + `Variable.AddLocalMSIR` |
 | Variable initializers | CG-path `Scope.InitValues` | `Variable.UserInit` MSIR blocks fire because `BeginProc` is active |
-| Nested proc body | `Procedure.LangInit` via `Scope.InitValues` (inline), or `EmitBody` after the parent (`-unfold_nested_procs`) | `NestedCaptures` → `GenBody` |
+| Nested proc body | `Procedure.EmitBody` after the parent (`ProcBody.EmitAll`), whatever `-inline_nested_procs` says (D29) | `NestedCaptures` → `GenBody` |
 
 ### Lambda-Lifting: Nested Procedures
 
