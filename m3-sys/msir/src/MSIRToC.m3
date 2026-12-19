@@ -2252,6 +2252,14 @@ PROCEDURE RoundUp (n, a: INTEGER): INTEGER =
   END RoundUp;
 
 (* Declare cs's struct, after the structs it holds. *)
+(* The alignment C gives member m. *)
+PROCEDURE MemAlign (READONLY m: Member): INTEGER =
+  BEGIN
+    IF m.inner # NIL THEN RETURN m.inner.align END;
+    IF m.ct # NIL THEN RETURN CTarget.ScalarAlign (m.size) END;
+    RETURN 1;
+  END MemAlign;
+
 PROCEDURE DeclareStruct (cs: CStruct) =
   VAR cur := 0;  m: Member;  nm := MSIR.StructName (cs.t);
   BEGIN
@@ -2275,10 +2283,14 @@ PROCEDURE DeclareStruct (cs: CStruct) =
         EXIT;
       END;
     END;
+    (* padding only where C's own alignment would not put it: a padding
+       member is bytes, and the C ABIs class an eightbyte holding bytes
+       and a float as integer, so a record passed by value to C (ExtStruct)
+       must have none where C has none (p428) *)
     FOR i := 0 TO LAST (cs.mem^) DO
       m := cs.mem[i];
       IF m.name # NIL THEN
-        IF m.off > cur THEN
+        IF m.off > cur AND RoundUp (cur, MemAlign (m)) # m.off THEN
           Wr.PutText (typeWr, "  UINT8 _pad" & Fmt.Int (i) & "["
                               & Fmt.Int (m.off - cur) & "];\n");
         END;
@@ -2290,7 +2302,7 @@ PROCEDURE DeclareStruct (cs: CStruct) =
         cur := m.off + m.size;
       END;
     END;
-    IF cs.size > cur THEN
+    IF cs.size > cur AND RoundUp (cur, cs.align) # cs.size THEN
       Wr.PutText (typeWr, "  UINT8 _end[" & Fmt.Int (cs.size - cur) & "];\n");
     ELSIF cur = 0 THEN
       Wr.PutText (typeWr, "  UINT8 _empty[1];\n");
