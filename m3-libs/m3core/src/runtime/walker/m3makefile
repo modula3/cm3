@@ -7,8 +7,7 @@
 % exception mechanism.
 
 c_source ("RTStackC")
-% TODO: *_MINGW
-if equal (TARGET_OS, "NT") or defined ("M3_BOOTSTRAP")
+if equal (TARGET_OS, "NT") or equal (TARGET_OS, "CYGWIN") or defined ("M3_BOOTSTRAP")
   h_source ("m3unwind")
   c_source ("m3unwind")
 end
