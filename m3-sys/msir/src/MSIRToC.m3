@@ -9,13 +9,14 @@
 MODULE MSIRToC;
 
 IMPORT MSIR, MSIRPrinter, MSIRRuntime, MSIRLayout, MSIRToM3CG, CTarget,
-       M3CG, M3ID, M3RT, Target, TInt, TextRefTbl, Text, Fmt, Wr,
+       M3CG, M3ID, M3RT, Target, TInt, TWord, TextRefTbl, Text, Fmt, Wr,
        TextWr, Thread, Word;
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
 FROM MSIRLayout IMPORT Seg, Item, Loc, CharsItem, BytesItem, ProcInfoItem,
      ModuleInfoItem, GlobalsItem, SpaceItem, ImportsItem, TypecellItem,
      BrandItem, MethodsItem, TypeLinkItem, RevItem, ExcItem, TextMethodsItem,
      TextLitItem, ConstArrayItem, TypecaseItem, HandlesItem, IsPtr,
+     LinkMode, MethodMode, TK_Obj, TK_Array, Backing, SetBytes,
      IsFloat, IsWideSet, IntBits, B, Size;
 
 <*FATAL Wr.Failure, Thread.Alerted*>
@@ -234,7 +235,7 @@ CONST
     Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.FNeg, Op.FPAbs,
     Op.FPFloor, Op.FPCeil, Op.FPRound,
     Op.ICmp, Op.FCmp,
-    Op.Br, Op.CondBr, Op.Ret, Op.Unreachable, Op.Case,
+    Op.Br, Op.CondBr, Op.Ret, Op.Unreachable, Op.Case, Op.Typecase,
     Op.Call, Op.CallIndirect,
     Op.Convert, Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc,
     Op.ZExt, Op.SExt, Op.INarrow,
@@ -304,7 +305,7 @@ PROCEDURE CheckValue (w: Why;  v: MSIR.Value;  aggOk: BOOLEAN) =
     | ValueKind.ConstProc =>
         CheckProcSig (w, MSIR.GetConstProc (v));
         RETURN;
-    | ValueKind.ConstTextLit => Fail (w, "data: TEXT literal");  RETURN;
+    | ValueKind.ConstTextLit => RETURN;
     | ValueKind.ConstStruct, ValueKind.ConstAggArray =>
         Fail (w, "constant aggregate");  RETURN;
     | ValueKind.StructFieldRef, ValueKind.GlobalRef =>
@@ -434,11 +435,10 @@ PROCEDURE ConvertKnown (s, d: MSIR.T): BOOLEAN =
 PROCEDURE CheckData (w: Why) =
   VAR s: Seg;  it: Item;
   BEGIN
-    IF lay.backing.size () > 0 THEN
-      Fail (w, "data: large or <*EXTERNAL*> global");
-    END;
-    IF MSIR.ModuleGlobalInitCount (mod) > 0 THEN
-      Fail (w, "data: global initializer");
+    FOR i := 0 TO MSIR.ModuleGlobalInitCount (mod) - 1 DO
+      EVAL Flatten (w, NIL, MSIR.ModuleGlobalInitOffset (mod, i),
+                    MSIR.ModuleGlobalInitValue (mod, i),
+                    MSIR.ValueType (MSIR.ModuleGlobalInitValue (mod, i)));
     END;
     FOR k := 0 TO lay.segs.size () - 1 DO
       s := lay.segs.get (k);
@@ -446,13 +446,19 @@ PROCEDURE CheckData (w: Why) =
         it := s.items.get (j);
         TYPECASE it OF
         | CharsItem, BytesItem, ProcInfoItem, ModuleInfoItem, GlobalsItem,
-          SpaceItem, ImportsItem, TypeLinkItem, RevItem, ExcItem => (* ok *)
-        | TypecellItem => Fail (w, "data: typecell");
-        | BrandItem => Fail (w, "data: brand");
-        | MethodsItem => Fail (w, "data: method list");
-        | TextMethodsItem, TextLitItem => Fail (w, "data: TEXT literal");
-        | ConstArrayItem => Fail (w, "data: constant array");
-        | TypecaseItem => Fail (w, "data: TYPECASE table");
+          SpaceItem, ImportsItem, TypeLinkItem, RevItem, ExcItem,
+          BrandItem, MethodsItem, TextMethodsItem, TextLitItem,
+          TypecaseItem => (* ok *)
+        | TypecellItem (tc) => CheckTypecell (w, tc.d);
+        | ConstArrayItem (ca) =>
+            VAR t := MSIR.ConstArrayEltType (ca.ca);  a: INTEGER;
+                sz := Size (t, a);
+            BEGIN
+              IF sz < 0 THEN Fail (w, "data: constant array of unsized type") END;
+              FOR j := 0 TO MSIR.ConstArrayEltCount (ca.ca) - 1 DO
+                EVAL Flatten (w, NIL, ca.off + j * sz, MSIR.ConstArrayElt (ca.ca, j), t);
+              END;
+            END;
         | HandlesItem => Fail (w, "EH: handler list");
         ELSE Fail (w, "data: unknown item");
         END;
@@ -563,6 +569,16 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     END;
     rtUsed[RT.ModuleInfo] := TRUE;
 
+    (* the object typecells' link procedures, then the data, which may
+       declare more procedures and runtime records *)
+    VAR linkWr := TextWr.New ();  dataWr := TextWr.New ();
+    BEGIN
+    GenLinkProcs (linkWr);
+    GenBacking (dataWr);
+    GenSeg (dataWr, lay.cseg, TRUE);
+    GenSeg (dataWr, lay.dseg, FALSE);
+    IF usesFault THEN GenFault (dataWr) END;
+
     (* the unit, in order *)
     WITH prefix = CTarget.CPrefix () DO
       FOR i := FIRST (prefix^) TO LAST (prefix^) DO
@@ -594,9 +610,9 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
                       & " info);\n");
     END;
     Wr.PutText (wr, "\n/* data */\n");
-    GenSeg (wr, lay.cseg, TRUE);
-    GenSeg (wr, lay.dseg, FALSE);
-    IF usesFault THEN GenFault (wr) END;
+    Wr.PutText (wr, TextWr.ToText (dataWr));
+    Wr.PutText (wr, TextWr.ToText (linkWr));
+    END;
     GenBinder (wr);
     Wr.PutText (wr, TextWr.ToText (bodyWr));
     WITH suffix = CTarget.Suffix () DO
@@ -748,13 +764,54 @@ PROCEDURE ProcRef (p: MSIR.Proc): TEXT =
 (* The RT0 records the unit's data holds, declared as C structs from M3RT's
    offsets, each checked at compile time (D24). *)
 TYPE RT = {ModuleInfo, ProcInfo, ImportInfo, TypeLink, Revelation,
-           ExceptionDesc};
+           ExceptionDesc, Typecell, ObjectTypecell, ArrayTypecell};
 
 CONST RTName = ARRAY RT OF TEXT {
   "m3_ModuleInfo", "m3_ProcInfo", "m3_ImportInfo", "m3_TypeLink",
-  "m3_Revelation", "m3_ExceptionDesc" };
+  "m3_Revelation", "m3_ExceptionDesc", "m3_Typecell", "m3_ObjectTypecell",
+  "m3_ArrayTypecell" };
 
-TYPE RTField = RECORD name: TEXT;  bits: INTEGER;  isInt: BOOLEAN END;
+(* A field's C type: ADDRESS, INTEGER, a byte, or a 64-bit fingerprint's
+   eight bytes. *)
+TYPE FK = {Ptr, Int, Byte, Fp};
+CONST FKType = ARRAY FK OF TEXT {"ADDRESS", IntC, "UINT8", "UINT8"};
+
+TYPE RTField = RECORD name: TEXT;  bits: INTEGER;  kind: FK END;
+
+PROCEDURE FKSize (k: FK): INTEGER =
+  BEGIN
+    CASE k OF
+    | FK.Ptr => RETURN Target.Address.bytes;
+    | FK.Int => RETURN Target.Integer.bytes;
+    | FK.Byte => RETURN 1;
+    | FK.Fp => RETURN 8;
+    END;
+  END FKSize;
+
+CONST TCFields = ARRAY OF RTField {
+  RTField {"typecode", 0 (* M3RT.TC_typecode *), FK.Int},
+  RTField {"selfID", 0, FK.Int}, RTField {"fp", 0, FK.Fp},
+  RTField {"traced", 0, FK.Byte}, RTField {"kind", 0, FK.Byte},
+  RTField {"link_state", 0, FK.Byte}, RTField {"dataAlignment", 0, FK.Byte},
+  RTField {"dataSize", 0, FK.Int}, RTField {"type_map", 0, FK.Ptr},
+  RTField {"gc_map", 0, FK.Ptr}, RTField {"type_desc", 0, FK.Ptr},
+  RTField {"initProc", 0, FK.Ptr}, RTField {"brand_ptr", 0, FK.Ptr},
+  RTField {"name", 0, FK.Ptr}, RTField {"next", 0, FK.Ptr} };
+
+(* The typecell's fields, at M3RT's offsets (TCFields gives names and
+   kinds, in M3RT's order). *)
+PROCEDURE TCBase (VAR f: ARRAY OF RTField) =
+  VAR off := ARRAY [0..14] OF INTEGER {
+        M3RT.TC_typecode, M3RT.TC_selfID, M3RT.TC_fp, M3RT.TC_traced,
+        M3RT.TC_kind, M3RT.TC_link_state, M3RT.TC_dataAlignment,
+        M3RT.TC_dataSize, M3RT.TC_type_map, M3RT.TC_gc_map,
+        M3RT.TC_type_desc, M3RT.TC_initProc, M3RT.TC_brand, M3RT.TC_name,
+        M3RT.TC_next };
+  BEGIN
+    FOR k := 0 TO LAST (TCFields) DO
+      f[k] := TCFields[k];  f[k].bits := off[k];
+    END;
+  END TCBase;
 
 PROCEDURE RTFields (r: RT): REF ARRAY OF RTField =
   VAR f: REF ARRAY OF RTField;
@@ -763,36 +820,53 @@ PROCEDURE RTFields (r: RT): REF ARRAY OF RTField =
   BEGIN
     CASE r OF
     | RT.ModuleInfo => Set (ARRAY OF RTField {
-        RTField {"file", M3RT.MI_file, FALSE},
-        RTField {"type_cells", M3RT.MI_type_cells, FALSE},
-        RTField {"type_cell_ptrs", M3RT.MI_type_cell_ptrs, FALSE},
-        RTField {"full_rev", M3RT.MI_full_rev, FALSE},
-        RTField {"part_rev", M3RT.MI_part_rev, FALSE},
-        RTField {"proc_info", M3RT.MI_proc_info, FALSE},
-        RTField {"try_scopes", M3RT.MI_try_scopes, FALSE},
-        RTField {"var_map", M3RT.MI_var_map, FALSE},
-        RTField {"gc_map", M3RT.MI_gc_map, FALSE},
-        RTField {"imports", M3RT.MI_imports, FALSE},
-        RTField {"link_state", M3RT.MI_link_state, TRUE},
-        RTField {"binder", M3RT.MI_binder, FALSE},
-        RTField {"gc_flags", M3RT.MI_gc_flags, TRUE} });
+        RTField {"file", M3RT.MI_file, FK.Ptr},
+        RTField {"type_cells", M3RT.MI_type_cells, FK.Ptr},
+        RTField {"type_cell_ptrs", M3RT.MI_type_cell_ptrs, FK.Ptr},
+        RTField {"full_rev", M3RT.MI_full_rev, FK.Ptr},
+        RTField {"part_rev", M3RT.MI_part_rev, FK.Ptr},
+        RTField {"proc_info", M3RT.MI_proc_info, FK.Ptr},
+        RTField {"try_scopes", M3RT.MI_try_scopes, FK.Ptr},
+        RTField {"var_map", M3RT.MI_var_map, FK.Ptr},
+        RTField {"gc_map", M3RT.MI_gc_map, FK.Ptr},
+        RTField {"imports", M3RT.MI_imports, FK.Ptr},
+        RTField {"link_state", M3RT.MI_link_state, FK.Int},
+        RTField {"binder", M3RT.MI_binder, FK.Ptr},
+        RTField {"gc_flags", M3RT.MI_gc_flags, FK.Int} });
     | RT.ProcInfo => Set (ARRAY OF RTField {
-        RTField {"proc", M3RT.PI_proc, FALSE},
-        RTField {"name", M3RT.PI_name, FALSE} });
+        RTField {"proc", M3RT.PI_proc, FK.Ptr},
+        RTField {"name", M3RT.PI_name, FK.Ptr} });
     | RT.ImportInfo => Set (ARRAY OF RTField {
-        RTField {"import", M3RT.II_import, FALSE},
-        RTField {"binder", M3RT.II_binder, FALSE},
-        RTField {"next", M3RT.II_next, FALSE} });
+        RTField {"import", M3RT.II_import, FK.Ptr},
+        RTField {"binder", M3RT.II_binder, FK.Ptr},
+        RTField {"next", M3RT.II_next, FK.Ptr} });
     | RT.TypeLink => Set (ARRAY OF RTField {
-        RTField {"defn", 0, FALSE},
-        RTField {"typecode", Target.Address.size, TRUE} });
+        RTField {"defn", 0, FK.Ptr},
+        RTField {"typecode", Target.Address.size, FK.Int} });
     | RT.Revelation => Set (ARRAY OF RTField {
-        RTField {"lhs_id", M3RT.RV_lhs_id, TRUE},
-        RTField {"rhs_id", M3RT.RV_rhs_id, TRUE} });
+        RTField {"lhs_id", M3RT.RV_lhs_id, FK.Int},
+        RTField {"rhs_id", M3RT.RV_rhs_id, FK.Int} });
     | RT.ExceptionDesc => Set (ARRAY OF RTField {
-        RTField {"uid", M3RT.ED_uid, TRUE},
-        RTField {"name", M3RT.ED_name, FALSE},
-        RTField {"implicit", M3RT.ED_implicit, TRUE} });
+        RTField {"uid", M3RT.ED_uid, FK.Int},
+        RTField {"name", M3RT.ED_name, FK.Ptr},
+        RTField {"implicit", M3RT.ED_implicit, FK.Int} });
+    | RT.Typecell =>
+        f := NEW (REF ARRAY OF RTField, NUMBER (TCFields));  TCBase (f^);
+    | RT.ObjectTypecell =>
+        f := NEW (REF ARRAY OF RTField, NUMBER (TCFields) + 7);  TCBase (f^);
+        SUBARRAY (f^, NUMBER (TCFields), 7) := ARRAY OF RTField {
+          RTField {"parentID", M3RT.OTC_parentID, FK.Int},
+          RTField {"linkProc", M3RT.OTC_linkProc, FK.Ptr},
+          RTField {"dataOffset", M3RT.OTC_dataOffset, FK.Int},
+          RTField {"methodOffset", M3RT.OTC_methodOffset, FK.Int},
+          RTField {"methodSize", M3RT.OTC_methodSize, FK.Int},
+          RTField {"defaultMethods", M3RT.OTC_defaultMethods, FK.Ptr},
+          RTField {"parent", M3RT.OTC_parent, FK.Ptr} };
+    | RT.ArrayTypecell =>
+        f := NEW (REF ARRAY OF RTField, NUMBER (TCFields) + 2);  TCBase (f^);
+        SUBARRAY (f^, NUMBER (TCFields), 2) := ARRAY OF RTField {
+          RTField {"nDimensions", M3RT.ATC_nDimensions, FK.Int},
+          RTField {"elementSize", M3RT.ATC_elementSize, FK.Int} };
     END;
     RETURN f;
   END RTFields;
@@ -806,6 +880,9 @@ PROCEDURE RTSize (r: RT): INTEGER =
     | RT.TypeLink => RETURN 2 * Target.Address.bytes;
     | RT.Revelation => RETURN B (M3RT.RV_SIZE);
     | RT.ExceptionDesc => RETURN B (M3RT.ED_SIZE);
+    | RT.Typecell => RETURN B (M3RT.TC_SIZE);
+    | RT.ObjectTypecell => RETURN B (M3RT.OTC_SIZE);
+    | RT.ArrayTypecell => RETURN B (M3RT.ATC_SIZE);
     END;
   END RTSize;
 
@@ -819,12 +896,11 @@ PROCEDURE DeclareRT (wr: Wr.T;  r: RT) =
                         & Fmt.Int (B (f[k].bits) - off) & "];");
         off := B (f[k].bits);
       END;
-      IF f[k].isInt THEN
-        Wr.PutText (wr, " " & IntC & " " & f[k].name & ";");
-        sz := Target.Integer.bytes;
+      sz := FKSize (f[k].kind);
+      IF f[k].kind = FK.Fp THEN
+        Wr.PutText (wr, " UINT8 " & f[k].name & "[8];");
       ELSE
-        Wr.PutText (wr, " ADDRESS " & f[k].name & ";");
-        sz := Target.Address.bytes;
+        Wr.PutText (wr, " " & FKType[f[k].kind] & " " & f[k].name & ";");
       END;
       INC (off, sz);
     END;
@@ -861,6 +937,13 @@ PROCEDURE NameSegments () =
       s := lay.segs.get (k);
       IF s = lay.cseg THEN
         segName[k] := CName (modName & "_C");
+      ELSIF s # lay.dseg THEN
+        segName[k] := NIL;  (* a large or <*EXTERNAL*> global's, below *)
+        FOR b := 0 TO lay.backing.size () - 1 DO
+          WITH bs = NARROW (lay.backing.get (b), Backing) DO
+            IF bs.seg = s THEN segName[k] := CName (bs.name) END;
+          END;
+        END;
       ELSIF isIface THEN
         segName[k] := CName ("I_" & modName);
       ELSE
@@ -883,6 +966,13 @@ PROCEDURE NameSegments () =
             IF r.partial THEN tag := "part_rev" ELSE tag := "full_rev" END;
             rtUsed[RT.Revelation] := TRUE;
         | ExcItem => tag := "exc";  rtUsed[RT.ExceptionDesc] := TRUE;
+        | TypecellItem => tag := "typecell";
+        | BrandItem => tag := "brand";
+        | MethodsItem => tag := "methods";
+        | TextMethodsItem => tag := "text_methods";
+        | TextLitItem => tag := "text";
+        | ConstArrayItem => tag := "array";
+        | TypecaseItem => tag := "typecase";
         ELSE tag := "item";
         END;
         memName[k][j] := tag & "_" & Fmt.Int (j);
@@ -922,7 +1012,10 @@ TYPE
     chars := EmitChars;  bytes := EmitBytes;  procInfo := EmitProcInfo;
     moduleInfo := EmitModuleInfo;  globals := EmitGlobals;
     space := EmitSpace;  imports := EmitImports;  typeLink := EmitTypeLink;
-    revs := EmitRevs;  exc := EmitExc;
+    revs := EmitRevs;  exc := EmitExc;  typecell := EmitTypecell;
+    brand := EmitBrand;  methods := EmitMethods;
+    textMethods := EmitTextMethods;  textLit := EmitTextLit;
+    constArray := EmitConstArray;  typecase := EmitTypecase;
   END;
 
 PROCEDURE GenSeg (wr: Wr.T;  s: Seg;  isConst: BOOLEAN) =
@@ -1002,9 +1095,215 @@ PROCEDURE EmitZero (e: Emitter;  it: Item) =
 (* The user globals, with no initial values (CheckData), and zero-filled
    space. *)
 PROCEDURE EmitGlobals (e: Emitter;  it: GlobalsItem) =
+  VAR ls := NEW (Leaves);
   BEGIN
-    EmitZero (e, it);
+    FOR i := 0 TO MSIR.ModuleGlobalInitCount (mod) - 1 DO
+      EVAL Flatten (NIL, ls, MSIR.ModuleGlobalInitOffset (mod, i),
+                    MSIR.ModuleGlobalInitValue (mod, i),
+                    MSIR.ValueType (MSIR.ModuleGlobalInitValue (mod, i)));
+    END;
+    EmitLeaves (e, it, ls);
   END EmitGlobals;
+
+PROCEDURE EmitConstArray (e: Emitter;  it: ConstArrayItem) =
+  VAR ls := NEW (Leaves);  t := MSIR.ConstArrayEltType (it.ca);  a: INTEGER;
+      sz := Size (t, a);
+  BEGIN
+    FOR j := 0 TO MSIR.ConstArrayEltCount (it.ca) - 1 DO
+      EVAL Flatten (NIL, ls, it.off + j * sz, MSIR.ConstArrayElt (it.ca, j), t);
+    END;
+    EmitLeaves (e, it, ls);
+  END EmitConstArray;
+
+(*------------------------------------------------------- constant images *)
+
+(* Initialized data: a constant's image is its scalar leaves, each a
+   member of its C type at its offset, as MSIRToM3CG.InitConst lays them
+   out; the bytes between them are zero. *)
+TYPE
+  Leaf = RECORD off: INTEGER;  ct, e: TEXT END;
+  Leaves = REF RECORD n := 0;  l: REF ARRAY OF Leaf := NIL END;
+
+PROCEDURE AddLeaf (ls: Leaves;  off: INTEGER;  ct, e: TEXT) =
+  VAR j: INTEGER;  nl: REF ARRAY OF Leaf;
+  BEGIN
+    IF ls.l = NIL THEN ls.l := NEW (REF ARRAY OF Leaf, 16) END;
+    IF ls.n = NUMBER (ls.l^) THEN
+      nl := NEW (REF ARRAY OF Leaf, 2 * ls.n);
+      SUBARRAY (nl^, 0, ls.n) := ls.l^;  ls.l := nl;
+    END;
+    j := ls.n;  (* in offset order *)
+    WHILE j > 0 AND ls.l[j - 1].off > off DO ls.l[j] := ls.l[j - 1];  DEC (j) END;
+    ls.l[j] := Leaf {off, ct, e};
+    INC (ls.n);
+  END AddLeaf;
+
+(* The scalar size of a leaf of C type ct. *)
+PROCEDURE LeafSize (ct: TEXT): INTEGER =
+  BEGIN
+    IF Text.Equal (ct, "INT8") OR Text.Equal (ct, "UINT8") THEN RETURN 1 END;
+    IF Text.Equal (ct, "INT16") OR Text.Equal (ct, "UINT16") THEN RETURN 2 END;
+    IF Text.Equal (ct, "INT32") OR Text.Equal (ct, "UINT32")
+       OR Text.Equal (ct, "REAL") THEN RETURN 4 END;
+    IF Text.Equal (ct, "EXTENDED") THEN
+      IF CTarget.ExtendedIsFloat128 () THEN RETURN 16 END;
+      RETURN 8;
+    END;
+    RETURN 8;
+  END LeafSize;
+
+(* Add v, of type t, at off to ls (emitting), or check that it can be
+   (w # NIL: say why not).  As MSIRToM3CG.InitConst. *)
+PROCEDURE Flatten (w: Why;  ls: Leaves;  off: INTEGER;  v: MSIR.Value;
+                   t: MSIR.T): BOOLEAN =
+  VAR name := MSIR.ValueName (v);
+  PROCEDURE One (ct, e: TEXT): BOOLEAN =
+    BEGIN
+      IF off MOD CTarget.ScalarAlign (LeafSize (ct)) # 0 THEN
+        IF w # NIL THEN Fail (w, "data: misaligned constant") END;
+        RETURN FALSE;
+      END;
+      IF ls # NIL THEN AddLeaf (ls, off, ct, e) END;
+      RETURN TRUE;
+    END One;
+  PROCEDURE Ptr (loc: Loc;  extra: INTEGER): BOOLEAN =
+    BEGIN
+      IF loc = NIL THEN
+        IF w # NIL THEN Fail (w, "data: constant of an unknown symbol") END;
+        RETURN FALSE;
+      END;
+      IF ls = NIL THEN RETURN One ("ADDRESS", NIL) END;
+      RETURN One ("ADDRESS", SegAddr (loc.s, loc.off + extra));
+    END Ptr;
+  VAR ok := TRUE;
+  BEGIN
+    CASE MSIR.GetValueKind (v) OF
+    | ValueKind.ConstInt =>
+        VAR x := MSIR.GetTIntVal (v);
+        BEGIN
+          IF IsWideSet (t) THEN
+            FOR k := 0 TO SetBytes (t) DIV Target.Integer.bytes - 1 DO
+              x := MSIRLayout.WideWord (MSIR.GetTIntVal (v), k);
+              IF NOT TInt.EQ (x, TInt.Zero) THEN
+                ok := ok AND Flatten1 (w, ls, off + k * Target.Integer.bytes, IntC,
+                                       IntLit (x, MSIR.TI (64)));
+              END;
+            END;
+            RETURN ok;
+          ELSIF TInt.EQ (x, TInt.Zero) THEN
+            RETURN TRUE;
+          ELSIF IsPtr (t) THEN
+            (* an address constant other than NIL: its bits *)
+            RETURN One (IntC, IntLit (x, MSIR.TI (64)));
+          ELSIF MSIRLayout.IsOddInt (t) THEN
+            VAR n := MSIRLayout.OddIntBytes (t);  b: Target.Int;
+            BEGIN
+              FOR k := 0 TO n - 1 DO
+                EVAL TWord.Extract (x, MSIRLayout.OddIntShift (k, n), 8, b);
+                ok := ok AND Flatten1 (w, ls, off + k, "UINT8", IntLit (b, MSIR.TW (8)));
+              END;
+              RETURN ok;
+            END;
+          ELSIF CType (t) = NIL THEN
+            IF w # NIL THEN Fail (w, "data: constant " & TypeText (t)) END;
+            RETURN FALSE;
+          ELSE
+            RETURN One (CType (t), IntLit (MSIRLayout.Canon (x, IntBits (t)), t));
+          END;
+        END;
+    | ValueKind.ConstFloat =>
+        IF CType (MSIR.ValueType (v)) = NIL THEN
+          IF w # NIL THEN Fail (w, "data: constant " & TypeText (t)) END;
+          RETURN FALSE;
+        END;
+        IF ls = NIL THEN RETURN One (CType (MSIR.ValueType (v)), NIL) END;
+        RETURN One (CType (MSIR.ValueType (v)), Val (v));
+    | ValueKind.ConstNil => RETURN TRUE;
+    | ValueKind.ConstProc =>
+        IF ls = NIL THEN RETURN One ("ADDRESS", NIL) END;
+        RETURN One ("ADDRESS", "(ADDRESS)&" & DeclareProc (MSIR.GetConstProc (v)));
+    | ValueKind.ConstTextLit =>
+        RETURN Ptr (SymLoc ("@textlit_" & Fmt.Int (MSIR.GetTextLitUID (v))),
+                    Target.Address.bytes);
+    | ValueKind.ConstStruct =>
+        (* a record laid out as bits is declared as bytes: take the layout
+           from the value *)
+        IF MSIR.Kind (t) # TypeKind.Struct THEN t := MSIR.ValueType (v) END;
+        FOR i := 0 TO MSIR.GetConstStructFieldCount (v) - 1 DO
+          ok := ok AND Flatten (w, ls, off + MSIRLayout.FieldOffset (t, i),
+                                MSIR.GetConstStructField (v, i),
+                                MSIR.StructField (t, i).type);
+        END;
+        RETURN ok;
+    | ValueKind.ConstAggArray =>
+        IF MSIR.Kind (t) # TypeKind.FixedArray
+           OR (MSIR.Kind (MSIR.ValueType (v)) = TypeKind.FixedArray
+               AND MSIR.Kind (MSIR.FixedArrayElt (MSIR.ValueType (v)))
+                     = TypeKind.Struct) THEN
+          t := MSIR.ValueType (v);
+        END;
+        VAR elt := MSIR.FixedArrayElt (t);  a: INTEGER;  sz := Size (elt, a);
+        BEGIN
+          FOR i := 0 TO MSIR.GetConstStructFieldCount (v) - 1 DO
+            ok := ok AND Flatten (w, ls, off + i * sz,
+                                  MSIR.GetConstStructField (v, i), elt);
+          END;
+        END;
+        RETURN ok;
+    | ValueKind.StructFieldRef =>
+        RETURN Ptr (SymLoc (name), MSIR.GetStructFieldOffset (v));
+    ELSE
+      IF name # NIL AND HasPrefix (name, "@") THEN RETURN Ptr (SymLoc (name), 0) END;
+      IF w # NIL THEN Fail (w, "data: constant of an unknown kind") END;
+      RETURN FALSE;
+    END;
+  END Flatten;
+
+(* A leaf of C type ct with value e at off. *)
+PROCEDURE Flatten1 (w: Why;  ls: Leaves;  off: INTEGER;  ct, e: TEXT): BOOLEAN =
+  BEGIN
+    IF off MOD CTarget.ScalarAlign (LeafSize (ct)) # 0 THEN
+      IF w # NIL THEN Fail (w, "data: misaligned constant") END;
+      RETURN FALSE;
+    END;
+    IF ls # NIL THEN AddLeaf (ls, off, ct, e) END;
+    RETURN TRUE;
+  END Flatten1;
+
+(* Item it as its leaves, at their offsets, with zero bytes between. *)
+PROCEDURE EmitLeaves (e: Emitter;  it: Item;  ls: Leaves) =
+  VAR cur := it.off;  end := it.off + it.size;  k := 0;  first := TRUE;
+  PROCEDURE Name (): TEXT =
+    BEGIN
+      IF first THEN first := FALSE;  RETURN e.mem END;
+      INC (k);
+      RETURN e.mem & "_" & Fmt.Int (k);
+    END Name;
+  PROCEDURE Sep () =
+    BEGIN
+      IF NOT first THEN Wr.PutText (e.inits, ", ") END;
+    END Sep;
+  BEGIN
+    FOR i := 0 TO ls.n - 1 DO
+      WITH l = ls.l[i] DO
+        <* ASSERT l.off >= cur AND l.off + LeafSize (l.ct) <= end *>
+        IF l.off > cur THEN
+          Sep ();
+          Wr.PutText (e.fields, "  UINT8 " & Name () & "[" & Fmt.Int (l.off - cur) & "];\n");
+          Wr.PutText (e.inits, "{0}");
+        END;
+        Sep ();
+        Wr.PutText (e.fields, "  " & l.ct & " " & Name () & ";\n");
+        Wr.PutText (e.inits, l.e);
+        cur := l.off + LeafSize (l.ct);
+      END;
+    END;
+    IF end > cur OR first THEN
+      Sep ();
+      Wr.PutText (e.fields, "  UINT8 " & Name () & "[" & Fmt.Int (MAX (end - cur, 1)) & "];\n");
+      Wr.PutText (e.inits, "{0}");
+    END;
+  END EmitLeaves;
 
 PROCEDURE EmitSpace (e: Emitter;  it: SpaceItem) =
   BEGIN
@@ -1021,7 +1320,7 @@ PROCEDURE RecInit (r: RT;  READONLY vals: ARRAY OF TEXT): TEXT =
       IF i > 0 THEN Wr.PutText (wr, ", ") END;
       IF B (f[i].bits) > k THEN Wr.PutText (wr, "{0}, ") END;
       Wr.PutText (wr, vals[i]);
-      k := B (f[i].bits) + Target.Address.bytes;
+      k := B (f[i].bits) + FKSize (f[i].kind);
     END;
     IF RTSize (r) > k THEN Wr.PutText (wr, ", {0}") END;
     Wr.PutText (wr, "}");
@@ -1138,12 +1437,276 @@ PROCEDURE EmitExc (e: Emitter;  it: ExcItem) =
       Fmt.Int (ORD (MSIR.ExcDescImplicit (it.d))) }));
   END EmitExc;
 
+(*------------------------------------------------------------ typecells *)
+
+(* The runtime record of typecell d. *)
+PROCEDURE TypecellRT (d: MSIR.TypeDesc): RT =
+  BEGIN
+    CASE MSIR.TypeDescKind (d) OF
+    | TK_Obj => RETURN RT.ObjectTypecell;
+    | TK_Array => RETURN RT.ArrayTypecell;
+    ELSE RETURN RT.Typecell;
+    END;
+  END TypecellRT;
+
+(* An object typecell whose methods are set by a link procedure with a
+   method declared under an opaque supertype names that type's typecell
+   through a type link, as MSIRToM3CG requires. *)
+PROCEDURE CheckTypecell (w: Why;  d: MSIR.TypeDesc) =
+  BEGIN
+    IF MSIR.TypeDescKind (d) = TK_Obj AND MethodMode (d) = LinkMode.Inits THEN
+      FOR j := 0 TO MSIR.TypeDescMethodInitCount (d) - 1 DO
+        IF NOT MSIR.TypeDescMethodInitBaseKnown (d, j)
+           AND SymLoc ("@tl_obj_" & Fmt.Int (MSIR.TypeDescMethodInitDeclUID (d, j))) = NIL THEN
+          Fail (w, "method of unlinked type");
+        END;
+      END;
+    END;
+  END CheckTypecell;
+
+(* The C name of the procedure whose linker name is sym (a typecell's init
+   procedure or a method): the unit's own, or one it already declares, or
+   declared as void (void), as M3C imports it. *)
+PROCEDURE ProcByName (sym: TEXT): TEXT =
+  VAR c := CName (sym);  r: REFANY;  p: MSIR.Proc;
+  BEGIN
+    IF protos.get (c, r) THEN RETURN c END;
+    FOR i := 0 TO MSIR.ModuleProcCount (mod) - 1 DO
+      p := MSIR.ModuleProc (mod, i);
+      IF MSIR.ProcBlockCount (p) > 0 AND Text.Equal (ProcSym (p), c) THEN
+        RETURN DeclareProc (p);
+      END;
+    END;
+    EVAL protos.put (c, NIL);
+    Wr.PutText (protoWr, "void __cdecl " & c & "(void);\n");
+    RETURN c;
+  END ProcByName;
+
+VAR linkName: REF ARRAY OF TEXT;  (* per TypecellItem.index: its link procedure *)
+
+(* The link procedures of the unit's object typecells, which store their
+   methods in the method suite RTLinker allocates (OTC_defaultMethods):
+   static void <Mod>_<typecell>_linkproc (ADDRESS tp), as MSIRToM3CG's. *)
+PROCEDURE GenLinkProcs (wr: Wr.T) =
+  VAR mode: LinkMode;  d: MSIR.TypeDesc;  n, ms: TEXT;
+  BEGIN
+    linkName := NEW (REF ARRAY OF TEXT, lay.typecells);
+    FOR i := 0 TO lay.dseg.items.size () - 1 DO
+      TYPECASE lay.dseg.items.get (i) OF
+      | TypecellItem (it) =>
+          d := it.d;  mode := LinkMode.None;
+          IF MSIR.TypeDescKind (d) = TK_Obj THEN mode := MethodMode (d) END;
+          IF mode IN SET OF LinkMode {LinkMode.Inits, LinkMode.Slots} THEN
+            n := CName (Ident (modName & "_" & MSIR.TypeDescName (d) & "_linkproc"));
+            linkName[it.index] := n;
+            EVAL protos.put (n, NIL);
+            Wr.PutText (protoWr, "static void __cdecl " & n & "(ADDRESS tp);\n");
+            Wr.PutText (wr, "\nstatic void __cdecl " & n & "(ADDRESS tp)\n{\n"
+              & "  ADDRESS m = m3_ld_ADDRESS(" & Offset ("tp", B (M3RT.OTC_defaultMethods))
+              & ");\n");
+            ms := "m";
+            IF mode = LinkMode.Inits THEN
+              FOR j := 0 TO MSIR.TypeDescMethodInitCount (d) - 1 DO
+                IF MSIR.TypeDescMethodInitProc (d, j) # NIL THEN
+                  VAR off := MSIR.TypeDescMethodInitOff (d, j);  at: TEXT;
+                  BEGIN
+                    IF MSIR.TypeDescMethodInitBaseKnown (d, j) THEN
+                      at := Offset (ms, MSIR.TypeDescMethodInitBase (d, j) + off);
+                    ELSE
+                      (* + the declaring type's OTC_methodOffset, through
+                         the type link to its typecell *)
+                      at := Offset ("((ADDRESS)((size_t)m + (size_t)m3_ld_" & IntC & "("
+                              & Offset ("m3_ld_ADDRESS(" & SymAddr ("@tl_obj_" & Fmt.Int (
+                                  MSIR.TypeDescMethodInitDeclUID (d, j)), 0) & ")",
+                                        B (M3RT.OTC_methodOffset)) & ")))", off);
+                    END;
+                    Wr.PutText (wr, "  m3_st_ADDRESS(" & at & ", (ADDRESS)&"
+                      & ProcByName (MSIR.TypeDescMethodInitProc (d, j)) & ");\n");
+                  END;
+                END;
+              END;
+            ELSE
+              FOR j := 0 TO MSIR.TypeDescMethodCount (d) - 1 DO
+                IF MSIR.TypeDescMethod (d, j) # NIL THEN
+                  Wr.PutText (wr, "  m3_st_ADDRESS(" & Offset (ms, j * Target.Address.bytes)
+                    & ", (ADDRESS)&" & ProcByName (MSIR.TypeDescMethod (d, j)) & ");\n");
+                END;
+              END;
+            END;
+            Wr.PutText (wr, "}\n");
+          END;
+      ELSE
+      END;
+    END;
+  END GenLinkProcs;
+
+PROCEDURE EmitTypecell (e: Emitter;  it: TypecellItem) =
+  VAR d := it.d;  r := TypecellRT (d);  fp := "{";  ip := "0";
+      vals: REF ARRAY OF TEXT;  ipName := MSIR.TypeDescInitProcName (d);
+  BEGIN
+    rtUsed[r] := TRUE;
+    Wr.PutText (e.fields, "  " & RTName[r] & " " & e.mem & ";\n");
+    FOR i := 0 TO 7 DO
+      IF i > 0 THEN fp := fp & "," END;
+      fp := fp & Fmt.Int (MSIR.TypeDescFPByte (d, i));
+    END;
+    fp := fp & "}";
+    IF ipName # NIL THEN ip := "(ADDRESS)&" & ProcByName (ipName) END;
+    vals := NEW (REF ARRAY OF TEXT, NUMBER (RTFields (r)^));
+    SUBARRAY (vals^, 0, 15) := ARRAY OF TEXT {
+      "0", Lit64 (MSIR.TypeDescUID (d)), fp,
+      Fmt.Int (ORD (MSIR.TypeDescTraced (d))), Fmt.Int (MSIR.TypeDescKind (d)),
+      "0", Fmt.Int (MSIR.TypeDescAlign (d)), Lit64 (MSIR.TypeDescSize (d)),
+      PtrInit (lay.cseg, it.typeMap), PtrInit (lay.cseg, it.gcMap),
+      PtrInit (lay.cseg, it.desc), ip, PtrInit (lay.cseg, it.brand),
+      PtrInit (lay.cseg, it.name), PtrInit (lay.dseg, it.next) };
+    CASE r OF
+    | RT.ObjectTypecell =>
+        VAR lp := "0";
+        BEGIN
+          IF linkName[it.index] # NIL THEN lp := "(ADDRESS)&" & linkName[it.index] END;
+          SUBARRAY (vals^, 15, 7) := ARRAY OF TEXT {
+            Lit64 (MSIR.TypeDescParentUID (d)), lp, "0", "0",
+            Lit64 (MSIR.TypeDescMethodBytes (d)), PtrInit (lay.cseg, it.methods), "0" };
+        END;
+    | RT.ArrayTypecell =>
+        SUBARRAY (vals^, 15, 2) := ARRAY OF TEXT {
+          Lit64 (MSIR.TypeDescNDimensions (d)), Lit64 (MSIR.TypeDescElementSize (d)) };
+    ELSE
+    END;
+    Wr.PutText (e.inits, RecInit (r, vals^));
+  END EmitTypecell;
+
+(* The RT0 brand record (Brand.Compile): an INTEGER count of the
+   characters' bytes, then the characters and a NUL character. *)
+PROCEDURE EmitBrand (e: Emitter;  it: BrandItem) =
+  VAR cb: INTEGER;  chars := MSIR.TypeDescBrand (it.d, cb);
+      n := it.size - Target.Integer.bytes;
+  BEGIN
+    Wr.PutText (e.fields, "  " & IntC & " " & e.mem & ";\n  UINT8 " & e.mem
+                          & "_chars[" & Fmt.Int (n) & "];\n");
+    Wr.PutText (e.inits, Fmt.Int (NUMBER (chars^)) & ", {");
+    FOR i := 0 TO n - 1 DO
+      IF i > 0 THEN Wr.PutText (e.inits, ",") END;
+      IF i < NUMBER (chars^) THEN Wr.PutText (e.inits, Fmt.Int (chars[i]))
+      ELSE Wr.PutText (e.inits, "0") END;
+    END;
+    Wr.PutText (e.inits, "}");
+  END EmitBrand;
+
+(* An object typecell's method list (LinkMode.Table): its procedures. *)
+PROCEDURE EmitMethods (e: Emitter;  it: MethodsItem) =
+  VAR n := MSIR.TypeDescMethodCount (it.d);
+  BEGIN
+    Wr.PutText (e.fields, "  ADDRESS " & e.mem & "[" & Fmt.Int (n) & "];\n");
+    Wr.PutText (e.inits, "{");
+    FOR j := 0 TO n - 1 DO
+      IF j > 0 THEN Wr.PutText (e.inits, ", ") END;
+      Wr.PutText (e.inits, "(ADDRESS)&" & ProcByName (MSIR.TypeDescMethod (it.d, j)));
+    END;
+    Wr.PutText (e.inits, "}");
+  END EmitMethods;
+
+(* The unit's large globals, each zero-filled storage of its own, which
+   the module's global struct points to (a global initializer), and its
+   <*EXTERNAL*> variables (D28), C symbols named as declared. *)
+PROCEDURE GenBacking (wr: Wr.T) =
+  BEGIN
+    FOR b := 0 TO lay.backing.size () - 1 DO
+      WITH bs = NARROW (lay.backing.get (b), Backing) DO
+        IF bs.external THEN
+          Wr.PutText (wr, "extern UINT8 " & segName[bs.seg.index] & "[];\n");
+        ELSE
+          Wr.PutText (wr, "static M3_ALIGNED(" & Fmt.Int (MAX (bs.align, 1))
+            & ") UINT8 " & segName[bs.seg.index] & "["
+            & Fmt.Int (MAX (bs.seg.size, 1)) & "];\n");
+        END;
+      END;
+    END;
+  END GenBacking;
+
+(* A TYPECASE's table (RTHooks.TypecaseCell): per clause, defn (resolved
+   by ScanTypecase) and the type's uid; the ELSE clause's 0 ends it. *)
+PROCEDURE EmitTypecase (e: Emitter;  it: TypecaseItem) =
+  VAR n := MSIR.InsnTypecaseClauseCount (it.insn);
+  BEGIN
+    Wr.PutText (e.fields, "  struct { ADDRESS defn; " & IntC & " uid; } "
+                          & e.mem & "[" & Fmt.Int (n) & "];\n");
+    Wr.PutText (e.inits, "{");
+    FOR k := 0 TO n - 1 DO
+      IF k > 0 THEN Wr.PutText (e.inits, ", ") END;
+      Wr.PutText (e.inits, "{0, " & Lit64 (MSIR.InsnTypecaseClause (it.insn, k).uid) & "}");
+    END;
+    Wr.PutText (e.inits, "}");
+  END EmitTypecase;
+
+(*---------------------------------------------------------- TEXT literals *)
+
+(* A TEXT literal is a TextLiteral.T in the constant segment (MSIRLayout):
+   its RefHeader, then the object: its method suite (the unit's five
+   TextLit hooks, shared), its length, and its characters with a NUL.  The
+   TEXT is the address of the object, past the header. *)
+PROCEDURE TextLitAddr (v: MSIR.Value): TEXT =
+  VAR loc := SymLoc ("@textlit_" & Fmt.Int (MSIR.GetTextLitUID (v)));
+  BEGIN
+    RETURN SegAddr (loc.s, loc.off + Target.Address.bytes);
+  END TextLitAddr;
+
+PROCEDURE EmitTextMethods (e: Emitter;  <*UNUSED*> it: TextMethodsItem) =
+  BEGIN
+    Wr.PutText (e.fields, "  ADDRESS " & e.mem & "[5];\n");
+    Wr.PutText (e.inits, "{");
+    FOR i := 0 TO 4 DO
+      IF i > 0 THEN Wr.PutText (e.inits, ", ") END;
+      Wr.PutText (e.inits, "(ADDRESS)&" & DeclareProc (MSIR.ModuleRtHook (mod,
+        VAL (ORD (MSIR.RtHook.TextLitInfo) + i, MSIR.RtHook))));
+    END;
+    Wr.PutText (e.inits, "}");
+  END EmitTextMethods;
+
+PROCEDURE EmitTextLit (e: Emitter;  it: TextLitItem) =
+  VAR chars := MSIR.ModuleTextLitChars (mod, it.uid);
+      cnt := MSIR.ModuleTextLitCnt (mod, it.uid);
+      ptr := Target.Address.bytes;  n := it.size - 3 * ptr;
+  BEGIN
+    Wr.PutText (e.fields, "  " & IntC & " " & e.mem & ";  /* header */\n"
+      & "  ADDRESS " & e.mem & "_methods;\n  " & IntC & " " & e.mem & "_cnt;\n"
+      & "  UINT8 " & e.mem & "_chars[" & Fmt.Int (n) & "];\n");
+    Wr.PutText (e.inits, Lit64 (Word.Shift (M3RT.TEXT_typecode, M3RT.RH_typecode_offset))
+      & ", " & PtrInit (lay.cseg, it.methods) & ", " & Lit64 (cnt) & ", ");
+    IF cnt >= 0 AND Printable (chars) AND Text.Length (chars) + 1 = n THEN
+      Wr.PutText (e.inits, CString (chars));
+    ELSE
+      Wr.PutText (e.inits, "{");
+      FOR i := 0 TO n - 1 DO
+        IF i > 0 THEN Wr.PutText (e.inits, ",") END;
+        IF i < Text.Length (chars) THEN
+          Wr.PutText (e.inits, Fmt.Int (ORD (Text.GetChar (chars, i))));
+        ELSE
+          Wr.PutText (e.inits, "0");
+        END;
+      END;
+      Wr.PutText (e.inits, "}");
+    END;
+  END EmitTextLit;
+
+PROCEDURE Printable (t: TEXT): BOOLEAN =
+  VAR c: CHAR;
+  BEGIN
+    FOR i := 0 TO Text.Length (t) - 1 DO
+      c := Text.GetChar (t, i);
+      IF c < ' ' OR c > '~' THEN RETURN FALSE END;
+    END;
+    RETURN TRUE;
+  END Printable;
+
 (* Where the symbol named n (MSIR's "@" name) is, or NIL. *)
 PROCEDURE SymLoc (n: TEXT): Loc =
   VAR r: REFANY;
   BEGIN
-    IF n = NIL OR NOT HasPrefix (n, "@") THEN RETURN NIL END;
-    IF lay.syms.get (Text.Sub (n, 1), r) THEN RETURN r END;
+    IF n = NIL THEN RETURN NIL END;
+    IF HasPrefix (n, "@") THEN n := Text.Sub (n, 1) END;  (* a GlobalRef's may lack it *)
+    IF lay.syms.get (n, r) THEN RETURN r END;
     RETURN NIL;
   END SymLoc;
 
@@ -1819,6 +2382,7 @@ PROCEDURE Val (v: MSIR.Value): TEXT =
     | ValueKind.ConstNil => RETURN "((ADDRESS)0)";
     | ValueKind.ConstProc =>
         RETURN "((ADDRESS)&" & DeclareProc (MSIR.GetConstProc (v)) & ")";
+    | ValueKind.ConstTextLit => RETURN TextLitAddr (v);
     | ValueKind.StructFieldRef =>
         RETURN SymAddr (MSIR.ValueName (v), MSIR.GetStructFieldOffset (v));
     | ValueKind.GlobalRef =>
@@ -2465,6 +3029,23 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
     | Op.Unreachable =>
         Fault (M3CG.RuntimeError.UnhandledException, MSIR.InsnSrcLine (i));
     | Op.Case => GenCase (i);
+    | Op.Typecase =>
+        (* the index of the first clause whose type the referent has, or of
+           the last, ELSE, as MSIRToM3CG's case_jump on ScanTypecase *)
+        VAR h := MSIR.ModuleRtHook (mod, MSIR.RtHook.ScanTypecase);
+            n := MSIR.InsnTypecaseClauseCount (i);
+        BEGIN
+          Put ("switch ((" & IntC & ")" & DeclareProc (h) & "("
+               & Cast (CType (MSIR.ValueType (MSIR.ProcParam (h, 0))), Op0 ()) & ", "
+               & Cast (CType (MSIR.ValueType (MSIR.ProcParam (h, 1))),
+                       SegAddr (lay.dseg, MSIRLayout.TypecaseOff (lay, i))) & ")) {");
+          FOR k := 0 TO n - 2 DO
+            Put ("case " & Fmt.Int (k) & ": goto "
+                 & LabelOf (MSIR.InsnTypecaseClause (i, k).block) & ";");
+          END;
+          Put ("default: goto " & LabelOf (MSIR.InsnTypecaseClause (i, n - 1).block) & ";");
+          Put ("}");
+        END;
 
     | Op.Call =>
         VAR callee := MSIR.InsnCallee (i);
