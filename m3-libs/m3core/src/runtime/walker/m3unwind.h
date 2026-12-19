@@ -72,6 +72,9 @@ typedef struct _unw_proc_info_t {
 #define M3_UNWIND_ALWAYS_FAST    M3UNWIND_I386
 #define M3_UNWIND_SOMETIMES_FAST ARM || ARM64
 
+/* Config is one atomic global. All implications from it are computed
+* and cached in context/cursor instances, not globals. */
+extern int volatile m3_unwind_arm64_fast;
 
 /* This is ARM64 ABI-mandated, what frame pointer register points to.
 * This is a thread local linked list on the stack, for fast

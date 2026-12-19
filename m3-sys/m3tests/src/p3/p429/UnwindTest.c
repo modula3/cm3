@@ -35,15 +35,15 @@ extern "C" {
 void UnwindTest_set_mode(GCC_ATTRIBUTE_UNUSED INTEGER mode) { }
 void UnwindTest_show_backtrace(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
 void UnwindTest_unwind_null_function_entry(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
+void UnwindTest_eh_show_backtrace(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
+void UnwindTest_eh_DumpStack(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
+void UnwindTest_Init(void) {}
 #ifdef __cplusplus
 }
 #endif
 #else
 /* Rebuild m3core test variant. */
 #define M3UNWIND_TEST 1
-/* Config is one atomic global. All implications from it are computed
-* and cached in context/cursor instances, not globals. */
-int volatile m3_unwind_arm64_fast = 1;
 #include "m3unwind.c"
 #include <assert.h>
 #include <stdio.h>
@@ -89,7 +89,7 @@ void UnwindTest_show_backtrace(BOOLEAN verbose)
   do {
     unw_get_reg(&cursor, UNW_REG_IP, &ip);
     unw_get_reg(&cursor, UNW_REG_SP, &sp);
-    print("[%d]: ip:%llx sp:%llx", i, (unsigned long long)ip, (unsigned long long)sp);
+    print("UnwindTest_show_backtrace[%d]: ip:%llx sp:%llx", i, (unsigned long long)ip, (unsigned long long)sp);
 
     ret = unw_get_proc_name(&cursor, name, name_len, &ofp);
     unw_get_proc_info(&cursor, &info);
@@ -155,11 +155,96 @@ void UnwindTest_unwind_null_function_entry(BOOLEAN verbose)
 #endif
 }
 
+/* Test walking trap frames. */
+
+void UnwindTest_access_violate(void)
+{
+#if defined(_MSC_VER) || defined(__clang__)
+  *(volatile char*)0;
+#endif
+}
+
+void UnwindTest_eh_show_backtrace(BOOLEAN verbose)
+{
+#if defined(_MSC_VER) || defined(__clang__)
+  __try
+  {
+    UnwindTest_access_violate();
+  }
+  __except(UnwindTest_show_backtrace(verbose), 1)
+  {
+  }
+#endif
+}
+
+void RTMachInfo__DumpStack(void);
+
+int UnwindTest_eh_DumpStack_filter(BOOLEAN verbose)
+{
+  if (verbose) RTMachInfo__DumpStack();
+  return 1;
+}
+
+void UnwindTest_eh_DumpStack(BOOLEAN verbose)
+{
+#if defined(_MSC_VER) || defined(__clang__)
+  __try
+  {
+    UnwindTest_access_violate();
+  }
+  /* The filter is still a compiler generated function we cannot get the
+  * address of to register with the runtime. */
+  __except(UnwindTest_eh_DumpStack_filter(verbose))
+  {
+  }
+#endif
+}
+
+RT0__Proc UnwindTest_ProcInfo[] = {
+  {(ADDRESS)UnwindTest_eh_DumpStack, "UnwindTest_eh_DumpStack"},
+  {(ADDRESS)UnwindTest_eh_show_backtrace, "UnwindTest_eh_show_backtrace"},
+  {(ADDRESS)UnwindTest_access_violate, "UnwindTest_access_violate"},
+  {(ADDRESS)UnwindTest_unwind_null_function_entry, "UnwindTest_unwind_null_function_entry"},
+  {(ADDRESS)UnwindTest_show_backtrace, "UnwindTest_show_backtrace"},
+  {(ADDRESS)UnwindTest_set_mode, "UnwindTest_set_mode"},
+  {(ADDRESS)UnwindTest_eh_DumpStack_filter, "UnwindTest_eh_DumpStack_filter"},
+  {0,0}
+};
+
+RT0__Module UnwindTest_ModuleInfo = {
+  0, /* file */
+  0, /* type_cells */
+  0, /* type_cell_ptrs */
+  0, /* full_rev */
+  0, /* partial_rev */
+  UnwindTest_ProcInfo, /* proc_info */
+  0, /* try_scopes RTExStack.Scope */
+  0, /* var_map RTTypeMap.T */
+  0, /* gc_map reduced RTTypeMap.T */
+  0, /* imports */
+  0, /* link_state 0=unlinked 1=linking 2=linked */
+  0, /* binder */
+  0, /* gc_flags 0=none 1=gen 2=inc 3=both */
+};
+
+RT0__Module* UnwindTest_Binder(void)
+{
+  return &UnwindTest_ModuleInfo;
+}
+
+/* So that UnwindTest_eh_DumpStack appears by name in DumpStack.
+* We should do this for all extern functions. */
+void UnwindTest_Init(void)
+{
+  RTLinker__AddUnit((RT0__Binder)UnwindTest_Binder);
+}
+
 #ifdef __cplusplus
 }
 #endif
 #ifdef UNWINDTEST_MAIN
 int main(void) {
+  printf("main:%p eh1:%p eh2:%p\n", &main, &UnwindTest_eh1, &UnwindTest_eh2);
   printf("unwindtest_fast (ARM64 frame pointers)\n");
   m3_unwind_arm64_fast = 1;
   UnwindTest_show_backtrace(1);
@@ -169,6 +254,18 @@ int main(void) {
   m3_unwind_arm64_fast = 0;
   UnwindTest_show_backtrace(1);
   UnwindTest_unwind_null_function_entry(1);
+
+  m3_unwind_arm64_fast = 0;
+  UnwindTest_eh_DumpStack(1);
+  m3_unwind_arm64_fast = 1;
+  UnwindTest_eh_DumpStack(1);
+
+  m3_unwind_arm64_fast = 0;
+  UnwindTest_eh_show_backtrace(1);
+  m3_unwind_arm64_fast = 1;
+  UnwindTest_eh_show_backtrace(1);
+
+  printf("main:%p eh1:%p eh2:%p\n", &main, &UnwindTest_eh1, &UnwindTest_eh2);
 }
 #endif
 

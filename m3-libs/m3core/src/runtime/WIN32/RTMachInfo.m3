@@ -4,11 +4,9 @@
 UNSAFE MODULE RTMachInfo;
 
 IMPORT RTHooks, RTIO, RTError, RTLinker, RTProcedure, RTProcedureSRC;
-IMPORT RTException, WinBase, WinDef;
+IMPORT RTException, RTStack, WinBase, WinDef;
 
 TYPE
-  Frame = UNTRACED REF RECORD saved_fp, saved_pc: ADDRESS; END;
-
 TYPE
   PrintLine = RECORD
     pc   : ADDRESS             := NIL;
@@ -20,9 +18,11 @@ TYPE
 
 VAR dumping := FALSE;
 
-PROCEDURE DumpStack (pc, xfp: ADDRESS) =
+PROCEDURE DumpStack () =
   VAR
-    fp        : Frame    := xfp;
+    cur: RTStack.Frame;
+    pc: ADDRESS := NIL;
+    fp: ADDRESS := NIL;
     n_skipped : CARDINAL := 0;
     n_found   : CARDINAL := 0;
     hit_bottom: BOOLEAN  := FALSE;
@@ -31,9 +31,13 @@ PROCEDURE DumpStack (pc, xfp: ADDRESS) =
     IF dumping THEN RETURN; END;
     dumping := TRUE;
 
+    RTStack.CurrentFrame (cur);
+
     (* scan for the frames that are to be printed *)
     WHILE (n_found < NUMBER (lines)) DO
       WITH z = lines [n_found] DO
+        pc := cur.pc;
+        fp := cur.sp;
         z.pc := pc;
         z.fp := fp;
         IF WinBase.IsBadCodePtr (LOOPHOLE (pc-1, WinDef.FARPROC)) # 0 THEN
@@ -73,10 +77,9 @@ PROCEDURE DumpStack (pc, xfp: ADDRESS) =
           n_skipped := n_found+1;    (* skip this frame *)
         END;
       END;
-      pc := fp.saved_pc;
-      IF WinBase.IsBadReadPtr (fp.saved_fp, BYTESIZE (fp^)) # 0 THEN EXIT; END;
-      IF (fp.saved_fp <= fp) OR (fp + 8000 < fp.saved_fp) THEN EXIT; END;
-      fp := fp.saved_fp;
+      IF WinBase.IsBadReadPtr (cur.sp, BYTESIZE (INTEGER)) # 0 THEN EXIT; END;
+      RTStack.PreviousFrame (cur, cur);
+      IF (cur.sp <= fp) OR (fp + 8000 < cur.sp) THEN EXIT; END;
       INC (n_found);
     END;
 
