@@ -274,14 +274,19 @@ PROCEDURE CheckSigType (w: Why;  what: TEXT;  t: MSIR.T) =
   END CheckSigType;
 
 PROCEDURE CheckProcSig (w: Why;  p: MSIR.Proc) =
-  VAR what := "";
+  VAR what := "";  ok := w.ok;
   BEGIN
+    w.ok := TRUE;
     IF MSIR.ProcIsExternal (p) THEN what := "EXTERNAL " END;
     CheckSigType (w, what & "result", MSIR.ProcResultType (p));
     FOR k := 0 TO MSIR.ProcParamCount (p) - 1 DO
       CheckSigType (w, what & "parameter", MSIR.ValueType (MSIR.ProcParam (p, k)));
     END;
-    (* one C declaration per symbol *)
+    (* one C declaration per symbol, if C can declare p *)
+    IF NOT w.ok THEN
+      RETURN;  (* w.ok stays FALSE *)
+    END;
+    w.ok := ok;
     IF MemOp (p) = Mem.None THEN
       VAR sym := ProcSym (p);  r: REFANY;  pt := ProtoText (p, sym);
       BEGIN
@@ -2007,6 +2012,10 @@ PROCEDURE DeclareLocals (p: MSIR.Proc) =
       ELSIF vi.struct # NIL THEN
         Wr.PutText (decls, "  M3_ALIGNED(" & Fmt.Int (vi.align) & ") "
                            & vi.ct & " " & vi.c & ";\n");
+      ELSIF vi.kind = VKind.Alloca THEN
+        (* a variable may be read before it is set (its value is then
+           arbitrary in Modula-3); zero, so C's is not indeterminate *)
+        Wr.PutText (decls, "  " & vi.ct & " " & vi.c & " = 0;\n");
       ELSE
         Wr.PutText (decls, "  " & vi.ct & " " & vi.c & ";\n");
       END;
@@ -2033,11 +2042,19 @@ PROCEDURE DeclareLocals (p: MSIR.Proc) =
 
 (*------------------------------------------------------------ instructions *)
 
-(* res := e, if res is read. *)
+(* res := e, if res is read; else e, for its effect. *)
 PROCEDURE Def (res: MSIR.Value;  e: TEXT) =
   VAR vi := InfoOf (res);
   BEGIN
-    IF vi.kind = VKind.Local AND vi.uses > 0 THEN Put (vi.c & " = " & e & ";") END;
+    IF vi.kind # VKind.Local THEN
+      (* nothing *)
+    ELSIF vi.uses > 0 THEN
+      Put (vi.c & " = " & e & ";");
+    ELSE
+      (* an operation that is not pure (a division may fault), whose
+         result no one reads *)
+      Put ("(void)" & e & ";");
+    END;
   END Def;
 
 (* The C name of res's local. *)
@@ -2225,7 +2242,7 @@ PROCEDURE GenLoad (res: MSIR.Value;  addr: MSIR.Value;  t: MSIR.T) =
              & Fmt.Int (Size (t, a)) & ");");
       END;
     ELSIF lv # NIL THEN
-      IF vi.uses > 0 THEN Put (vi.c & " = " & lv & ";") END;
+      IF vi.uses > 0 THEN Put (vi.c & " = " & lv & ";") ELSE Put ("(void)" & lv & ";") END;
     ELSIF vi.uses > 0 THEN
       Put (vi.c & " = m3_ld_" & vi.ct & "(" & Val (addr) & ");");
     ELSE
