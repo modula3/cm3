@@ -2600,7 +2600,8 @@ discipline; nothing below is duplicated between back ends):
    fc47e0ea5d's in C and MSIRObj mode (msirv), the LLVM link test
    181/181.
 
-   *Choices step 2 made, for Tony to confirm* (each binds later steps):
+   *Choices step 2 made* (each binds later steps); *confirmed by Tony
+   (2026-12-19)*, all but the convert rule, which he decided otherwise:
    - *C dialect:* C11, kept valid C++ (casts on every conversion, no
      designated initializers or compound literals, declarations before
      any label, `extern "C"` under C++) while the C configurations compile
@@ -2624,8 +2625,12 @@ discipline; nothing below is duplicated between back ends):
    - *Dead values and slots removed in MSIRToC* (the Darwin config's
      `-Wall -Werror` rejects C's unused and set-but-unused locals); an
      MSIR-level pass shared with MSIRToLLVM would be the alternative.
-   - *Convert from i1 widens by zero*, as MSIRToM3CG holds i1;
-     MSIRToLLVM's `sext` would give -1.  MSIR should say which.
+   - *Convert's widening* -- *decided (Tony, 2026-12-19):* an integer
+     convert to a wider integer follows the SOURCE type's signedness: i1
+     and the unsigned kinds (W8 .. W64, Enum) zero-extend, the signed
+     kinds (I8 .. I64) sign-extend.  (Step 2 had MSIRToC zero-extend i1,
+     as MSIRToM3CG holds it, and sign-extend the rest, as MSIRToLLVM did
+     for every source.)
    - *Unreachable* calls `m3_fault (UnhandledException)`, as M3CG's
      abort does, not `__builtin_unreachable`.
 3. *Data:* the module's segments, typecells, constants, TEXT literals.
