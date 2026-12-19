@@ -517,6 +517,7 @@ PROCEDURE Setup (m: MSIR.Module) =
     modName := MSIR.ModuleName (m);
     isIface := MSIR.ModuleIsInterface (m);
     lay := MSIRLayout.New (m, NOT Target.Has_stack_walker);
+    gmem := NIL;
     protos := NEW (TextRefTbl.Default).init ();
     structs := NEW (TextRefTbl.Default).init ();
     typeWr := TextWr.New ();
@@ -551,6 +552,8 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     (* the procedures, into bodyWr; they may add to the constant segment,
        whose new items NameSegments names again after them *)
     NameSegments ();
+    PlanGlobals ();
+    NameSegments ();  (* the globals item by its first typed global *)
     VAR done := NEW (TextRefTbl.Default).init ();  r: REFANY;
     BEGIN
       FOR i := 0 TO MSIR.ModuleProcCount (m) - 1 DO
@@ -621,6 +624,7 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
       END;
     END;
     mod := NIL;  lay := NIL;  protos := NIL;  structs := NIL;  typeWr := NIL;
+    gmem := NIL;
     protoWr := NIL;  bodyWr := NIL;
   END Lower;
 
@@ -958,6 +962,9 @@ PROCEDURE NameSegments () =
         | ProcInfoItem => tag := "proc_info";  rtUsed[RT.ProcInfo] := TRUE;
         | ImportsItem => tag := "imports";  rtUsed[RT.ImportInfo] := TRUE;
         | GlobalsItem => tag := "globals";
+            IF gmem # NIL AND NUMBER (gmem^) > 0 AND gmem[0].off = it.off THEN
+              tag := NIL;  memName[k][j] := gmem[0].member;  (* the first global *)
+            END;
         | CharsItem => tag := "s";
         | BytesItem => tag := "map";
         | SpaceItem => tag := "space";
@@ -975,7 +982,7 @@ PROCEDURE NameSegments () =
         | TypecaseItem => tag := "typecase";
         ELSE tag := "item";
         END;
-        memName[k][j] := tag & "_" & Fmt.Int (j);
+        IF tag # NIL THEN memName[k][j] := tag & "_" & Fmt.Int (j) END;
       END;
     END;
   END NameSegments;
@@ -1094,16 +1101,190 @@ PROCEDURE EmitZero (e: Emitter;  it: Item) =
 
 (* The user globals, with no initial values (CheckData), and zero-filled
    space. *)
+(* The user globals: each a member of its own C type where C can declare
+   it so (a scalar, or a record's struct) and no initializer writes part
+   of it; the rest as their initializers' leaves and zero bytes. *)
 PROCEDURE EmitGlobals (e: Emitter;  it: GlobalsItem) =
-  VAR ls := NEW (Leaves);
+  VAR ls := NEW (Leaves);  cur := it.off;  end := it.off + it.size;
+      li := 0;  first := TRUE;  k := 0;  g: GMember;  gi := 0;
+  PROCEDURE Name (): TEXT =
+    BEGIN
+      IF first THEN first := FALSE;  RETURN e.mem END;
+      INC (k);  RETURN e.mem & "_" & Fmt.Int (k);
+    END Name;
+  PROCEDURE Sep () =
+    BEGIN IF NOT first THEN Wr.PutText (e.inits, ", ") END END Sep;
+  PROCEDURE Pad (to: INTEGER) =
+    BEGIN
+      IF to > cur THEN
+        Sep ();
+        Wr.PutText (e.fields, "  UINT8 " & Name () & "[" & Fmt.Int (to - cur) & "];\n");
+        Wr.PutText (e.inits, "{0}");
+        cur := to;
+      END;
+    END Pad;
+  PROCEDURE LeafOut (READONLY l: Leaf) =
+    BEGIN
+      Pad (l.off);
+      Sep ();
+      Wr.PutText (e.fields, "  " & l.ct & " " & Name () & ";\n");
+      Wr.PutText (e.inits, l.e);
+      cur := l.off + LeafSize (l.ct);
+    END LeafOut;
+  BEGIN
+    GlobalLeaves (ls);
+    WHILE gi < NUMBER (gmem^) OR li < ls.n DO
+      IF gi < NUMBER (gmem^)
+         AND (li >= ls.n OR gmem[gi].off <= ls.l[li].off) THEN
+        g := gmem[gi];  INC (gi);
+        IF g.typed THEN
+          Pad (g.off);
+          Sep ();
+          first := FALSE;  (* if it is first, NameSegments named the item by it *)
+          Wr.PutText (e.fields, "  " & g.decl & " " & g.member & ";\n");
+          IF g.init # NIL THEN
+            Wr.PutText (e.inits, g.init);  INC (li);  (* its one leaf *)
+          ELSIF g.struct # NIL THEN
+            Wr.PutText (e.inits, g.struct.zero);
+          ELSE
+            Wr.PutText (e.inits, "0");
+          END;
+          cur := g.off + g.size;
+        END;
+      ELSE
+        LeafOut (ls.l[li]);  INC (li);
+      END;
+    END;
+    Pad (end);
+    IF first THEN Pad (cur + 1) END;
+  END EmitGlobals;
+
+(*-------------------------------------------------------- typed globals *)
+
+(* The unit's user globals, in the global struct at the front end's
+   offsets.  A global C can declare as its own type (a scalar, a traced
+   reference, a record's struct) that no initializer writes only a part of
+   is a member of that type, so that the code's typed accesses to it are
+   accesses to an object of that type, as C's rules want; loads and stores
+   of it by name are the member itself. *)
+TYPE
+  GMember = REF RECORD
+    off, size : INTEGER;
+    member    : TEXT;            (* its member's name *)
+    path      : TEXT;            (* the member, from the segment *)
+    decl      : TEXT;            (* its declared C type *)
+    ct        : TEXT := NIL;     (* a scalar's C type *)
+    struct    : CStruct := NIL;  (* a record's struct *)
+    init      : TEXT := NIL;     (* its one leaf's value, if initialized *)
+    typed     := FALSE;
+  END;
+
+VAR gmem: REF ARRAY OF GMember;  (* the typed globals, by offset *)
+
+PROCEDURE GlobalLeaves (ls: Leaves) =
   BEGIN
     FOR i := 0 TO MSIR.ModuleGlobalInitCount (mod) - 1 DO
       EVAL Flatten (NIL, ls, MSIR.ModuleGlobalInitOffset (mod, i),
                     MSIR.ModuleGlobalInitValue (mod, i),
                     MSIR.ValueType (MSIR.ModuleGlobalInitValue (mod, i)));
     END;
-    EmitLeaves (e, it, ls);
-  END EmitGlobals;
+  END GlobalLeaves;
+
+(* Choose which globals are typed members, before the code names them. *)
+PROCEDURE PlanGlobals () =
+  VAR n := 0;  g: MSIR.Global;  t: MSIR.T;  a, sz, prevEnd: INTEGER;
+      list := NEW (REF ARRAY OF GMember, MSIR.ModuleGlobalCount (mod));
+      ls := NEW (Leaves);  m: GMember;  names := NEW (TextRefTbl.Default).init ();
+      r: REFANY;  nm: TEXT;
+  BEGIN
+    GlobalLeaves (ls);
+    FOR i := 0 TO MSIR.ModuleGlobalCount (mod) - 1 DO
+      g := MSIR.ModuleGlobal (mod, i);
+      IF NOT MSIR.GlobalIsExternal (g) AND MSIR.GlobalByteOffset (g) >= 0 THEN
+        t := MSIR.GlobalType (g);
+        m := NEW (GMember, off := MSIR.GlobalByteOffset (g));
+        IF MSIR.GlobalIsTraced (g) THEN
+          m.ct := "ADDRESS";  m.size := Target.Address.bytes;
+        ELSE
+          sz := Size (t, a);  m.size := sz;
+          IF CType (t) # NIL AND sz = LeafSize (CType (t)) THEN
+            m.ct := CType (t);
+          ELSIF sz > 0 AND RecordStruct (t) # NIL THEN
+            m.struct := RecordStruct (t);
+          END;
+        END;
+        IF m.ct # NIL THEN
+          m.decl := m.ct;
+          m.typed := m.off MOD CTarget.ScalarAlign (m.size) = 0;
+        ELSIF m.struct # NIL THEN
+          m.decl := m.struct.name;
+          m.typed := m.off MOD m.struct.align = 0;
+        END;
+        (* an initializer: one leaf of the whole scalar, or none *)
+        FOR j := 0 TO ls.n - 1 DO
+          WITH l = ls.l[j] DO
+            IF l.off < m.off + m.size AND m.off < l.off + LeafSize (l.ct) THEN
+              IF m.ct # NIL AND l.off = m.off AND LeafSize (l.ct) = m.size
+                 AND m.init = NIL THEN
+                m.init := l.e;  m.decl := l.ct;  m.ct := l.ct;
+              ELSE
+                m.typed := FALSE;
+              END;
+            END;
+          END;
+        END;
+        IF m.typed THEN
+          nm := CName (Ident (MSIR.GlobalName (g)));
+          WHILE names.get (nm, r) DO nm := nm & "_" END;
+          EVAL names.put (nm, NIL);
+          m.member := nm;
+          list[n] := m;  INC (n);
+        END;
+      END;
+    END;
+    (* by offset, and no two overlapping *)
+    FOR i := 1 TO n - 1 DO
+      m := list[i];
+      VAR j := i;
+      BEGIN
+        WHILE j > 0 AND list[j - 1].off > m.off DO list[j] := list[j - 1];  DEC (j) END;
+        list[j] := m;
+      END;
+    END;
+    gmem := NEW (REF ARRAY OF GMember, n);
+    prevEnd := -1;  sz := 0;
+    FOR i := 0 TO n - 1 DO
+      IF list[i].off >= prevEnd THEN
+        gmem[sz] := list[i];  INC (sz);  prevEnd := list[i].off + list[i].size;
+      END;
+    END;
+    gmem := SubCopy (gmem, sz);
+    FOR i := 0 TO sz - 1 DO
+      gmem[i].path := segName[lay.dseg.index] & "." & gmem[i].member;
+    END;
+  END PlanGlobals;
+
+PROCEDURE SubCopy (a: REF ARRAY OF GMember;  n: INTEGER): REF ARRAY OF GMember =
+  VAR r := NEW (REF ARRAY OF GMember, n);
+  BEGIN
+    r^ := SUBARRAY (a^, 0, n);
+    RETURN r;
+  END SubCopy;
+
+(* The typed global the symbol value v addresses at its start, or NIL. *)
+PROCEDURE GlobalAt (v: MSIR.Value): GMember =
+  VAR loc := SymLoc (MSIR.ValueName (v));  off: INTEGER;
+  BEGIN
+    IF loc = NIL OR loc.s # lay.dseg OR gmem = NIL THEN RETURN NIL END;
+    off := loc.off;
+    IF MSIR.GetValueKind (v) = ValueKind.StructFieldRef THEN
+      INC (off, MSIR.GetStructFieldOffset (v));
+    END;
+    FOR i := 0 TO LAST (gmem^) DO
+      IF gmem[i].off = off THEN RETURN gmem[i] END;
+    END;
+    RETURN NIL;
+  END GlobalAt;
 
 PROCEDURE EmitConstArray (e: Emitter;  it: ConstArrayItem) =
   VAR ls := NEW (Leaves);  t := MSIR.ConstArrayEltType (it.ca);  a: INTEGER;
@@ -1776,6 +1957,8 @@ TYPE
     size  := 0;  align := 1;      (* bytes, as C lays it out *)
     ok    := TRUE;                (* C lays it out at the front end's offsets *)
     done  := FALSE;               (* declared *)
+    zero  : TEXT := NIL;          (* its zero initializer, braced to its first
+                                     member (gcc's -Wmissing-braces) *)
   END;
 
 VAR
@@ -1896,6 +2079,17 @@ PROCEDURE DeclareStruct (cs: CStruct) =
     IF nm = NIL OR Text.Length (nm) = 0 THEN nm := "anonymous" END;
     Wr.PutText (typeWr, "typedef struct " & cs.name & " {  /* "
                         & Ident (nm) & " */\n");
+    cs.zero := "{{0}}";  (* a first member of bytes *)
+    FOR i := 0 TO LAST (cs.mem^) DO
+      IF cs.mem[i].name # NIL THEN
+        IF cs.mem[i].off = 0 THEN
+          IF cs.mem[i].inner # NIL THEN cs.zero := "{" & cs.mem[i].inner.zero & "}"
+          ELSIF cs.mem[i].ct # NIL THEN cs.zero := "{0}"
+          END;
+        END;
+        EXIT;
+      END;
+    END;
     FOR i := 0 TO LAST (cs.mem^) DO
       m := cs.mem[i];
       IF m.name # NIL THEN
@@ -1965,6 +2159,13 @@ PROCEDURE Place (addr: MSIR.Value;  cs: CStruct;  VAR root: MSIR.Value): TEXT =
       p: TEXT;
   BEGIN
     root := addr;
+    IF vi = NIL AND IsSymbol (addr) THEN
+      VAR g := GlobalAt (addr);
+      BEGIN
+        IF g # NIL AND g.struct = cs THEN RETURN g.path END;
+      END;
+      RETURN NIL;
+    END;
     IF vi = NIL OR vi.def = NIL THEN RETURN NIL END;
     IF vi.kind = VKind.Alloca THEN
       IF vi.struct = cs THEN RETURN vi.c END;
@@ -2101,6 +2302,14 @@ PROCEDURE DeadSlot (vi: VInfo): BOOLEAN =
   BEGIN
     RETURN vi # NIL AND vi.kind = VKind.Alloca AND NOT vi.live;
   END DeadSlot;
+
+(* Is slot "%x.slot" formal "a.x"'s own? *)
+PROCEDURE IsOwnSlot (formal, slot: MSIR.Value): BOOLEAN =
+  VAR f := MSIR.ValueName (formal);  sl := MSIR.ValueName (slot);
+  BEGIN
+    IF f = NIL OR sl = NIL OR NOT HasPrefix (f, "a.") THEN RETURN FALSE END;
+    RETURN Text.Equal (sl, "%" & Text.Sub (f, 2) & ".slot");
+  END IsOwnSlot;
 
 (* Is i made: not a pure value no effect depends on, nor a store to a
    slot nothing reads? *)
@@ -2295,17 +2504,31 @@ PROCEDURE Survey (p: MSIR.Proc) =
        nowhere else, is that variable: the C parameter takes the variable's
        name, and the store is not made. *)
     b := MSIR.ProcBlock (p, 0);
-    FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
-      i := MSIR.BlockInsn (b, ii);
-      IF MSIR.InsnOp (i) = Op.Store
-         AND MSIR.GetValueKind (MSIR.InsnOperand (i, 0)) = ValueKind.Param THEN
-        VAR pv := InfoOf (MSIR.InsnOperand (i, 0));
-            av := InfoOf (MSIR.InsnOperand (i, 1));
-        BEGIN
-          IF pv # NIL AND pv.kind = VKind.Param AND pv.uses = 1
-             AND pv.spill = NIL AND av # NIL AND av.kind = VKind.Alloca
-             AND NOT av.arr AND av.spill = NIL AND Text.Equal (av.ct, pv.ct) THEN
-            av.spill := pv;  pv.spill := av;  pv.c := av.c;
+    VAR touched := NEW (TextRefTbl.Default).init ();  r: REFANY;
+    BEGIN
+      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, ii);
+        IF MSIR.InsnOp (i) = Op.Store
+           AND MSIR.GetValueKind (MSIR.InsnOperand (i, 0)) = ValueKind.Param THEN
+          VAR pv := InfoOf (MSIR.InsnOperand (i, 0));
+              av := InfoOf (MSIR.InsnOperand (i, 1));
+          BEGIN
+            (* the formal's own slot, and this its first access: no other
+               value may reach it before the formal's does *)
+            IF pv # NIL AND pv.kind = VKind.Param AND pv.uses = 1
+               AND pv.spill = NIL AND av # NIL AND av.kind = VKind.Alloca
+               AND NOT av.arr AND av.spill = NIL AND Text.Equal (av.ct, pv.ct)
+               AND NOT touched.get (MSIR.ValueName (MSIR.InsnOperand (i, 1)), r)
+               AND IsOwnSlot (MSIR.InsnOperand (i, 0), MSIR.InsnOperand (i, 1)) THEN
+              av.spill := pv;  pv.spill := av;  pv.c := av.c;
+            END;
+          END;
+        END;
+        FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
+          WITH v = MSIR.InsnOperand (i, k) DO
+            IF v # NIL AND MSIR.ValueName (v) # NIL THEN
+              EVAL touched.put (MSIR.ValueName (v), NIL);
+            END;
           END;
         END;
       END;
@@ -2328,6 +2551,14 @@ PROCEDURE LvRoot (addr: MSIR.Value;  t: MSIR.T;  VAR root: MSIR.Value): TEXT =
     root := addr;
     IF ct = NIL OR addr = NIL THEN RETURN NIL END;
     vi := InfoOf (addr);
+    IF vi = NIL AND IsSymbol (addr) THEN
+      (* a user global C declares of the access's type *)
+      VAR g := GlobalAt (addr);
+      BEGIN
+        IF g # NIL AND g.ct # NIL AND Text.Equal (g.ct, ct) THEN RETURN g.path END;
+      END;
+      RETURN NIL;
+    END;
     IF vi = NIL OR vi.def = NIL THEN RETURN NIL END;
     IF vi.kind = VKind.Alloca AND NOT vi.arr AND Text.Equal (vi.ct, ct) THEN
       RETURN vi.c;
@@ -2769,6 +3000,9 @@ PROCEDURE GenLoad (res: MSIR.Value;  addr: MSIR.Value;  t: MSIR.T) =
       IF vi.uses > 0 THEN
         Put ("m3_memcpy(" & vi.c & ", " & Val (addr) & ", "
              & Fmt.Int (Size (t, a)) & ");");
+      ELSE
+        (* read nothing but its first byte, where it might fault *)
+        Put ("(void)m3_ld_UINT8(" & Val (addr) & ");");
       END;
     ELSIF lv # NIL THEN
       IF vi.uses > 0 THEN Put (vi.c & " = " & lv & ";") ELSE Put ("(void)" & lv & ";") END;
