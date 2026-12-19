@@ -2868,6 +2868,20 @@ discipline; nothing below is duplicated between back ends):
    byte-identical to stage 1's.  m3tests with stage 2's install (its
    runtime, libraries and compiler all MSIRToC's) and `@M3msirc` on every
    test: 608/608, 942 test units lowered, none falling back.
+
+   On AMD64_LINUX (magpie), gcc and clang as the configuration's
+   compiler: under `ex_frame` (`M3_EX_FRAME`) m3core 288 of 288 units
+   lowered (ExtendedFloat, with its 128-bit EXTENDED, now among them),
+   libm3 294, tcp 29, every one plain C11 under gcc and clang with no
+   diagnostics, the EH test passing, m3tests 608/608 with and without
+   `@M3msirc`; under `ex_stack` m3core 270 and libm3 250 (the rest EH),
+   m3tests 604/608 with and without it (the four #1637 known failures).
+   Without `@M3msirc` nothing changes (msirv: m3core, libm3 and m3front
+   byte-identical in C and MSIRObj, m3tests as before, LLVM link test
+   181/181).  Found there: a padding member beside a float made the
+   System V ABI pass a record in a general register where C passes it
+   in an SSE one (p426, p428), so a record's C struct now has padding
+   only where C's own alignment would not put it.
 6. *C's rules:* drop #1669's flags for MSIRToC output; m3tests at -O2
    under gcc and clang (#1675's job), and once with
    `-fsanitize=undefined` as a checker.
