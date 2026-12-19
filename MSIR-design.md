@@ -2517,6 +2517,117 @@ discipline; nothing below is duplicated between back ends):
 2. *Skeleton:* procedures, SSA locals, blocks, calls, typed and untyped
    loads and stores; everything else falls back.  `Main.m3` with no data
    end to end, then m3core unit by unit, counting units lowered.
+   *Done (2026-12-19, branch `msirc-step2`, for review):*
+   - *Selection and fallback.*  `msir/MSIRToC` (`Lowerable`, `Lower`);
+     in the C backend mode `@M3msirc` writes a unit MSIRToC takes as C
+     in place of M3C's, and any other falls back, whole, to MSIRToM3CG
+     and M3C.  `Lowerable` expands the runtime ops as MSIRToM3CG does
+     (`MSIRToM3CG.Expand`, keeping the NIL, subscript and range checks,
+     which MSIRToC writes as C tests), so a declined unit is the one
+     MSIRToM3CG would have had.  `@M3msircverbose[=FILE]` gives each
+     unit's outcome and every reason for a fallback.  The type table is
+     built under `@M3msirc` too (`MSIREmit`).
+   - *Shared, not copied:* the plain-C part of the preamble
+     (`CTarget.CPrefix`: M3C's preamble split into target knowledge in C
+     and M3C's own C++ part, M3C's output unchanged) and the linker names
+     (`MSIRLayout.ProcSymbol`, which MSIRToLLVM and MSIRToM3CG now call
+     too).
+   - *Procedures:* SSA values as C locals of their MSIR types (INT8 ..
+     UINT64 by width and MSIR's signedness, REAL, LONGREAL, EXTENDED,
+     ADDRESS for every pointer), all declared at the top so that no goto
+     crosses an initialization; allocas as locals named after their
+     variables (a VALUE formal stored once into its slot is that slot;
+     scalar slots zero-initialized); blocks as labels, branch arguments
+     copied to block parameters, in parallel where they interfere; values
+     no effect depends on, and slots nothing reads, not made, so the C is
+     free of unused-variable warnings; `#line` from MSIR's lines.
+   - *Calls:* full prototypes, named as M3C names them (so lowered and
+     fallen-back units link); MSIR's `Internal` procedures `static`;
+     indirect calls through the function type; memcpy, memmove, memset and
+     memcmp as the compilers' built-ins.
+   - *Memory:* a slot of the access's type is the local itself; a
+     `field.addr` of a scalar field of the access's type in a type the
+     module does not pun (O25's TBAA criterion, without elements yet) is a
+     member access of `T_<GlobalUID>`, a C struct declared from the type
+     table with explicit padding and a static assertion on each offset;
+     record locals are declared as their structs, and accesses through
+     them or their inline records are member paths (`r.in.x`).  Every
+     other access goes through `m3_ld_T`/`m3_st_T` (memcpy, decision 2);
+     aggregates are byte copies; the GC barriers as MSIRToM3CG's.  No
+     typed access is made into a local or global declared as bytes.
+   - *Arithmetic:* + - * in the unsigned type of the width; DIV and MOD
+     by helpers rounding down, FIRST DIV -1 wrapping; shifts guarded for
+     counts of the width or more; addresses in `size_t`.  CASE as a C
+     `switch`, label ranges over 64 values tested before it.
+   - *Unit data* as MSIRLayout lays it out: each segment one static C
+     struct of its items, with padding and offset assertions;
+     RT0.ModuleInfo, ProcInfo, ImportInfo, type links, revelations and
+     exception descriptors as C structs declared from M3RT's offsets
+     (checked at compile time); names, GC maps, and user globals without
+     initial values (as bytes, until step 3).
+   - *Falls back:* EH scopes and RAISES checks (step 4); typecells,
+     brands, method lists, TEXT literals, constant arrays, TYPECASE tables,
+     initialized, large or `<*EXTERNAL*>` globals (step 3); atomics, wide
+     sets, odd-width integers, conversions between a float and an integer
+     of another size, EXTERNAL record parameters (step 5).
+
+   The C is plain C (C11) that also compiles as C++, because the C
+   configurations compile every unit with `-x c++`; under C++ it is in an
+   `extern "C"` block.
+
+   Verified (ARM64_DARWIN; AMD64_LINUX on magpie): a `Main.m3` with no
+   data, and one with records, compile under clang and gcc 16 as C11 and
+   as C++ with `-Wall -Wextra` and no warnings, and run.  Lowered: m3core
+   125 of 288 units, libm3 70 of 294; the most common reasons for a
+   fallback are typecells (m3core 122 units, 70 for no other reason),
+   TEXT literals (48), constant arrays (29), brands (24) and EH (19).
+   Every lowered unit of m3core compiles as C11 under clang and gcc 16
+   with `-Wall -Wextra`, at -O0 and -O2, with no warnings.  The C of every
+   fallen-back unit is byte-identical with and without `@M3msirc` (m3core
+   163, libm3 224).  m3tests in C mode, with m3core and libm3 built and
+   shipped with `@M3msirc` and every test compiled with it (348 test
+   units lowered, 360 fallen back), give exactly the results of the
+   build without it: 604/608, the four known failures, with the same
+   output.  Without `@M3msirc`, the 13 packages' generated C and LLVM
+   are byte-identical to fc47e0ea5d's in C and MSIRObj mode.  On
+   AMD64_LINUX (magpie), with g++ and with clang++ as the configuration's
+   compiler: m3core lowers 124 units (ExtendedFloat, with a 128-bit
+   EXTENDED, falls back), libm3 70; every lowered unit compiles as C11
+   under gcc and clang with `-Wall -Wextra -O2` and no diagnostics; m3tests
+   with `@M3msirc` (337 test units lowered) give the same results as
+   without it under both compilers, 604/608 with the four known failures;
+   and without `@M3msirc` m3core, libm3 and m3front are byte-identical to
+   fc47e0ea5d's in C and MSIRObj mode (msirv), the LLVM link test
+   181/181.
+
+   *Choices step 2 made, for Tony to confirm* (each binds later steps):
+   - *C dialect:* C11, kept valid C++ (casts on every conversion, no
+     designated initializers or compound literals, declarations before
+     any label, `extern "C"` under C++) while the C configurations compile
+     with `-x c++`.  Plain-C compilation (`.c`, no `-x c++`) comes when a
+     target moves to `ex_frame` (decision 1).
+   - *Names:* procedures as M3C names them (`ProcSymbol`, then
+     `CTarget.ReplaceName`); `Internal` procedures `static` (M3C makes
+     every procedure external); segments `static`, `<Mod>_C` and
+     `M_<Mod>`/`I_<Mod>`; record and object structs `T_<GlobalUID hex>`;
+     runtime records `m3_ModuleInfo` etc.; locals by their variables'
+     names, temporaries `_tN`.
+   - *Pointers are ADDRESS (`char*`) everywhere*, cast to `T_uid*` at a
+     member access: MSIR's `ptr` element types are often `void`, and the
+     access, not the pointer, carries the type C's rules look at.
+   - *Typed access* only through `field.addr` (scalar fields, unpunned,
+     typed memory), not yet array elements; never into the unit's
+     globals, which are bytes until step 3 types them.
+   - *Fallback decided after MSIRToM3CG's expansion* (`MSIRToM3CG.Expand`)
+     so that fallback units are unchanged; MSIRToC writes the kept
+     checks itself.  At step 5 it can choose its own.
+   - *Dead values and slots removed in MSIRToC* (the Darwin config's
+     `-Wall -Werror` rejects C's unused and set-but-unused locals); an
+     MSIR-level pass shared with MSIRToLLVM would be the alternative.
+   - *Convert from i1 widens by zero*, as MSIRToM3CG holds i1;
+     MSIRToLLVM's `sext` would give -1.  MSIR should say which.
+   - *Unreachable* calls `m3_fault (UnhandledException)`, as M3CG's
+     abort does, not `__builtin_unreachable`.
 3. *Data:* the module's segments, typecells, constants, TEXT literals.
 4. *EH:* `ex_frame` (plain C; decision 1).
 5. *Coverage:* every op; m3tests 585/585 with no unit falling back; the
