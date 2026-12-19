@@ -1,3 +1,7 @@
+/* NT 4 headers on purpose: some values differ for newer Windows
+ * (PROCESS_ALL_ACCESS, for one). Replaces the build's Windows 10
+ * floor (MinGW sets it on the command line). */
+#undef _WIN32_WINNT
 #define _WIN32_WINNT  0x0400
 #include "m3core.h"
 #include <windows.h>
