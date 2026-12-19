@@ -12,6 +12,7 @@
 #define WIN32_LEAN_AND_MEAN 1
 #endif
 #define _NO_CRT_STDIO_INLINE 1 /* Do not accidentally export printf. */
+#undef _CRT_SECURE_NO_DEPRECATE
 #define _CRT_SECURE_NO_DEPRECATE 1
 #define _CRT_NONSTDC_NO_DEPRECATE 1
 #define _WINSOCK_DEPRECATED_NO_WARNINGS 1
@@ -407,7 +408,15 @@ typedef ptrdiff_t ssize_t;
 #include <ucontext.h>
 #endif /* Apple */
 #endif /* OpenBSD, Cygwin, VMS */
+
+#ifdef __CYGWIN__
+#ifndef ZeroMemory
 #define ZeroMemory(a, b) (memset((a), 0, (b)))
+#endif
+#else
+#define ZeroMemory(a, b) (memset((a), 0, (b)))
+#endif
+
 // Posix says include <arpa/inet.h>, but FreeBSD 4 inet.h
 // requires netinet/in.h
 #include <netinet/in.h>

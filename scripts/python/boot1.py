@@ -106,7 +106,7 @@ def Boot():
         CCompiler = "cl"
     elif haiku:
         CCompiler = "g++"
-        CCompilerFlags = "-g -m64 -fPIC -x c++ " # -pthread not allowed
+        CCompilerFlags = "-g -m64 -fPIC " # -pthread not allowed
     else: # gcc and other platforms
         CCompiler = {
             "SOLgnu" : "/usr/sfw/bin/g++",
@@ -117,11 +117,11 @@ def Boot():
         # -fPIC breaks Interix and is not needed on Cygwin/Mingw.
         if not nt:
             CCompilerFlags = {
-                "I386_INTERIX"  : " -g -x c++ ", # gcc -fPIC generates incorrect code on Interix
-                "AMD64_MINGW"   : " -g -x c++ ", # No need for -pthread
-                "IA64_HPUX32"   : " -g -x c++ ", # -pthread is not allowed
-                "IA64_HPUX64"   : " -g -x c++ ", # -pthread is not allowed
-                }.get(Config) or " -pthread -g  -x c++ "
+                "I386_INTERIX"  : " -g ", # gcc -fPIC generates incorrect code on Interix
+                "AMD64_MINGW"   : " -g ", # No need for -pthread
+                "IA64_HPUX32"   : " -g ", # -pthread is not allowed
+                "IA64_HPUX64"   : " -g ", # -pthread is not allowed
+                }.get(Config) or " -pthread -g "
 
     CCompilerFlags = CCompilerFlags + ({
         "AMD64_LINUX"     : " -m64 ",
