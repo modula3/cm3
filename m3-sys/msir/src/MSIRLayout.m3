@@ -4,7 +4,7 @@
 
 MODULE MSIRLayout;
 
-IMPORT MSIR, RefSeq, TextRefTbl, M3RT, Target, Text, Fmt;
+IMPORT MSIR, RefSeq, TextRefTbl, M3RT, Target, Text, Fmt, TInt, TWord;
 FROM MSIR IMPORT Op, TypeKind;
 
 (*------------------------------------------------------------------ types *)
@@ -75,6 +75,38 @@ PROCEDURE OddIntBytes (t: MSIR.T): INTEGER =
   BEGIN
     RETURN (IntBits (t) + 7) DIV 8;
   END OddIntBytes;
+
+PROCEDURE Canon (READONLY v: Target.Int;  bits: INTEGER): Target.Int =
+  VAR r, sign, p: Target.Int;
+  BEGIN
+    IF bits = 1 THEN TWord.And (v, TInt.One, r);  RETURN r END;
+    IF bits = 64 THEN EVAL TInt.Extend (v, 8, r);  RETURN r END;
+    IF bits > 64 THEN RETURN v END;
+    EVAL TWord.Extract (v, 0, bits, r);
+    EVAL TWord.Extract (v, bits - 1, 1, sign);
+    IF NOT TInt.EQ (sign, TInt.Zero) THEN
+      TWord.Shift (TInt.One, bits, p);
+      EVAL TInt.Subtract (r, p, r);
+    END;
+    RETURN r;
+  END Canon;
+
+PROCEDURE WideWord (READONLY v: Target.Int;  k: INTEGER): Target.Int =
+  VAR wb := Target.Integer.size;  r: Target.Int;
+  BEGIN
+    IF (k + 1) * wb <= 64 THEN
+      EVAL TWord.Extract (v, k * wb, wb, r);
+      RETURN Canon (r, wb);
+    END;
+    IF TInt.LT (v, TInt.Zero) THEN RETURN TInt.MOne END;
+    RETURN TInt.Zero;
+  END WideWord;
+
+PROCEDURE OddIntShift (k, n: INTEGER): INTEGER =
+  BEGIN
+    IF Target.endian = Target.Endian.Big THEN RETURN (n - 1 - k) * 8 END;
+    RETURN k * 8;
+  END OddIntShift;
 
 (* M3RT's layout constants are in bits. *)
 PROCEDURE B (bits: INTEGER): INTEGER =

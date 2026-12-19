@@ -876,7 +876,7 @@ PROCEDURE InitConst (off: INTEGER;  v: MSIR.Value;  t: MSIR.T) =
         IF IsWideSet (t) THEN
           FOR k := 0 TO SetBytes (t) DIV Target.Integer.bytes - 1 DO
             InitIntT (off + k * Target.Integer.bytes,
-                      WideWord (MSIR.GetTIntVal (v), k), Int);
+                      MSIRLayout.WideWord (MSIR.GetTIntVal (v), k), Int);
           END;
         ELSIF IsPtr (t) THEN
           (* an address constant other than NIL: its bits, as a word (as
@@ -888,12 +888,12 @@ PROCEDURE InitConst (off: INTEGER;  v: MSIR.Value;  t: MSIR.T) =
           VAR n := OddIntBytes (t);  b: Target.Int;
           BEGIN
             FOR k := 0 TO n - 1 DO
-              EVAL TWord.Extract (MSIR.GetTIntVal (v), OddIntShift (k, n), 8, b);
+              EVAL TWord.Extract (MSIR.GetTIntVal (v), MSIRLayout.OddIntShift (k, n), 8, b);
               InitIntT (off + k, b, M3CG.Type.Word8);
             END;
           END;
         ELSE
-          InitIntT (off, Canon_T (MSIR.GetTIntVal (v), IntBits (t)), MType (t));
+          InitIntT (off, MSIRLayout.Canon (MSIR.GetTIntVal (v), IntBits (t)), MType (t));
         END;
     | ValueKind.ConstFloat =>
         MSIR.GetFloatVal (v, f);
@@ -1795,8 +1795,8 @@ PROCEDURE StoreConstAt (addr: MSIR.Value;  off: INTEGER;  v: MSIR.Value;
             Push (addr);
             IF off # 0 THEN AddOffset (off) END;
             Push (v);
-            IF OddIntShift (k, n) # 0 THEN
-              PushInt (OddIntShift (k, n));
+            IF MSIRLayout.OddIntShift (k, n) # 0 THEN
+              PushInt (MSIRLayout.OddIntShift (k, n));
               cg.shift_right (StackW (t));
             END;
             cg.store_indirect (k, StackZ (t), M3CG.Type.Word8);
@@ -1899,26 +1899,9 @@ PROCEDURE PushIntT (READONLY v: Target.Int;  t: M3CG.IType) =
 PROCEDURE FitIntT (VAR v: Target.Int;  t: M3CG.Type) =
   BEGIN
     IF t IN SET OF M3CG.Type {M3CG.Type.Int8, M3CG.Type.Int16, M3CG.Type.Int32} THEN
-      v := Canon_T (v, TargetMap.CG_Size[t]);
+      v := MSIRLayout.Canon (v, TargetMap.CG_Size[t]);
     END;
   END FitIntT;
-
-(* v sign-extended from its low "bits" bits (i1: 0 or 1), as Canon does on
-   the stack. *)
-PROCEDURE Canon_T (READONLY v: Target.Int;  bits: INTEGER): Target.Int =
-  VAR r, sign, p: Target.Int;
-  BEGIN
-    IF bits = 1 THEN TWord.And (v, TInt.One, r);  RETURN r END;
-    IF bits = 64 THEN EVAL TInt.Extend (v, 8, r);  RETURN r END;
-    IF bits > 64 THEN RETURN v END;
-    EVAL TWord.Extract (v, 0, bits, r);
-    EVAL TWord.Extract (v, bits - 1, 1, sign);
-    IF NOT TInt.EQ (sign, TInt.Zero) THEN
-      TWord.Shift (TInt.One, bits, p);
-      EVAL TInt.Subtract (r, p, r);
-    END;
-    RETURN r;
-  END Canon_T;
 
 PROCEDURE IsZeroConst (v: MSIR.Value): BOOLEAN =
   BEGIN
@@ -1943,21 +1926,14 @@ PROCEDURE Canon (t: MSIR.T) =
    the target's byte order; a loaded value is then sign-extended, as every
    integer on the stack is. *)
 
-(* The bit position, within the value, of the byte at offset k of n. *)
-PROCEDURE OddIntShift (k, n: INTEGER): INTEGER =
-  BEGIN
-    IF Target.endian = Target.Endian.Big THEN RETURN (n - 1 - k) * 8 END;
-    RETURN k * 8;
-  END OddIntShift;
-
 PROCEDURE LoadOddInt (addr: MSIR.Value;  t: MSIR.T) =
   VAR n := OddIntBytes (t);
   BEGIN
     FOR k := 0 TO n - 1 DO
       Push (addr);
       cg.load_indirect (k, M3CG.Type.Word8, StackZ (t));
-      IF OddIntShift (k, n) # 0 THEN
-        PushInt (OddIntShift (k, n));
+      IF MSIRLayout.OddIntShift (k, n) # 0 THEN
+        PushInt (MSIRLayout.OddIntShift (k, n));
         cg.shift_left (StackW (t));
       END;
       IF k > 0 THEN cg.or (StackZ (t)) END;
@@ -1971,8 +1947,8 @@ PROCEDURE StoreOddInt (val: MSIR.Value;  t: MSIR.T;  addr: MSIR.Value) =
     FOR k := 0 TO n - 1 DO
       Push (addr);
       Push (val);
-      IF OddIntShift (k, n) # 0 THEN
-        PushInt (OddIntShift (k, n));
+      IF MSIRLayout.OddIntShift (k, n) # 0 THEN
+        PushInt (MSIRLayout.OddIntShift (k, n));
         cg.shift_right (StackW (t));
       END;
       cg.store_indirect (k, StackZ (t), M3CG.Type.Word8);
@@ -1987,19 +1963,6 @@ PROCEDURE Mask (t: MSIR.T) =
   END Mask;
 
 
-(* A multi-word set constant: the integer v of type iN, i.e. v in the low
-   word and its sign in the others (m3front uses 0 and -1). *)
-PROCEDURE WideWord (READONLY v: Target.Int;  k: INTEGER): Target.Int =
-  VAR wb := Target.Integer.size;  r: Target.Int;
-  BEGIN
-    IF (k + 1) * wb <= 64 THEN
-      EVAL TWord.Extract (v, k * wb, wb, r);
-      RETURN Canon_T (r, wb);
-    END;
-    IF TInt.LT (v, TInt.Zero) THEN RETURN TInt.MOne END;
-    RETURN TInt.Zero;
-  END WideWord;
-
 (* Push the address of a fresh temporary holding the constant v of type t.
    Only the instruction being generated reads it, so where temporaries are
    shared it is freed once that instruction is (FreeTemps). *)
@@ -2008,7 +1971,7 @@ PROCEDURE PushWideConst (READONLY v: Target.Int;  t: MSIR.T) =
   BEGIN
     IF freeAfter # NIL THEN insnTemps.addhi (tmp) END;
     FOR k := 0 TO SetBytes (t) DIV Target.Integer.bytes - 1 DO
-      PushIntT (WideWord (v, k), Int);
+      PushIntT (MSIRLayout.WideWord (v, k), Int);
       cg.store (tmp, k * Target.Integer.bytes, Int, Int);
     END;
     cg.load_address (tmp, 0);
@@ -2032,7 +1995,7 @@ PROCEDURE Push (v: MSIR.Value) =
           ELSE PushIntT (MSIR.GetTIntVal (v), Int);  cg.loophole (Int, Addr)
           END;
         ELSE
-          PushIntT (Canon_T (MSIR.GetTIntVal (v), IntBits (t)), StackZ (t));
+          PushIntT (MSIRLayout.Canon (MSIR.GetTIntVal (v), IntBits (t)), StackZ (t));
         END;
     | ValueKind.ConstFloat =>
         MSIR.GetFloatVal (v, f);
@@ -4806,12 +4769,12 @@ PROCEDURE GenCheck (i: MSIR.Insn) =
           IF noLo AND noHi THEN
             (* nothing to check *)
           ELSIF noLo THEN
-            cg.check_hi (ct, Canon_T (MSIR.GetTIntVal (hi), w), code);
+            cg.check_hi (ct, MSIRLayout.Canon (MSIR.GetTIntVal (hi), w), code);
           ELSIF noHi THEN
-            cg.check_lo (ct, Canon_T (MSIR.GetTIntVal (lo), w), code);
+            cg.check_lo (ct, MSIRLayout.Canon (MSIR.GetTIntVal (lo), w), code);
           ELSE
-            cg.check_range (ct, Canon_T (MSIR.GetTIntVal (lo), w),
-                            Canon_T (MSIR.GetTIntVal (hi), w), code);
+            cg.check_range (ct, MSIRLayout.Canon (MSIR.GetTIntVal (lo), w),
+                            MSIRLayout.Canon (MSIR.GetTIntVal (hi), w), code);
           END;
           cg.pop (ct);
         END;

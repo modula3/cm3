@@ -19,7 +19,7 @@
 
 INTERFACE MSIRLayout;
 
-IMPORT MSIR, RefSeq, TextRefTbl, M3RT;
+IMPORT MSIR, RefSeq, TextRefTbl, M3RT, Target;
 
 (*------------------------------------------------------------------ types *)
 
@@ -44,6 +44,17 @@ PROCEDURE IntBits (t: MSIR.T): INTEGER;
 
 PROCEDURE OddIntBytes (t: MSIR.T): INTEGER;
 (* The bytes an odd-width integer occupies in memory. *)
+
+PROCEDURE Canon (READONLY v: Target.Int;  bits: INTEGER): Target.Int;
+(* v sign-extended from its low "bits" bits (i1: 0 or 1). *)
+
+PROCEDURE WideWord (READONLY v: Target.Int;  k: INTEGER): Target.Int;
+(* Word k of a multi-word set constant: the integer v of type iN, i.e. v in
+   the low word and its sign in the others (m3front uses 0 and -1). *)
+
+PROCEDURE OddIntShift (k, n: INTEGER): INTEGER;
+(* The bit position, within an odd-width integer of n bytes, of its byte
+   at offset k, in the target's byte order. *)
 
 PROCEDURE B (bits: INTEGER): INTEGER;
 (* bits in bytes: M3RT's layout constants are in bits. *)
