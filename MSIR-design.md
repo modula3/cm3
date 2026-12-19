@@ -2641,6 +2641,74 @@ discipline; nothing below is duplicated between back ends):
    - *Unreachable* calls `m3_fault (UnhandledException)`, as M3CG's
      abort does, not `__builtin_unreachable`.
 3. *Data:* the module's segments, typecells, constants, TEXT literals.
+   *Done (2026-12-19, branch `msirc-step2`, for review):* every item
+   MSIRLayout lays out but `ex_frame`'s handler lists (step 4).
+   - *Typecells* as `m3_Typecell`, `m3_ObjectTypecell`,
+     `m3_ArrayTypecell`, C structs declared from M3RT's offsets and
+     checked at compile time, like the other runtime records; an object
+     typecell's link procedure as a static C function (MSIRToM3CG's);
+     brands; method lists.  Init procedures and methods are named by
+     their linker names; one the unit neither defines nor calls is
+     declared `void (void)`, as M3C imports it (only its address is
+     taken).
+   - *TEXT literals*: the TextLiteral.T in the constant segment (header,
+     the unit's five TextLit hooks, length, characters); a TEXT literal
+     in code is the address of its object, past the header.
+   - *Initialized globals and constant arrays*: a constant's image is its
+     scalar leaves, each a member of its C type at its offset, zero bytes
+     between, as `MSIRToM3CG.InitConst` lays them out.
+     `MSIRLayout.Canon`, `WideWord` and `OddIntShift` are shared with
+     MSIRToM3CG for it.
+   - *Typed user globals* (closes step 2's choice on globals): a global C
+     can declare as its own type (a scalar, a traced reference, a
+     record's struct) and that no initializer writes only a part of is a
+     member of that type in the global struct, so a typed access to it is
+     to an object of its type: `M_Main.Main__g`, `M_Main.Main__gr.in.x`.
+     The rest stay leaves and bytes.
+   - *Large globals* as zero-filled static storage of their own;
+     `<*EXTERNAL*>` variables as `extern` C symbols (as bytes).
+   - *TYPECASE*: its table, and the op as a `switch` on
+     RTHooks.ScanTypecase.
+
+   Coverage: m3core 260 of 288 units (from 125), libm3 248 of 294 (from
+   70); no unit falls back for its data.  What remains: EH (m3core 17
+   units, libm3 44) and step 5's ops (atomics, multi-word sets, odd-width
+   integers).  Fixes the wider coverage found: a VALUE formal merges with
+   its slot only if the slot is its own and its store the slot's first
+   access (p269); an unread aggregate load still reads (c128); a byte
+   slot is sized and zeroed as MSIRToM3CG declares it (p167, where
+   m3front copies a word from an empty array's slot it never sets).
+
+   Verified (ARM64_DARWIN): every lowered unit of m3core and libm3
+   compiles as C11 under clang and gcc 16, `-Wall -Wextra -O2`, with no
+   diagnostics; fallen-back units' C byte-identical with and without
+   `@M3msirc`; m3tests in C mode with m3core and libm3 shipped lowered
+   and `@M3msirc` on every test (766 test units lowered, 148 fallen back):
+   604/608, every outcome and output as without it; without `@M3msirc`
+   the 13 packages' C and LLVM byte-identical to fc47e0ea5d's.  On
+   AMD64_LINUX (magpie), with g++ and clang++ as the configuration's
+   compiler: m3core lowers 259 units, libm3 248, every one compiling as
+   C11 under gcc and clang, `-Wall -Wextra -O2`, with no diagnostics;
+   m3tests with `@M3msirc` (about 750 test units lowered) 604/608 under
+   both, every outcome and output as without it; m3core, libm3 and
+   m3front byte-identical to fc47e0ea5d's without it (msirv), and the
+   LLVM link test 181/181.
+
+   *Choices step 3 made, for Tony to confirm:*
+   - *Initialized data is flattened to scalar leaves*, not written as
+     typed initializers of the constant's MSIR type (a constant array of
+     records as `T_uid[n]`).  Typed aggregate initializers would follow
+     the typed globals, if wanted.
+   - *A global part of which an initializer writes stays bytes*, so a
+     typed access to it elsewhere (through a pointer) is to a byte array
+     declared object; compilers let char arrays alias everything, but it
+     is outside C's effective-type rules.
+   - *`<*EXTERNAL*>` variables are declared `extern UINT8 name[]`* and
+     accessed untyped; their C types are known (MSIR's) and could be
+     declared instead.
+   - *Procedures known only by name* (methods, init procedures) are
+     declared `void (void)` where nothing else declares them, as M3C
+     does.
 4. *EH:* `ex_frame` (plain C; decision 1).
 5. *Coverage:* every op; m3tests 585/585 with no unit falling back; the
    three-stage fixpoint.
