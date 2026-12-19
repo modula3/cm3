@@ -8,7 +8,7 @@
 
 MODULE MSIRToC;
 
-IMPORT MSIR, MSIRPrinter, MSIRRuntime, MSIRLayout, MSIRToM3CG, CTarget,
+IMPORT MSIR, MSIRPrinter, MSIRRuntime, MSIRLayout, MSIRToM3CG, MSIREHPlan, CTarget,
        M3CG, M3ID, M3RT, Target, TInt, TWord, TextRefTbl, Text, Fmt, Wr,
        TextWr, Thread, Word;
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
@@ -256,7 +256,9 @@ CONST
     Op.ZExt, Op.SExt, Op.INarrow,
     Op.PtrAdd, Op.FieldAddr, Op.PtrAddDyn, Op.ArrayElemAddr,
     Op.OpenArraySize, Op.OpenArrayElemAddr,
-    Op.NilCheck, Op.SubscriptCheck, Op.RangeCheck };  (* kept: MSIRToM3CG.Expand *)
+    Op.NilCheck, Op.SubscriptCheck, Op.RangeCheck,  (* kept: MSIRToM3CG.Expand *)
+    Op.UnwindTo, Op.RetThroughEnvelope, Op.EndFinally,
+    Op.HandlerActivation };  (* ex_frame only (Lowerable) *)
 
 PROCEDURE TypeText (t: MSIR.T): TEXT =
   BEGIN
@@ -476,7 +478,8 @@ PROCEDURE CheckData (w: Why) =
                 EVAL Flatten (w, NIL, ca.off + j * sz, MSIR.ConstArrayElt (ca.ca, j), t);
               END;
             END;
-        | HandlesItem => Fail (w, "EH: handler list");
+        | HandlesItem =>
+            IF Target.Has_stack_walker THEN Fail (w, "EH on an ex_stack target") END;
         ELSE Fail (w, "data: unknown item");
         END;
       END;
@@ -487,7 +490,7 @@ PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN =
   CONST Ext = ARRAY BOOLEAN OF TEXT {".m3", ".i3"};
   VAR w := NEW (Why, wr := why,
                 mod := MSIR.ModuleName (m) & Ext[MSIR.ModuleIsInterface (m)]);
-      p: MSIR.Proc;  b: MSIR.Block;
+      p: MSIR.Proc;  b: MSIR.Block;  a: INTEGER;
   BEGIN
     VAR u := MSIRRuntime.Unbound (m);
     BEGIN
@@ -507,13 +510,21 @@ PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN =
     FOR pi := 0 TO MSIR.ModuleProcCount (m) - 1 DO
       p := MSIR.ModuleProc (m, pi);
       IF MSIR.ProcBlockCount (p) > 0 THEN
-        IF MSIR.ProcScopeCount (p) > 1 THEN Fail (w, "EH: TRY scope") END;
-        IF MSIR.ProcChecksRaises (p) THEN Fail (w, "EH: RAISES check") END;
+        IF MSIR.ProcScopeCount (p) > 1 OR MSIR.ProcChecksRaises (p) THEN
+          (* plain C has only ex_frame (O24 decision 1) *)
+          IF Target.Has_stack_walker THEN
+            Fail (w, "EH on an ex_stack target");
+          ELSE
+            CheckScopes (w, p);
+          END;
+        END;
         CheckProcSig (w, p);
         FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
           b := MSIR.ProcBlock (p, bi);
           FOR k := 0 TO MSIR.BlockParamCount (b) - 1 DO
-            CheckValue (w, MSIR.BlockParamValue (b, k), FALSE);
+            (* a handler's argument may be a record or array, by reference *)
+            CheckValue (w, MSIR.BlockParamValue (b, k), IsHandlerEntry (p, b)
+                           AND Size (MSIR.ValueType (MSIR.BlockParamValue (b, k)), a) >= 0);
           END;
           FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
             CheckInsn (w, MSIR.BlockInsn (b, ii));
@@ -550,7 +561,7 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     srcFile := CString (MSIRLayout.SourceFile (m));
     protoWr := TextWr.New ();
     bodyWr := TextWr.New ();
-    usesFault := FALSE;
+    usesFault := FALSE;  usesSetjmp := FALSE;
     nAsserts := 0;
     FOR op := FIRST (cvtUsed) TO LAST (cvtUsed) DO cvtUsed[op] := FALSE END;
     FOR r := FIRST (rtUsed) TO LAST (rtUsed) DO rtUsed[r] := FALSE END;
@@ -617,6 +628,15 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     FOR op := FIRST (cvtUsed) TO LAST (cvtUsed) DO
       IF cvtUsed[op] THEN Wr.PutText (wr, CTarget.CvtIntHelper (op) & "\n") END;
     END;
+    IF usesSetjmp THEN
+      (* the buffer m3_setjmp takes: sigsetjmp's where it is that *)
+      Wr.PutText (wr, CTarget.SetjmpLines ()
+        & "#if defined(__sun) || defined(__DJGPP__)\n"
+        & "typedef sigjmp_buf m3_jmp_buf;\n"
+        & "#else\n"
+        & "typedef jmp_buf m3_jmp_buf;\n"
+        & "#endif\n");
+    END;
     Wr.PutText (wr, "\n/* runtime records (M3RT) */\n");
     FOR r := FIRST (RT) TO LAST (RT) DO
       IF rtUsed[r] THEN DeclareRT (wr, r) END;
@@ -671,6 +691,12 @@ CONST HelperLines = ARRAY OF TEXT {
 "#else",
 "#define M3_UNUSED_FN",
 "#define M3_NORETURN",
+"#endif",
+(* gcc's -Wclobbered (in -Wextra) warns of every non-volatile local of a
+   function that calls setjmp; MSIRToC makes volatile the ones a longjmp
+   could find changed (SetupEH), so the rest are false alarms. *)
+"#if defined(__GNUC__) && !defined(__clang__)",
+"#pragma GCC diagnostic ignored \"-Wclobbered\"",
 "#endif",
 "#define M3_LDST(T) \\",
 "M3_UNUSED_FN static inline T m3_ld_##T(const void* p) { T v; m3_memcpy(&v, p, sizeof v); return v; } \\",
@@ -785,12 +811,13 @@ PROCEDURE ProcRef (p: MSIR.Proc): TEXT =
 (* The RT0 records the unit's data holds, declared as C structs from M3RT's
    offsets, each checked at compile time (D24). *)
 TYPE RT = {ModuleInfo, ProcInfo, ImportInfo, TypeLink, Revelation,
-           ExceptionDesc, Typecell, ObjectTypecell, ArrayTypecell};
+           ExceptionDesc, Typecell, ObjectTypecell, ArrayTypecell,
+           EF, EF1, EF3};
 
 CONST RTName = ARRAY RT OF TEXT {
   "m3_ModuleInfo", "m3_ProcInfo", "m3_ImportInfo", "m3_TypeLink",
   "m3_Revelation", "m3_ExceptionDesc", "m3_Typecell", "m3_ObjectTypecell",
-  "m3_ArrayTypecell" };
+  "m3_ArrayTypecell", "m3_EF", "m3_EF1", "m3_EF3" };
 
 (* A field's C type: ADDRESS, INTEGER, a byte, or a 64-bit fingerprint's
    eight bytes. *)
@@ -883,6 +910,29 @@ PROCEDURE RTFields (r: RT): REF ARRAY OF RTField =
           RTField {"methodSize", M3RT.OTC_methodSize, FK.Int},
           RTField {"defaultMethods", M3RT.OTC_defaultMethods, FK.Ptr},
           RTField {"parent", M3RT.OTC_parent, FK.Ptr} };
+    | RT.EF => Set (ARRAY OF RTField {
+        RTField {"next", M3RT.EF_next, FK.Ptr},
+        RTField {"eclass", M3RT.EF_class, FK.Int} });
+    | RT.EF3 => Set (ARRAY OF RTField {
+        RTField {"next", M3RT.EF_next, FK.Ptr},
+        RTField {"eclass", M3RT.EF_class, FK.Int},
+        RTField {"raises", M3RT.EF3_raises, FK.Ptr} });
+    | RT.EF1 =>
+        (* the activation inline, as info_<field> *)
+        Set (ARRAY OF RTField {
+        RTField {"next", M3RT.EF_next, FK.Ptr},
+        RTField {"eclass", M3RT.EF_class, FK.Int},
+        RTField {"handles", M3RT.EF1_handles, FK.Ptr},
+        RTField {"info_exception", M3RT.EF1_info + M3RT.EA_exception, FK.Ptr},
+        RTField {"info_arg", M3RT.EF1_info + M3RT.EA_arg, FK.Ptr},
+        RTField {"info_module", M3RT.EF1_info + M3RT.EA_module, FK.Ptr},
+        RTField {"info_line", M3RT.EF1_info + M3RT.EA_line, FK.Int},
+        RTField {"info_pc", M3RT.EF1_info + M3RT.EA_pc, FK.Ptr},
+        RTField {"info_info0", M3RT.EF1_info + M3RT.EA_info0, FK.Ptr},
+        RTField {"info_info1", M3RT.EF1_info + M3RT.EA_info1, FK.Ptr},
+        RTField {"info_un_except", M3RT.EF1_info + M3RT.EA_un_except, FK.Ptr},
+        RTField {"info_un_arg", M3RT.EF1_info + M3RT.EA_un_arg, FK.Ptr},
+        RTField {"jmpbuf", M3RT.EF1_jmpbuf, FK.Ptr} });
     | RT.ArrayTypecell =>
         f := NEW (REF ARRAY OF RTField, NUMBER (TCFields) + 2);  TCBase (f^);
         SUBARRAY (f^, NUMBER (TCFields), 2) := ARRAY OF RTField {
@@ -904,6 +954,9 @@ PROCEDURE RTSize (r: RT): INTEGER =
     | RT.Typecell => RETURN B (M3RT.TC_SIZE);
     | RT.ObjectTypecell => RETURN B (M3RT.OTC_SIZE);
     | RT.ArrayTypecell => RETURN B (M3RT.ATC_SIZE);
+    | RT.EF => RETURN B (M3RT.EF_SIZE);
+    | RT.EF1 => RETURN B (M3RT.EF1_SIZE);
+    | RT.EF3 => RETURN B (M3RT.EF3_SIZE);
     END;
   END RTSize;
 
@@ -997,6 +1050,7 @@ PROCEDURE NameSegments () =
         | TextLitItem => tag := "text";
         | ConstArrayItem => tag := "array";
         | TypecaseItem => tag := "typecase";
+        | HandlesItem => tag := "handles";
         ELSE tag := "item";
         END;
         IF tag # NIL THEN memName[k][j] := tag & "_" & Fmt.Int (j) END;
@@ -1040,6 +1094,7 @@ TYPE
     brand := EmitBrand;  methods := EmitMethods;
     textMethods := EmitTextMethods;  textLit := EmitTextLit;
     constArray := EmitConstArray;  typecase := EmitTypecase;
+    handles := EmitHandles;
   END;
 
 PROCEDURE GenSeg (wr: Wr.T;  s: Seg;  isConst: BOOLEAN) =
@@ -2232,6 +2287,488 @@ PROCEDURE IsSymbol (v: MSIR.Value): BOOLEAN =
     END;
   END IsSymbol;
 
+(*----------------------------------------------------------- ex_frame EH *)
+
+(* D26 scopes on the C path, ex_frame only (O24 decision 1), as
+   MSIRToM3CG lowers them to ex_frame, so that its units and MSIRToC's
+   interoperate: entering a protected scope (TRY EXCEPT, TRY FINALLY, LOCK)
+   links an EF1 frame (RTHooks.PushEFrame) and calls setjmp on a jmp_buf
+   of its own; a raise longjmps back, the runtime having unlinked the
+   frame, to the scope's pad, where the activation is the frame's info.
+   An Except scope's pad dispatches on the exception's uid to its handler
+   or re-raises; a Finally scope's records Sel_Exc and runs its FINALLY
+   code, whose end_finally continues the outcome its selector holds
+   (MSIREHPlan).  Leaving scopes normally unlinks their frames at once
+   (RTHooks.PopEFrame of the outermost one's next).  A procedure with a
+   RAISES check links an EF3 (or, for RAISES {}, an EF) frame at its entry
+   and unlinks it at each return.
+
+   C's rule (C11 7.13.2.1): after a longjmp, an automatic object changed
+   since the setjmp is indeterminate unless it is volatile (#1638).  In a
+   procedure that calls setjmp, the frames, selectors and saved result are
+   volatile, and so is every slot (variable) that code in a protected
+   scope changes or lets out, every slot whose address the procedure lets
+   out anywhere, and every SSA value made in a protected scope and read
+   outside it.  An SSA value made before a setjmp is not changed after it.
+   M3C, which has no scopes to go by, makes every automatic of such a
+   function volatile. *)
+
+TYPE
+  EHS = REF RECORD
+    s      : MSIR.Scope;
+    x      : MSIREHPlan.Exits;
+    frame  : TEXT := NIL;   (* protected: its EF1 *)
+    jb     : TEXT := NIL;   (* protected: its jmp_buf *)
+    pad    : TEXT := NIL;   (* protected: its pad's label *)
+    sel    : TEXT := NIL;   (* Finally: its selector, if read *)
+    ends   := FALSE;        (* Finally: its code ends with end_finally *)
+  END;
+
+VAR
+  ehOn     := FALSE;          (* the procedure has scopes or a RAISES frame *)
+  ehs      : REF ARRAY OF EHS := NIL;
+  rframe   : TEXT := NIL;     (* its RAISES frame *)
+  rclass   : M3RT.HandlerClass;
+  retSlot  : TEXT := NIL;     (* a RETURN's value while FINALLY code runs *)
+  curScope : MSIR.Scope := NIL;
+  usesSetjmp := FALSE;        (* the unit *)
+
+(* The ex_frame checks MSIRToM3CG makes (its CheckScopes). *)
+PROCEDURE CheckScopes (w: Why;  p: MSIR.Proc) =
+  VAR s: MSIR.Scope;  h: MSIR.Handler;  b: MSIR.Block;  i: MSIR.Insn;
+      t: MSIR.T;
+  BEGIN
+    FOR k := 0 TO MSIR.ProcScopeCount (p) - 1 DO
+      s := MSIR.ProcScopeAt (p, k);
+      IF MSIR.ScopeKindOf (s) = MSIR.ScopeKind.Except THEN
+        FOR j := 0 TO MSIR.ScopeHandlerCount (s) - 1 DO
+          h := MSIR.ScopeHandler (s, j);
+          IF MSIR.BlockParamCount (h.entry) = 1 AND NOT MSIR.ExcDescArgByRef (h.exc) THEN
+            t := MSIR.ValueType (MSIR.BlockParamValue (h.entry, 0));
+            IF IsFloat (t) AND NOT MSIR.BitWidth (t) IN SET OF [0..128] {32, 64} THEN
+              Fail (w, "exception argument: float of "
+                         & Fmt.Int (MSIR.BitWidth (t)) & " bits by value");
+            END;
+          END;
+        END;
+      END;
+    END;
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, ii);
+        IF MSIR.InsnOp (i) = Op.UnwindTo AND MSIR.InsnBrArgCount (i, 0) > 0
+           AND MSIREHPlan.FirstFinally (MSIR.BlockScope (b), MSIR.InsnBrTarget (i, 0),
+                                        FALSE) # NIL THEN
+          Fail (w, "unwind_to with arguments through FINALLY");
+        END;
+      END;
+    END;
+  END CheckScopes;
+
+PROCEDURE IsHandlerEntry (p: MSIR.Proc;  b: MSIR.Block): BOOLEAN =
+  VAR s: MSIR.Scope;
+  BEGIN
+    FOR k := 0 TO MSIR.ProcScopeCount (p) - 1 DO
+      s := MSIR.ProcScopeAt (p, k);
+      IF MSIR.ScopeKindOf (s) = MSIR.ScopeKind.Except THEN
+        FOR j := 0 TO MSIR.ScopeHandlerCount (s) - 1 DO
+          IF MSIR.ScopeHandler (s, j).entry = b THEN RETURN TRUE END;
+        END;
+      END;
+    END;
+    RETURN FALSE;
+  END IsHandlerEntry;
+
+PROCEDURE Vol (vi: VInfo): TEXT =
+  BEGIN
+    IF vi.volatile THEN RETURN "volatile " END;
+    RETURN "";
+  END Vol;
+
+PROCEDURE EHOf (s: MSIR.Scope): EHS =
+  BEGIN
+    RETURN ehs[MSIR.ScopeIndex (s)];
+  END EHOf;
+
+(* The address of protected scope e's activation: its frame's info. *)
+PROCEDURE ActOf (e: EHS): TEXT =
+  BEGIN
+    RETURN "((ADDRESS)&" & e.frame & ".info_exception)";
+  END ActOf;
+
+(* Does block b run where a longjmp may come back to a setjmp of its
+   procedure: in a protected scope? *)
+PROCEDURE InProtected (b: MSIR.Block): BOOLEAN =
+  VAR s := MSIR.BlockScope (b);
+  BEGIN
+    WHILE s # NIL DO
+      IF MSIREHPlan.IsProtected (s) THEN RETURN TRUE END;
+      s := MSIR.ScopeParent (s);
+    END;
+    RETURN FALSE;
+  END InProtected;
+
+(* p's scopes and RAISES frame, named; its slots that must be volatile. *)
+PROCEDURE SetupEH (p: MSIR.Proc) =
+  VAR n := MSIR.ProcScopeCount (p);  plan: MSIREHPlan.T;  s: MSIR.Scope;
+      e: EHS;  returns := FALSE;  rt := MSIR.ProcResultType (p);
+      b: MSIR.Block;  i: MSIR.Insn;  vi: VInfo;  prot: BOOLEAN;  op: Op;
+  BEGIN
+    ehs := NIL;  rframe := NIL;  retSlot := NIL;
+    IF NOT ehOn THEN RETURN END;
+    usesSetjmp := usesSetjmp OR n > 1;
+    IF n > 1 THEN
+      plan := MSIREHPlan.Plan (p);
+      ehs := NEW (REF ARRAY OF EHS, n);
+      FOR k := 0 TO n - 1 DO
+        s := MSIR.ProcScopeAt (p, k);
+        e := NEW (EHS, s := s, x := plan[k]);
+        ehs[k] := e;
+        IF MSIREHPlan.IsProtected (s) THEN
+          rtUsed[RT.EF1] := TRUE;
+          e.frame := Unique ("_frame");  e.jb := Unique ("_jmpbuf");
+          e.pad := Unique ("L__pad");
+        END;
+      END;
+      (* a selector is read by its FINALLY code's end_finally, or by a
+         handler.activation in it; a saved result by the return a chain
+         of end_finallys reaches *)
+      FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+        b := MSIR.ProcBlock (p, bi);
+        FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+          i := MSIR.BlockInsn (b, ii);
+          IF MSIR.InsnOp (i) = Op.EndFinally THEN
+            e := EHOf (MSIR.ScopeOwner (MSIR.BlockScope (b)));
+            e.ends := TRUE;
+            IF e.sel = NIL THEN e.sel := Unique ("_sel") END;
+          ELSIF MSIR.InsnOp (i) = Op.HandlerActivation THEN
+            e := EHOf (MSIREHPlan.HandlerOwner (MSIR.BlockScope (b)));
+            IF MSIR.ScopeKindOf (e.s) = MSIR.ScopeKind.Finally AND e.sel = NIL THEN
+              e.sel := Unique ("_sel");
+            END;
+          END;
+        END;
+      END;
+      FOR k := 0 TO n - 1 DO
+        e := ehs[k];
+        IF e.ends AND e.x.returns AND NOT returns THEN
+          s := MSIREHPlan.FirstFinally (MSIR.ScopeParent (e.s), NIL, TRUE);
+          WHILE s # NIL AND EHOf (s).ends DO
+            s := MSIREHPlan.FirstFinally (MSIR.ScopeParent (s), NIL, TRUE);
+          END;
+          returns := s = NIL;
+        END;
+      END;
+      IF returns AND rt # NIL AND MSIR.Kind (rt) # TypeKind.Void THEN
+        retSlot := Unique ("_result");
+      END;
+    END;
+    IF MSIR.ProcChecksRaises (p) THEN
+      rframe := Unique ("_raises");
+      IF MSIR.ProcRaisesCount (p) = 0 THEN
+        rclass := M3RT.HandlerClass.RaisesNone;  rtUsed[RT.EF] := TRUE;
+      ELSE
+        rclass := M3RT.HandlerClass.Raises;  rtUsed[RT.EF3] := TRUE;
+      END;
+    END;
+    IF n <= 1 THEN RETURN END;
+    (* the slots code in a protected scope changes or lets out, and the
+       slots whose address the procedure lets out anywhere (a callee may
+       change them while a setjmp waits) *)
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      prot := InProtected (b);
+      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, ii);
+        op := MSIR.InsnOp (i);
+        FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
+          IF NOT (op IN SET OF Op {Op.Load, Op.GcLoad} AND k = 0)
+             AND (prot OR NOT (op IN SET OF Op {Op.Store, Op.GcStore} AND k = 1)) THEN
+            vi := InfoOf (MSIR.InsnOperand (i, k));
+            IF vi # NIL AND vi.kind = VKind.Alloca THEN vi.volatile := TRUE END;
+          END;
+        END;
+        IF prot AND op IN SET OF Op {Op.Store, Op.GcStore} THEN
+          vi := InfoOf (AccessRoot (i));
+          IF vi # NIL AND vi.kind = VKind.Alloca THEN vi.volatile := TRUE END;
+        END;
+      END;
+    END;
+    (* the SSA values made in a protected scope and read outside it *)
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR k := 0 TO MSIR.BlockParamCount (b) - 1 DO
+        InfoOf (MSIR.BlockParamValue (b, k)).scope := MSIR.BlockScope (b);
+      END;
+      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, ii);
+        IF MSIR.InsnResult (i) # NIL AND MSIR.InsnOp (i) # Op.Alloca THEN
+          InfoOf (MSIR.InsnResult (i)).scope := MSIR.BlockScope (b);
+        END;
+      END;
+    END;
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, ii);
+        FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
+          VolIfOut (MSIR.InsnOperand (i, k), MSIR.BlockScope (b));
+        END;
+        IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr, Op.UnwindTo} THEN
+          FOR t := 0 TO ORD (MSIR.InsnOp (i) = Op.CondBr) DO
+            FOR j := 0 TO MSIR.InsnBrArgCount (i, t) - 1 DO
+              VolIfOut (MSIR.InsnBrArg (i, t, j), MSIR.BlockScope (b));
+            END;
+          END;
+        END;
+      END;
+    END;
+  END SetupEH;
+
+(* Mark v volatile if it is made in a protected scope that a block of
+   scope 'use' is not in: there, a longjmp may have passed its setjmp. *)
+PROCEDURE VolIfOut (v: MSIR.Value;  use: MSIR.Scope) =
+  VAR vi := InfoOf (v);  x: MSIR.Scope;
+  BEGIN
+    IF vi = NIL OR vi.scope = NIL OR vi.kind = VKind.Alloca THEN RETURN END;
+    x := vi.scope;
+    WHILE x # NIL DO
+      IF MSIREHPlan.IsProtected (x) AND NOT Within (use, x) THEN
+        vi.volatile := TRUE;  RETURN;
+      END;
+      x := MSIR.ScopeParent (x);
+    END;
+  END VolIfOut;
+
+PROCEDURE Within (s, outer: MSIR.Scope): BOOLEAN =
+  BEGIN
+    WHILE s # NIL DO
+      IF s = outer THEN RETURN TRUE END;
+      s := MSIR.ScopeParent (s);
+    END;
+    RETURN FALSE;
+  END Within;
+
+PROCEDURE DeclareEH () =
+  BEGIN
+    IF ehs # NIL THEN
+      FOR k := 0 TO LAST (ehs^) DO
+        WITH e = ehs[k] DO
+          IF e.frame # NIL THEN
+            Wr.PutText (decls, "  volatile " & RTName[RT.EF1] & " " & e.frame
+                               & ";\n  m3_jmp_buf " & e.jb & ";\n");
+          END;
+          IF e.sel # NIL THEN
+            Wr.PutText (decls, "  volatile " & IntC & " " & e.sel & " = 0;\n");
+          END;
+        END;
+      END;
+    END;
+    IF retSlot # NIL THEN
+      Wr.PutText (decls, "  volatile " & RetText (curProc) & " " & retSlot & " = 0;\n");
+    END;
+    IF rframe # NIL THEN
+      IF rclass = M3RT.HandlerClass.RaisesNone THEN
+        Wr.PutText (decls, "  volatile " & RTName[RT.EF] & " " & rframe & ";\n");
+      ELSE
+        Wr.PutText (decls, "  volatile " & RTName[RT.EF3] & " " & rframe & ";\n");
+      END;
+    END;
+  END DeclareEH;
+
+(* At p's entry: link the frame that enforces its RAISES clause. *)
+PROCEDURE PushRaisesFrame (p: MSIR.Proc) =
+  BEGIN
+    IF rframe = NIL THEN RETURN END;
+    IF rclass = M3RT.HandlerClass.Raises THEN
+      Put (rframe & ".raises = " & SegAddr (lay.cseg, MSIRLayout.RaisesOff (lay, p)) & ";");
+    END;
+    Put (rframe & ".eclass = " & Fmt.Int (ORD (rclass)) & ";");
+    Put (HookSym (MSIR.RtHook.PushEFrame) & "((ADDRESS)&" & rframe & ");");
+  END PushRaisesFrame;
+
+(* Before a return: unlink the RAISES frame, and every frame above it. *)
+PROCEDURE PopRaisesFrame () =
+  BEGIN
+    IF rframe # NIL THEN
+      Put (HookSym (MSIR.RtHook.PopEFrame) & "(" & rframe & ".next);");
+    END;
+  END PopRaisesFrame;
+
+(* Entering protected scope e: link its frame, and set the place a raise
+   comes back to; setjmp's second return goes to e's pad. *)
+PROCEDURE LinkFrame (e: EHS) =
+  VAR class := MSIREHPlan.FrameClass (e.s);
+  BEGIN
+    CASE class OF
+    | M3RT.HandlerClass.Finally => Put (e.frame & ".info_exception = 0;");
+    | M3RT.HandlerClass.Except =>
+        Put (e.frame & ".handles = " & SegAddr (lay.cseg, MSIRLayout.HandlesOff (lay, e.s)) & ";");
+    ELSE
+    END;
+    Put (e.frame & ".eclass = " & Fmt.Int (ORD (class)) & ";");
+    Put (HookSym (MSIR.RtHook.PushEFrame) & "((ADDRESS)&" & e.frame & ");");
+    Put (e.frame & ".jmpbuf = (ADDRESS)" & e.jb & ";");
+    Put ("if (m3_setjmp(" & e.jb & ") != 0) goto " & e.pad & ";");
+  END LinkFrame;
+
+(* Leaving scope 'from' for scope 'stop' (NIL: the procedure): unlink the
+   frames of the protected scopes left, at once. *)
+PROCEDURE PopFrames (from, stop: MSIR.Scope) =
+  VAR x := from;  outer: EHS := NIL;
+  BEGIN
+    WHILE x # NIL AND x # stop DO
+      IF MSIREHPlan.IsProtected (x) THEN outer := EHOf (x) END;
+      x := MSIR.ScopeParent (x);
+    END;
+    IF outer # NIL THEN
+      Put (HookSym (MSIR.RtHook.PopEFrame) & "(" & outer.frame & ".next);");
+    END;
+  END PopFrames;
+
+(* Leave scopes from 'from': for a branch to target (with unwind_to i's
+   arguments), or a return of v (NIL: the result is in retSlot, or there
+   is none).  The first Finally scope left takes the outcome. *)
+PROCEDURE Leave (from: MSIR.Scope;  target: MSIR.Block;  i: MSIR.Insn;
+                 isReturn: BOOLEAN;  v: MSIR.Value) =
+  VAR s := MSIREHPlan.FirstFinally (from, target, isReturn);  f: EHS;
+  BEGIN
+    IF s # NIL THEN PopFrames (from, MSIR.ScopeParent (s))
+    ELSIF isReturn THEN
+      IF rframe = NIL THEN PopFrames (from, NIL) END;
+    ELSE PopFrames (from, MSIR.BlockScope (target))
+    END;
+    IF s = NIL THEN
+      IF isReturn THEN
+        PopRaisesFrame ();
+        IF v # NIL THEN
+          Put ("return " & Cast (RetText (curProc), Val (v)) & ";");
+        ELSIF retSlot # NIL THEN
+          Put ("return " & retSlot & ";");
+        ELSE
+          Put ("return;");
+        END;
+      ELSE
+        IF i # NIL THEN PassArgs (i, 0, target) END;
+        Put ("goto " & LabelOf (target) & ";");
+      END;
+      RETURN;
+    END;
+    f := EHOf (s);
+    IF isReturn THEN
+      IF v # NIL AND retSlot # NIL THEN Put (retSlot & " = " & Val (v) & ";") END;
+      SetSel (f, MSIREHPlan.Sel_Return);
+    ELSE
+      SetSel (f, MSIREHPlan.TargetCode (f.x, target));
+    END;
+    Put ("goto " & LabelOf (MSIR.ScopeFinally (s)) & ";");
+  END Leave;
+
+(* Record outcome code for Finally scope e's code, if anything reads it. *)
+PROCEDURE SetSel (e: EHS;  code: INTEGER) =
+  BEGIN
+    IF e.sel # NIL THEN Put (e.sel & " = " & Fmt.Int (code) & ";") END;
+  END SetSel;
+
+(* After FINALLY code: continue the outcome its scope's selector holds. *)
+PROCEDURE EndFinally (code: MSIR.Scope) =
+  VAR f := EHOf (MSIR.ScopeOwner (code));  out := MSIR.ScopeParent (f.s);
+  BEGIN
+    Put ("if (" & f.sel & " == " & Fmt.Int (MSIREHPlan.Sel_Exc) & ") {");
+    Reraise (f);
+    Put ("}");
+    FOR k := 0 TO f.x.targets.size () - 1 DO
+      Put ("if (" & f.sel & " == " & Fmt.Int (MSIREHPlan.FirstTarget + k) & ") {");
+      Leave (out, f.x.targets.get (k), NIL, FALSE, NIL);
+      Put ("}");
+    END;
+    IF f.x.returns THEN
+      Leave (out, NIL, NIL, TRUE, NIL);
+    ELSE
+      Fault (M3CG.RuntimeError.UnhandledException, curLine);
+    END;
+  END EndFinally;
+
+(* Re-raise the activation of e through the runtime's hook. *)
+PROCEDURE Reraise (e: EHS) =
+  BEGIN
+    Put (HookSym (MSIR.RtHook.ResumeRaiseEx) & "(" & ActOf (e) & ");");
+    Fault (M3CG.RuntimeError.UnhandledException, curLine);
+  END Reraise;
+
+(* The pads of p's protected scopes, reached by longjmp. *)
+PROCEDURE GenPads () =
+  VAR e: EHS;  h: MSIR.Handler;
+  BEGIN
+    IF ehs = NIL THEN RETURN END;
+    FOR k := 0 TO LAST (ehs^) DO
+      e := ehs[k];
+      IF e.pad # NIL THEN
+        Wr.PutText (body, e.pad & ":;\n");
+        IF MSIR.ScopeKindOf (e.s) = MSIR.ScopeKind.Except THEN
+          (* find the handler by the exception's uid, or re-raise *)
+          FOR j := 0 TO MSIR.ScopeHandlerCount (e.s) - 1 DO
+            h := MSIR.ScopeHandler (e.s, j);
+            IF h.exc = NIL THEN
+              ToHandler (e, h);
+              EXIT;
+            END;
+            Put ("if (m3_ld_" & IntC & "(" & e.frame & ".info_exception) == "
+                 & Lit64 (MSIR.ExcDescUID (h.exc)) & ") {");
+            ToHandler (e, h);
+            Put ("}");
+            IF j = MSIR.ScopeHandlerCount (e.s) - 1 THEN Reraise (e) END;
+          END;
+          IF MSIR.ScopeHandlerCount (e.s) = 0 THEN Reraise (e) END;
+        ELSE
+          SetSel (e, MSIREHPlan.Sel_Exc);
+          Put ("goto " & LabelOf (MSIR.ScopeFinally (e.s)) & ";");
+        END;
+      END;
+    END;
+  END GenPads;
+
+(* Go to handler h, passing the exception's argument from the activation's
+   argument word, by value or by reference. *)
+PROCEDURE ToHandler (e: EHS;  READONLY h: MSIR.Handler) =
+  VAR v: MSIR.Value;  t: MSIR.T;  vi: VInfo;  arg := e.frame & ".info_arg";
+  BEGIN
+    IF MSIR.BlockParamCount (h.entry) = 1 THEN
+      v := MSIR.BlockParamValue (h.entry, 0);
+      t := MSIR.ValueType (v);  vi := InfoOf (v);
+      IF vi.uses > 0 THEN
+        IF vi.arr THEN
+          (* at once: the activation's copy is in the raiser's frame *)
+          Put ("m3_memcpy((ADDRESS)" & vi.c & ", " & arg & ", " & Fmt.Int (vi.bytes) & ");");
+        ELSIF MSIR.ExcDescArgByRef (h.exc) THEN
+          Put (vi.c & " = m3_ld_" & vi.ct & "(" & arg & ");");
+        ELSIF IsFloat (t) THEN
+          (* the argument word's low bits, as the float's *)
+          Put ("{ " & UType (MSIR.BitWidth (t)) & " _b = (" & UType (MSIR.BitWidth (t))
+               & ")(size_t)" & arg & "; m3_memcpy((ADDRESS)&" & vi.c & ", &_b, sizeof _b); }");
+        ELSIF IsPtr (t) THEN
+          Put (vi.c & " = " & arg & ";");
+        ELSE
+          Put (vi.c & " = (" & vi.ct & ")(size_t)" & arg & ";");
+        END;
+      END;
+    END;
+    Put ("goto " & LabelOf (h.entry) & ";");
+  END ToHandler;
+
+(* The ex_frame exception list of an Except scope or a RAISES clause: the
+   uids, then 0. *)
+PROCEDURE EmitHandles (e: Emitter;  it: HandlesItem) =
+  BEGIN
+    Wr.PutText (e.fields, "  " & IntC & " " & e.mem & "[" & Fmt.Int (NUMBER (it.uids^) + 1) & "];\n");
+    Wr.PutText (e.inits, "{");
+    FOR k := 0 TO LAST (it.uids^) DO
+      Wr.PutText (e.inits, Lit64 (it.uids[k]) & ", ");
+    END;
+    Wr.PutText (e.inits, "0}");
+  END EmitHandles;
+
 (*------------------------------------------------------------ procedures *)
 
 (* What each SSA value of the procedure being generated is in C. *)
@@ -2248,6 +2785,8 @@ TYPE
     spill : VInfo := NIL;      (* a Param and the Alloca that is it *)
     live  := FALSE;            (* some effect depends on it *)
     struct: CStruct := NIL;    (* an Alloca of a record type's C struct *)
+    volatile := FALSE;         (* a longjmp may find it changed *)
+    scope: MSIR.Scope := NIL;  (* a value made in a block: its scope *)
   END;
 
 VAR
@@ -2409,7 +2948,7 @@ PROCEDURE MarkLive (p: MSIR.Proc) =
               END;
             END;
           END;
-          IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr} THEN
+          IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr, Op.UnwindTo} THEN
             FOR k := 0 TO ORD (MSIR.InsnOp (i) = Op.CondBr) DO
               WITH target = MSIR.InsnBrTarget (i, k) DO
                 FOR j := 0 TO MSIR.InsnBrArgCount (i, k) - 1 DO
@@ -2466,9 +3005,14 @@ PROCEDURE Survey (p: MSIR.Proc) =
       b := MSIR.ProcBlock (p, bi);
       FOR k := 0 TO MSIR.BlockParamCount (b) - 1 DO
         WITH v = MSIR.BlockParamValue (b, k) DO
-          EVAL vals.put (MSIR.ValueName (v), NEW (VInfo,
-                         c := Unique (LocalName (v, FALSE)),
-                         ct := CType (MSIR.ValueType (v))));
+          vi := NEW (VInfo, c := Unique (LocalName (v, FALSE)),
+                     ct := CType (MSIR.ValueType (v)));
+          IF vi.ct = NIL THEN
+            (* a handler's aggregate argument, copied in by its pad *)
+            vi.kind := VKind.Agg;  vi.arr := TRUE;
+            vi.bytes := Size (MSIR.ValueType (v), a);  vi.align := MAX (a, 1);
+          END;
+          EVAL vals.put (MSIR.ValueName (v), vi);
         END;
       END;
       FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
@@ -2504,7 +3048,7 @@ PROCEDURE Survey (p: MSIR.Proc) =
             END;
           END;
         END;
-        IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr} THEN
+        IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr, Op.UnwindTo} THEN
           FOR k := 0 TO ORD (MSIR.InsnOp (i) = Op.CondBr) DO
             WITH target = MSIR.InsnBrTarget (i, k) DO
               FOR j := 0 TO MSIR.InsnBrArgCount (i, k) - 1 DO
@@ -2533,6 +3077,7 @@ PROCEDURE Survey (p: MSIR.Proc) =
             (* the formal's own slot, and this its first access: no other
                value may reach it before the formal's does *)
             IF pv # NIL AND pv.kind = VKind.Param AND pv.uses = 1
+               AND NOT ehOn
                AND pv.spill = NIL AND av # NIL AND av.kind = VKind.Alloca
                AND NOT av.arr AND av.spill = NIL AND Text.Equal (av.ct, pv.ct)
                AND NOT touched.get (MSIR.ValueName (MSIR.InsnOperand (i, 1)), r)
@@ -2719,7 +3264,9 @@ PROCEDURE GenProc (p: MSIR.Proc) =
     decls := TextWr.New ();
     curLine := -1;
     EVAL DeclareProc (p);
+    ehOn := MSIR.ProcScopeCount (p) > 1 OR MSIR.ProcChecksRaises (p);
     Survey (p);
+    SetupEH (p);
 
     (* the header *)
     Wr.PutText (bodyWr, "\n");
@@ -2748,17 +3295,31 @@ PROCEDURE GenProc (p: MSIR.Proc) =
         Put ("(void)" & vi.c & ";");
       END;
     END;
+    PushRaisesFrame (p);
     (* each block's code, then its label if a jump names it *)
     VAR head := body;  code := NEW (REF ARRAY OF TEXT, MSIR.ProcBlockCount (p));
+        pads: TEXT;
     BEGIN
       FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
         b := MSIR.ProcBlock (p, bi);
         body := TextWr.New ();
+        curScope := MSIR.BlockScope (b);
+        IF ehs # NIL THEN
+          (* a protected scope is entered at its entry block *)
+          FOR k := 0 TO LAST (ehs^) DO
+            IF ehs[k].frame # NIL AND MSIR.ScopeEntry (ehs[k].s) = b THEN
+              LinkFrame (ehs[k]);
+            END;
+          END;
+        END;
         FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
           GenInsn (MSIR.BlockInsn (b, ii), bi);
         END;
         code[bi] := TextWr.ToText (body);
       END;
+      body := TextWr.New ();
+      GenPads ();
+      pads := TextWr.ToText (body);
       body := head;
       FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
         b := MSIR.ProcBlock (p, bi);
@@ -2767,14 +3328,17 @@ PROCEDURE GenProc (p: MSIR.Proc) =
         END;
         Wr.PutText (body, code[bi]);
       END;
+      Wr.PutText (body, pads);
     END;
 
     DeclareLocals (p);
+    DeclareEH ();
     Wr.PutText (bodyWr, TextWr.ToText (decls));
     Wr.PutText (bodyWr, TextWr.ToText (body));
     Wr.PutText (bodyWr, "}\n");
     vals := NIL;  cnames := NIL;  labels := NIL;
     body := NIL;  decls := NIL;  curProc := NIL;
+    ehs := NIL;  rframe := NIL;  retSlot := NIL;  curScope := NIL;  ehOn := FALSE;
   END GenProc;
 
 (* The procedure's locals: its allocas, its values that are made, and its
@@ -2789,18 +3353,18 @@ PROCEDURE DeclareLocals (p: MSIR.Proc) =
            it, and a slot zeroed: m3front copies a word from an empty
            array's slot it never sets (p167) *)
         IF vi.kind = VKind.Alloca THEN init := " = {0}" ELSE init := "" END;
-        Wr.PutText (decls, "  M3_ALIGNED(" & Fmt.Int (vi.align) & ") UINT8 "
+        Wr.PutText (decls, "  M3_ALIGNED(" & Fmt.Int (vi.align) & ") " & Vol (vi) & "UINT8 "
                            & vi.c & "[" & Fmt.Int (RoundUp (MAX (vi.bytes, 1), vi.align))
                            & "]" & init & ";\n");
       ELSIF vi.struct # NIL THEN
-        Wr.PutText (decls, "  M3_ALIGNED(" & Fmt.Int (vi.align) & ") "
+        Wr.PutText (decls, "  M3_ALIGNED(" & Fmt.Int (vi.align) & ") " & Vol (vi)
                            & vi.ct & " " & vi.c & ";\n");
       ELSIF vi.kind = VKind.Alloca THEN
         (* a variable may be read before it is set (its value is then
            arbitrary in Modula-3); zero, so C's is not indeterminate *)
-        Wr.PutText (decls, "  " & vi.ct & " " & vi.c & " = 0;\n");
+        Wr.PutText (decls, "  " & Vol (vi) & vi.ct & " " & vi.c & " = 0;\n");
       ELSE
-        Wr.PutText (decls, "  " & vi.ct & " " & vi.c & ";\n");
+        Wr.PutText (decls, "  " & Vol (vi) & vi.ct & " " & vi.c & ";\n");
       END;
     END Decl;
   BEGIN
@@ -3021,7 +3585,7 @@ PROCEDURE GenLoad (res: MSIR.Value;  addr: MSIR.Value;  t: MSIR.T) =
   BEGIN
     IF vi.kind = VKind.Agg THEN
       IF vi.uses > 0 THEN
-        Put ("m3_memcpy(" & vi.c & ", " & Val (addr) & ", "
+        Put ("m3_memcpy((ADDRESS)" & vi.c & ", " & Val (addr) & ", "
              & Fmt.Int (Size (t, a)) & ");");
       ELSE
         (* read nothing but its first byte, where it might fault *)
@@ -3278,10 +3842,31 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
           END;
         END;
     | Op.Ret =>
+        PopRaisesFrame ();
         IF nOps = 0 OR MSIR.InsnOperand (i, 0) = NIL THEN
           Put ("return;");
         ELSE
           Put ("return " & Cast (RetText (curProc), Op0 ()) & ";");
+        END;
+    | Op.UnwindTo => Leave (curScope, MSIR.InsnBrTarget (i, 0), i, FALSE, NIL);
+    | Op.RetThroughEnvelope =>
+        IF nOps = 0 OR MSIR.InsnOperand (i, 0) = NIL THEN
+          Leave (curScope, NIL, NIL, TRUE, NIL);
+        ELSE
+          Leave (curScope, NIL, NIL, TRUE, MSIR.InsnOperand (i, 0));
+        END;
+    | Op.EndFinally => EndFinally (curScope);
+    | Op.HandlerActivation =>
+        (* the handled exception's activation; in FINALLY code, the one
+           that entered it, or NIL if none did *)
+        VAR e := EHOf (MSIREHPlan.HandlerOwner (curScope));
+        BEGIN
+          IF MSIR.ScopeKindOf (e.s) = MSIR.ScopeKind.Except THEN
+            Def (res, ActOf (e));
+          ELSE
+            Def (res, "(" & e.sel & " == " & Fmt.Int (MSIREHPlan.Sel_Exc) & " ? "
+                      & ActOf (e) & " : (ADDRESS)0)");
+          END;
         END;
     | Op.Unreachable =>
         Fault (M3CG.RuntimeError.UnhandledException, MSIR.InsnSrcLine (i));
@@ -3428,13 +4013,13 @@ PROCEDURE GenConvert (i: MSIR.Insn) =
     ELSIF IsPtr (st) AND IsFloat (dt) AND MSIR.BitWidth (dt) # Target.Address.size THEN
       IF IsRead (res) THEN
         Put ("{ " & UType (MSIR.BitWidth (dt)) & " _b = (" & UType (MSIR.BitWidth (dt))
-             & ")(size_t)" & x & "; m3_memcpy(&" & ResName (res) & ", &_b, sizeof _b); }");
+             & ")(size_t)" & x & "; m3_memcpy((ADDRESS)&" & ResName (res) & ", &_b, sizeof _b); }");
       END;
     ELSIF (IsFloat (st) # IsFloat (dt)) OR (IsFloat (st) AND IsPtr (dt))
           OR (IsPtr (st) AND IsFloat (dt)) THEN
       (* the same bits, as the other type *)
       IF IsRead (res) THEN
-        Put ("{ " & CType (st) & " _b = " & x & "; m3_memcpy(&" & ResName (res)
+        Put ("{ " & CType (st) & " _b = " & x & "; m3_memcpy((ADDRESS)&" & ResName (res)
              & ", &_b, sizeof _b); }");
       END;
     ELSIF IsPtr (st) THEN
