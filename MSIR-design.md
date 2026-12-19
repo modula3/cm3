@@ -984,7 +984,8 @@ them):
   2026-12-19), widening follows the source type's signedness: i1 and the
   unsigned kinds (W8 .. W64, Enum) zero-extend, the signed kinds (I8 ..
   I64) sign-extend; narrowing truncates.  `zext` and `sext` extend as
-  they say, whatever the source.
+  they say, whatever the source.  An integer narrower than an address
+  converts to one by the same rule (Tony, 2026-12-20).
 
 Each has a documented LLVM lowering and a fallback runtime call when
 inlining is not profitable.
@@ -2810,7 +2811,7 @@ discipline; nothing below is duplicated between back ends):
    - *Frames as C structs from M3RT's offsets* (`m3_EF`, `m3_EF1` with
      the activation inline, `m3_EF3`), checked at compile time like the
      other runtime records.
-5. *Coverage:* every op; m3tests 585/585 with no unit falling back; the
+5. *Coverage:* every op; m3tests (608 tests, 2026-12-20) with no unit falling back; the
    three-stage fixpoint.
    *In progress (2026-12-19, branch `msirc-step2`):*
    - *Odd-width integers* (the i24 of `BITS 24 FOR`, IWide up to a
@@ -2838,14 +2839,14 @@ discipline; nothing below is duplicated between back ends):
    - *Conversions:* a float and an integer of another size (a bitcast,
      the integer zero-extended or truncated to the float's width, as
      MSIRToM3CG), and an integer of any width to an address, extended
-     by its signedness as MSIRToM3CG's IntToAddr (MSIRToLLVM's
-     `inttoptr` zero-extends: a difference for Tony).
+     by its signedness (decision 1 below).
    - *Records by value to and from a C function* (`<*EXTERNAL*>`,
      #1539): the record's C struct, copied from and to its bytes, when
-     every member is of a C scalar type or such a struct, or bytes with
-     no float in them (the ABIs class members by float or not);
-     otherwise it still falls back.  Not for an EXTERNAL procedure
-     defined in Modula-3.
+     every member is of a C scalar type, such a struct, an array of
+     either (declared as a C array; access to its elements stays
+     untyped, O25's), or bytes with no float in them (the ABIs class
+     members by float or not).  No record falls back for this any more
+     (decision 2).
    - A NIL check of a local's or the unit's address is dropped (gcc's
      `-Waddress`).
 
@@ -2882,6 +2883,46 @@ discipline; nothing below is duplicated between back ends):
    System V ABI pass a record in a general register where C passes it
    in an SSE one (p426, p428), so a record's C struct now has padding
    only where C's own alignment would not put it.
+
+   *Decisions step 5 asked for; confirmed by Tony (2026-12-20):*
+   1. *An integer narrower than an address converts to one extended by
+      its signedness*, as an integer widens (A6's rule): i1 and the
+      unsigned kinds by zero, the signed kinds by sign.  Before, the
+      lowerings disagreed: MSIRToLLVM's `inttoptr` zero-extended every
+      source, and MSIRToM3CG sign-extended every one (an integer on its
+      stack is sign-extended, and IntToAddr kept it).  Both now follow
+      the rule (MSIRToLLVM extends explicitly before `inttoptr`,
+      MSIRToM3CG zero-extends an unsigned source first), as MSIRToC did;
+      `msir/test/convert` checks each lowering on i1, W8, W32, an
+      enumeration, I8 and I32.
+   2. *A record passed by value to or returned from a C function is its
+      C struct*, and the C compiler applies the ABI, not MSIRCAbi as
+      MSIRToLLVM must.  The two cases that fell back are closed (Tony,
+      2026-12-20): a record with floats in an array member now declares
+      it as a C array of its elements (`REAL v[2]`, `T_<uid> p[2]`), so
+      the C compiler classes it as C's own struct (m3test p454: such
+      records to and from C both ways, under M3C, MSIRObj and
+      `@M3msirc` in both EH models, on ARM64_DARWIN and on AMD64_LINUX,
+      where the System V classification bites); and an EXTERNAL
+      procedure defined in Modula-3 cannot arise: CM3 allows EXTERNAL
+      only in an interface ("External declarations only allowed in
+      interfaces"), and a module implementing one is a duplicate
+      implementation, so C never calls Modula-3 with a record by value.
+   3. *MSIRToC keeps MSIRToM3CG.Expand* until `@M3msirc` becomes a
+      backend mode that never falls back; then it can choose the checks
+      it keeps (`MSIRRuntime.Expand (m, keep)`), which is all the
+      expansion it would do differently.
+
+   Verified after these (2026-12-20; m3tests now 609 with p454): ARM64_DARWIN
+   C mode 605/609 and MSIRObj 608/609 (the known failures); `@M3msirc`
+   with the runtime shipped through MSIRToC: `ex_frame` 609/609, 946
+   test units lowered, none falling back; `ex_stack` 605/609, 121
+   falling back for EH alone.  AMD64_LINUX (magpie), gcc and clang:
+   `ex_frame` 609/609 with and without `@M3msirc`, `ex_stack` 605/609
+   with and without it, MSIRObj 608/609; m3core, libm3 and m3front
+   byte-identical to cff3397ca6's in C and MSIRObj; LLVM link test
+   181/181.  The 13 packages' C and LLVM output on ARM64_DARWIN is
+   byte-identical before and after decision 1's fix.
 6. *C's rules:* drop #1669's flags for MSIRToC output; m3tests at -O2
    under gcc and clang (#1675's job), and once with
    `-fsanitize=undefined` as a checker.
