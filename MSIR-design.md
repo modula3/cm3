@@ -2711,6 +2711,96 @@ discipline; nothing below is duplicated between back ends):
      declared `void (void)` where nothing else declares them, as M3C
      does.
 4. *EH:* `ex_frame` (plain C; decision 1).
+   *Done (2026-12-19, branch `msirc-step2`, for review):* on an `ex_frame`
+   target MSIRToC lowers D26's scopes and RAISES checks as MSIRToM3CG
+   lowers them to `ex_frame`, against RTExFrame's contract, so its units
+   and MSIRToM3CG's (M3C's) interoperate in one program; on an `ex_stack`
+   target a unit with EH still falls back ("EH on an ex_stack target").
+   - *Frames:* a protected scope (TRY EXCEPT, TRY FINALLY, LOCK) links an
+     EF1 frame (`m3_EF1`, a C struct from M3RT's offsets with the
+     activation inline, like the other runtime records) by
+     `RTHooks.PushEFrame` at its entry block and calls `m3_setjmp` on a
+     `jmp_buf` of its own (`sigjmp_buf` where `m3_setjmp` is sigsetjmp;
+     `CTarget.SetjmpLines`, M3C's declaration, now shared); the longjmp
+     comes back to the scope's pad, which dispatches on the exception's
+     uid to a handler or re-raises (`ResumeRaiseEx`), or, for FINALLY,
+     records `Sel_Exc` and runs the FINALLY code.  unwind_to and
+     ret_through_envelope unlink the frames they leave at once
+     (`PopEFrame`) and enter the first FINALLY code on the way with its
+     selector set (MSIREHPlan); end_finally continues the outcome the
+     selector holds.  A RAISES clause links an EF3 frame (an EF one for
+     RAISES {}) at entry, unlinked before each return.  Handler lists
+     are `cseg` items (`HandlesItem`).  An exception's argument comes
+     from the activation's argument word: scalars by value (a REAL's
+     bits in its low 32), records and arrays copied by the pad, before
+     anything can reuse the raiser's frame.
+   - *setjmp and C's rules* (C11 7.13.2.1, #1638): in a procedure that
+     calls setjmp, the frames, selectors and saved result are
+     `volatile`, and so is every slot that code in a protected scope
+     changes or lets out, every slot whose address the procedure lets
+     out anywhere, and every SSA value made in a protected scope and read
+     outside it.  Nothing else need be: an SSA value made before a
+     setjmp is not changed after it.  M3C, which has no scopes to go by,
+     makes every automatic of such a function volatile.  gcc's
+     `-Wclobbered` (in `-Wextra`) warns of every other local of such a
+     function, so MSIRToC's units turn it off for gcc.
+     `msir/test/ex_frame` checks it: variables changed in a TRY and read
+     in its handler or FINALLY code at -O2, also with
+   `@M3msircallvolatile`.  With the `volatile`s
+     removed from its C, both gcc 16 and clang fail it at -O1, -O2 and
+     -O3; with them, both pass.
+   - *Found on the way* (not EH): a variable, formal or field named like
+     a macro or helper of the unit's preamble (NaN, Infinity, `m3_`,
+     `M3_`, `T_`) is renamed `m3_<name>` (p116b's `NaN`); M3C suffixes
+     every local and never met it.  A REAL converts to and from an
+     address word (an exception's argument).
+
+   Coverage (ARM64_DARWIN, an `ex_frame` C configuration): m3core
+   275 of 288 units (from 260), libm3 283 of 294 (from 248); EH
+   no longer makes any unit fall back.  What remains is step 5's:
+   atomics, multi-word sets, odd-width integers, i64 to f32.
+
+   Verified (ARM64_DARWIN, `ex_frame` C configuration): m3tests 608/608
+   in each of three runs: through M3C; with m3core, libm3 and tcp
+   shipped through MSIRToC and the tests through M3C; and the same with
+   `@M3msirc` on every test (876 test units lowered, about 60 fallen
+   back, none for EH).  #1637's failures of the `ex_stack` C mode (p453,
+   r014, r015 here) pass under `ex_frame`.  `msir/test/ex_frame` passes
+   under clang and gcc 16, at -O0 and -O2, through M3C, with `@M3msirc`
+   and with `@M3msircallvolatile`.  M3C's C for m3core and libm3 built
+   `ex_frame` is byte-identical before and after `SetjmpLines` (582
+   files).  AMD64_LINUX (magpie: msirv, and `ex_frame` under gcc and
+   clang with and without `@M3msirc`): pending.
+
+   *How it is developed and tested, given `ex_stack`:* the C
+   configurations of ARM64_DARWIN, AMD64_DARWIN and AMD64_LINUX are
+   `ex_stack`, and m3linker refuses to link an `ex_frame` unit with
+   `ex_stack` libraries (#1681).  `-DM3_EX_FRAME`, or `M3_EX_FRAME` set
+   in the environment (which reaches every cm3 a build or m3tests runs),
+   makes those configurations `ex_frame` in the C backend mode, and is an
+   error in the LLVM modes; m3core and every library must be built with
+   it.  The msir CI job `msirc-exframe` (AMD64_LINUX,
+   `msir/test/ci-msirc-exframe.sh`) builds such an install, m3core and
+   libm3 shipped through MSIRToC, and runs the EH test and m3tests with
+   `@M3msirc`.  The Darwin configuration still compiles with `-x c++`,
+   which C that is also C++ does not mind.
+
+   *Decisions step 4 asked for; confirmed by Tony (2026-12-19):*
+   - *Testing:* a switch on the existing C configurations (M3_EX_FRAME,
+     tested before their includes), not a separate configuration, and
+     one msir CI job on it; master is untouched.
+   - *volatile by analysis* (`SetupEH`), not M3C's every automatic, kept
+     right by `msir/test/ex_frame`; `@M3msircallvolatile`
+     (`MSIRToC.allVolatile`) makes every local of a procedure that calls
+     setjmp volatile, as M3C does, to bisect a miss.
+   - *`-Wclobbered` off* in MSIRToC's units under gcc.
+   - *jmp_buf as a C local* (`m3_jmp_buf`, `sigjmp_buf` where
+     `m3_setjmp` is sigsetjmp), where MSIRToM3CG and M3C `alloca`
+     `m3_jmpbuf_size` bytes: plain C can name the type, and the runtime
+     only needs its address.
+   - *Frames as C structs from M3RT's offsets* (`m3_EF`, `m3_EF1` with
+     the activation inline, `m3_EF3`), checked at compile time like the
+     other runtime records.
 5. *Coverage:* every op; m3tests 585/585 with no unit falling back; the
    three-stage fixpoint.
 6. *C's rules:* drop #1669's flags for MSIRToC output; m3tests at -O2
