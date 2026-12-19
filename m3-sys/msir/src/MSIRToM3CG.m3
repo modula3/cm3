@@ -571,6 +571,11 @@ PROCEDURE CheckScopes (w: Why;  m: MSIR.Module;  p: MSIR.Proc) =
     END;
   END CheckScopes;
 
+PROCEDURE Expand (m: MSIR.Module) =
+  BEGIN
+    MSIRRuntime.Expand (m, KeepCheck);
+  END Expand;
+
 PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN =
   VAR w := NEW (Why, wr := why, mod := MSIR.ModuleName (m));
       p: MSIR.Proc;  b: MSIR.Block;  v: MSIR.Value;

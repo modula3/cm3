@@ -12,7 +12,7 @@ IMPORT M3C;
 IMPORT LLGen; (* Could be a dummy.  See the m3makefile. *) 
 IMPORT M3CG, Msg, Utils, NTObjFile, M3x86, M3ObjFile;
 IMPORT M3CG_BinWr, M3CG_Ops, M3CG_Tee, M3CG_Wr, M3CG_DoNothing, M3ID;
-IMPORT MSIR, MSIREmit, MSIRToM3CG, RTParams, Stdio, FileWr, OSError;
+IMPORT MSIR, MSIREmit, MSIRToM3CG, MSIRToC, RTParams, Stdio, FileWr, OSError;
 IMPORT Target, Host; 
 
 VAR
@@ -39,6 +39,13 @@ VAR
 VAR
   ir_wr    : Wr.T        := NIL;
   ir_name  : TEXT        := NIL;
+VAR
+  (* @M3msirc, during MSIRToC's development (MSIR-design O24, decision 4):
+     in the C backend mode, a unit MSIRToC can take is written as C by
+     MSIRToC, and any other falls back, whole, to MSIRToM3CG and M3C.
+     @M3msircverbose reports each unit's outcome and the reasons for a
+     fallback on stderr; @M3msircverbose=FILE appends them to FILE. *)
+  c_wr     : Wr.T        := NIL;  (* the C unit, in the C backend mode *)
 
 PROCEDURE TeeBinWr (cg: M3CG_Ops.Public; f_ir_name: TEXT): M3CG_Ops.Public =
   VAR result: M3CG_Ops.Public;
@@ -71,6 +78,7 @@ PROCEDURE Open (library (* or program *): TEXT;
     IF backend_mode = Target.M3BackendMode_t.C THEN
       (* C backend: *)
       cg := M3C.New (library, source_base_name, target_wr, target_name);
+      c_wr := target_wr;
       (* cg.comment would not appear at the top because
        * earlier passes ignore it
        *)
@@ -149,13 +157,13 @@ PROCEDURE Open (library (* or program *): TEXT;
     RETURN cg;
   END Open;
 
-(* Where @M3msircgverbose reports: NIL without it, stderr, or the file
-   @M3msircgverbose=FILE names, opened to append. *)
-PROCEDURE VerboseWr (): Wr.T =
+(* Where @M3<param> reports (msircgverbose, msircverbose): NIL without it,
+   stderr, or the file @M3<param>=FILE names, opened to append. *)
+PROCEDURE VerboseWr (param := "msircgverbose"): Wr.T =
   VAR file: TEXT;
   BEGIN
-    IF NOT RTParams.IsPresent ("msircgverbose") THEN RETURN NIL END;
-    file := RTParams.Value ("msircgverbose");
+    IF NOT RTParams.IsPresent (param) THEN RETURN NIL END;
+    file := RTParams.Value (param);
     IF file = NIL OR Text.Equal (file, "") THEN RETURN Stdio.stderr END;
     TRY
       RETURN FileWr.OpenAppend (file);
@@ -177,6 +185,21 @@ PROCEDURE LoadMap (): BOOLEAN =
     RETURN Host.verbose OR Host.load_map;
   END LoadMap;
 
+(* @M3msirc: write m as C with MSIRToC if it can take m; FALSE if not, and
+   m is then as MSIRToM3CG expects it (MSIRToC.Lowerable). *)
+PROCEDURE LowerC (m: MSIR.Module): BOOLEAN =
+  VAR why: Wr.T;  ok: BOOLEAN;
+  BEGIN
+    IF m = NIL THEN RETURN FALSE END;
+    why := VerboseWr ("msircverbose");
+    ok := MSIRToC.Lowerable (m, why);
+    IF why # NIL AND why # Stdio.stderr THEN
+      TRY Wr.Close (why) EXCEPT Wr.Failure, Thread.Alerted => END;
+    END;
+    IF ok THEN MSIRToC.Lower (m, c_wr) END;
+    RETURN ok;
+  END LowerC;
+
 (* EXPORTED: *)
 PROCEDURE Close (<*UNUSED*> cg: M3CG.T;  ok := TRUE) =
   VAR m: MSIR.Module;  why: Wr.T := NIL;
@@ -189,26 +212,31 @@ PROCEDURE Close (<*UNUSED*> cg: M3CG.T;  ok := TRUE) =
       msir_c := NIL;
     ELSIF msir_on THEN
       m := MSIREmit.LastModule ();
-      why := VerboseWr ();
-      IF m = NIL OR NOT MSIRToM3CG.Lowerable (m, why) THEN
-        IF why = NIL AND m # NIL THEN
-          EVAL MSIRToM3CG.Lowerable (m, Stdio.stderr);  (* say why *)
+      IF c_wr # NIL AND RTParams.IsPresent ("msirc") AND LowerC (m) THEN
+        (* MSIRToC wrote the unit; M3C, given nothing, writes nothing *)
+      ELSE
+        why := VerboseWr ();
+        IF m = NIL OR NOT MSIRToM3CG.Lowerable (m, why) THEN
+          IF why = NIL AND m # NIL THEN
+            EVAL MSIRToM3CG.Lowerable (m, Stdio.stderr);  (* say why *)
+          END;
+          Msg.FatalError (NIL, "MSIR -> M3CG: unit not lowered: ", obj_or (m));
         END;
-        Msg.FatalError (NIL, "MSIR -> M3CG: unit not lowered: ", obj_or (m));
+        IF text_wr # NIL THEN
+          (* The text first, by a lowering of its own: it is complete even
+             if the backend then fails, and needs no tee's label map. *)
+          MSIRToM3CG.Lower (m, M3CG_Wr.New (text_wr), LoadMap ());
+          TRY Wr.Flush (text_wr) EXCEPT Wr.Failure, Thread.Alerted => END;
+        END;
+        MSIRToM3CG.Lower (m, msir_c, LoadMap ());
+        IF why # NIL AND why # Stdio.stderr THEN
+          TRY Wr.Close (why) EXCEPT Wr.Failure, Thread.Alerted => END;
+        END;
       END;
-      IF text_wr # NIL THEN
-        (* The text first, by a lowering of its own: it is complete even
-           if the backend then fails, and needs no tee's label map. *)
-        MSIRToM3CG.Lower (m, M3CG_Wr.New (text_wr), LoadMap ());
-        TRY Wr.Flush (text_wr) EXCEPT Wr.Failure, Thread.Alerted => END;
-      END;
-      MSIRToM3CG.Lower (m, msir_c, LoadMap ());
       msir_on := FALSE;
       msir_c := NIL;
-      IF why # NIL AND why # Stdio.stderr THEN
-        TRY Wr.Close (why) EXCEPT Wr.Failure, Thread.Alerted => END;
-      END;
     END;
+    c_wr := NIL;
     Utils.CloseWriter (text_wr, text_name);
     text_wr := NIL;
     text_name := NIL;

@@ -1,0 +1,2349 @@
+(* Copyright (C) 2026 The Modula-3 contributors.  See COPYRIGHT. *)
+
+(* MSIRToC; the interface has the overview.  Sections, in order: fallback
+   reasons; the unit's state; MSIR types as C types; names; the Lowerable
+   checks; the unit (Lower) and its preamble and prototypes; the unit's
+   data (segments as C structs, runtime records from M3RT); procedures
+   (values, names, uses, declarations, blocks); instructions. *)
+
+MODULE MSIRToC;
+
+IMPORT MSIR, MSIRPrinter, MSIRRuntime, MSIRLayout, MSIRToM3CG, CTarget,
+       M3CG, M3ID, M3RT, Target, TInt, TextRefTbl, Text, Fmt, Wr,
+       TextWr, Thread, Word;
+FROM MSIR IMPORT Op, TypeKind, ValueKind;
+FROM MSIRLayout IMPORT Seg, Item, Loc, CharsItem, BytesItem, ProcInfoItem,
+     ModuleInfoItem, GlobalsItem, SpaceItem, ImportsItem, TypecellItem,
+     BrandItem, MethodsItem, TypeLinkItem, RevItem, ExcItem, TextMethodsItem,
+     TextLitItem, ConstArrayItem, TypecaseItem, HandlesItem, IsPtr,
+     IsFloat, IsWideSet, IntBits, B, Size;
+
+<*FATAL Wr.Failure, Thread.Alerted*>
+
+CONST
+  KindText = ARRAY TypeKind OF TEXT {
+    "void", "i1", "i8", "i16", "i32", "i64", "iwide", "w8", "w16", "w32",
+    "w64", "f32", "f64", "f128", "ptr", "gcref", "gcslot", "struct", "object",
+    "openarray", "fixedarray", "enum" };
+
+(*--------------------------------------------------------------- reasons *)
+
+TYPE Why = OBJECT
+    wr   : Wr.T;
+    ok   := TRUE;
+    mod  : TEXT;
+    seen : TextRefTbl.T := NIL;
+  END;
+
+(* m cannot be lowered, for the reason what; say so once per reason. *)
+PROCEDURE Fail (w: Why;  what: TEXT) =
+  VAR r: REFANY;
+  BEGIN
+    IF w.seen = NIL THEN w.seen := NEW (TextRefTbl.Default).init () END;
+    IF NOT w.seen.get (what, r) THEN
+      EVAL w.seen.put (what, NIL);
+      IF w.wr # NIL THEN
+        Wr.PutText (w.wr, "msir-c: " & w.mod & " fallback: " & what & "\n");
+      END;
+    END;
+    w.ok := FALSE;
+  END Fail;
+
+(*-------------------------------------------------------------- the unit *)
+
+VAR
+  (* State of one Lowerable or Lower call. *)
+  mod      : MSIR.Module;
+  modName  : TEXT;
+  isIface  : BOOLEAN;
+  lay      : MSIRLayout.T;
+  srcFile  : TEXT;         (* the unit's source file, as a C string *)
+  segName  : REF ARRAY OF TEXT;           (* per Seg.index *)
+  memName  : REF ARRAY OF REF ARRAY OF TEXT;  (* per Seg.index, per item *)
+  protos   : TextRefTbl.T;  (* C symbol -> TEXT, its prototype *)
+  protoWr  : TextWr.T;      (* the prototypes, in order *)
+  helperWr : TextWr.T;      (* helpers the unit's code needs *)
+  bodyWr   : TextWr.T;      (* the procedures *)
+  usesFault : BOOLEAN;      (* m3_fault is called *)
+  cvtUsed  : ARRAY M3CG.ConvertOp OF BOOLEAN;
+  rtUsed   : ARRAY RT OF BOOLEAN;
+  nAsserts : INTEGER;
+
+(*------------------------------------------------------------ C types *)
+
+(* The C type of a value of MSIR type t held in a C local, or NIL if C has
+   none in step 2: a scalar.  Integers have their width and MSIR's
+   signedness; every pointer is ADDRESS. *)
+PROCEDURE CType (t: MSIR.T): TEXT =
+  BEGIN
+    IF t = NIL THEN RETURN NIL END;
+    CASE MSIR.Kind (t) OF
+    | TypeKind.I1 => RETURN "UINT8";
+    | TypeKind.I8 => RETURN "INT8";
+    | TypeKind.I16 => RETURN "INT16";
+    | TypeKind.I32 => RETURN "INT32";
+    | TypeKind.I64 => RETURN "INT64";
+    | TypeKind.W8 => RETURN "UINT8";
+    | TypeKind.W16 => RETURN "UINT16";
+    | TypeKind.W32 => RETURN "UINT32";
+    | TypeKind.W64 => RETURN "UINT64";
+    | TypeKind.Enum =>
+        CASE MSIR.BitWidth (t) OF
+        | 8 => RETURN "UINT8";
+        | 16 => RETURN "UINT16";
+        | 32 => RETURN "UINT32";
+        | 64 => RETURN "UINT64";
+        ELSE RETURN NIL;
+        END;
+    | TypeKind.F32 => RETURN "REAL";
+    | TypeKind.F64 => RETURN "LONGREAL";
+    | TypeKind.F128 => RETURN "EXTENDED";
+    | TypeKind.Ptr, TypeKind.GcRef, TypeKind.GcSlot,
+      TypeKind.Object => RETURN "ADDRESS";
+    ELSE RETURN NIL;
+    END;
+  END CType;
+
+(* The width of an integer type, as C computes on it: 8, 16, 32 or 64, or
+   1 for i1. *)
+PROCEDURE Bits (t: MSIR.T): INTEGER =
+  BEGIN
+    RETURN IntBits (t);
+  END Bits;
+
+(* The signed and unsigned C integer types of a width (i1's are a byte's). *)
+PROCEDURE SType (bits: INTEGER): TEXT =
+  BEGIN
+    IF bits <= 8 THEN RETURN "INT8" END;
+    IF bits <= 16 THEN RETURN "INT16" END;
+    IF bits <= 32 THEN RETURN "INT32" END;
+    RETURN "INT64";
+  END SType;
+
+PROCEDURE UType (bits: INTEGER): TEXT =
+  BEGIN
+    IF bits <= 8 THEN RETURN "UINT8" END;
+    IF bits <= 16 THEN RETURN "UINT16" END;
+    IF bits <= 32 THEN RETURN "UINT32" END;
+    RETURN "UINT64";
+  END UType;
+
+(* The unsigned type arithmetic of a width is done in: no narrower than
+   int, so that C's promotions never make it signed. *)
+PROCEDURE AType (bits: INTEGER): TEXT =
+  BEGIN
+    IF bits <= 32 THEN RETURN "UINT32" END;
+    RETURN "UINT64";
+  END AType;
+
+(* A value held in memory only, as its bytes: a record, a fixed array, an
+   open array's dope, a set wider than a word. *)
+PROCEDURE IsAgg (t: MSIR.T): BOOLEAN =
+  BEGIN
+    RETURN t # NIL AND (MSIR.Kind (t) IN SET OF TypeKind {
+             TypeKind.Struct, TypeKind.FixedArray, TypeKind.OpenArray }
+             OR IsWideSet (t));
+  END IsAgg;
+
+(* The integer type of INTEGER (64-bit targets only, Lowerable). *)
+CONST IntC = "INT64";
+
+(*--------------------------------------------------------------- names *)
+
+(* A C identifier for the Modula-3 name n: not one a C unit must not
+   declare (CTarget.ReplaceName). *)
+PROCEDURE CName (n: TEXT): TEXT =
+  VAR id := M3ID.Add (n);
+  BEGIN
+    CTarget.ReplaceName (id);
+    RETURN M3ID.ToText (id);
+  END CName;
+
+(* n with every character that cannot be in a C identifier made '_'. *)
+PROCEDURE Ident (n: TEXT): TEXT =
+  VAR buf := NEW (REF ARRAY OF CHAR, Text.Length (n));  c: CHAR;
+  BEGIN
+    FOR i := 0 TO Text.Length (n) - 1 DO
+      c := Text.GetChar (n, i);
+      IF NOT (c IN SET OF CHAR {'a'..'z', 'A'..'Z', '0'..'9', '_'}) THEN
+        c := '_';
+      END;
+      buf[i] := c;
+    END;
+    RETURN Text.FromChars (buf^);
+  END Ident;
+
+PROCEDURE HasPrefix (t, p: TEXT): BOOLEAN =
+  BEGIN
+    RETURN Text.Length (t) >= Text.Length (p)
+       AND Text.Equal (Text.Sub (t, 0, Text.Length (p)), p);
+  END HasPrefix;
+
+PROCEDURE HasSuffix (t, s: TEXT): BOOLEAN =
+  VAR n := Text.Length (t);  k := Text.Length (s);
+  BEGIN
+    RETURN n >= k AND Text.Equal (Text.Sub (t, n - k), s);
+  END HasSuffix;
+
+(* The C name of procedure p, as M3C names the procedure MSIRToM3CG
+   declares, so that lowered and fallen-back units link together. *)
+PROCEDURE ProcSym (p: MSIR.Proc): TEXT =
+  BEGIN
+    RETURN CName (MSIRLayout.ProcSymbol (mod, p));
+  END ProcSym;
+
+(* A C string literal of t. *)
+PROCEDURE CString (t: TEXT): TEXT =
+  VAR wr := TextWr.New ();  c: CHAR;
+  BEGIN
+    Wr.PutChar (wr, '"');
+    FOR i := 0 TO Text.Length (t) - 1 DO
+      c := Text.GetChar (t, i);
+      IF c = '"' OR c = '\\' THEN
+        Wr.PutChar (wr, '\\');  Wr.PutChar (wr, c);
+      ELSIF c < ' ' OR c > '~' OR c = '?' THEN
+        Wr.PutText (wr, "\\" & Fmt.Pad (Fmt.Int (ORD (c), 8), 3, '0'));
+      ELSE
+        Wr.PutChar (wr, c);
+      END;
+    END;
+    Wr.PutChar (wr, '"');
+    RETURN TextWr.ToText (wr);
+  END CString;
+
+(* The body procedure of the unit, if it has one. *)
+PROCEDURE BodyProc (): MSIR.Proc =
+  VAR p: MSIR.Proc;  n: TEXT;
+  BEGIN
+    IF isIface THEN n := modName & "_I3" ELSE n := modName & "_M3" END;
+    FOR i := 0 TO MSIR.ModuleProcCount (mod) - 1 DO
+      p := MSIR.ModuleProc (mod, i);
+      IF Text.Equal (MSIR.ProcName (p), n) AND MSIR.ProcBlockCount (p) > 0 THEN
+        RETURN p;
+      END;
+    END;
+    RETURN NIL;
+  END BodyProc;
+
+PROCEDURE BinderName (): TEXT =
+  BEGIN
+    IF isIface THEN RETURN modName & "_I3" ELSE RETURN modName & "_M3" END;
+  END BinderName;
+
+(*------------------------------------------------------------- checking *)
+
+CONST
+  Supported = SET OF Op {
+    Op.Alloca, Op.AllocaDyn, Op.Load, Op.Store, Op.GcLoad, Op.GcStore,
+    Op.GcDirty, Op.GcLoadBlock,
+    Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IUMod,
+    Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr, Op.IAShr, Op.IRotL, Op.IRotR,
+    Op.Select,
+    Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.FNeg, Op.FPAbs,
+    Op.FPFloor, Op.FPCeil, Op.FPRound,
+    Op.ICmp, Op.FCmp,
+    Op.Br, Op.CondBr, Op.Ret, Op.Unreachable, Op.Case,
+    Op.Call, Op.CallIndirect,
+    Op.Convert, Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc,
+    Op.ZExt, Op.SExt, Op.INarrow,
+    Op.PtrAdd, Op.FieldAddr, Op.PtrAddDyn, Op.ArrayElemAddr,
+    Op.OpenArraySize, Op.OpenArrayElemAddr,
+    Op.NilCheck, Op.SubscriptCheck, Op.RangeCheck };  (* kept: MSIRToM3CG.Expand *)
+
+  (* What step 3 and later lower; named in the reasons. *)
+  OpLater = SET OF Op {
+    Op.Typecase, Op.UnwindTo, Op.RetThroughEnvelope, Op.EndFinally,
+    Op.HandlerActivation, Op.Invoke, Op.InvokeIndirect, Op.LandingPad,
+    Op.ExtractValue, Op.Resume };
+
+PROCEDURE TypeText (t: MSIR.T): TEXT =
+  BEGIN
+    IF t = NIL THEN RETURN "void" END;
+    IF MSIR.Kind (t) = TypeKind.IWide THEN
+      IF IsWideSet (t) THEN RETURN "multi-word set" END;
+      RETURN "odd-width integer";
+    END;
+    RETURN KindText[MSIR.Kind (t)];
+  END TypeText;
+
+(* Can C declare a parameter or result of type t? *)
+PROCEDURE CheckSigType (w: Why;  what: TEXT;  t: MSIR.T) =
+  BEGIN
+    IF t = NIL OR MSIR.Kind (t) = TypeKind.Void THEN RETURN END;
+    IF CType (t) = NIL THEN Fail (w, what & " " & TypeText (t)) END;
+  END CheckSigType;
+
+PROCEDURE CheckProcSig (w: Why;  p: MSIR.Proc) =
+  VAR what := "";
+  BEGIN
+    IF MSIR.ProcIsExternal (p) THEN what := "EXTERNAL " END;
+    CheckSigType (w, what & "result", MSIR.ProcResultType (p));
+    FOR k := 0 TO MSIR.ProcParamCount (p) - 1 DO
+      CheckSigType (w, what & "parameter", MSIR.ValueType (MSIR.ProcParam (p, k)));
+    END;
+    (* one C declaration per symbol *)
+    IF MemOp (p) = Mem.None THEN
+      VAR sym := ProcSym (p);  r: REFANY;  pt := ProtoText (p, sym);
+      BEGIN
+        IF protos.get (sym, r) THEN
+          IF NOT Text.Equal (r, pt) THEN
+            Fail (w, "two declarations of " & sym);
+          END;
+        ELSE
+          EVAL protos.put (sym, pt);
+        END;
+      END;
+    END;
+  END CheckProcSig;
+
+(* Is v, an operand of i, one C can take? *)
+PROCEDURE CheckValue (w: Why;  v: MSIR.Value;  aggOk: BOOLEAN) =
+  VAR t: MSIR.T;
+  BEGIN
+    IF v = NIL THEN RETURN END;
+    t := MSIR.ValueType (v);
+    CASE MSIR.GetValueKind (v) OF
+    | ValueKind.ConstInt =>
+        IF CType (t) = NIL THEN Fail (w, "constant " & TypeText (t)) END;
+        RETURN;
+    | ValueKind.ConstFloat => RETURN;
+    | ValueKind.ConstNil =>
+        IF IsAgg (t) AND NOT aggOk THEN Fail (w, "constant aggregate") END;
+        RETURN;
+    | ValueKind.ConstProc =>
+        CheckProcSig (w, MSIR.GetConstProc (v));
+        RETURN;
+    | ValueKind.ConstTextLit => Fail (w, "data: TEXT literal");  RETURN;
+    | ValueKind.ConstStruct, ValueKind.ConstAggArray =>
+        Fail (w, "constant aggregate");  RETURN;
+    | ValueKind.StructFieldRef, ValueKind.GlobalRef =>
+        IF SymLoc (MSIR.ValueName (v)) = NIL THEN
+          Fail (w, "symbol " & MSIR.ValueName (v));
+        END;
+        RETURN;
+    | ValueKind.InsnResult =>
+        IF MSIR.ValueDefInsn (v) = NIL THEN
+          IF SymLoc (MSIR.ValueName (v)) = NIL THEN
+            Fail (w, "symbol " & MSIR.ValueName (v));
+          END;
+          RETURN;
+        END;
+    | ValueKind.Param, ValueKind.BlockParam =>
+    END;
+    IF CType (t) = NIL AND NOT (IsAgg (t) AND aggOk) THEN
+      Fail (w, "value " & TypeText (t));
+    END;
+  END CheckValue;
+
+PROCEDURE CheckInsn (w: Why;  i: MSIR.Insn) =
+  VAR op := MSIR.InsnOp (i);  res := MSIR.InsnResult (i);  t: MSIR.T;
+      a: INTEGER;
+  BEGIN
+    IF NOT op IN Supported THEN
+      IF op IN OpLater THEN
+        Fail (w, "op " & MSIRPrinter.OpText (op));
+      ELSE
+        Fail (w, "op " & MSIRPrinter.OpText (op));
+      END;
+      RETURN;
+    END;
+    IF res # NIL AND op # Op.Alloca THEN
+      t := MSIR.ValueType (res);
+      IF CType (t) = NIL
+         AND NOT (IsAgg (t) AND op = Op.Load AND Size (t, a) >= 0) THEN
+        Fail (w, MSIRPrinter.OpText (op) & " result " & TypeText (t));
+      END;
+    END;
+    FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
+      CheckValue (w, MSIR.InsnOperand (i, k),
+                  aggOk := (op = Op.Store AND k = 0)
+                           OR (op IN SET OF Op {Op.OpenArraySize,
+                                                Op.OpenArrayElemAddr}
+                               AND k = 0));
+    END;
+    CASE op OF
+    | Op.Br, Op.CondBr =>
+        FOR k := 0 TO ORD (op = Op.CondBr) DO
+          FOR j := 0 TO MSIR.InsnBrArgCount (i, k) - 1 DO
+            CheckValue (w, MSIR.InsnBrArg (i, k, j), FALSE);
+          END;
+        END;
+    | Op.Alloca =>
+        IF Size (MSIR.InsnTargetType (i), a) < 0 THEN
+          Fail (w, "alloca of unsized type");
+        END;
+    | Op.Store =>
+        VAR v := MSIR.InsnOperand (i, 0);  vt := MSIR.ValueType (v);
+        BEGIN
+          IF IsAgg (vt) AND Size (vt, a) < 0 THEN Fail (w, "store of unsized type") END;
+          IF IsAgg (vt) AND MSIR.GetValueKind (v) = ValueKind.InsnResult
+             AND MSIR.ValueDefInsn (v) # NIL
+             AND MSIR.InsnOp (MSIR.ValueDefInsn (v)) # Op.Load THEN
+            Fail (w, "aggregate from " & MSIRPrinter.OpText (
+                       MSIR.InsnOp (MSIR.ValueDefInsn (v))));
+          END;
+        END;
+    | Op.Call =>
+        IF MemOp (MSIR.InsnCallee (i)) = Mem.None THEN
+          CheckProcSig (w, MSIR.InsnCallee (i));
+        END;
+    | Op.CallIndirect =>
+        CheckSigType (w, "result", MSIR.InsnTargetType (i));
+    | Op.ICmp =>
+        t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
+        IF CType (t) = NIL THEN Fail (w, "icmp on " & TypeText (t)) END;
+    | Op.IRotL, Op.IRotR =>
+        IF NOT Bits (MSIR.ValueType (res)) IN SET OF [0..64] {8, 16, 32, 64} THEN
+          Fail (w, "rotate of " & TypeText (MSIR.ValueType (res)));
+        END;
+    | Op.ArrayElemAddr =>
+        t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
+        IF IsPtr (t) THEN t := MSIR.EltType (t) END;
+        IF t = NIL OR MSIR.Kind (t) # TypeKind.FixedArray
+           OR Size (MSIR.FixedArrayElt (t), a) < 0 THEN
+          Fail (w, "array.elem_addr on unsized array");
+        END;
+    | Op.OpenArraySize, Op.OpenArrayElemAddr =>
+        t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
+        IF t = NIL OR MSIR.Kind (t) # TypeKind.OpenArray THEN
+          Fail (w, MSIRPrinter.OpText (op) & " on " & TypeText (t));
+        ELSIF op = Op.OpenArrayElemAddr
+              AND Size (MSIR.OpenArrayElt (t), a) < 0 THEN
+          Fail (w, "openarray.elem_addr on unsized elements");
+        END;
+    | Op.Convert =>
+        VAR s := MSIR.ValueType (MSIR.InsnOperand (i, 0));
+            d := MSIR.InsnTargetType (i);
+        BEGIN
+          IF d = NIL THEN d := MSIR.ValueType (res) END;
+          IF NOT ConvertKnown (s, d) THEN
+            Fail (w, "convert " & TypeText (s) & " to " & TypeText (d));
+          END;
+        END;
+    ELSE
+    END;
+  END CheckInsn;
+
+(* The conversions Convert lowers. *)
+PROCEDURE ConvertKnown (s, d: MSIR.T): BOOLEAN =
+  BEGIN
+    IF CType (s) = NIL OR CType (d) = NIL THEN RETURN FALSE END;
+    IF IsPtr (s) AND IsPtr (d) THEN RETURN TRUE END;
+    IF IsPtr (s) OR IsPtr (d) THEN
+      (* a pointer and a word, or a float of its size *)
+      IF IsPtr (s) THEN s := d END;
+      IF IsFloat (s) THEN RETURN MSIR.BitWidth (s) = Target.Address.size END;
+      RETURN Bits (s) = Target.Address.size;
+    END;
+    IF IsFloat (s) AND IsFloat (d) THEN RETURN TRUE END;
+    IF IsFloat (s) OR IsFloat (d) THEN
+      (* a bit copy between a float and an integer of its size *)
+      RETURN MSIR.BitWidth (s) = MSIR.BitWidth (d);
+    END;
+    RETURN TRUE;
+  END ConvertKnown;
+
+(* The unit's data step 2 lays out: every item but those of step 3. *)
+PROCEDURE CheckData (w: Why) =
+  VAR s: Seg;  it: Item;
+  BEGIN
+    IF lay.backing.size () > 0 THEN
+      Fail (w, "data: large or <*EXTERNAL*> global");
+    END;
+    IF MSIR.ModuleGlobalInitCount (mod) > 0 THEN
+      Fail (w, "data: global initializer");
+    END;
+    FOR k := 0 TO lay.segs.size () - 1 DO
+      s := lay.segs.get (k);
+      FOR j := 0 TO s.items.size () - 1 DO
+        it := s.items.get (j);
+        TYPECASE it OF
+        | CharsItem, BytesItem, ProcInfoItem, ModuleInfoItem, GlobalsItem,
+          SpaceItem, ImportsItem, TypeLinkItem, RevItem, ExcItem => (* ok *)
+        | TypecellItem => Fail (w, "data: typecell");
+        | BrandItem => Fail (w, "data: brand");
+        | MethodsItem => Fail (w, "data: method list");
+        | TextMethodsItem, TextLitItem => Fail (w, "data: TEXT literal");
+        | ConstArrayItem => Fail (w, "data: constant array");
+        | TypecaseItem => Fail (w, "data: TYPECASE table");
+        | HandlesItem => Fail (w, "EH: handler list");
+        ELSE Fail (w, "data: unknown item");
+        END;
+      END;
+    END;
+  END CheckData;
+
+PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN =
+  CONST Ext = ARRAY BOOLEAN OF TEXT {".m3", ".i3"};
+  VAR w := NEW (Why, wr := why,
+                mod := MSIR.ModuleName (m) & Ext[MSIR.ModuleIsInterface (m)]);
+      p: MSIR.Proc;  b: MSIR.Block;
+  BEGIN
+    VAR u := MSIRRuntime.Unbound (m);
+    BEGIN
+      IF u # NIL THEN Fail (w, "runtime hook not bound: " & u);  RETURN FALSE END;
+    END;
+    (* as MSIRToM3CG expands it, so that a unit declined here is the one
+       MSIRToM3CG would have lowered *)
+    MSIRToM3CG.Expand (m);
+    Setup (m);
+    IF Target.Address.size # 64 OR Target.Integer.size # 64 THEN
+      Fail (w, "a 32-bit target");
+    END;
+    IF MSIR.ModuleIncomplete (m) # NIL THEN
+      Fail (w, "incomplete: " & MSIR.ModuleIncomplete (m));
+    END;
+    CheckData (w);
+    FOR pi := 0 TO MSIR.ModuleProcCount (m) - 1 DO
+      p := MSIR.ModuleProc (m, pi);
+      IF MSIR.ProcBlockCount (p) > 0 THEN
+        IF MSIR.ProcScopeCount (p) > 1 THEN Fail (w, "EH: TRY scope") END;
+        IF MSIR.ProcChecksRaises (p) THEN Fail (w, "EH: RAISES check") END;
+        CheckProcSig (w, p);
+        FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+          b := MSIR.ProcBlock (p, bi);
+          FOR k := 0 TO MSIR.BlockParamCount (b) - 1 DO
+            CheckValue (w, MSIR.BlockParamValue (b, k), FALSE);
+          END;
+          FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+            CheckInsn (w, MSIR.BlockInsn (b, ii));
+          END;
+        END;
+      END;
+    END;
+    IF w.ok AND w.wr # NIL THEN
+      Wr.PutText (w.wr, "msir-c: " & w.mod & " lowered\n");
+    END;
+    mod := NIL;
+    RETURN w.ok;
+  END Lowerable;
+
+PROCEDURE Setup (m: MSIR.Module) =
+  BEGIN
+    mod := m;
+    modName := MSIR.ModuleName (m);
+    isIface := MSIR.ModuleIsInterface (m);
+    lay := MSIRLayout.New (m, NOT Target.Has_stack_walker);
+    protos := NEW (TextRefTbl.Default).init ();
+  END Setup;
+
+(*------------------------------------------------------------- Lower *)
+
+PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
+  VAR p: MSIR.Proc;
+  BEGIN
+    MSIRToM3CG.Expand (m);  (* idempotent after Lowerable *)
+    Setup (m);
+    srcFile := CString (MSIRLayout.SourceFile (m));
+    protoWr := TextWr.New ();
+    helperWr := TextWr.New ();
+    bodyWr := TextWr.New ();
+    usesFault := FALSE;
+    nAsserts := 0;
+    FOR op := FIRST (cvtUsed) TO LAST (cvtUsed) DO cvtUsed[op] := FALSE END;
+    FOR r := FIRST (rtUsed) TO LAST (rtUsed) DO rtUsed[r] := FALSE END;
+    protos := NEW (TextRefTbl.Default).init ();
+
+    (* the unit's binder, its procedures, then everything they call *)
+    DeclareBinder ();
+    FOR i := 0 TO MSIR.ModuleProcCount (m) - 1 DO
+      p := MSIR.ModuleProc (m, i);
+      IF MSIR.ProcBlockCount (p) > 0 THEN EVAL DeclareProc (p) END;
+    END;
+    FOR k := 0 TO MSIR.ModuleImportBinderCount (m) - 1 DO
+      DeclareImportBinder (MSIR.ModuleImportBinder (m, k));
+    END;
+
+    (* the procedures, into bodyWr; they may add to the constant segment,
+       whose new items NameSegments names again after them *)
+    NameSegments ();
+    VAR done := NEW (TextRefTbl.Default).init ();  r: REFANY;
+    BEGIN
+      FOR i := 0 TO MSIR.ModuleProcCount (m) - 1 DO
+        p := MSIR.ModuleProc (m, i);
+        IF MSIR.ProcBlockCount (p) > 0 AND NOT done.get (ProcSym (p), r) THEN
+          EVAL done.put (ProcSym (p), p);
+          GenProc (p);
+        END;
+      END;
+    END;
+    NameSegments ();
+    (* ProcInfo names every procedure with a body *)
+    FOR i := 0 TO MSIR.ModuleProcCount (m) - 1 DO
+      p := MSIR.ModuleProc (m, i);
+      IF MSIR.ProcBlockCount (p) > 0 THEN EVAL ProcRef (p) END;
+    END;
+    rtUsed[RT.ModuleInfo] := TRUE;
+
+    (* the unit, in order *)
+    WITH prefix = CTarget.CPrefix () DO
+      FOR i := FIRST (prefix^) TO LAST (prefix^) DO
+        Wr.PutText (wr, prefix[i] & "\n");
+      END;
+    END;
+    WITH extended = CTarget.ExtendedTypedef () DO
+      FOR i := FIRST (extended^) TO LAST (extended^) DO
+        Wr.PutText (wr, extended[i]);
+      END;
+    END;
+    IF Target.Has_stack_walker THEN Wr.PutText (wr, CTarget.AbiGuard ()) END;
+    FOR k := FIRST (HelperLines) TO LAST (HelperLines) DO
+      Wr.PutText (wr, HelperLines[k] & "\n");
+    END;
+    FOR op := FIRST (cvtUsed) TO LAST (cvtUsed) DO
+      IF cvtUsed[op] THEN Wr.PutText (wr, CTarget.CvtIntHelper (op) & "\n") END;
+    END;
+    Wr.PutText (wr, TextWr.ToText (helperWr));
+    Wr.PutText (wr, "\n/* runtime records (M3RT) */\n");
+    FOR r := FIRST (RT) TO LAST (RT) DO
+      IF rtUsed[r] THEN DeclareRT (wr, r) END;
+    END;
+    Wr.PutText (wr, "\n/* procedures */\n");
+    Wr.PutText (wr, TextWr.ToText (protoWr));
+    IF usesFault THEN
+      Wr.PutText (wr, "M3_NORETURN static void __cdecl m3_fault(" & IntC
+                      & " info);\n");
+    END;
+    Wr.PutText (wr, "\n/* data */\n");
+    GenSeg (wr, lay.cseg, TRUE);
+    GenSeg (wr, lay.dseg, FALSE);
+    IF usesFault THEN GenFault (wr) END;
+    GenBinder (wr);
+    Wr.PutText (wr, TextWr.ToText (bodyWr));
+    WITH suffix = CTarget.Suffix () DO
+      FOR i := FIRST (suffix^) TO LAST (suffix^) DO
+        Wr.PutText (wr, suffix[i] & "\n");
+      END;
+    END;
+    mod := NIL;  lay := NIL;  protos := NIL;
+    protoWr := NIL;  helperWr := NIL;  bodyWr := NIL;
+  END Lower;
+
+(* MSIRToC's helpers, after the preamble: plain C, also valid C++.
+   - M3_STATIC_ASSERT: a check at compile time, of a layout.
+   - M3_UNUSED_FN, M3_NORETURN: function attributes.
+   - m3_ld_T and m3_st_T: untyped loads and stores (O24 decision 2), which
+     C allows on any memory and every compiler folds to one access.
+   - m3_div_T and m3_mod_T: Modula-3's DIV and MOD, which round down, with
+     FIRST DIV -1 wrapping and MOD -1 zero, as MSIR defines them. *)
+CONST HelperLines = ARRAY OF TEXT {
+"",
+"/* MSIRToC */",
+"#if defined(__cplusplus) && __cplusplus >= 201103L",
+"#define M3_STATIC_ASSERT(e, n) static_assert(e, #n)",
+"#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L",
+"#define M3_STATIC_ASSERT(e, n) _Static_assert(e, #n)",
+"#else",
+"#define M3_STATIC_ASSERT(e, n) typedef char m3_static_assert_##n[(e) ? 1 : -1]",
+"#endif",
+"#if defined(__GNUC__) || defined(__clang__)",
+"#define M3_UNUSED_FN __attribute__((unused))",
+"#define M3_NORETURN __attribute__((noreturn))",
+"#elif defined(_MSC_VER)",
+"#define M3_UNUSED_FN",
+"#define M3_NORETURN __declspec(noreturn)",
+"#else",
+"#define M3_UNUSED_FN",
+"#define M3_NORETURN",
+"#endif",
+"#define M3_LDST(T) \\",
+"M3_UNUSED_FN static inline T m3_ld_##T(const void* p) { T v; m3_memcpy(&v, p, sizeof v); return v; } \\",
+"M3_UNUSED_FN static inline void m3_st_##T(void* p, T v) { m3_memcpy(p, &v, sizeof v); }",
+"M3_LDST(INT8) M3_LDST(INT16) M3_LDST(INT32) M3_LDST(INT64)",
+"M3_LDST(UINT8) M3_LDST(UINT16) M3_LDST(UINT32) M3_LDST(UINT64)",
+"M3_LDST(REAL) M3_LDST(LONGREAL) M3_LDST(EXTENDED) M3_LDST(ADDRESS)",
+"#define M3_DIVMOD(T, U) \\",
+"M3_UNUSED_FN static inline T m3_div_##T(T a, T b) { \\",
+"  T q; \\",
+"  if (b == -1) return (T)(0 - (U)a); \\",
+"  q = (T)(a / b); \\",
+"  if ((T)(a % b) != 0 && ((a < 0) != (b < 0))) q = (T)(q - 1); \\",
+"  return q; } \\",
+"M3_UNUSED_FN static inline T m3_mod_##T(T a, T b) { \\",
+"  T r; \\",
+"  if (b == -1) return 0; \\",
+"  r = (T)(a % b); \\",
+"  if (r != 0 && ((r < 0) != (b < 0))) r = (T)(r + b); \\",
+"  return r; }",
+"M3_DIVMOD(INT8, UINT8) M3_DIVMOD(INT16, UINT16)",
+"M3_DIVMOD(INT32, UINT32) M3_DIVMOD(INT64, UINT64)",
+""};
+
+(*------------------------------------------------------- prototypes *)
+
+(* The C declaration of p, named sym, without its parameters' names. *)
+PROCEDURE ProtoText (p: MSIR.Proc;  sym: TEXT): TEXT =
+  VAR wr := TextWr.New ();  n := MSIR.ProcParamCount (p);
+  BEGIN
+    IF MSIR.ProcBlockCount (p) > 0 AND IsOwn (p)
+       AND MSIR.ProcGetLinkage (p) = MSIR.Linkage.Internal THEN
+      Wr.PutText (wr, "M3_UNUSED_FN static ");
+    END;
+    IF MSIR.ProcIsNoReturn (p) OR IsHook (p, MSIR.RtHook.ReportFault) THEN
+      Wr.PutText (wr, "M3_NORETURN ");
+    END;
+    Wr.PutText (wr, RetText (p) & " " & CallConv (MSIR.ProcGetCallingConvention (p))
+                    & " " & sym & "(");
+    IF n = 0 THEN Wr.PutText (wr, "void") END;
+    FOR k := 0 TO n - 1 DO
+      IF k > 0 THEN Wr.PutText (wr, ", ") END;
+      Wr.PutText (wr, CType (MSIR.ValueType (MSIR.ProcParam (p, k))));
+    END;
+    Wr.PutText (wr, ")");
+    RETURN TextWr.ToText (wr);
+  END ProtoText;
+
+PROCEDURE RetText (p: MSIR.Proc): TEXT =
+  VAR t := MSIR.ProcResultType (p);
+  BEGIN
+    IF t = NIL OR MSIR.Kind (t) = TypeKind.Void THEN RETURN "void" END;
+    RETURN CType (t);
+  END RetText;
+
+PROCEDURE CallConv (cc: MSIR.CallingConvention): TEXT =
+  BEGIN
+    IF cc = MSIR.CallingConvention.WinAPI THEN RETURN "__stdcall" END;
+    RETURN "__cdecl";
+  END CallConv;
+
+PROCEDURE IsOwn (p: MSIR.Proc): BOOLEAN =
+  BEGIN
+    FOR i := 0 TO MSIR.ModuleProcCount (mod) - 1 DO
+      IF MSIR.ModuleProc (mod, i) = p THEN RETURN TRUE END;
+    END;
+    RETURN FALSE;
+  END IsOwn;
+
+PROCEDURE IsHook (p: MSIR.Proc;  h: MSIR.RtHook): BOOLEAN =
+  BEGIN
+    RETURN p # NIL AND MSIR.ModuleRtHook (mod, h) = p;
+  END IsHook;
+
+(* Declare p, once; return its C name. *)
+PROCEDURE DeclareProc (p: MSIR.Proc): TEXT =
+  VAR sym := ProcSym (p);  r: REFANY;
+  BEGIN
+    IF NOT protos.get (sym, r) THEN
+      EVAL protos.put (sym, p);
+      Wr.PutText (protoWr, ProtoText (p, sym) & ";\n");
+    END;
+    RETURN sym;
+  END DeclareProc;
+
+PROCEDURE DeclareBinder () =
+  VAR sym := CName (BinderName ());
+  BEGIN
+    EVAL protos.put (sym, NIL);
+    Wr.PutText (protoWr, "ADDRESS __cdecl " & sym & "(" & IntC & " mode);\n");
+  END DeclareBinder;
+
+PROCEDURE DeclareImportBinder (n: TEXT) =
+  VAR sym := CName (n);  r: REFANY;
+  BEGIN
+    IF NOT protos.get (sym, r) THEN
+      EVAL protos.put (sym, NIL);
+      Wr.PutText (protoWr, "ADDRESS __cdecl " & sym & "(" & IntC & " mode);\n");
+    END;
+  END DeclareImportBinder;
+
+(* The C name of p, which ProcInfo names: the binder for the unit's
+   body, else p. *)
+PROCEDURE ProcRef (p: MSIR.Proc): TEXT =
+  BEGIN
+    IF p = BodyProc () THEN RETURN CName (BinderName ()) END;
+    RETURN DeclareProc (p);
+  END ProcRef;
+
+(*------------------------------------------------------- runtime records *)
+
+(* The RT0 records the unit's data holds, declared as C structs from M3RT's
+   offsets, each checked at compile time (D24). *)
+TYPE RT = {ModuleInfo, ProcInfo, ImportInfo, TypeLink, Revelation,
+           ExceptionDesc};
+
+CONST RTName = ARRAY RT OF TEXT {
+  "m3_ModuleInfo", "m3_ProcInfo", "m3_ImportInfo", "m3_TypeLink",
+  "m3_Revelation", "m3_ExceptionDesc" };
+
+TYPE RTField = RECORD name: TEXT;  bits: INTEGER;  isInt: BOOLEAN END;
+
+PROCEDURE RTFields (r: RT): REF ARRAY OF RTField =
+  VAR f: REF ARRAY OF RTField;
+  PROCEDURE Set (READONLY a: ARRAY OF RTField) =
+    BEGIN f := NEW (REF ARRAY OF RTField, NUMBER (a));  f^ := a END Set;
+  BEGIN
+    CASE r OF
+    | RT.ModuleInfo => Set (ARRAY OF RTField {
+        RTField {"file", M3RT.MI_file, FALSE},
+        RTField {"type_cells", M3RT.MI_type_cells, FALSE},
+        RTField {"type_cell_ptrs", M3RT.MI_type_cell_ptrs, FALSE},
+        RTField {"full_rev", M3RT.MI_full_rev, FALSE},
+        RTField {"part_rev", M3RT.MI_part_rev, FALSE},
+        RTField {"proc_info", M3RT.MI_proc_info, FALSE},
+        RTField {"try_scopes", M3RT.MI_try_scopes, FALSE},
+        RTField {"var_map", M3RT.MI_var_map, FALSE},
+        RTField {"gc_map", M3RT.MI_gc_map, FALSE},
+        RTField {"imports", M3RT.MI_imports, FALSE},
+        RTField {"link_state", M3RT.MI_link_state, TRUE},
+        RTField {"binder", M3RT.MI_binder, FALSE},
+        RTField {"gc_flags", M3RT.MI_gc_flags, TRUE} });
+    | RT.ProcInfo => Set (ARRAY OF RTField {
+        RTField {"proc", M3RT.PI_proc, FALSE},
+        RTField {"name", M3RT.PI_name, FALSE} });
+    | RT.ImportInfo => Set (ARRAY OF RTField {
+        RTField {"import", M3RT.II_import, FALSE},
+        RTField {"binder", M3RT.II_binder, FALSE},
+        RTField {"next", M3RT.II_next, FALSE} });
+    | RT.TypeLink => Set (ARRAY OF RTField {
+        RTField {"defn", 0, FALSE},
+        RTField {"typecode", Target.Address.size, TRUE} });
+    | RT.Revelation => Set (ARRAY OF RTField {
+        RTField {"lhs_id", M3RT.RV_lhs_id, TRUE},
+        RTField {"rhs_id", M3RT.RV_rhs_id, TRUE} });
+    | RT.ExceptionDesc => Set (ARRAY OF RTField {
+        RTField {"uid", M3RT.ED_uid, TRUE},
+        RTField {"name", M3RT.ED_name, FALSE},
+        RTField {"implicit", M3RT.ED_implicit, TRUE} });
+    END;
+    RETURN f;
+  END RTFields;
+
+PROCEDURE RTSize (r: RT): INTEGER =
+  BEGIN
+    CASE r OF
+    | RT.ModuleInfo => RETURN B (M3RT.MI_SIZE);
+    | RT.ProcInfo => RETURN B (M3RT.PI_SIZE);
+    | RT.ImportInfo => RETURN B (M3RT.II_SIZE);
+    | RT.TypeLink => RETURN 2 * Target.Address.bytes;
+    | RT.Revelation => RETURN B (M3RT.RV_SIZE);
+    | RT.ExceptionDesc => RETURN B (M3RT.ED_SIZE);
+    END;
+  END RTSize;
+
+PROCEDURE DeclareRT (wr: Wr.T;  r: RT) =
+  VAR f := RTFields (r);  off := 0;  name := RTName[r];  sz: INTEGER;
+  BEGIN
+    Wr.PutText (wr, "typedef struct " & name & " {");
+    FOR k := 0 TO LAST (f^) DO
+      IF B (f[k].bits) > off THEN
+        Wr.PutText (wr, " UINT8 _pad" & Fmt.Int (k) & "["
+                        & Fmt.Int (B (f[k].bits) - off) & "];");
+        off := B (f[k].bits);
+      END;
+      IF f[k].isInt THEN
+        Wr.PutText (wr, " " & IntC & " " & f[k].name & ";");
+        sz := Target.Integer.bytes;
+      ELSE
+        Wr.PutText (wr, " ADDRESS " & f[k].name & ";");
+        sz := Target.Address.bytes;
+      END;
+      INC (off, sz);
+    END;
+    IF RTSize (r) > off THEN
+      Wr.PutText (wr, " UINT8 _end[" & Fmt.Int (RTSize (r) - off) & "];");
+    END;
+    Wr.PutText (wr, " } " & name & ";\n");
+    FOR k := 0 TO LAST (f^) DO
+      Assert (wr, "M3_OFFSETOF(" & name & ", " & f[k].name & ") == "
+                  & Fmt.Int (B (f[k].bits)));
+    END;
+    Assert (wr, "sizeof(" & name & ") == " & Fmt.Int (RTSize (r)));
+  END DeclareRT;
+
+PROCEDURE Assert (wr: Wr.T;  cond: TEXT) =
+  BEGIN
+    INC (nAsserts);
+    Wr.PutText (wr, "M3_STATIC_ASSERT(" & cond & ", m3_layout_"
+                    & Fmt.Int (nAsserts) & ");\n");
+  END Assert;
+
+(*------------------------------------------------------------------ data *)
+
+(* Each segment is one static C struct, <Mod>_C for the constants and
+   M_<Mod> or I_<Mod> for the data, whose members are its items in
+   offset order, with explicit padding. *)
+
+PROCEDURE NameSegments () =
+  VAR s: Seg;  it: Item;  n: INTEGER;  tag: TEXT;
+  BEGIN
+    segName := NEW (REF ARRAY OF TEXT, lay.segs.size ());
+    memName := NEW (REF ARRAY OF REF ARRAY OF TEXT, lay.segs.size ());
+    FOR k := 0 TO lay.segs.size () - 1 DO
+      s := lay.segs.get (k);
+      IF s = lay.cseg THEN
+        segName[k] := CName (modName & "_C");
+      ELSIF isIface THEN
+        segName[k] := CName ("I_" & modName);
+      ELSE
+        segName[k] := CName ("M_" & modName);
+      END;
+      n := s.items.size ();
+      memName[k] := NEW (REF ARRAY OF TEXT, n);
+      FOR j := 0 TO n - 1 DO
+        it := s.items.get (j);
+        TYPECASE it OF
+        | ModuleInfoItem => tag := "info";  rtUsed[RT.ModuleInfo] := TRUE;
+        | ProcInfoItem => tag := "proc_info";  rtUsed[RT.ProcInfo] := TRUE;
+        | ImportsItem => tag := "imports";  rtUsed[RT.ImportInfo] := TRUE;
+        | GlobalsItem => tag := "globals";
+        | CharsItem => tag := "s";
+        | BytesItem => tag := "map";
+        | SpaceItem => tag := "space";
+        | TypeLinkItem => tag := "type_link";  rtUsed[RT.TypeLink] := TRUE;
+        | RevItem (r) =>
+            IF r.partial THEN tag := "part_rev" ELSE tag := "full_rev" END;
+            rtUsed[RT.Revelation] := TRUE;
+        | ExcItem => tag := "exc";  rtUsed[RT.ExceptionDesc] := TRUE;
+        ELSE tag := "item";
+        END;
+        memName[k][j] := tag & "_" & Fmt.Int (j);
+      END;
+    END;
+  END NameSegments;
+
+(* An address in segment s at byte off, as a constant expression. *)
+PROCEDURE SegAddr (s: Seg;  off: INTEGER): TEXT =
+  VAR it: Item;  sn := segName[s.index];
+  BEGIN
+    FOR j := 0 TO MIN (s.items.size (), NUMBER (memName[s.index]^)) - 1 DO
+      it := s.items.get (j);
+      IF it.size > 0 AND it.off <= off AND off < it.off + it.size THEN
+        IF off = it.off THEN
+          RETURN "(ADDRESS)&" & sn & "." & memName[s.index][j];
+        END;
+        RETURN "((ADDRESS)&" & sn & "." & memName[s.index][j] & " + "
+               & Fmt.Int (off - it.off) & ")";
+      END;
+    END;
+    RETURN "((ADDRESS)&" & sn & " + " & Fmt.Int (off) & ")";
+  END SegAddr;
+
+(* A pointer to s at target, or NIL (0) if target < 0. *)
+PROCEDURE PtrInit (s: Seg;  target: INTEGER): TEXT =
+  BEGIN
+    IF target < 0 THEN RETURN "0" END;
+    RETURN SegAddr (s, target);
+  END PtrInit;
+
+TYPE
+  Emitter = MSIRLayout.Visitor OBJECT
+    fields, inits: TextWr.T;
+    mem: TEXT;            (* the member's name *)
+    isConst: BOOLEAN;
+  OVERRIDES
+    chars := EmitChars;  bytes := EmitBytes;  procInfo := EmitProcInfo;
+    moduleInfo := EmitModuleInfo;  globals := EmitGlobals;
+    space := EmitSpace;  imports := EmitImports;  typeLink := EmitTypeLink;
+    revs := EmitRevs;  exc := EmitExc;
+  END;
+
+PROCEDURE GenSeg (wr: Wr.T;  s: Seg;  isConst: BOOLEAN) =
+  VAR e := NEW (Emitter, fields := TextWr.New (), inits := TextWr.New (),
+                isConst := isConst);
+      sn := segName[s.index];  cur := 0;  it: Item;  first := TRUE;
+      asserts := TextWr.New ();  qual := "";
+  BEGIN
+    FOR j := 0 TO s.items.size () - 1 DO
+      it := s.items.get (j);
+      IF it.size > 0 THEN
+        IF it.off > cur THEN
+          Wr.PutText (e.fields, "  UINT8 _pad_" & Fmt.Int (j) & "["
+                                & Fmt.Int (it.off - cur) & "];\n");
+          IF NOT first THEN Wr.PutText (e.inits, ",") END;
+          Wr.PutText (e.inits, "\n  {0}");
+          first := FALSE;
+        END;
+        IF NOT first THEN Wr.PutText (e.inits, ",") END;
+        Wr.PutText (e.inits, "\n  ");
+        first := FALSE;
+        e.mem := memName[s.index][j];
+        MSIRLayout.Visit (it, e);
+        Assert (asserts, "M3_OFFSETOF(struct " & sn & "_t, " & e.mem & ") == "
+                         & Fmt.Int (it.off));
+        cur := it.off + it.size;
+      END;
+    END;
+    IF first THEN
+      Wr.PutText (e.fields, "  UINT8 _empty[1];\n");
+      Wr.PutText (e.inits, "{0}");
+    END;
+    IF isConst THEN qual := "const " END;
+    Wr.PutText (wr, "struct " & sn & "_t {\n" & TextWr.ToText (e.fields) & "};\n");
+    Wr.PutText (wr, TextWr.ToText (asserts));
+    Wr.PutText (wr, "static M3_ALIGNED(16) " & qual & "struct " & sn & "_t " & sn
+                    & " = {" & TextWr.ToText (e.inits) & "\n};\n\n");
+  END GenSeg;
+
+PROCEDURE EmitChars (e: Emitter;  it: CharsItem) =
+  VAR printable := TRUE;  c: CHAR;  n := Text.Length (it.chars);
+  BEGIN
+    Wr.PutText (e.fields, "  char " & e.mem & "[" & Fmt.Int (it.size) & "];\n");
+    FOR i := 0 TO n - 1 DO
+      c := Text.GetChar (it.chars, i);
+      IF c < ' ' OR c > '~' THEN printable := FALSE END;
+    END;
+    IF printable AND n + 1 = it.size THEN
+      Wr.PutText (e.inits, CString (it.chars));
+    ELSE
+      Wr.PutText (e.inits, "{");
+      FOR i := 0 TO n - 1 DO
+        IF i > 0 THEN Wr.PutText (e.inits, ",") END;
+        Wr.PutText (e.inits, Fmt.Int (ORD (Text.GetChar (it.chars, i))));
+      END;
+      IF n = 0 THEN Wr.PutText (e.inits, "0") END;
+      Wr.PutText (e.inits, "}");
+    END;
+  END EmitChars;
+
+PROCEDURE EmitBytes (e: Emitter;  it: BytesItem) =
+  BEGIN
+    Wr.PutText (e.fields, "  UINT8 " & e.mem & "[" & Fmt.Int (it.size) & "];\n");
+    Wr.PutText (e.inits, "{");
+    FOR k := 0 TO LAST (it.b^) DO
+      IF k > 0 THEN Wr.PutText (e.inits, ",") END;
+      Wr.PutText (e.inits, Fmt.Int (it.b[k]));
+    END;
+    Wr.PutText (e.inits, "}");
+  END EmitBytes;
+
+PROCEDURE EmitZero (e: Emitter;  it: Item) =
+  BEGIN
+    Wr.PutText (e.fields, "  UINT8 " & e.mem & "[" & Fmt.Int (it.size) & "];\n");
+    Wr.PutText (e.inits, "{0}");
+  END EmitZero;
+
+(* The user globals, with no initial values (CheckData), and zero-filled
+   space. *)
+PROCEDURE EmitGlobals (e: Emitter;  it: GlobalsItem) =
+  BEGIN
+    EmitZero (e, it);
+  END EmitGlobals;
+
+PROCEDURE EmitSpace (e: Emitter;  it: SpaceItem) =
+  BEGIN
+    EmitZero (e, it);
+  END EmitSpace;
+
+(* An RT0 record's initializer: its fields' values in order. *)
+PROCEDURE RecInit (r: RT;  READONLY vals: ARRAY OF TEXT): TEXT =
+  VAR f := RTFields (r);  wr := TextWr.New ();  k := 0;
+  BEGIN
+    rtUsed[r] := TRUE;
+    Wr.PutText (wr, "{");
+    FOR i := 0 TO LAST (f^) DO
+      IF i > 0 THEN Wr.PutText (wr, ", ") END;
+      IF B (f[i].bits) > k THEN Wr.PutText (wr, "{0}, ") END;
+      Wr.PutText (wr, vals[i]);
+      k := B (f[i].bits) + Target.Address.bytes;
+    END;
+    IF RTSize (r) > k THEN Wr.PutText (wr, ", {0}") END;
+    Wr.PutText (wr, "}");
+    RETURN TextWr.ToText (wr);
+  END RecInit;
+
+PROCEDURE EmitProcInfo (e: Emitter;  it: ProcInfoItem) =
+  VAR n := it.size DIV B (M3RT.PI_SIZE);  k := 0;  p: MSIR.Proc;
+  BEGIN
+    rtUsed[RT.ProcInfo] := TRUE;
+    Wr.PutText (e.fields, "  " & RTName[RT.ProcInfo] & " " & e.mem & "["
+                          & Fmt.Int (n) & "];\n");
+    Wr.PutText (e.inits, "{");
+    FOR i := 0 TO MSIR.ModuleProcCount (mod) - 1 DO
+      p := MSIR.ModuleProc (mod, i);
+      IF MSIR.ProcBlockCount (p) > 0 THEN
+        IF k > 0 THEN Wr.PutText (e.inits, ",") END;
+        Wr.PutText (e.inits, "\n    " & RecInit (RT.ProcInfo, ARRAY OF TEXT {
+          "(ADDRESS)&" & ProcRef (p), PtrInit (lay.cseg, it.names[i]) }));
+        INC (k);
+      END;
+    END;
+    WHILE k < n DO
+      IF k > 0 THEN Wr.PutText (e.inits, ",") END;
+      Wr.PutText (e.inits, "\n    " & RecInit (RT.ProcInfo, ARRAY OF TEXT {"0", "0"}));
+      INC (k);
+    END;
+    Wr.PutText (e.inits, "}");
+  END EmitProcInfo;
+
+PROCEDURE EmitModuleInfo (e: Emitter;  <*UNUSED*> it: ModuleInfoItem) =
+  VAR imports := "0";
+  BEGIN
+    Wr.PutText (e.fields, "  " & RTName[RT.ModuleInfo] & " " & e.mem & ";\n");
+    IF MSIR.ModuleImportBinderCount (mod) > 0 THEN
+      VAR r: REFANY;
+      BEGIN
+        EVAL lay.syms.get (modName & "_M3_imp.0", r);
+        imports := PtrInit (lay.dseg, NARROW (r, Loc).off);
+      END;
+    END;
+    Wr.PutText (e.inits, RecInit (RT.ModuleInfo, ARRAY OF TEXT {
+      PtrInit (lay.cseg, lay.fileOff),
+      PtrInit (lay.dseg, lay.firstTC),
+      PtrInit (lay.dseg, lay.lastTL),
+      PtrInit (lay.dseg, lay.fullRevOff),
+      PtrInit (lay.dseg, lay.partRevOff),
+      PtrInit (lay.cseg, lay.procInfoOff),
+      "0",
+      PtrInit (lay.cseg, lay.gcMapOff),
+      PtrInit (lay.cseg, lay.gcMapOff),
+      imports,
+      "0",
+      "(ADDRESS)&" & CName (BinderName ()),
+      Fmt.Int (MSIR.ModuleGcFlags (mod)) }));
+  END EmitModuleInfo;
+
+PROCEDURE EmitImports (e: Emitter;  it: ImportsItem) =
+  VAR n := MSIR.ModuleImportBinderCount (mod);  next: TEXT;
+  BEGIN
+    rtUsed[RT.ImportInfo] := TRUE;
+    Wr.PutText (e.fields, "  " & RTName[RT.ImportInfo] & " " & e.mem & "["
+                          & Fmt.Int (n) & "];\n");
+    Wr.PutText (e.inits, "{");
+    FOR k := 0 TO n - 1 DO
+      IF k > 0 THEN Wr.PutText (e.inits, ",") END;
+      next := "0";
+      IF k < n - 1 THEN
+        next := "(ADDRESS)&" & segName[lay.dseg.index] & "." & e.mem
+                  & "[" & Fmt.Int (k + 1) & "]";
+      END;
+      Wr.PutText (e.inits, "\n    " & RecInit (RT.ImportInfo, ARRAY OF TEXT {
+        "0", "(ADDRESS)&" & CName (MSIR.ModuleImportBinder (mod, k)), next }));
+    END;
+    Wr.PutText (e.inits, "}");
+    <* ASSERT it.size = n * B (M3RT.II_SIZE) *>
+  END EmitImports;
+
+PROCEDURE EmitTypeLink (e: Emitter;  it: TypeLinkItem) =
+  BEGIN
+    Wr.PutText (e.fields, "  " & RTName[RT.TypeLink] & " " & e.mem & ";\n");
+    Wr.PutText (e.inits, RecInit (RT.TypeLink, ARRAY OF TEXT {
+      PtrInit (lay.dseg, it.prev), Fmt.Int (MSIR.TypeLinkUID (it.tl)) }));
+  END EmitTypeLink;
+
+PROCEDURE EmitRevs (e: Emitter;  it: RevItem) =
+  VAR n := it.size DIV B (M3RT.RV_SIZE);  k := 0;  r: MSIR.Revelation;
+  BEGIN
+    Wr.PutText (e.fields, "  " & RTName[RT.Revelation] & " " & e.mem & "["
+                          & Fmt.Int (n) & "];\n");
+    Wr.PutText (e.inits, "{");
+    FOR i := 0 TO MSIR.ModuleRevelationCount (mod) - 1 DO
+      r := MSIR.ModuleRevelation (mod, i);
+      IF MSIR.RevelationIsPartial (r) = it.partial THEN
+        IF k > 0 THEN Wr.PutText (e.inits, ",") END;
+        Wr.PutText (e.inits, RecInit (RT.Revelation, ARRAY OF TEXT {
+          Fmt.Int (MSIR.RevelationLhsUID (r)), Fmt.Int (MSIR.RevelationRhsUID (r)) }));
+        INC (k);
+      END;
+    END;
+    WHILE k < n DO
+      IF k > 0 THEN Wr.PutText (e.inits, ",") END;
+      Wr.PutText (e.inits, RecInit (RT.Revelation, ARRAY OF TEXT {"0", "0"}));
+      INC (k);
+    END;
+    Wr.PutText (e.inits, "}");
+  END EmitRevs;
+
+PROCEDURE EmitExc (e: Emitter;  it: ExcItem) =
+  BEGIN
+    Wr.PutText (e.fields, "  " & RTName[RT.ExceptionDesc] & " " & e.mem & ";\n");
+    Wr.PutText (e.inits, RecInit (RT.ExceptionDesc, ARRAY OF TEXT {
+      Fmt.Int (MSIR.ExcDescUID (it.d)), PtrInit (lay.cseg, it.name),
+      Fmt.Int (ORD (MSIR.ExcDescImplicit (it.d))) }));
+  END EmitExc;
+
+(* Where the symbol named n (MSIR's "@" name) is, or NIL. *)
+PROCEDURE SymLoc (n: TEXT): Loc =
+  VAR r: REFANY;
+  BEGIN
+    IF n = NIL OR NOT HasPrefix (n, "@") THEN RETURN NIL END;
+    IF lay.syms.get (Text.Sub (n, 1), r) THEN RETURN r END;
+    RETURN NIL;
+  END SymLoc;
+
+(* The address of symbol n, plus off, as code computes it. *)
+PROCEDURE SymAddr (n: TEXT;  off: INTEGER): TEXT =
+  VAR loc := SymLoc (n);
+  BEGIN
+    <* ASSERT loc # NIL *>
+    RETURN SegAddr (loc.s, loc.off + off);
+  END SymAddr;
+
+(* m3_fault (info): RTHooks.ReportFault (the module, info), for the checks
+   and for unreachable code, as M3C's <Mod>_CRASH. *)
+PROCEDURE GenFault (wr: Wr.T) =
+  VAR h := MSIR.ModuleRtHook (mod, MSIR.RtHook.ReportFault);
+      sym := DeclareProc (h);  pt0, pt1: TEXT;
+  BEGIN
+    pt0 := CType (MSIR.ValueType (MSIR.ProcParam (h, 0)));
+    pt1 := CType (MSIR.ValueType (MSIR.ProcParam (h, 1)));
+    Wr.PutText (wr, "static void __cdecl m3_fault(" & IntC & " info) { " & sym
+      & "((" & pt0 & ")" & SymAddr ("@" & MSIR.ModuleInfoName (mod), 0)
+      & ", (" & pt1 & ")info); }\n\n");
+  END GenFault;
+
+(* The binder: the unit's body if mode is not 0, then the address of the
+   unit's data, whose ModuleInfo is first; at the body's END, as
+   MSIRToM3CG.GenBinder. *)
+PROCEDURE GenBinder (wr: Wr.T) =
+  VAR body := BodyProc ();
+  BEGIN
+    Wr.PutText (wr, "ADDRESS __cdecl " & CName (BinderName ()) & "(" & IntC
+                    & " mode)\n{\n");
+    IF body # NIL THEN
+      Wr.PutText (wr, "  if (mode != 0) " & DeclareProc (body) & "();\n");
+    ELSE
+      Wr.PutText (wr, "  (void)mode;\n");
+    END;
+    Wr.PutText (wr, "  return (ADDRESS)&" & segName[lay.dseg.index] & ";\n}\n");
+  END GenBinder;
+
+(*------------------------------------------------------------ procedures *)
+
+(* What each SSA value of the procedure being generated is in C. *)
+TYPE
+  VKind = {Local, Param, Alloca, Agg, Symbol, Unmade};
+  VInfo = REF RECORD
+    c     : TEXT := NIL;       (* its C name *)
+    ct    : TEXT := NIL;       (* its C type (Local, Param, Alloca of a scalar) *)
+    kind  := VKind.Local;
+    uses  := 0;                (* reads, branch arguments included *)
+    lvals := 0;                (* reads as a load's or store's lvalue *)
+    writes := 0;               (* of an Alloca: stores to it as an lvalue *)
+    def   : MSIR.Insn := NIL;
+    bytes := 0;  align := 1;   (* Alloca, Agg: its storage *)
+    arr   := FALSE;            (* Alloca, Agg: a byte array *)
+    spill : VInfo := NIL;      (* a Param and the Alloca that is it *)
+    live  := FALSE;            (* some effect depends on it *)
+  END;
+
+VAR
+  vals   : TextRefTbl.T;   (* SSA name -> VInfo, per procedure *)
+  cnames : TextRefTbl.T;   (* C names in use, per procedure *)
+  labels : TextRefTbl.T;   (* block label -> its C label *)
+  targets: TextRefTbl.T;   (* block labels some branch goes to *)
+  refd   : TextRefTbl.T;   (* block labels some emitted jump names *)
+  curProc: MSIR.Proc;
+  curLine: INTEGER;
+  body   : TextWr.T;       (* the procedure's statements *)
+  decls  : TextWr.T;       (* its locals *)
+
+(* A C name not yet used in the procedure, from n. *)
+PROCEDURE Unique (n: TEXT): TEXT =
+  VAR r: REFANY;  c := n;  k := 1;
+  BEGIN
+    WHILE cnames.get (c, r) DO c := n & "_" & Fmt.Int (k);  INC (k) END;
+    EVAL cnames.put (c, NIL);
+    RETURN c;
+  END Unique;
+
+PROCEDURE InfoOf (v: MSIR.Value): VInfo =
+  VAR r: REFANY;
+  BEGIN
+    IF v = NIL OR MSIR.ValueName (v) = NIL THEN RETURN NIL END;
+    IF vals.get (MSIR.ValueName (v), r) THEN RETURN r END;
+    RETURN NIL;
+  END InfoOf;
+
+(* "a.x" -> "x", a capture's "c.x" -> "x". *)
+PROCEDURE ParamName (p: MSIR.Proc;  k: INTEGER): TEXT =
+  VAR n := MSIR.ProcParamName (p, k);
+  BEGIN
+    IF n = NIL OR Text.Equal (n, "") THEN RETURN "p" & Fmt.Int (k) END;
+    IF HasPrefix (n, "a.") OR HasPrefix (n, "c.") THEN n := Text.Sub (n, 2) END;
+    IF Text.FindChar (n, '.') >= 0 THEN n := "_" & Ident (n) END;
+    RETURN CName (n);
+  END ParamName;
+
+(* "%x.slot" -> "x"; a temporary "%t5" -> "_t5". *)
+PROCEDURE LocalName (v: MSIR.Value;  isAlloca: BOOLEAN): TEXT =
+  VAR n := MSIR.ValueName (v);
+  BEGIN
+    IF n = NIL THEN RETURN "_v" END;
+    IF HasPrefix (n, "%") THEN n := Text.Sub (n, 1) END;
+    IF isAlloca AND (HasSuffix (n, ".slot") OR HasSuffix (n, ".alias")) THEN
+      (* a variable's *)
+      IF HasSuffix (n, ".slot") THEN
+        n := Text.Sub (n, 0, Text.Length (n) - 5);
+      ELSE
+        n := Text.Sub (n, 0, Text.Length (n) - 6);
+      END;
+      IF Text.Length (n) > 0 AND Text.FindChar (n, '.') < 0 THEN
+        RETURN CName (n);
+      END;
+    END;
+    RETURN "_" & Ident (n);
+  END LocalName;
+
+(* Note a read of v; lv: as the address of a load or store that becomes
+   an lvalue. *)
+PROCEDURE Use (v: MSIR.Value;  lv := FALSE;  write := FALSE) =
+  VAR vi := InfoOf (v);
+  BEGIN
+    IF vi # NIL THEN
+      INC (vi.uses);
+      IF lv THEN INC (vi.lvals) END;
+      IF lv AND write THEN INC (vi.writes) END;
+    END;
+  END Use;
+
+(* An alloca that nothing reads: neither it nor its stores are made. *)
+PROCEDURE DeadSlot (vi: VInfo): BOOLEAN =
+  BEGIN
+    RETURN vi # NIL AND vi.kind = VKind.Alloca AND NOT vi.live;
+  END DeadSlot;
+
+(* Is i made: not a pure value no effect depends on, nor a store to a
+   slot nothing reads? *)
+PROCEDURE Made (i: MSIR.Insn): BOOLEAN =
+  VAR res := MSIR.InsnResult (i);
+  BEGIN
+    CASE MSIR.InsnOp (i) OF
+    | Op.Store, Op.GcStore => RETURN NOT SlotWrite (i) OR InfoOf (MSIR.InsnOperand (i, 1)).live;
+    ELSE
+      RETURN NOT MSIR.InsnOp (i) IN Pure OR (res # NIL AND InfoOf (res).live);
+    END;
+  END Made;
+
+(* Is store i a write to a slot (an alloca) as its own lvalue? *)
+PROCEDURE SlotWrite (i: MSIR.Insn): BOOLEAN =
+  VAR addr := MSIR.InsnOperand (i, 1);  vi := InfoOf (addr);
+  BEGIN
+    RETURN vi # NIL AND vi.kind = VKind.Alloca
+       AND Lv (addr, MSIR.ValueType (MSIR.InsnOperand (i, 0))) # NIL;
+  END SlotWrite;
+
+(* Mark the values some effect depends on: the operands of the
+   instructions that are made, and the arguments passed to live block
+   parameters, to a fixed point. *)
+PROCEDURE MarkLive (p: MSIR.Proc) =
+  VAR changed := TRUE;  b: MSIR.Block;  i: MSIR.Insn;
+  PROCEDURE Mark (v: MSIR.Value) =
+    VAR vi := InfoOf (v);
+    BEGIN
+      IF vi # NIL AND NOT vi.live THEN vi.live := TRUE;  changed := TRUE END;
+    END Mark;
+  BEGIN
+    WHILE changed DO
+      changed := FALSE;
+      FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+        b := MSIR.ProcBlock (p, bi);
+        FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+          i := MSIR.BlockInsn (b, ii);
+          IF Made (i) THEN
+            FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
+              (* a slot is live if it is read, not if it is written *)
+              IF k # 1 OR NOT MSIR.InsnOp (i) IN SET OF Op {Op.Store, Op.GcStore}
+                 OR NOT SlotWrite (i) THEN
+                Mark (MSIR.InsnOperand (i, k));
+              END;
+            END;
+          END;
+          IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr} THEN
+            FOR k := 0 TO ORD (MSIR.InsnOp (i) = Op.CondBr) DO
+              WITH target = MSIR.InsnBrTarget (i, k) DO
+                FOR j := 0 TO MSIR.InsnBrArgCount (i, k) - 1 DO
+                  IF InfoOf (MSIR.BlockParamValue (target, j)).live THEN
+                    Mark (MSIR.InsnBrArg (i, k, j));
+                  END;
+                END;
+              END;
+            END;
+          END;
+        END;
+      END;
+    END;
+  END MarkLive;
+
+(* Name every value of p and count its uses. *)
+PROCEDURE Survey (p: MSIR.Proc) =
+  VAR b: MSIR.Block;  i: MSIR.Insn;  res: MSIR.Value;  vi: VInfo;
+      a: INTEGER;
+  BEGIN
+    (* allocas first, so that the variables keep their names *)
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, ii);
+        IF MSIR.InsnOp (i) = Op.Alloca THEN
+          res := MSIR.InsnResult (i);
+          WITH t = MSIR.InsnTargetType (i) DO
+            vi := NEW (VInfo, kind := VKind.Alloca, def := i,
+                       c := Unique (LocalName (res, TRUE)));
+            vi.bytes := Size (t, a) * MAX (1, MSIR.InsnExtractIdx (i));
+            vi.align := MAX (a, 1);
+            IF MSIR.InsnExtractIdx (i) <= 1 AND CType (t) # NIL THEN
+              vi.ct := CType (t);
+            ELSE
+              vi.arr := TRUE;
+            END;
+          END;
+          EVAL vals.put (MSIR.ValueName (res), vi);
+        END;
+      END;
+    END;
+    FOR k := 0 TO MSIR.ProcParamCount (p) - 1 DO
+      WITH v = MSIR.ProcParam (p, k) DO
+        EVAL vals.put (MSIR.ValueName (v), NEW (VInfo, kind := VKind.Param,
+                       c := Unique (ParamName (p, k)),
+                       ct := CType (MSIR.ValueType (v))));
+      END;
+    END;
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR k := 0 TO MSIR.BlockParamCount (b) - 1 DO
+        WITH v = MSIR.BlockParamValue (b, k) DO
+          EVAL vals.put (MSIR.ValueName (v), NEW (VInfo,
+                         c := Unique (LocalName (v, FALSE)),
+                         ct := CType (MSIR.ValueType (v))));
+        END;
+      END;
+      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, ii);
+        res := MSIR.InsnResult (i);
+        IF res # NIL AND MSIR.InsnOp (i) # Op.Alloca THEN
+          WITH t = MSIR.ValueType (res) DO
+            vi := NEW (VInfo, def := i, c := Unique (LocalName (res, FALSE)),
+                       ct := CType (t));
+            IF vi.ct = NIL THEN
+              vi.kind := VKind.Agg;  vi.arr := TRUE;
+              vi.bytes := Size (t, a);  vi.align := MAX (a, 1);
+            END;
+          END;
+          EVAL vals.put (MSIR.ValueName (res), vi);
+        END;
+      END;
+    END;
+    MarkLive (p);
+    (* uses, by the instructions that are made *)
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, ii);
+        IF NOT Made (i) THEN
+          (* a pure value no effect depends on *)
+        ELSE
+        CASE MSIR.InsnOp (i) OF
+        | Op.Load, Op.GcLoad =>
+            Use (MSIR.InsnOperand (i, 0),
+                 Lv (MSIR.InsnOperand (i, 0), MSIR.ValueType (MSIR.InsnResult (i))) # NIL);
+        | Op.Store, Op.GcStore =>
+            Use (MSIR.InsnOperand (i, 0));
+            Use (MSIR.InsnOperand (i, 1),
+                 Lv (MSIR.InsnOperand (i, 1), MSIR.ValueType (MSIR.InsnOperand (i, 0))) # NIL,
+                 write := TRUE);
+            IF MSIR.InsnOperandCount (i) > 2 THEN Use (MSIR.InsnOperand (i, 2)) END;
+        ELSE
+          FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
+            Use (MSIR.InsnOperand (i, k));
+          END;
+        END;
+        END;
+        CASE MSIR.InsnOp (i) OF
+        | Op.Br, Op.CondBr =>
+            FOR k := 0 TO ORD (MSIR.InsnOp (i) = Op.CondBr) DO
+              WITH target = MSIR.InsnBrTarget (i, k) DO
+                EVAL targets.put (MSIR.BlockLabel (target), NIL);
+                FOR j := 0 TO MSIR.InsnBrArgCount (i, k) - 1 DO
+                  IF InfoOf (MSIR.BlockParamValue (target, j)).live THEN
+                    Use (MSIR.InsnBrArg (i, k, j));
+                  END;
+                END;
+              END;
+            END;
+        | Op.Case =>
+            EVAL targets.put (MSIR.BlockLabel (MSIR.InsnCaseDefault (i)), NIL);
+            FOR k := 0 TO MSIR.InsnCaseLabelCount (i) - 1 DO
+              EVAL targets.put (MSIR.BlockLabel (MSIR.InsnCaseLabel (i, k).block), NIL);
+            END;
+        ELSE
+        END;
+      END;
+    END;
+    (* A VALUE formal stored at entry into its variable's slot, and read
+       nowhere else, is that variable: the C parameter takes the variable's
+       name, and the store is not made. *)
+    b := MSIR.ProcBlock (p, 0);
+    FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+      i := MSIR.BlockInsn (b, ii);
+      IF MSIR.InsnOp (i) = Op.Store
+         AND MSIR.GetValueKind (MSIR.InsnOperand (i, 0)) = ValueKind.Param THEN
+        VAR pv := InfoOf (MSIR.InsnOperand (i, 0));
+            av := InfoOf (MSIR.InsnOperand (i, 1));
+        BEGIN
+          IF pv # NIL AND pv.kind = VKind.Param AND pv.uses = 1
+             AND pv.spill = NIL AND av # NIL AND av.kind = VKind.Alloca
+             AND NOT av.arr AND av.spill = NIL AND Text.Equal (av.ct, pv.ct) THEN
+            av.spill := pv;  pv.spill := av;  pv.c := av.c;
+          END;
+        END;
+      END;
+    END;
+    (* An address read only as lvalues is never made: its loads and
+       stores name the place. *)
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, ii);
+        res := MSIR.InsnResult (i);
+        IF res # NIL AND MSIR.InsnOp (i) IN SET OF Op {Op.FieldAddr} THEN
+          vi := InfoOf (res);
+          IF vi.uses = vi.lvals THEN vi.kind := VKind.Unmade END;
+        END;
+      END;
+    END;
+  END Survey;
+
+(* The lvalue of an access of type t through addr, if the access is typed:
+   a local of t's C type, or a member of t's C type (field.addr, step 2b);
+   NIL if it is untyped. *)
+PROCEDURE Lv (addr: MSIR.Value;  t: MSIR.T): TEXT =
+  VAR vi: VInfo;  ct := CType (t);
+  BEGIN
+    IF ct = NIL OR addr = NIL THEN RETURN NIL END;
+    vi := InfoOf (addr);
+    IF vi = NIL OR vi.def = NIL THEN RETURN NIL END;
+    IF vi.kind = VKind.Alloca AND NOT vi.arr AND Text.Equal (vi.ct, ct) THEN
+      RETURN vi.c;
+    END;
+    RETURN NIL;
+  END Lv;
+
+(* v as a C expression of its type. *)
+PROCEDURE Val (v: MSIR.Value): TEXT =
+  VAR t := MSIR.ValueType (v);  vi: VInfo;
+  BEGIN
+    CASE MSIR.GetValueKind (v) OF
+    | ValueKind.ConstInt => RETURN IntLit (MSIR.GetTIntVal (v), t);
+    | ValueKind.ConstFloat =>
+        VAR f: Target.Float;
+        BEGIN
+          MSIR.GetFloatVal (v, f);
+          RETURN "((" & CType (t) & ")" & CTarget.FloatLiteral (f) & ")";
+        END;
+    | ValueKind.ConstNil => RETURN "((ADDRESS)0)";
+    | ValueKind.ConstProc =>
+        RETURN "((ADDRESS)&" & DeclareProc (MSIR.GetConstProc (v)) & ")";
+    | ValueKind.StructFieldRef =>
+        RETURN SymAddr (MSIR.ValueName (v), MSIR.GetStructFieldOffset (v));
+    | ValueKind.GlobalRef =>
+        RETURN SymAddr (MSIR.ValueName (v), 0);
+    ELSE
+      vi := InfoOf (v);
+      IF vi = NIL THEN
+        RETURN SymAddr (MSIR.ValueName (v), 0);
+      END;
+      CASE vi.kind OF
+      | VKind.Alloca =>
+          IF vi.arr THEN RETURN "((ADDRESS)" & vi.c & ")" END;
+          RETURN "((ADDRESS)&" & vi.c & ")";
+      | VKind.Agg => RETURN "((ADDRESS)" & vi.c & ")";
+      | VKind.Unmade => RETURN AddrExpr (vi.def);
+      ELSE RETURN vi.c;
+      END;
+    END;
+  END Val;
+
+(* An integer constant of type t. *)
+PROCEDURE IntLit (READONLY v: Target.Int;  t: MSIR.T): TEXT =
+  VAR txt := TInt.ToText (v);  lit: TEXT;  x: INTEGER;
+  BEGIN
+    IF Text.Equal (txt, "-9223372036854775808") THEN
+      lit := "(-INT64_(9223372036854775807) - 1)";
+    ELSIF TInt.ToInt (v, x) AND ABS (x) < 16_7FFFFFFF THEN
+      lit := txt;
+    ELSE
+      lit := "INT64_(" & txt & ")";
+    END;
+    IF IsPtr (t) THEN RETURN "((ADDRESS)(size_t)" & lit & ")" END;
+    RETURN "((" & CType (t) & ")" & lit & ")";
+  END IntLit;
+
+(* The address i computes (PtrAdd, FieldAddr), as an expression. *)
+PROCEDURE AddrExpr (i: MSIR.Insn): TEXT =
+  BEGIN
+    RETURN Offset (Val (MSIR.InsnOperand (i, 0)), MSIR.InsnExtractIdx (i));
+  END AddrExpr;
+
+(* base + n bytes, in size_t. *)
+PROCEDURE Offset (base: TEXT;  n: INTEGER): TEXT =
+  BEGIN
+    IF n = 0 THEN RETURN base END;
+    IF n < 0 THEN
+      RETURN "((ADDRESS)((size_t)" & base & " - " & Fmt.Int (-n) & "))";
+    END;
+    RETURN "((ADDRESS)((size_t)" & base & " + " & Fmt.Int (n) & "))";
+  END Offset;
+
+PROCEDURE Put (t: TEXT) =
+  BEGIN
+    Wr.PutText (body, "  " & t & "\n");
+  END Put;
+
+(* Name the source line of i, if it is a new one. *)
+PROCEDURE LineOf (i: MSIR.Insn) =
+  VAR line := MSIR.InsnSrcLine (i);
+  BEGIN
+    IF line > 0 AND line # curLine THEN
+      Wr.PutText (body, "#line " & Fmt.Int (line) & " " & srcFile & "\n");
+      curLine := line;
+    END;
+  END LineOf;
+
+PROCEDURE LabelOf (b: MSIR.Block): TEXT =
+  VAR r: REFANY;  l: TEXT;
+  BEGIN
+    EVAL refd.put (MSIR.BlockLabel (b), NIL);
+    IF labels.get (MSIR.BlockLabel (b), r) THEN RETURN r END;
+    l := Unique ("L_" & Ident (MSIR.BlockLabel (b)));
+    EVAL labels.put (MSIR.BlockLabel (b), l);
+    RETURN l;
+  END LabelOf;
+
+PROCEDURE GenProc (p: MSIR.Proc) =
+  VAR sym := ProcSym (p);  b: MSIR.Block;  n := MSIR.ProcParamCount (p);
+      vi: VInfo;  r: REFANY;
+  BEGIN
+    vals := NEW (TextRefTbl.Default).init ();
+    cnames := NEW (TextRefTbl.Default).init ();
+    labels := NEW (TextRefTbl.Default).init ();
+    targets := NEW (TextRefTbl.Default).init ();
+    refd := NEW (TextRefTbl.Default).init ();
+    curProc := p;
+    body := TextWr.New ();
+    decls := TextWr.New ();
+    curLine := -1;
+    EVAL DeclareProc (p);
+    Survey (p);
+
+    (* the header *)
+    Wr.PutText (bodyWr, "\n");
+    IF MSIR.ProcSrcLine (p) > 0 THEN
+      Wr.PutText (bodyWr, "#line " & Fmt.Int (MSIR.ProcSrcLine (p)) & " "
+                          & srcFile & "\n");
+    END;
+    curLine := MSIR.ProcSrcLine (p);
+    IF MSIR.ProcGetLinkage (p) = MSIR.Linkage.Internal THEN
+      Wr.PutText (bodyWr, "static ");
+    END;
+    Wr.PutText (bodyWr, RetText (p) & " "
+                        & CallConv (MSIR.ProcGetCallingConvention (p)) & " "
+                        & sym & "(");
+    IF n = 0 THEN Wr.PutText (bodyWr, "void") END;
+    FOR k := 0 TO n - 1 DO
+      vi := InfoOf (MSIR.ProcParam (p, k));
+      IF k > 0 THEN Wr.PutText (bodyWr, ", ") END;
+      Wr.PutText (bodyWr, vi.ct & " " & vi.c);
+    END;
+    Wr.PutText (bodyWr, ")\n{\n");
+
+    FOR k := 0 TO n - 1 DO
+      vi := InfoOf (MSIR.ProcParam (p, k));
+      IF vi.uses = 0 OR DeadSlot (vi.spill) THEN
+        Put ("(void)" & vi.c & ";");
+      END;
+    END;
+    (* each block's code, then its label if a jump names it *)
+    VAR head := body;  code := NEW (REF ARRAY OF TEXT, MSIR.ProcBlockCount (p));
+    BEGIN
+      FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+        b := MSIR.ProcBlock (p, bi);
+        body := TextWr.New ();
+        FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+          GenInsn (MSIR.BlockInsn (b, ii),
+                   bi + 1 < MSIR.ProcBlockCount (p)
+                     AND ii = MSIR.BlockInsnCount (b) - 1,
+                   b, bi);
+        END;
+        code[bi] := TextWr.ToText (body);
+      END;
+      body := head;
+      FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+        b := MSIR.ProcBlock (p, bi);
+        IF bi > 0 AND refd.get (MSIR.BlockLabel (b), r) THEN
+          Wr.PutText (body, LabelOf (b) & ":;\n");
+        END;
+        Wr.PutText (body, code[bi]);
+      END;
+    END;
+
+    DeclareLocals (p);
+    Wr.PutText (bodyWr, TextWr.ToText (decls));
+    Wr.PutText (bodyWr, TextWr.ToText (body));
+    Wr.PutText (bodyWr, "}\n");
+    vals := NIL;  cnames := NIL;  labels := NIL;  targets := NIL;
+    body := NIL;  decls := NIL;  curProc := NIL;
+  END GenProc;
+
+(* The procedure's locals: its allocas, its values that are made, and its
+   blocks' parameters that are read. *)
+PROCEDURE DeclareLocals (p: MSIR.Proc) =
+  VAR b: MSIR.Block;  vi: VInfo;  res: MSIR.Value;
+  PROCEDURE Decl (vi: VInfo) =
+    BEGIN
+      IF vi.arr THEN
+        Wr.PutText (decls, "  M3_ALIGNED(" & Fmt.Int (vi.align) & ") UINT8 "
+                           & vi.c & "[" & Fmt.Int (MAX (vi.bytes, 1)) & "];\n");
+      ELSE
+        Wr.PutText (decls, "  " & vi.ct & " " & vi.c & ";\n");
+      END;
+    END Decl;
+  BEGIN
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR k := 0 TO MSIR.BlockParamCount (b) - 1 DO
+        vi := InfoOf (MSIR.BlockParamValue (b, k));
+        IF vi.uses > 0 THEN Decl (vi) END;
+      END;
+      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        res := MSIR.InsnResult (MSIR.BlockInsn (b, ii));
+        IF res # NIL THEN
+          vi := InfoOf (res);
+          IF vi.kind IN SET OF VKind {VKind.Local, VKind.Agg, VKind.Alloca}
+             AND vi.uses > 0 AND vi.spill = NIL AND NOT DeadSlot (vi) THEN
+            Decl (vi);
+          END;
+        END;
+      END;
+    END;
+  END DeclareLocals;
+
+(*------------------------------------------------------------ instructions *)
+
+(* res := e, if res is read. *)
+PROCEDURE Def (res: MSIR.Value;  e: TEXT) =
+  VAR vi := InfoOf (res);
+  BEGIN
+    IF vi.kind = VKind.Local AND vi.uses > 0 THEN Put (vi.c & " = " & e & ";") END;
+  END Def;
+
+(* The C name of res's local. *)
+PROCEDURE ResName (res: MSIR.Value): TEXT =
+  BEGIN
+    RETURN InfoOf (res).c;
+  END ResName;
+
+PROCEDURE IsRead (res: MSIR.Value): BOOLEAN =
+  BEGIN
+    RETURN res # NIL AND InfoOf (res).uses > 0;
+  END IsRead;
+
+(* Cast e to the C type ct. *)
+PROCEDURE Cast (ct, e: TEXT): TEXT =
+  BEGIN
+    RETURN "((" & ct & ")" & e & ")";
+  END Cast;
+
+PROCEDURE Fault (code: M3CG.RuntimeError;  line: INTEGER) =
+  BEGIN
+    usesFault := TRUE;
+    EVAL HookSym (MSIR.RtHook.ReportFault);
+    Put ("m3_fault(" & Fmt.Int (MAX (line, 0) * 32 + ORD (code)) & ");");
+  END Fault;
+
+(* The copies of a branch's arguments to target's parameters, in parallel:
+   through temporaries if one reads a parameter another sets. *)
+PROCEDURE PassArgs (i: MSIR.Insn;  k: INTEGER;  target: MSIR.Block) =
+  VAR n := MSIR.InsnBrArgCount (i, k);  live := 0;  clash := FALSE;
+      pv, av: VInfo;
+  BEGIN
+    FOR j := 0 TO n - 1 DO
+      IF InfoOf (MSIR.BlockParamValue (target, j)).uses > 0 THEN INC (live) END;
+    END;
+    IF live = 0 THEN RETURN END;
+    IF live > 1 THEN
+      FOR j := 0 TO n - 1 DO
+        av := InfoOf (MSIR.InsnBrArg (i, k, j));
+        FOR q := 0 TO n - 1 DO
+          pv := InfoOf (MSIR.BlockParamValue (target, q));
+          IF q # j AND av = pv AND pv.uses > 0 THEN clash := TRUE END;
+        END;
+      END;
+    END;
+    IF NOT clash THEN
+      FOR j := 0 TO n - 1 DO
+        pv := InfoOf (MSIR.BlockParamValue (target, j));
+        IF pv.uses > 0 AND pv # InfoOf (MSIR.InsnBrArg (i, k, j)) THEN
+          Put (pv.c & " = " & Val (MSIR.InsnBrArg (i, k, j)) & ";");
+        END;
+      END;
+    ELSE
+      Wr.PutText (body, "  {\n");
+      FOR j := 0 TO n - 1 DO
+        pv := InfoOf (MSIR.BlockParamValue (target, j));
+        IF pv.uses > 0 THEN
+          Put ("  " & pv.ct & " _a" & Fmt.Int (j) & " = "
+               & Val (MSIR.InsnBrArg (i, k, j)) & ";");
+        END;
+      END;
+      FOR j := 0 TO n - 1 DO
+        pv := InfoOf (MSIR.BlockParamValue (target, j));
+        IF pv.uses > 0 THEN Put ("  " & pv.c & " = _a" & Fmt.Int (j) & ";") END;
+      END;
+      Wr.PutText (body, "  }\n");
+    END;
+  END PassArgs;
+
+(* A jump to b, unless b is next. *)
+PROCEDURE Jump (b: MSIR.Block;  next: MSIR.Block) =
+  BEGIN
+    IF b # next THEN Put ("goto " & LabelOf (b) & ";") END;
+  END Jump;
+
+PROCEDURE NextBlock (bi: INTEGER): MSIR.Block =
+  BEGIN
+    IF bi + 1 < MSIR.ProcBlockCount (curProc) THEN
+      RETURN MSIR.ProcBlock (curProc, bi + 1);
+    END;
+    RETURN NIL;
+  END NextBlock;
+
+TYPE Mem = {None, Copy, Move, Zero, Compare};
+
+(* The C library's memory functions, which m3front calls for aggregate
+   copies, zeroing and comparison: the preamble's m3_memcpy etc., the
+   compilers' built-ins, not declarations that would clash with them. *)
+PROCEDURE MemOp (p: MSIR.Proc): Mem =
+  VAR n := MSIR.ProcName (p);
+  BEGIN
+    IF MSIR.ProcBlockCount (p) > 0 OR n = NIL THEN RETURN Mem.None END;
+    IF Text.Equal (n, "memcpy") THEN RETURN Mem.Copy END;
+    IF Text.Equal (n, "memmove") THEN RETURN Mem.Move END;
+    IF Text.Equal (n, "memset") THEN RETURN Mem.Zero END;
+    IF Text.Equal (n, "memcmp") THEN RETURN Mem.Compare END;
+    RETURN Mem.None;
+  END MemOp;
+
+PROCEDURE ArgList (i: MSIR.Insn;  first: INTEGER;  p: MSIR.Proc): TEXT =
+  VAR wr := TextWr.New ();  n := MSIR.InsnOperandCount (i);  ct: TEXT;
+      v: MSIR.Value;
+  BEGIN
+    Wr.PutText (wr, "(");
+    FOR k := first TO n - 1 DO
+      IF k > first THEN Wr.PutText (wr, ", ") END;
+      v := MSIR.InsnOperand (i, k);
+      IF p # NIL THEN
+        ct := CType (MSIR.ValueType (MSIR.ProcParam (p, k - first)));
+      ELSE
+        ct := CType (MSIR.ValueType (v));
+      END;
+      Wr.PutText (wr, Cast (ct, Val (v)));
+    END;
+    Wr.PutText (wr, ")");
+    RETURN TextWr.ToText (wr);
+  END ArgList;
+
+(* The C function type of an indirect call. *)
+PROCEDURE FnType (i: MSIR.Insn): TEXT =
+  VAR wr := TextWr.New ();  n := MSIR.InsnOperandCount (i);
+      rt := MSIR.InsnTargetType (i);
+  BEGIN
+    IF rt = NIL OR MSIR.Kind (rt) = TypeKind.Void
+      THEN Wr.PutText (wr, "void")
+      ELSE Wr.PutText (wr, CType (rt));
+    END;
+    Wr.PutText (wr, " (" & CallConv (MSIR.InsnCallConv (i)) & " *)(");
+    IF n <= 1 THEN Wr.PutText (wr, "void") END;
+    FOR k := 1 TO n - 1 DO
+      IF k > 1 THEN Wr.PutText (wr, ", ") END;
+      Wr.PutText (wr, CType (MSIR.ValueType (MSIR.InsnOperand (i, k))));
+    END;
+    Wr.PutText (wr, ")");
+    RETURN TextWr.ToText (wr);
+  END FnType;
+
+(* A call's statement: res := e if its result is read, else e. *)
+PROCEDURE CallStmt (res: MSIR.Value;  e: TEXT) =
+  BEGIN
+    IF IsRead (res) THEN
+      Put (ResName (res) & " = " & Cast (InfoOf (res).ct, e) & ";");
+    ELSE
+      Put (e & ";");
+    END;
+  END CallStmt;
+
+PROCEDURE HookSym (h: MSIR.RtHook): TEXT =
+  BEGIN
+    RETURN DeclareProc (MSIR.ModuleRtHook (mod, h));
+  END HookSym;
+
+(* The RefHeader word of the heap object at e. *)
+PROCEDURE Header (e: TEXT): TEXT =
+  BEGIN
+    RETURN "m3_ld_" & IntC & "((ADDRESS)((size_t)" & e & " - "
+           & Fmt.Int (Target.Address.bytes) & "))";
+  END Header;
+
+(* The CM3 read barrier on the reference just loaded into local r. *)
+PROCEDURE ReadBarrier (r: TEXT) =
+  BEGIN
+    Put ("if (" & r & " != 0 && ((size_t)" & r & " & 1) == 0 && ("
+         & Header (r) & " & " & Lit64 (Word.Shift (1, M3RT.RH_gray_offset))
+         & ") != 0) " & HookSym (MSIR.RtHook.CheckLoadTracedRef) & "("
+         & r & ");");
+  END ReadBarrier;
+
+(* The CM3 write barrier on the heap object c. *)
+PROCEDURE WriteBarrier (c: MSIR.Value) =
+  VAR e := Val (c);
+  BEGIN
+    Put ("if ((" & Header (e) & " & "
+         & Lit64 (Word.Shift (1, M3RT.RH_dirty_offset))
+         & ") == 0) " & HookSym (MSIR.RtHook.CheckStoreTraced) & "(" & e & ");");
+  END WriteBarrier;
+
+(* A load of type t through addr into res. *)
+PROCEDURE GenLoad (res: MSIR.Value;  addr: MSIR.Value;  t: MSIR.T) =
+  VAR lv := Lv (addr, t);  vi := InfoOf (res);  a: INTEGER;
+  BEGIN
+    IF vi.kind = VKind.Agg THEN
+      IF vi.uses > 0 THEN
+        Put ("m3_memcpy(" & vi.c & ", " & Val (addr) & ", "
+             & Fmt.Int (Size (t, a)) & ");");
+      END;
+    ELSIF lv # NIL THEN
+      IF vi.uses > 0 THEN Put (vi.c & " = " & lv & ";") END;
+    ELSIF vi.uses > 0 THEN
+      Put (vi.c & " = m3_ld_" & vi.ct & "(" & Val (addr) & ");");
+    ELSE
+      Put ("(void)m3_ld_" & CType (t) & "(" & Val (addr) & ");");
+    END;
+  END GenLoad;
+
+PROCEDURE GenStore (val, addr: MSIR.Value) =
+  VAR t := MSIR.ValueType (val);  lv := Lv (addr, t);  a: INTEGER;
+      av := InfoOf (addr);
+  BEGIN
+    IF av # NIL AND av.spill # NIL AND av.spill = InfoOf (val) THEN
+      RETURN;  (* the formal is its variable *)
+    END;
+    IF lv # NIL AND DeadSlot (av) THEN RETURN END;
+    IF IsAgg (t) THEN
+      IF MSIR.GetValueKind (val) = ValueKind.ConstNil THEN
+        Put ("m3_memset(" & Val (addr) & ", 0, " & Fmt.Int (Size (t, a)) & ");");
+      ELSE
+        Put ("m3_memmove(" & Val (addr) & ", " & Val (val) & ", "
+             & Fmt.Int (Size (t, a)) & ");");
+      END;
+    ELSIF lv # NIL THEN
+      Put (lv & " = " & Val (val) & ";");
+    ELSE
+      Put ("m3_st_" & CType (t) & "(" & Val (addr) & ", " & Val (val) & ");");
+    END;
+  END GenStore;
+
+(* x op y in the unsigned type of the width, as t. *)
+PROCEDURE Arith (i: MSIR.Insn;  op: TEXT): TEXT =
+  VAR t := MSIR.ValueType (MSIR.InsnResult (i));  at := AType (Bits (t));
+  BEGIN
+    RETURN Cast (CType (t), "(" & Cast (at, Val (MSIR.InsnOperand (i, 0))) & " "
+                               & op & " " & Cast (at, Val (MSIR.InsnOperand (i, 1)))
+                               & ")");
+  END Arith;
+
+PROCEDURE CmpText (p: MSIR.CmpPred): TEXT =
+  BEGIN
+    CASE p OF
+    | MSIR.CmpPred.Eq => RETURN "==";
+    | MSIR.CmpPred.Ne => RETURN "!=";
+    | MSIR.CmpPred.Slt, MSIR.CmpPred.Ult => RETURN "<";
+    | MSIR.CmpPred.Sle, MSIR.CmpPred.Ule => RETURN "<=";
+    | MSIR.CmpPred.Sgt, MSIR.CmpPred.Ugt => RETURN ">";
+    | MSIR.CmpPred.Sge, MSIR.CmpPred.Uge => RETURN ">=";
+    END;
+  END CmpText;
+
+PROCEDURE GenInsn (i: MSIR.Insn;  last: BOOLEAN;  b: MSIR.Block;
+                   bi: INTEGER) =
+  VAR op := MSIR.InsnOp (i);  res := MSIR.InsnResult (i);
+      nOps := MSIR.InsnOperandCount (i);  rt: MSIR.T;  ct: TEXT;
+      a: INTEGER;
+  PROCEDURE Op0 (): TEXT = BEGIN RETURN Val (MSIR.InsnOperand (i, 0)) END Op0;
+  PROCEDURE Op1 (): TEXT = BEGIN RETURN Val (MSIR.InsnOperand (i, 1)) END Op1;
+  BEGIN
+    EVAL last;  EVAL b;
+    IF op = Op.Alloca THEN RETURN END;
+    IF res # NIL THEN
+      rt := MSIR.ValueType (res);  ct := CType (rt);
+      (* a pure value no one reads, or an address its loads and stores
+         name *)
+      IF NOT IsRead (res) AND op IN Pure THEN RETURN END;
+      IF InfoOf (res).kind = VKind.Unmade THEN RETURN END;
+    END;
+    LineOf (i);
+    CASE op OF
+    | Op.AllocaDyn =>
+        Def (res, "(ADDRESS)alloca((size_t)" & Op0 () & ")");
+    | Op.Load => GenLoad (res, MSIR.InsnOperand (i, 0), rt);
+    | Op.GcLoad =>
+        GenLoad (res, MSIR.InsnOperand (i, 0), rt);
+        IF IsRead (res) THEN ReadBarrier (ResName (res)) END;
+    | Op.Store => GenStore (MSIR.InsnOperand (i, 0), MSIR.InsnOperand (i, 1));
+    | Op.GcStore =>
+        IF nOps = 3 AND MSIR.InsnOperand (i, 2) # NIL THEN
+          WriteBarrier (MSIR.InsnOperand (i, 2));
+        END;
+        GenStore (MSIR.InsnOperand (i, 0), MSIR.InsnOperand (i, 1));
+    | Op.GcDirty => WriteBarrier (MSIR.InsnOperand (i, 0));
+    | Op.GcLoadBlock =>
+        VAR off := MSIRLayout.Bytes (lay, MSIR.InsnBlockMap (i), "gc_map (block copy)");
+            n := "1";
+        BEGIN
+          IF nOps > 1 AND MSIR.InsnOperand (i, 1) # NIL THEN
+            n := Val (MSIR.InsnOperand (i, 1));
+          END;
+          Put (HookSym (MSIR.RtHook.CheckLoadTracedBlock) & "(" & Op0 () & ", "
+               & SegAddr (lay.cseg, off) & ", (" & IntC & ")" & n & ", "
+               & Fmt.Int (MSIR.InsnBlockStride (i)) & ");");
+        END;
+
+    | Op.PtrAdd, Op.FieldAddr => Def (res, AddrExpr (i));
+    | Op.PtrAddDyn =>
+        Def (res, "((ADDRESS)((size_t)" & Op0 () & " + (size_t)" & Op1 () & "))");
+    | Op.ArrayElemAddr =>
+        VAR t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
+        BEGIN
+          IF IsPtr (t) THEN t := MSIR.EltType (t) END;
+          Def (res, "((ADDRESS)((size_t)" & Op0 () & " + (size_t)" & Op1 ()
+                    & " * " & Fmt.Int (Size (MSIR.FixedArrayElt (t), a)) & "))");
+        END;
+    | Op.OpenArraySize =>
+        Def (res, Cast (ct, "m3_ld_" & IntC & "(" & Offset (Op0 (),
+               B (M3RT.OA_sizes) + MSIR.GetIntVal (MSIR.InsnOperand (i, 1))
+                                    * Target.Integer.bytes) & ")"));
+    | Op.OpenArrayElemAddr =>
+        (* data + ((i0*n1 + i1)*n2 + ...) * sizeof (elt), in size_t *)
+        VAR oa := Op0 ();  t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
+            idx := "(size_t)" & Val (MSIR.InsnOperand (i, 1));
+        BEGIN
+          FOR k := 1 TO MSIR.OpenArrayRank (t) - 1 DO
+            idx := "(" & idx & " * (size_t)m3_ld_" & IntC & "("
+                   & Offset (oa, B (M3RT.OA_sizes) + k * Target.Integer.bytes)
+                   & ") + (size_t)" & Val (MSIR.InsnOperand (i, 1 + k)) & ")";
+          END;
+          Def (res, "((ADDRESS)((size_t)m3_ld_ADDRESS(" & Offset (oa, B (M3RT.OA_elt_ptr))
+                    & ") + " & idx & " * " & Fmt.Int (Size (MSIR.OpenArrayElt (t), a))
+                    & "))");
+        END;
+
+    | Op.IAdd => Def (res, Arith (i, "+"));
+    | Op.ISub => Def (res, Arith (i, "-"));
+    | Op.IMul => Def (res, Arith (i, "*"));
+    | Op.IAnd => Def (res, Arith (i, "&"));
+    | Op.IOr => Def (res, Arith (i, "|"));
+    | Op.IXor => Def (res, Arith (i, "^"));
+    | Op.IDiv, Op.IMod =>
+        VAR st := SType (Bits (rt));  f := "m3_div_";
+        BEGIN
+          IF op = Op.IMod THEN f := "m3_mod_" END;
+          Def (res, Cast (ct, f & st & "(" & Cast (st, Op0 ()) & ", "
+                              & Cast (st, Op1 ()) & ")"));
+        END;
+    | Op.IUDiv, Op.IUMod =>
+        VAR ut := UType (Bits (rt));  o := " / ";
+        BEGIN
+          IF op = Op.IUMod THEN o := " % " END;
+          Def (res, Cast (ct, "(" & Cast (ut, Op0 ()) & o & Cast (ut, Op1 ()) & ")"));
+        END;
+    | Op.IShl, Op.ILShr, Op.IAShr =>
+        VAR w := Bits (rt);  x := Op0 ();  n := Op1 ();
+            ut := UType (w);  st := SType (w);  big := "(UINT64)" & n & " >= " & Fmt.Int (w);
+            e: TEXT;
+        BEGIN
+          CASE op OF
+          | Op.IShl =>
+              e := "(" & big & " ? 0 : (" & Cast (AType (w), x) & " << " & n & "))";
+          | Op.ILShr =>
+              e := "(" & big & " ? 0 : (" & Cast (ut, x) & " >> " & n & "))";
+          ELSE (* IAShr: on the complement for a negative x, so in unsigned *)
+              n := "(" & big & " ? " & Fmt.Int (w - 1) & " : " & n & ")";
+              e := "(" & Cast (st, x) & " < 0 ? " & Cast (ut, "~" & Cast (ut, "("
+                       & Cast (ut, "~" & Cast (ut, x)) & " >> " & n & ")"))
+                   & " : " & Cast (ut, "(" & Cast (ut, x) & " >> " & n & ")") & ")";
+          END;
+          Def (res, Cast (ct, Cast (ut, e)));
+        END;
+    | Op.IRotL, Op.IRotR =>
+        VAR w := Bits (rt);  ut := UType (w);  x := Cast (ut, Op0 ());
+            k := "((UINT64)" & Op1 () & " & " & Fmt.Int (w - 1) & ")";
+            l := "<<";  r := ">>";
+        BEGIN
+          IF op = Op.IRotR THEN l := ">>";  r := "<<" END;
+          Def (res, Cast (ct, Cast (ut, "(" & Cast (AType (w), x) & " " & l & " " & k
+                    & ") | (" & Cast (AType (w), x) & " " & r & " ((" & Fmt.Int (w)
+                    & " - " & k & ") & " & Fmt.Int (w - 1) & "))")));
+        END;
+    | Op.Select =>
+        Def (res, "(" & Op0 () & " ? " & Op1 () & " : "
+                  & Val (MSIR.InsnOperand (i, 2)) & ")");
+
+    | Op.FAdd => Def (res, "(" & Op0 () & " + " & Op1 () & ")");
+    | Op.FSub => Def (res, "(" & Op0 () & " - " & Op1 () & ")");
+    | Op.FMul => Def (res, "(" & Op0 () & " * " & Op1 () & ")");
+    | Op.FDiv => Def (res, "(" & Op0 () & " / " & Op1 () & ")");
+    | Op.FNeg => Def (res, "(-" & Op0 () & ")");
+    | Op.FPAbs =>
+        (* as M3C's abs: -0.0 stays -0.0 *)
+        Def (res, "(" & Op0 () & " < 0 ? -" & Op0 () & " : " & Op0 () & ")");
+    | Op.FPFloor, Op.FPCeil, Op.FPRound =>
+        (* through an INT64, as the CG path converts *)
+        VAR cop := RoundOp[op];
+        BEGIN
+          cvtUsed[cop] := TRUE;
+          Def (res, Cast (ct, "m3_" & ConvertName[cop] & "(" & Op0 () & ")"));
+        END;
+
+    | Op.ICmp =>
+        VAR p := MSIR.InsnCmpPred (i);  t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
+            k: TEXT;
+        BEGIN
+          IF IsPtr (t) THEN
+            k := "size_t";
+          ELSIF p IN SET OF MSIR.CmpPred {MSIR.CmpPred.Ult, MSIR.CmpPred.Ule,
+                                          MSIR.CmpPred.Ugt, MSIR.CmpPred.Uge,
+                                          MSIR.CmpPred.Eq, MSIR.CmpPred.Ne} THEN
+            k := UType (Bits (t));
+          ELSE
+            k := SType (Bits (t));
+          END;
+          Def (res, Cast (ct, "(" & Cast (k, Op0 ()) & " " & CmpText (p) & " "
+                              & Cast (k, Op1 ()) & ")"));
+        END;
+    | Op.FCmp =>
+        VAR x := Op0 ();  y := Op1 ();  e: TEXT;
+        BEGIN
+          CASE MSIR.InsnFCmpPred (i) OF
+          | MSIR.FCmpPred.OEq => e := x & " == " & y;
+          | MSIR.FCmpPred.ONe => e := x & " < " & y & " || " & x & " > " & y;
+          | MSIR.FCmpPred.OLt => e := x & " < " & y;
+          | MSIR.FCmpPred.OLe => e := x & " <= " & y;
+          | MSIR.FCmpPred.OGt => e := x & " > " & y;
+          | MSIR.FCmpPred.OGe => e := x & " >= " & y;
+          | MSIR.FCmpPred.ORd => e := x & " == " & x & " && " & y & " == " & y;
+          | MSIR.FCmpPred.UNe => e := x & " != " & y;
+          | MSIR.FCmpPred.ULt => e := "!(" & x & " >= " & y & ")";
+          | MSIR.FCmpPred.ULe => e := "!(" & x & " > " & y & ")";
+          | MSIR.FCmpPred.UGt => e := "!(" & x & " <= " & y & ")";
+          | MSIR.FCmpPred.UGe => e := "!(" & x & " < " & y & ")";
+          END;
+          Def (res, Cast (ct, "(" & e & ")"));
+        END;
+
+    | Op.Br =>
+        VAR target := MSIR.InsnBrTarget (i, 0);
+        BEGIN
+          PassArgs (i, 0, target);
+          Jump (target, NextBlock (bi));
+        END;
+    | Op.CondBr =>
+        VAR t := MSIR.InsnBrTarget (i, 0);  f := MSIR.InsnBrTarget (i, 1);
+        BEGIN
+          IF t = NextBlock (bi) AND f # t THEN
+            Put ("if (!" & Op0 () & ") {");
+            PassArgs (i, 1, f);
+            Put ("  goto " & LabelOf (f) & ";");
+            Put ("}");
+            PassArgs (i, 0, t);
+          ELSE
+            Put ("if (" & Op0 () & ") {");
+            PassArgs (i, 0, t);
+            Put ("  goto " & LabelOf (t) & ";");
+            Put ("}");
+            PassArgs (i, 1, f);
+            Jump (f, NextBlock (bi));
+          END;
+        END;
+    | Op.Ret =>
+        IF nOps = 0 OR MSIR.InsnOperand (i, 0) = NIL THEN
+          Put ("return;");
+        ELSE
+          Put ("return " & Cast (RetText (curProc), Op0 ()) & ";");
+        END;
+    | Op.Unreachable =>
+        Fault (M3CG.RuntimeError.UnhandledException, MSIR.InsnSrcLine (i));
+    | Op.Case => GenCase (i, bi);
+
+    | Op.Call =>
+        VAR callee := MSIR.InsnCallee (i);
+        BEGIN
+          CASE MemOp (callee) OF
+          | Mem.Copy, Mem.Move =>
+              VAR f := "m3_memcpy(";
+              BEGIN
+                IF MemOp (callee) = Mem.Move THEN f := "m3_memmove(" END;
+                Put (f & Op0 () & ", " & Op1 () & ", (size_t)"
+                     & Val (MSIR.InsnOperand (i, 2)) & ");");
+                Def (res, Op0 ());
+              END;
+          | Mem.Zero =>
+              Put ("m3_memset(" & Op0 () & ", (int)" & Op1 () & ", (size_t)"
+                   & Val (MSIR.InsnOperand (i, 2)) & ");");
+              Def (res, Op0 ());
+          | Mem.Compare =>
+              CallStmt (res, "m3_memcmp(" & Op0 () & ", " & Op1 () & ", (size_t)"
+                             & Val (MSIR.InsnOperand (i, 2)) & ")");
+          | Mem.None =>
+              CallStmt (res, DeclareProc (callee) & ArgList (i, 0, callee));
+          END;
+        END;
+    | Op.CallIndirect =>
+        CallStmt (res, "((" & FnType (i) & ")" & Op0 () & ")" & ArgList (i, 1, NIL));
+
+    | Op.Convert => GenConvert (i);
+    | Op.SIToFP =>
+        Def (res, Cast (ct, Cast (SType (Bits (MSIR.ValueType (MSIR.InsnOperand (i, 0)))),
+                                  Op0 ())));
+    | Op.FPToSI =>
+        cvtUsed[M3CG.ConvertOp.Trunc] := TRUE;
+        Def (res, Cast (ct, "m3_trunc(" & Op0 () & ")"));
+    | Op.FPExt, Op.FPTrunc => Def (res, Cast (ct, Op0 ()));
+    | Op.ZExt =>
+        Def (res, Cast (ct, Cast (UType (Bits (MSIR.ValueType (MSIR.InsnOperand (i, 0)))),
+                                  Op0 ())));
+    | Op.SExt =>
+        VAR st := MSIR.ValueType (MSIR.InsnOperand (i, 0));
+        BEGIN
+          IF Bits (st) = 1 THEN
+            Def (res, Cast (ct, "(-" & Cast ("INT32", Op0 ()) & ")"));
+          ELSE
+            Def (res, Cast (ct, Cast (SType (Bits (st)), Op0 ())));
+          END;
+        END;
+    | Op.INarrow =>
+        IF Bits (rt) = 1 THEN
+          Def (res, Cast (ct, "(" & Op0 () & " & 1)"));
+        ELSE
+          Def (res, Cast (ct, Cast (UType (Bits (rt)), Op0 ())));
+        END;
+
+    | Op.NilCheck =>
+        Put ("if (" & Op0 () & " == 0)");
+        Fault (VAL (MSIR.InsnCheckCode (i), M3CG.RuntimeError), MSIR.InsnSrcLine (i));
+    | Op.SubscriptCheck =>
+        (* 0 <= idx < bound, compared unsigned *)
+        Put ("if ((UINT64)" & Op0 () & " >= (UINT64)" & Op1 () & ")");
+        Fault (VAL (MSIR.InsnCheckCode (i), M3CG.RuntimeError), MSIR.InsnSrcLine (i));
+    | Op.RangeCheck =>
+        VAR v := MSIR.InsnOperand (i, 0);  t := MSIR.ValueType (v);
+            u := MSIR.InsnCheckUnsigned (i);  w := Bits (t);
+            lo := MSIR.InsnOperand (i, 1);  hi := MSIR.InsnOperand (i, 2);
+            noLo := MSIRRuntime.Extreme (lo, TRUE, u, w);
+            noHi := MSIRRuntime.Extreme (hi, FALSE, u, w);
+            k := SType (w);  x, c: TEXT;
+        BEGIN
+          IF u THEN k := UType (w) END;
+          x := Cast (k, Val (v));
+          IF NOT (noLo AND noHi) THEN
+            IF noLo THEN
+              c := Cast (k, Val (hi)) & " < " & x;
+            ELSIF noHi THEN
+              c := x & " < " & Cast (k, Val (lo));
+            ELSE
+              c := x & " < " & Cast (k, Val (lo)) & " || " & Cast (k, Val (hi))
+                   & " < " & x;
+            END;
+            Put ("if (" & c & ")");
+            Fault (VAL (MSIR.InsnCheckCode (i), M3CG.RuntimeError), MSIR.InsnSrcLine (i));
+          END;
+        END;
+    ELSE
+      <* ASSERT FALSE *>
+    END;
+  END GenInsn;
+
+CONST
+  (* Ops with a result and no effect: not generated if the result is not
+     read. *)
+  Pure = SET OF Op {
+    Op.IAdd, Op.ISub, Op.IMul, Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr,
+    Op.IAShr, Op.IRotL, Op.IRotR, Op.Select, Op.FAdd, Op.FSub, Op.FMul,
+    Op.FDiv, Op.FNeg, Op.FPAbs, Op.FPFloor, Op.FPCeil, Op.FPRound, Op.ICmp,
+    Op.FCmp, Op.Convert, Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc, Op.ZExt,
+    Op.SExt, Op.INarrow, Op.PtrAdd, Op.FieldAddr, Op.PtrAddDyn,
+    Op.ArrayElemAddr };
+  RoundOp = ARRAY [Op.FPFloor .. Op.FPRound] OF M3CG.ConvertOp {
+    M3CG.ConvertOp.Floor, M3CG.ConvertOp.Ceiling, M3CG.ConvertOp.Round };
+  ConvertName = ARRAY M3CG.ConvertOp OF TEXT {"round", "trunc", "floor", "ceil"};
+
+
+(* Convert: a representation change (MSIRToLLVM's): integers widen by
+   sign, i1 by zero (as MSIRToM3CG holds it), and narrow by truncation;
+   pointers and words convert; a float and an integer of its size are a
+   bit copy. *)
+PROCEDURE GenConvert (i: MSIR.Insn) =
+  VAR res := MSIR.InsnResult (i);  src := MSIR.InsnOperand (i, 0);
+      st := MSIR.ValueType (src);  dt := MSIR.InsnTargetType (i);
+      x := Val (src);  ct: TEXT;
+  BEGIN
+    IF dt = NIL THEN dt := MSIR.ValueType (res) END;
+    ct := InfoOf (res).ct;
+    IF IsPtr (st) AND IsPtr (dt) THEN
+      Def (res, x);
+    ELSIF (IsFloat (st) # IsFloat (dt)) OR (IsFloat (st) AND IsPtr (dt))
+          OR (IsPtr (st) AND IsFloat (dt)) THEN
+      (* the same bits, as the other type *)
+      IF IsRead (res) THEN
+        Put ("{ " & CType (st) & " _b = " & x & "; m3_memcpy(&" & ResName (res)
+             & ", &_b, sizeof _b); }");
+      END;
+    ELSIF IsPtr (st) THEN
+      Def (res, Cast (ct, "(size_t)" & x));
+    ELSIF IsPtr (dt) THEN
+      Def (res, "((ADDRESS)(size_t)" & Cast (UType (Bits (st)), x) & ")");
+    ELSIF IsFloat (st) THEN
+      Def (res, Cast (ct, x));
+    ELSIF Bits (dt) > Bits (st) THEN
+      IF Bits (st) = 1 THEN
+        Def (res, Cast (ct, Cast ("UINT8", x)));
+      ELSE
+        Def (res, Cast (ct, Cast (SType (Bits (st)), x)));
+      END;
+    ELSE
+      Def (res, Cast (ct, Cast (UType (Bits (dt)), x)));
+    END;
+  END GenConvert;
+
+(* CASE: a C switch on the selector's value as a Modula-3 value (unsigned
+   if no value of it is negative); a label range of more than 64 values is
+   tested before the switch. *)
+PROCEDURE GenCase (i: MSIR.Insn;  bi: INTEGER) =
+  CONST Wide = 64;
+  VAR sel := MSIR.InsnOperand (i, 0);  t := MSIR.ValueType (sel);
+      selMin, selMax: INTEGER;  k: TEXT;  x: TEXT;  cl: MSIR.CaseLabel;
+      n := MSIR.InsnCaseLabelCount (i);  any := FALSE;
+  BEGIN
+    MSIR.InsnCaseBounds (i, selMin, selMax);
+    IF selMin >= 0 THEN k := UType (Bits (t)) ELSE k := SType (Bits (t)) END;
+    x := Cast ("INT64", Cast (k, Val (sel)));
+    FOR j := 0 TO n - 1 DO
+      cl := MSIR.InsnCaseLabel (i, j);
+      IF cl.hi - cl.lo >= Wide OR cl.hi - cl.lo < 0 THEN
+        Put ("if (" & x & " >= " & Lit64 (cl.lo) & " && " & x & " <= "
+             & Lit64 (cl.hi) & ") goto " & LabelOf (cl.block) & ";");
+      END;
+    END;
+    Put ("switch (" & x & ") {");
+    FOR j := 0 TO n - 1 DO
+      cl := MSIR.InsnCaseLabel (i, j);
+      IF NOT (cl.hi - cl.lo >= Wide OR cl.hi - cl.lo < 0) THEN
+        FOR v := cl.lo TO cl.hi DO
+          Put ("case " & Lit64 (v) & ":");
+        END;
+        Put ("  goto " & LabelOf (cl.block) & ";");
+        any := TRUE;
+      END;
+    END;
+    Put ("default:");
+    Put ("  goto " & LabelOf (MSIR.InsnCaseDefault (i)) & ";");
+    Put ("}");
+    EVAL any;  EVAL bi;
+  END GenCase;
+
+PROCEDURE Lit64 (v: INTEGER): TEXT =
+  BEGIN
+    IF v = FIRST (INTEGER) THEN RETURN "(-INT64_(9223372036854775807) - 1)" END;
+    IF ABS (v) < 16_7FFFFFFF THEN RETURN Fmt.Int (v) END;
+    RETURN "INT64_(" & Fmt.Int (v) & ")";
+  END Lit64;
+
+BEGIN
+END MSIRToC.
