@@ -114,7 +114,7 @@ PROCEDURE EmitDecl (<*UNUSED*> x: HandlerProc) =
 PROCEDURE EmitBody (<*UNUSED*> x: HandlerProc) =
   BEGIN
     (* Nothing: the MSIR walk compiles the FINALLY inline, as an EH scope
-       (D26), with or without -noinline_nested_procs. *)
+       (D26). *)
   END EmitBody;
 
 PROCEDURE Compile (p: P) =

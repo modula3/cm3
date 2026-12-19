@@ -24,7 +24,6 @@ PROCEDURE Initialize (READONLY options: ARRAY OF TEXT): BOOLEAN =
     load_map             := TRUE;
     nested_calls         := FALSE;
     nested_procs_first   := FALSE;
-    inline_nested_procs  := TRUE;
     direct_struct_assign := TRUE;
     clean_stores         := FALSE;
     clean_jumps          := TRUE;
@@ -132,10 +131,10 @@ PROCEDURE ProcessArg (t: TEXT): BOOLEAN =
          weren't declared at the outermost level.  *)
     ELSIF (Text.Equal (t, "-nested_procs_last")) THEN
       nested_procs_first := FALSE;
-    ELSIF (Text.Equal (t, "-inline_nested_procs")) THEN
-      inline_nested_procs := TRUE;
-    ELSIF (Text.Equal (t, "-unfold_nested_procs")) THEN
-      inline_nested_procs := FALSE;
+    ELSIF (Text.Equal (t, "-inline_nested_procs"))
+       OR (Text.Equal (t, "-unfold_nested_procs")) THEN
+      (* no-ops: lambda lifting makes every nested procedure top-level,
+         compiled after its parent (MSIR-design D29) *)
     ELSIF (Text.Equal (t, "-direct_struct_assign")) THEN
       direct_struct_assign := TRUE;
     ELSIF (Text.Equal (t, "-copying_struct_assign")) THEN

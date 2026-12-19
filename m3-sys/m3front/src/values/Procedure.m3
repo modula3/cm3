@@ -11,7 +11,7 @@ MODULE Procedure;
 
 IMPORT M3, M3ID, M3CG, Value, ValueRep, Type, Scope, Error, Host;
 IMPORT ProcType, Stmt, BlockStmt, Marker, Coverage;
-IMPORT CallExpr, Token, Variable, ProcExpr, Tracer, RTIO, RTParams;
+IMPORT CallExpr, Token, Variable, ProcExpr, RTIO, RTParams;
 IMPORT Scanner, Decl, ESet, ProcBody, Target, Expr, Formal;
 IMPORT Module, Int, Exceptionz;
 IMPORT MSIR, MSIRBuilder, MSIRType, MSIREmit, CaptureAnalysis, IntRefTbl;
@@ -61,7 +61,7 @@ REVEAL
         declare     := Declarer;
         const_init  := ValueRep.NoInit;
         need_init   := NeedInit;
-        lang_init := LangInit;
+        lang_init   := ValueRep.NoInit;
         capture     := Capture;
         toExpr      := ToExpr;
         toType      := ValueRep.NoType;
@@ -962,16 +962,6 @@ PROCEDURE PreRegisterScopeCapturesMSIR (syms: Scope.T) =
     END;
   END PreRegisterScopeCapturesMSIR;
 
-PROCEDURE LangInit (t: T) =
-  VAR x: Body := t.body;
-  BEGIN
-    IF (x = NIL) OR (x.level <= 0) THEN
-      (* outer-level proc => don't do anything *)
-    ELSIF (Host.inline_nested_procs) THEN
-      GenBody (t);
-    END;
-  END LangInit;
-
 (* The end of p's body: where the body falls through, by the statements'
    outcomes, what follows is at the END line, so that the return EndProc
    adds for a proper procedure is there and a debugger stops at END, not
@@ -1011,11 +1001,12 @@ PROCEDURE EmitDecl (x: Body) =
   END EmitDecl;
 
 PROCEDURE EmitBody (x: Body) =
-  VAR p: T := x.self;
+  (* Every body, a nested procedure's after its parent's (ProcBody.EmitAll):
+     lambda lifting makes a nested procedure top-level, so master's choice
+     of compiling it inside its parent (inline_nested_procs) has nothing to
+     choose (D29). *)
   BEGIN
-    IF (x.level <= 0) OR (NOT Host.inline_nested_procs) THEN
-      GenBody (p);
-    END;
+    GenBody (x.self);
   END EmitBody;
 
 PROCEDURE GenBody (p: T) =
@@ -1025,16 +1016,7 @@ PROCEDURE GenBody (p: T) =
     nested   := (p.body # NIL) AND (p.body.level > 0);
     ca       : CaptureAnalysis.T := NIL;
     began    : BOOLEAN;
-    outer    : Tracer.Saved;
   BEGIN
-    IF (Host.inline_nested_procs) AND nested THEN
-      (* p is compiled inside the outer procedure's initialization, in
-         the middle of its body: the outer procedure's traces belong to it,
-         after its own initializations, in their order.  Set them aside
-         while p is compiled. *)
-      outer := Tracer.Suspend ();
-    END;
-
     Scanner.offset := p.origin;
     zz := Scope.Push (p.syms);
     tresult := ProcType.Result (p.signature);
@@ -1053,10 +1035,10 @@ PROCEDURE GenBody (p: T) =
     END;
     Scope.Enter (p.syms);
 
-    (* The captures of the procedures nested in p, before any of their
-       bodies is compiled (Scope.InitValues compiles them): a call to a
-       sibling not compiled yet passes the capture arguments its
-       definition will take (PreRegisterScopeCapturesMSIR). *)
+    (* The captures of the procedures nested in p, before p's body calls
+       them: their bodies are compiled after p's (EmitBody), and a call to
+       one not compiled yet passes the capture arguments its definition
+       will take (PreRegisterScopeCapturesMSIR). *)
     IF began THEN PreRegisterScopeCapturesMSIR (p.syms) END;
 
     Marker.PushProcedure (tresult, p.result);
@@ -1076,7 +1058,6 @@ PROCEDURE GenBody (p: T) =
     END;
     IF began THEN MSIRBuilder.EndProc () END;
     Scope.Pop (zz);
-    IF (Host.inline_nested_procs) AND nested THEN Tracer.Resume (outer) END;
   END GenBody;
 
 (* p's RAISES clause is enforced when Host.doRaisesChk holds and p's body

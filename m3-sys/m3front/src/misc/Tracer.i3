@@ -26,17 +26,6 @@ PROCEDURE Pop (t: T);
 PROCEDURE EmitPending ();
 (* generate all pending trace calls *)
 
-TYPE Saved = RECORD pending, stack: T := NIL END;
-
-PROCEDURE Suspend (): Saved;
-PROCEDURE Resume (READONLY s: Saved);
-(* Suspend sets the pending and persistent traces aside, and Resume restores
-   them.  A nested procedure compiled inside its parent's initialization
-   (inline_nested_procs) is compiled in the middle of the parent's body, so
-   Procedure.GenBody brackets it with these: the parent's traces belong to
-   the parent, in their declaration order, and are not emitted into the
-   nested procedure. *)
-
 PROCEDURE Reset ();
 
 END Tracer.

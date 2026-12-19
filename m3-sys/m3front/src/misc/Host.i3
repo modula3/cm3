@@ -33,9 +33,6 @@ VAR (* misc. options *)
   nested_procs_first : BOOLEAN := TRUE;
   (* should nested procedures be generated before or after their parent *)
 
-  inline_nested_procs : BOOLEAN := TRUE;
-  (* should the code for nested procedures be generated inline *)
-
   direct_struct_assign : BOOLEAN := TRUE;
   (* avoid unnecessary copying of records and arrays (where possible)
      by passing the final destination to constructors and large-result
