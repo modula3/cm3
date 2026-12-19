@@ -62,7 +62,6 @@ VAR
   memName  : REF ARRAY OF REF ARRAY OF TEXT;  (* per Seg.index, per item *)
   protos   : TextRefTbl.T;  (* C symbol -> TEXT, its prototype *)
   protoWr  : TextWr.T;      (* the prototypes, in order *)
-  helperWr : TextWr.T;      (* helpers the unit's code needs *)
   bodyWr   : TextWr.T;      (* the procedures *)
   usesFault : BOOLEAN;      (* m3_fault is called *)
   cvtUsed  : ARRAY M3CG.ConvertOp OF BOOLEAN;
@@ -103,13 +102,6 @@ PROCEDURE CType (t: MSIR.T): TEXT =
     ELSE RETURN NIL;
     END;
   END CType;
-
-(* The width of an integer type, as C computes on it: 8, 16, 32 or 64, or
-   1 for i1. *)
-PROCEDURE Bits (t: MSIR.T): INTEGER =
-  BEGIN
-    RETURN IntBits (t);
-  END Bits;
 
 (* The signed and unsigned C integer types of a width (i1's are a byte's). *)
 PROCEDURE SType (bits: INTEGER): TEXT =
@@ -250,12 +242,6 @@ CONST
     Op.OpenArraySize, Op.OpenArrayElemAddr,
     Op.NilCheck, Op.SubscriptCheck, Op.RangeCheck };  (* kept: MSIRToM3CG.Expand *)
 
-  (* What step 3 and later lower; named in the reasons. *)
-  OpLater = SET OF Op {
-    Op.Typecase, Op.UnwindTo, Op.RetThroughEnvelope, Op.EndFinally,
-    Op.HandlerActivation, Op.Invoke, Op.InvokeIndirect, Op.LandingPad,
-    Op.ExtractValue, Op.Resume };
-
 PROCEDURE TypeText (t: MSIR.T): TEXT =
   BEGIN
     IF t = NIL THEN RETURN "void" END;
@@ -345,11 +331,7 @@ PROCEDURE CheckInsn (w: Why;  i: MSIR.Insn) =
       a: INTEGER;
   BEGIN
     IF NOT op IN Supported THEN
-      IF op IN OpLater THEN
-        Fail (w, "op " & MSIRPrinter.OpText (op));
-      ELSE
-        Fail (w, "op " & MSIRPrinter.OpText (op));
-      END;
+      Fail (w, "op " & MSIRPrinter.OpText (op));
       RETURN;
     END;
     IF res # NIL AND op # Op.Alloca THEN
@@ -398,7 +380,7 @@ PROCEDURE CheckInsn (w: Why;  i: MSIR.Insn) =
         t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
         IF CType (t) = NIL THEN Fail (w, "icmp on " & TypeText (t)) END;
     | Op.IRotL, Op.IRotR =>
-        IF NOT Bits (MSIR.ValueType (res)) IN SET OF [0..64] {8, 16, 32, 64} THEN
+        IF NOT IntBits (MSIR.ValueType (res)) IN SET OF [0..64] {8, 16, 32, 64} THEN
           Fail (w, "rotate of " & TypeText (MSIR.ValueType (res)));
         END;
     | Op.ArrayElemAddr =>
@@ -438,7 +420,7 @@ PROCEDURE ConvertKnown (s, d: MSIR.T): BOOLEAN =
       (* a pointer and a word, or a float of its size *)
       IF IsPtr (s) THEN s := d END;
       IF IsFloat (s) THEN RETURN MSIR.BitWidth (s) = Target.Address.size END;
-      RETURN Bits (s) = Target.Address.size;
+      RETURN IntBits (s) = Target.Address.size;
     END;
     IF IsFloat (s) AND IsFloat (d) THEN RETURN TRUE END;
     IF IsFloat (s) OR IsFloat (d) THEN
@@ -543,7 +525,6 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     Setup (m);
     srcFile := CString (MSIRLayout.SourceFile (m));
     protoWr := TextWr.New ();
-    helperWr := TextWr.New ();
     bodyWr := TextWr.New ();
     usesFault := FALSE;
     nAsserts := 0;
@@ -600,7 +581,6 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     FOR op := FIRST (cvtUsed) TO LAST (cvtUsed) DO
       IF cvtUsed[op] THEN Wr.PutText (wr, CTarget.CvtIntHelper (op) & "\n") END;
     END;
-    Wr.PutText (wr, TextWr.ToText (helperWr));
     Wr.PutText (wr, "\n/* runtime records (M3RT) */\n");
     FOR r := FIRST (RT) TO LAST (RT) DO
       IF rtUsed[r] THEN DeclareRT (wr, r) END;
@@ -625,7 +605,7 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
       END;
     END;
     mod := NIL;  lay := NIL;  protos := NIL;  structs := NIL;  typeWr := NIL;
-    protoWr := NIL;  helperWr := NIL;  bodyWr := NIL;
+    protoWr := NIL;  bodyWr := NIL;
   END Lower;
 
 (* MSIRToC's helpers, after the preamble: plain C, also valid C++.
@@ -938,7 +918,6 @@ TYPE
   Emitter = MSIRLayout.Visitor OBJECT
     fields, inits: TextWr.T;
     mem: TEXT;            (* the member's name *)
-    isConst: BOOLEAN;
   OVERRIDES
     chars := EmitChars;  bytes := EmitBytes;  procInfo := EmitProcInfo;
     moduleInfo := EmitModuleInfo;  globals := EmitGlobals;
@@ -947,8 +926,7 @@ TYPE
   END;
 
 PROCEDURE GenSeg (wr: Wr.T;  s: Seg;  isConst: BOOLEAN) =
-  VAR e := NEW (Emitter, fields := TextWr.New (), inits := TextWr.New (),
-                isConst := isConst);
+  VAR e := NEW (Emitter, fields := TextWr.New (), inits := TextWr.New ());
       sn := segName[s.index];  cur := 0;  it: Item;  first := TRUE;
       asserts := TextWr.New ();  qual := "";
   BEGIN
@@ -1495,7 +1473,6 @@ VAR
   vals   : TextRefTbl.T;   (* SSA name -> VInfo, per procedure *)
   cnames : TextRefTbl.T;   (* C names in use, per procedure *)
   labels : TextRefTbl.T;   (* block label -> its C label *)
-  targets: TextRefTbl.T;   (* block labels some branch goes to *)
   refd   : TextRefTbl.T;   (* block labels some emitted jump names *)
   curProc: MSIR.Proc;
   curLine: INTEGER;
@@ -1738,24 +1715,16 @@ PROCEDURE Survey (p: MSIR.Proc) =
             END;
           END;
         END;
-        CASE MSIR.InsnOp (i) OF
-        | Op.Br, Op.CondBr =>
-            FOR k := 0 TO ORD (MSIR.InsnOp (i) = Op.CondBr) DO
-              WITH target = MSIR.InsnBrTarget (i, k) DO
-                EVAL targets.put (MSIR.BlockLabel (target), NIL);
-                FOR j := 0 TO MSIR.InsnBrArgCount (i, k) - 1 DO
-                  IF InfoOf (MSIR.BlockParamValue (target, j)).live THEN
-                    Use (MSIR.InsnBrArg (i, k, j));
-                  END;
+        IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr} THEN
+          FOR k := 0 TO ORD (MSIR.InsnOp (i) = Op.CondBr) DO
+            WITH target = MSIR.InsnBrTarget (i, k) DO
+              FOR j := 0 TO MSIR.InsnBrArgCount (i, k) - 1 DO
+                IF InfoOf (MSIR.BlockParamValue (target, j)).live THEN
+                  Use (MSIR.InsnBrArg (i, k, j));
                 END;
               END;
             END;
-        | Op.Case =>
-            EVAL targets.put (MSIR.BlockLabel (MSIR.InsnCaseDefault (i)), NIL);
-            FOR k := 0 TO MSIR.InsnCaseLabelCount (i) - 1 DO
-              EVAL targets.put (MSIR.BlockLabel (MSIR.InsnCaseLabel (i, k).block), NIL);
-            END;
-        ELSE
+          END;
         END;
       END;
     END;
@@ -1932,7 +1901,6 @@ PROCEDURE GenProc (p: MSIR.Proc) =
     vals := NEW (TextRefTbl.Default).init ();
     cnames := NEW (TextRefTbl.Default).init ();
     labels := NEW (TextRefTbl.Default).init ();
-    targets := NEW (TextRefTbl.Default).init ();
     refd := NEW (TextRefTbl.Default).init ();
     curProc := p;
     body := TextWr.New ();
@@ -1975,10 +1943,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
         b := MSIR.ProcBlock (p, bi);
         body := TextWr.New ();
         FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
-          GenInsn (MSIR.BlockInsn (b, ii),
-                   bi + 1 < MSIR.ProcBlockCount (p)
-                     AND ii = MSIR.BlockInsnCount (b) - 1,
-                   b, bi);
+          GenInsn (MSIR.BlockInsn (b, ii), bi);
         END;
         code[bi] := TextWr.ToText (body);
       END;
@@ -1996,7 +1961,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
     Wr.PutText (bodyWr, TextWr.ToText (decls));
     Wr.PutText (bodyWr, TextWr.ToText (body));
     Wr.PutText (bodyWr, "}\n");
-    vals := NIL;  cnames := NIL;  labels := NIL;  targets := NIL;
+    vals := NIL;  cnames := NIL;  labels := NIL;
     body := NIL;  decls := NIL;  curProc := NIL;
   END GenProc;
 
@@ -2274,7 +2239,7 @@ PROCEDURE GenStore (val, addr: MSIR.Value) =
 
 (* x op y in the unsigned type of the width, as t. *)
 PROCEDURE Arith (i: MSIR.Insn;  op: TEXT): TEXT =
-  VAR t := MSIR.ValueType (MSIR.InsnResult (i));  at := AType (Bits (t));
+  VAR t := MSIR.ValueType (MSIR.InsnResult (i));  at := AType (IntBits (t));
   BEGIN
     RETURN Cast (CType (t), "(" & Cast (at, Val (MSIR.InsnOperand (i, 0))) & " "
                                & op & " " & Cast (at, Val (MSIR.InsnOperand (i, 1)))
@@ -2293,15 +2258,14 @@ PROCEDURE CmpText (p: MSIR.CmpPred): TEXT =
     END;
   END CmpText;
 
-PROCEDURE GenInsn (i: MSIR.Insn;  last: BOOLEAN;  b: MSIR.Block;
-                   bi: INTEGER) =
+(* Generate i, of the procedure's block bi. *)
+PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
   VAR op := MSIR.InsnOp (i);  res := MSIR.InsnResult (i);
       nOps := MSIR.InsnOperandCount (i);  rt: MSIR.T;  ct: TEXT;
       a: INTEGER;
   PROCEDURE Op0 (): TEXT = BEGIN RETURN Val (MSIR.InsnOperand (i, 0)) END Op0;
   PROCEDURE Op1 (): TEXT = BEGIN RETURN Val (MSIR.InsnOperand (i, 1)) END Op1;
   BEGIN
-    EVAL last;  EVAL b;
     IF op = Op.Alloca THEN RETURN END;
     IF res # NIL THEN
       rt := MSIR.ValueType (res);  ct := CType (rt);
@@ -2372,20 +2336,20 @@ PROCEDURE GenInsn (i: MSIR.Insn;  last: BOOLEAN;  b: MSIR.Block;
     | Op.IOr => Def (res, Arith (i, "|"));
     | Op.IXor => Def (res, Arith (i, "^"));
     | Op.IDiv, Op.IMod =>
-        VAR st := SType (Bits (rt));  f := "m3_div_";
+        VAR st := SType (IntBits (rt));  f := "m3_div_";
         BEGIN
           IF op = Op.IMod THEN f := "m3_mod_" END;
           Def (res, Cast (ct, f & st & "(" & Cast (st, Op0 ()) & ", "
                               & Cast (st, Op1 ()) & ")"));
         END;
     | Op.IUDiv, Op.IUMod =>
-        VAR ut := UType (Bits (rt));  o := " / ";
+        VAR ut := UType (IntBits (rt));  o := " / ";
         BEGIN
           IF op = Op.IUMod THEN o := " % " END;
           Def (res, Cast (ct, "(" & Cast (ut, Op0 ()) & o & Cast (ut, Op1 ()) & ")"));
         END;
     | Op.IShl, Op.ILShr, Op.IAShr =>
-        VAR w := Bits (rt);  x := Op0 ();  n := Op1 ();
+        VAR w := IntBits (rt);  x := Op0 ();  n := Op1 ();
             ut := UType (w);  st := SType (w);  big := "(UINT64)" & n & " >= " & Fmt.Int (w);
             e: TEXT;
         BEGIN
@@ -2403,7 +2367,7 @@ PROCEDURE GenInsn (i: MSIR.Insn;  last: BOOLEAN;  b: MSIR.Block;
           Def (res, Cast (ct, Cast (ut, e)));
         END;
     | Op.IRotL, Op.IRotR =>
-        VAR w := Bits (rt);  ut := UType (w);  x := Cast (ut, Op0 ());
+        VAR w := IntBits (rt);  ut := UType (w);  x := Cast (ut, Op0 ());
             k := "((UINT64)" & Op1 () & " & " & Fmt.Int (w - 1) & ")";
             l := "<<";  r := ">>";
         BEGIN
@@ -2441,9 +2405,9 @@ PROCEDURE GenInsn (i: MSIR.Insn;  last: BOOLEAN;  b: MSIR.Block;
           ELSIF p IN SET OF MSIR.CmpPred {MSIR.CmpPred.Ult, MSIR.CmpPred.Ule,
                                           MSIR.CmpPred.Ugt, MSIR.CmpPred.Uge,
                                           MSIR.CmpPred.Eq, MSIR.CmpPred.Ne} THEN
-            k := UType (Bits (t));
+            k := UType (IntBits (t));
           ELSE
-            k := SType (Bits (t));
+            k := SType (IntBits (t));
           END;
           Def (res, Cast (ct, "(" & Cast (k, Op0 ()) & " " & CmpText (p) & " "
                               & Cast (k, Op1 ()) & ")"));
@@ -2500,7 +2464,7 @@ PROCEDURE GenInsn (i: MSIR.Insn;  last: BOOLEAN;  b: MSIR.Block;
         END;
     | Op.Unreachable =>
         Fault (M3CG.RuntimeError.UnhandledException, MSIR.InsnSrcLine (i));
-    | Op.Case => GenCase (i, bi);
+    | Op.Case => GenCase (i);
 
     | Op.Call =>
         VAR callee := MSIR.InsnCallee (i);
@@ -2530,29 +2494,29 @@ PROCEDURE GenInsn (i: MSIR.Insn;  last: BOOLEAN;  b: MSIR.Block;
 
     | Op.Convert => GenConvert (i);
     | Op.SIToFP =>
-        Def (res, Cast (ct, Cast (SType (Bits (MSIR.ValueType (MSIR.InsnOperand (i, 0)))),
+        Def (res, Cast (ct, Cast (SType (IntBits (MSIR.ValueType (MSIR.InsnOperand (i, 0)))),
                                   Op0 ())));
     | Op.FPToSI =>
         cvtUsed[M3CG.ConvertOp.Trunc] := TRUE;
         Def (res, Cast (ct, "m3_trunc(" & Op0 () & ")"));
     | Op.FPExt, Op.FPTrunc => Def (res, Cast (ct, Op0 ()));
     | Op.ZExt =>
-        Def (res, Cast (ct, Cast (UType (Bits (MSIR.ValueType (MSIR.InsnOperand (i, 0)))),
+        Def (res, Cast (ct, Cast (UType (IntBits (MSIR.ValueType (MSIR.InsnOperand (i, 0)))),
                                   Op0 ())));
     | Op.SExt =>
         VAR st := MSIR.ValueType (MSIR.InsnOperand (i, 0));
         BEGIN
-          IF Bits (st) = 1 THEN
+          IF IntBits (st) = 1 THEN
             Def (res, Cast (ct, "(-" & Cast ("INT32", Op0 ()) & ")"));
           ELSE
-            Def (res, Cast (ct, Cast (SType (Bits (st)), Op0 ())));
+            Def (res, Cast (ct, Cast (SType (IntBits (st)), Op0 ())));
           END;
         END;
     | Op.INarrow =>
-        IF Bits (rt) = 1 THEN
+        IF IntBits (rt) = 1 THEN
           Def (res, Cast (ct, "(" & Op0 () & " & 1)"));
         ELSE
-          Def (res, Cast (ct, Cast (UType (Bits (rt)), Op0 ())));
+          Def (res, Cast (ct, Cast (UType (IntBits (rt)), Op0 ())));
         END;
 
     | Op.NilCheck =>
@@ -2564,7 +2528,7 @@ PROCEDURE GenInsn (i: MSIR.Insn;  last: BOOLEAN;  b: MSIR.Block;
         Fault (VAL (MSIR.InsnCheckCode (i), M3CG.RuntimeError), MSIR.InsnSrcLine (i));
     | Op.RangeCheck =>
         VAR v := MSIR.InsnOperand (i, 0);  t := MSIR.ValueType (v);
-            u := MSIR.InsnCheckUnsigned (i);  w := Bits (t);
+            u := MSIR.InsnCheckUnsigned (i);  w := IntBits (t);
             lo := MSIR.InsnOperand (i, 1);  hi := MSIR.InsnOperand (i, 2);
             noLo := MSIRRuntime.Extreme (lo, TRUE, u, w);
             noHi := MSIRRuntime.Extreme (hi, FALSE, u, w);
@@ -2628,31 +2592,31 @@ PROCEDURE GenConvert (i: MSIR.Insn) =
     ELSIF IsPtr (st) THEN
       Def (res, Cast (ct, "(size_t)" & x));
     ELSIF IsPtr (dt) THEN
-      Def (res, "((ADDRESS)(size_t)" & Cast (UType (Bits (st)), x) & ")");
+      Def (res, "((ADDRESS)(size_t)" & Cast (UType (IntBits (st)), x) & ")");
     ELSIF IsFloat (st) THEN
       Def (res, Cast (ct, x));
-    ELSIF Bits (dt) > Bits (st) THEN
-      IF Bits (st) = 1 THEN
+    ELSIF IntBits (dt) > IntBits (st) THEN
+      IF IntBits (st) = 1 THEN
         Def (res, Cast (ct, Cast ("UINT8", x)));
       ELSE
-        Def (res, Cast (ct, Cast (SType (Bits (st)), x)));
+        Def (res, Cast (ct, Cast (SType (IntBits (st)), x)));
       END;
     ELSE
-      Def (res, Cast (ct, Cast (UType (Bits (dt)), x)));
+      Def (res, Cast (ct, Cast (UType (IntBits (dt)), x)));
     END;
   END GenConvert;
 
 (* CASE: a C switch on the selector's value as a Modula-3 value (unsigned
    if no value of it is negative); a label range of more than 64 values is
    tested before the switch. *)
-PROCEDURE GenCase (i: MSIR.Insn;  bi: INTEGER) =
+PROCEDURE GenCase (i: MSIR.Insn) =
   CONST Wide = 64;
   VAR sel := MSIR.InsnOperand (i, 0);  t := MSIR.ValueType (sel);
       selMin, selMax: INTEGER;  k: TEXT;  x: TEXT;  cl: MSIR.CaseLabel;
-      n := MSIR.InsnCaseLabelCount (i);  any := FALSE;
+      n := MSIR.InsnCaseLabelCount (i);
   BEGIN
     MSIR.InsnCaseBounds (i, selMin, selMax);
-    IF selMin >= 0 THEN k := UType (Bits (t)) ELSE k := SType (Bits (t)) END;
+    IF selMin >= 0 THEN k := UType (IntBits (t)) ELSE k := SType (IntBits (t)) END;
     x := Cast ("INT64", Cast (k, Val (sel)));
     FOR j := 0 TO n - 1 DO
       cl := MSIR.InsnCaseLabel (i, j);
@@ -2669,13 +2633,11 @@ PROCEDURE GenCase (i: MSIR.Insn;  bi: INTEGER) =
           Put ("case " & Lit64 (v) & ":");
         END;
         Put ("  goto " & LabelOf (cl.block) & ";");
-        any := TRUE;
       END;
     END;
     Put ("default:");
     Put ("  goto " & LabelOf (MSIR.InsnCaseDefault (i)) & ";");
     Put ("}");
-    EVAL any;  EVAL bi;
   END GenCase;
 
 PROCEDURE Lit64 (v: INTEGER): TEXT =
