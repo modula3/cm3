@@ -10,7 +10,7 @@
 #ifndef M3UNWIND_TEST
 #define M3UNWIND_TEST 0
 #endif
-#ifdef _WIN32
+#if defined (_WIN32) || defined (__CYGWIN__)
 /* GetCurrentThreadStackLimits is Windows 8 (0x0602). The Windows
  * targets require Windows 10: Visual C++ headers default to it, and
  * MinGW builds set _WIN32_WINNT=0x0A00 (scripts/bootstrap.cmake and
@@ -291,7 +291,7 @@ int unw_step(unw_cursor_t* cursor)
   int ret = 0; /* -1:failure, 1:success, 0:not yet tried */
 
 #if M3_UNWIND_HAS_FUNCTION_ENTRY
-  size_t EstablisherFrame=0;
+  SIZE_T EstablisherFrame=0;
   PVOID HandlerData=0;
   PCONTEXT pcontext = m3_unwind_wincontext(&cursor->unw_context);
   size_t instruction = GetPC(cursor);
