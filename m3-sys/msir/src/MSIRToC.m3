@@ -418,9 +418,11 @@ PROCEDURE ConvertKnown (s, d: MSIR.T): BOOLEAN =
     IF CType (s) = NIL OR CType (d) = NIL THEN RETURN FALSE END;
     IF IsPtr (s) AND IsPtr (d) THEN RETURN TRUE END;
     IF IsPtr (s) OR IsPtr (d) THEN
-      (* a pointer and a word, or a float of its size *)
+      (* a pointer and a word, or a float *)
       IF IsPtr (s) THEN s := d END;
-      IF IsFloat (s) THEN RETURN MSIR.BitWidth (s) = Target.Address.size END;
+      (* a float's bits, zero-extended to a word or truncated from it, as
+         MSIRToM3CG's FloatToAddr and AddrToFloat *)
+      IF IsFloat (s) THEN RETURN MSIR.BitWidth (s) IN SET OF [0..128] {32, 64} END;
       RETURN IntBits (s) = Target.Address.size;
     END;
     IF IsFloat (s) AND IsFloat (d) THEN RETURN TRUE END;
@@ -3402,6 +3404,17 @@ PROCEDURE GenConvert (i: MSIR.Insn) =
     ct := InfoOf (res).ct;
     IF IsPtr (st) AND IsPtr (dt) THEN
       Def (res, x);
+    ELSIF IsFloat (st) AND IsPtr (dt) AND MSIR.BitWidth (st) # Target.Address.size THEN
+      IF IsRead (res) THEN
+        Put ("{ " & CType (st) & " _f = " & x & "; " & UType (MSIR.BitWidth (st))
+             & " _b; m3_memcpy(&_b, &_f, sizeof _b); " & ResName (res)
+             & " = (ADDRESS)(size_t)_b; }");
+      END;
+    ELSIF IsPtr (st) AND IsFloat (dt) AND MSIR.BitWidth (dt) # Target.Address.size THEN
+      IF IsRead (res) THEN
+        Put ("{ " & UType (MSIR.BitWidth (dt)) & " _b = (" & UType (MSIR.BitWidth (dt))
+             & ")(size_t)" & x & "; m3_memcpy(&" & ResName (res) & ", &_b, sizeof _b); }");
+      END;
     ELSIF (IsFloat (st) # IsFloat (dt)) OR (IsFloat (st) AND IsPtr (dt))
           OR (IsPtr (st) AND IsFloat (dt)) THEN
       (* the same bits, as the other type *)
