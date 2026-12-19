@@ -2569,10 +2569,9 @@ CONST
   ConvertName = ARRAY M3CG.ConvertOp OF TEXT {"round", "trunc", "floor", "ceil"};
 
 
-(* Convert: a representation change (MSIRToLLVM's): integers widen by
-   sign, i1 by zero (as MSIRToM3CG holds it), and narrow by truncation;
-   pointers and words convert; a float and an integer of its size are a
-   bit copy. *)
+(* Convert: a representation change (MSIR.BuildConvert): integers widen
+   by the source's signedness and narrow by truncation; pointers and words
+   convert; a float and an integer of its size are a bit copy. *)
 PROCEDURE GenConvert (i: MSIR.Insn) =
   VAR res := MSIR.InsnResult (i);  src := MSIR.InsnOperand (i, 0);
       st := MSIR.ValueType (src);  dt := MSIR.InsnTargetType (i);
@@ -2596,10 +2595,11 @@ PROCEDURE GenConvert (i: MSIR.Insn) =
     ELSIF IsFloat (st) THEN
       Def (res, Cast (ct, x));
     ELSIF IntBits (dt) > IntBits (st) THEN
-      IF IntBits (st) = 1 THEN
-        Def (res, Cast (ct, Cast ("UINT8", x)));
-      ELSE
+      (* by the source's signedness (MSIR.BuildConvert) *)
+      IF MSIR.IsSignedInt (st) THEN
         Def (res, Cast (ct, Cast (SType (IntBits (st)), x)));
+      ELSE
+        Def (res, Cast (ct, Cast (UType (IntBits (st)), x)));
       END;
     ELSE
       Def (res, Cast (ct, Cast (UType (IntBits (dt)), x)));

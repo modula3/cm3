@@ -1473,9 +1473,15 @@ PROCEDURE BuildRangeCheck(b: Block;  value, lo, hi: Value;
 
 (*--------------------------------------------- Conversion / set builders *)
 
-(* `convert value to targetType` — pure representation change (sign extend,
-   truncate, sitofp, type-system narrowing, etc.). m3front emits a preceding
-   range_check or other guard when narrowing semantics demand it. *)
+(* `convert value to targetType` — pure representation change (truncate,
+   widen, bit copy, pointer to word, type-system narrowing, etc.). m3front
+   emits a preceding range_check or other guard when narrowing semantics
+   demand it.  Between integers (decided, Tony, 2026-12-19): to a wider
+   type, the value is extended by the SOURCE type's signedness, i1 and the
+   unsigned kinds (W8 .. W64, Enum, an odd width TI made) by zero, the
+   signed kinds (IsSignedInt: I8 .. I64, an odd width TIS made) by sign; to
+   a narrower one it is truncated; to one of the same width its bits are
+   kept.  ZExt and SExt state the extension explicitly. *)
 PROCEDURE BuildConvert(b: Block;  name: TEXT;
                        value: Value;  targetType: T): Value;
 

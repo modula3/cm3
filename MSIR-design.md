@@ -980,7 +980,11 @@ them):
   shift/mask on `i8` loads/stores (no dedicated op); see ByteArrayFallback
   convention in the Implementation Notes section.
 - **Conversions**: `convert from_type to_type` with a documented set of
-  permissible (from, to) pairs.
+  permissible (from, to) pairs.  Between integers (decided, Tony,
+  2026-12-19), widening follows the source type's signedness: i1 and the
+  unsigned kinds (W8 .. W64, Enum) zero-extend, the signed kinds (I8 ..
+  I64) sign-extend; narrowing truncates.  `zext` and `sext` extend as
+  they say, whatever the source.
 
 Each has a documented LLVM lowering and a fallback runtime call when
 inlining is not profitable.
@@ -2628,9 +2632,12 @@ discipline; nothing below is duplicated between back ends):
    - *Convert's widening* -- *decided (Tony, 2026-12-19):* an integer
      convert to a wider integer follows the SOURCE type's signedness: i1
      and the unsigned kinds (W8 .. W64, Enum) zero-extend, the signed
-     kinds (I8 .. I64) sign-extend.  (Step 2 had MSIRToC zero-extend i1,
-     as MSIRToM3CG holds it, and sign-extend the rest, as MSIRToLLVM did
-     for every source.)
+     kinds (I8 .. I64) sign-extend.  Before, MSIRToLLVM sign-extended every
+     source, MSIRToM3CG left a value as its stack held it (i1 as 0 or 1,
+     the rest sign-extended), and step 2's MSIRToC zero-extended i1 only.
+     All three now follow the rule.  m3front never emits such a convert
+     today (it widens with `zext` and `sext`; none in the 13 packages'
+     MSIR), so no output changes and no m3test could tell.
    - *Unreachable* calls `m3_fault (UnhandledException)`, as M3CG's
      abort does, not `__builtin_unreachable`.
 3. *Data:* the module's segments, typecells, constants, TEXT literals.

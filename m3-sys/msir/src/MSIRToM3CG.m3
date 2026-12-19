@@ -5569,6 +5569,15 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
               END;
             END;
             cg.loophole (FloatInt (dt), RType (dt));
+          ELSIF IntBits (dt) > IntBits (st) AND NOT MSIR.IsSignedInt (st) THEN
+            (* widening an unsigned integer (or i1) extends it by zero
+               (MSIR.BuildConvert), as ZExt does *)
+            IF StackZ (st) = StackZ (dt) THEN
+              Mask (st);
+            ELSE
+              Restack (st, dt);
+              cg.extract_mn (StackZ (dt), FALSE, 0, IntBits (st));
+            END;
           ELSE
             Restack (st, dt);
             IF IntBits (dt) < IntBits (st) THEN Canon (dt) END;

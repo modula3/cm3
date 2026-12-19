@@ -2037,7 +2037,10 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
             ELSE
               (* Int ↔ Int or same-size float ↔ int: single cast. *)
               IF srcBits > 0 AND dstBits > 0 THEN
-                IF    dstBits > srcBits THEN convOp := "sext";
+                (* widening by the source's signedness (MSIR.BuildConvert) *)
+                IF    dstBits > srcBits AND MSIR.IsSignedInt(srcT) THEN
+                  convOp := "sext";
+                ELSIF dstBits > srcBits THEN convOp := "zext";
                 ELSIF dstBits < srcBits THEN convOp := "trunc";
                 ELSE                        convOp := "bitcast";
                 END;
