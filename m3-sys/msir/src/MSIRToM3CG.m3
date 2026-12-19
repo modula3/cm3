@@ -309,18 +309,6 @@ PROCEDURE ParamSize (t: MSIR.T;  VAR a: INTEGER): INTEGER =
 
 (*----------------------------------------------------------- C symbols *)
 
-PROCEDURE ContainsDunder (n: TEXT): BOOLEAN =
-  VAR i: INTEGER;
-  BEGIN
-    IF n = NIL THEN RETURN FALSE END;
-    i := Text.FindChar (n, '_');
-    WHILE i >= 0 AND i + 1 < Text.Length (n) DO
-      IF Text.GetChar (n, i + 1) = '_' THEN RETURN TRUE END;
-      i := Text.FindChar (n, '_', i + 1);
-    END;
-    RETURN FALSE;
-  END ContainsDunder;
-
 (* "tc_obj_-123" -> "tc_obj_m123": an LLVM symbol made a C identifier. *)
 PROCEDURE MinusToM (n: TEXT): TEXT =
   VAR i := Text.FindChar (n, '-');
@@ -344,44 +332,10 @@ PROCEDURE DotsToUnderscore (n: TEXT): TEXT =
     END;
   END DotsToUnderscore;
 
-PROCEDURE IsOwnProc (p: MSIR.Proc): BOOLEAN =
-  BEGIN
-    FOR i := 0 TO MSIR.ModuleProcCount (mod) - 1 DO
-      IF MSIR.ModuleProc (mod, i) = p THEN RETURN TRUE END;
-    END;
-    RETURN FALSE;
-  END IsOwnProc;
-
-PROCEDURE IsOwnProcName (n: TEXT): BOOLEAN =
-  BEGIN
-    FOR i := 0 TO MSIR.ModuleProcCount (mod) - 1 DO
-      IF Text.Equal (MSIR.ProcName (MSIR.ModuleProc (mod, i)), n) THEN
-        RETURN TRUE
-      END;
-    END;
-    RETURN FALSE;
-  END IsOwnProcName;
-
-(* The linker name of p, as MSIRToLLVM.LLSymbol chooses it. *)
+(* The linker name of p. *)
 PROCEDURE CSymbol (p: MSIR.Proc): TEXT =
-  VAR n := MSIR.ProcName (p);
   BEGIN
-    IF n = NIL THEN n := "" END;
-    IF IsOwnProc (p) THEN
-      IF ContainsDunder (n) THEN RETURN n END;
-      RETURN modName & "__" & n;
-    ELSIF Text.FindChar (n, '.') >= 0 THEN
-      RETURN DotsToUnderscore (n);
-    ELSIF IsOwnProcName (n) THEN
-      IF ContainsDunder (n)
-         OR Text.Equal (n, modName & "_M3")
-         OR Text.Equal (n, modName & "_I3") THEN
-        RETURN n;
-      END;
-      RETURN modName & "__" & n;
-    ELSE
-      RETURN n;
-    END;
+    RETURN MSIRLayout.ProcSymbol (mod, p);
   END CSymbol;
 
 PROCEDURE ID (t: TEXT): M3ID.T =

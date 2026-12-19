@@ -186,6 +186,15 @@ PROCEDURE TextLitBytes (m: MSIR.Module;  uid: INTEGER): INTEGER;
 PROCEDURE SourceFile (m: MSIR.Module): TEXT;
 (* The unit's source file, or its name. *)
 
+PROCEDURE ProcSymbol (m: MSIR.Module;  p: MSIR.Proc): TEXT;
+(* The linker name of procedure p in unit m, as every lowering names it, so
+   that their units link together: a procedure of m is <Mod>__<Proc>
+   unless its name already holds a "__" (a procedure m defines for an
+   interface it exports); a qualified name Intf.P is Intf__P; an
+   unqualified name of one of m's procedures is m's procedure, except m's
+   own binder (<Mod>_M3, <Mod>_I3); any other name (a C function) is as
+   given. *)
+
 CONST TK_Obj = ORD (M3RT.TypeKind.Obj);  TK_Array = ORD (M3RT.TypeKind.Array);
 
 TYPE LinkMode = {None, Inits, Slots, Table};

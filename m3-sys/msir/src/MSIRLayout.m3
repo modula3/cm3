@@ -522,6 +522,74 @@ PROCEDURE MethodMode (d: MSIR.TypeDesc): LinkMode =
     RETURN LinkMode.Table;
   END MethodMode;
 
+(*-------------------------------------------------------------- symbols *)
+
+PROCEDURE ContainsDunder (n: TEXT): BOOLEAN =
+  VAR i: INTEGER;
+  BEGIN
+    IF n = NIL THEN RETURN FALSE END;
+    i := Text.FindChar (n, '_');
+    WHILE i >= 0 AND i + 1 < Text.Length (n) DO
+      IF Text.GetChar (n, i + 1) = '_' THEN RETURN TRUE END;
+      i := Text.FindChar (n, '_', i + 1);
+    END;
+    RETURN FALSE;
+  END ContainsDunder;
+
+PROCEDURE DotsToUnderscore (n: TEXT): TEXT =
+  VAR result := "";  start, dot: INTEGER;
+  BEGIN
+    start := 0;
+    LOOP
+      dot := Text.FindChar (n, '.', start);
+      IF dot < 0 THEN RETURN result & Text.Sub (n, start) END;
+      result := result & Text.Sub (n, start, dot - start) & "__";
+      start := dot + 1;
+    END;
+  END DotsToUnderscore;
+
+PROCEDURE IsOwnProc (m: MSIR.Module;  p: MSIR.Proc): BOOLEAN =
+  BEGIN
+    FOR i := 0 TO MSIR.ModuleProcCount (m) - 1 DO
+      IF MSIR.ModuleProc (m, i) = p THEN RETURN TRUE END;
+    END;
+    RETURN FALSE;
+  END IsOwnProc;
+
+PROCEDURE IsOwnProcName (m: MSIR.Module;  n: TEXT): BOOLEAN =
+  VAR pn: TEXT;
+  BEGIN
+    FOR i := 0 TO MSIR.ModuleProcCount (m) - 1 DO
+      pn := MSIR.ProcName (MSIR.ModuleProc (m, i));
+      IF pn # NIL AND n # NIL AND Text.Equal (pn, n) THEN RETURN TRUE END;
+    END;
+    RETURN FALSE;
+  END IsOwnProcName;
+
+PROCEDURE ProcSymbol (m: MSIR.Module;  p: MSIR.Proc): TEXT =
+  VAR n := MSIR.ProcName (p);  modName := MSIR.ModuleName (m);
+  BEGIN
+    IF n = NIL THEN n := "" END;
+    IF IsOwnProc (m, p) THEN
+      IF ContainsDunder (n) THEN RETURN n END;
+      RETURN modName & "__" & n;
+    ELSIF Text.FindChar (n, '.') >= 0 THEN
+      RETURN DotsToUnderscore (n);
+    ELSIF IsOwnProcName (m, n) THEN
+      (* An extern stub whose scope name was empty: one of m's own
+         procedures, or m's binder (a MODULE calling its own <Mod>_M3), which
+         is the public binder, not the body <Mod>__<Mod>_M3. *)
+      IF ContainsDunder (n)
+         OR Text.Equal (n, modName & "_M3")
+         OR Text.Equal (n, modName & "_I3") THEN
+        RETURN n;
+      END;
+      RETURN modName & "__" & n;
+    ELSE
+      RETURN n;
+    END;
+  END ProcSymbol;
+
 PROCEDURE Visit (it: Item;  v: Visitor) =
   BEGIN
     TYPECASE it OF

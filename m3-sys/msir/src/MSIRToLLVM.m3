@@ -15,7 +15,7 @@ MODULE MSIRToLLVM;
 IMPORT RTParams;
 IMPORT MSIR, Wr, Fmt, Thread, Text, RefSeq, TextWr, Word;
 IMPORT Target, TFloat, TInt, TWord, M3RT, Process, MSIREH, MSIRRuntime, MSIRPrinter;
-IMPORT MSIRCAbi;
+IMPORT MSIRCAbi, MSIRLayout;
 <*FATAL Thread.Alerted, Wr.Failure*>
 
 (* RT0.RefHeaderBits bit-field offsets come from M3RT (D24). *)
@@ -414,74 +414,10 @@ PROCEDURE LLOpValStr(v: MSIR.Value): TEXT =
 
 (*------------------------------------------------------ symbol mangling *)
 
-(* TRUE if n contains the substring "__". *)
-PROCEDURE ContainsDunder(n: TEXT): BOOLEAN =
-  VAR i: INTEGER;
-  BEGIN
-    IF n = NIL THEN RETURN FALSE END;
-    i := Text.FindChar(n, '_');
-    WHILE i >= 0 AND i + 1 < Text.Length(n) DO
-      IF Text.GetChar(n, i + 1) = '_' THEN RETURN TRUE END;
-      i := Text.FindChar(n, '_', i + 1);
-    END;
-    RETURN FALSE;
-  END ContainsDunder;
-
-(* Replace every '.' in n with '__' — M3 module-separator to C ABI. *)
-PROCEDURE DotsToUnderscore(n: TEXT): TEXT =
-  VAR result := "";  start, dot: INTEGER;
-  BEGIN
-    start := 0;
-    LOOP
-      dot := Text.FindChar(n, '.', start);
-      IF dot < 0 THEN RETURN result & Text.Sub(n, start) END;
-      result := result & Text.Sub(n, start, dot - start) & "__";
-      start  := dot + 1;
-    END;
-  END DotsToUnderscore;
-
-(* LLVM symbol name for a procedure:
-   - module-internal: <Module>__<Proc>
-   - M3 extern (name has '.'): replace dots with '__'
-   - C extern (no dot): use as-is *)
+(* LLVM symbol name for a procedure, as every lowering names it. *)
 PROCEDURE LLSymbol(p: MSIR.Proc): TEXT =
-  VAR n := MSIR.ProcName(p);
   BEGIN
-    IF n = NIL THEN n := "" END;
-    IF IsModuleProc(curEmitModule, p) THEN
-      (* Name may already carry a module/interface prefix (e.g.
-         "ExprRep__DefaultCheckUseFailure" compiled in Expr.m3 which
-         EXPORTS ExprRep).  Only prepend when the name is unqualified. *)
-      IF ContainsDunder(n) THEN
-        RETURN n;
-      ELSE
-        RETURN MSIR.ModuleName(curEmitModule) & "__" & n;
-      END;
-    ELSIF Text.FindChar(n, '.') >= 0 THEN
-      (* Fully qualified M3 name ("Fmt.Int") → replace dots with __ *)
-      RETURN DotsToUnderscore(n);
-    ELSIF IsModuleProcByName(curEmitModule, n) THEN
-      (* Extern stub whose scope name was empty: unqualified name matches a
-         module proc — prepend the module prefix. *)
-      IF ContainsDunder(n) THEN
-        RETURN n;
-      ELSIF Text.Equal(n, MSIR.ModuleName(curEmitModule) & "_M3")
-         OR Text.Equal(n, MSIR.ModuleName(curEmitModule) & "_I3") THEN
-        (* The unit's own binder referenced as an extern (e.g. MODULE RTLinker
-           calling RTLinkerX.RTLinker_M3): resolve to the public wrapper
-           @<Mod>_M3 emitted by EmitModuleBinder, NOT the inner body proc
-           @<Mod>__<Mod>_M3.  Only the wrapper returns the ModuleInfo pointer;
-           binding the inner body handed RTLinker.InitRuntime's FixImports
-           garbage, leaving the import chain NIL in the pre-FindModules
-           window (AddUnitI's gc_flags check reads RTCollectorSRC.incremental
-           through that chain and crashed at startup). *)
-        RETURN n;
-      ELSE
-        RETURN MSIR.ModuleName(curEmitModule) & "__" & n;
-      END;
-    ELSE
-      RETURN n;  (* C extern or truly external M3 symbol *)
-    END;
+    RETURN MSIRLayout.ProcSymbol(curEmitModule, p);
   END LLSymbol;
 
 (*------------------------------------------------------- type emission *)
@@ -2297,22 +2233,6 @@ PROCEDURE IsModuleProc(m: MSIR.Module;  p: MSIR.Proc): BOOLEAN =
     END;
     RETURN FALSE;
   END IsModuleProc;
-
-PROCEDURE IsModuleProcByName(m: MSIR.Module;  name: TEXT): BOOLEAN =
-  (* TRUE if any module proc has this exact unqualified name.
-     Used for extern stubs that refer to module-internal procs: when the
-     scope name of the calling module is empty the stub gets the bare
-     local name ("Abs") rather than the qualified form ("Main.Abs"). *)
-  BEGIN
-    FOR i := 0 TO MSIR.ModuleProcCount(m) - 1 DO
-      VAR pn := MSIR.ProcName(MSIR.ModuleProc(m, i)); BEGIN
-        IF pn # NIL AND name # NIL AND Text.Equal(pn, name) THEN
-          RETURN TRUE;
-        END;
-      END;
-    END;
-    RETURN FALSE;
-  END IsModuleProcByName;
 
 (* Does runtime hook p need a declare of its own?  Only if bound (a hook
    the module does not use is NIL), not defined in this module
