@@ -3,7 +3,7 @@
 
 UNSAFE MODULE RTSignal;
 
-IMPORT RT0, RTMachInfo, RTError, RTException, RTProcess, RuntimeError, RTSignalC;
+IMPORT RTIO, RTMachInfo, RTError, RTProcess, RuntimeError, RTSignalC;
 IMPORT WinBase, WinBaseTypes, WinCon, WinDef, WinNT, ThreadContext, Thread, RTThread;
 
 TYPE
@@ -44,7 +44,11 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
     err  := desc.ExceptionCode;
     pc   := LOOPHOLE (desc.ExceptionAddress, INTEGER);
     ctxt := LOOPHOLE (info.ContextRecord, ThreadContext.PCONTEXT);
+    reported := FALSE;
   BEGIN
+
+    (* CONTROL_C_EXIT is not expected here. This is historical code. *)
+
     IF (err = WinBase.CONTROL_C_EXIT) THEN
       VAR h := RTProcess.OnInterrupt (NIL); BEGIN
         IF (h # NIL) THEN
@@ -65,7 +69,7 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
     END;
 
     IF (err = WinBase.EXCEPTION_STACK_OVERFLOW) THEN
-      (* Report it here rather than as an M3 exception: the stack is gone,
+      (* Report it here rather than as an M3 exception: the stack is maybe? gone,
          and with C++ exception handling (ex_stack) a raise cannot unwind
          out of this filter.  The stack ReserveOverflowStack keeps is what
          the report runs on.  Then let Windows end the process. *)
@@ -73,92 +77,107 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
       RETURN 0; (* == EXCEPTION_CONTINUE_SEARCH in EXCPT.H *)
     END;
 
-    (* try converting the system exception into an M3 exception *)
+    (* Formerly: try converting the system exception into an M3 exception *)
+    (* Future: Handle this with lower-to-SEH or _set_se_translator per below, or asis. *)
 
-    (* look for a known error... *)
+    (* look for a known error and report it *)
+
     FOR i := FIRST (SysErrs) TO LAST (SysErrs) DO
-      IF (SysErrs[i].err = err) THEN
-        IF Raise (SysErrs[i].rte, err, pc, ctxt) THEN
-          RETURN -1; (* == EXCEPTION_CONTINUE_EXECUTION in EXCPT.H *)
-        END;
-        EXIT;
-      END;
-    END;
-
-    (* try reporting a mysterious error *)
-    IF Raise (RTE.Unknown, err, pc, ctxt) THEN
-      RETURN -1; (* == EXCEPTION_CONTINUE_EXECUTION in EXCPT.H *)
-    END;
-
-    (* Otherwise, just dump our guts... *)
-    RTThread.SuspendOthers ();
-    FOR i := FIRST (SysErrs) TO LAST (SysErrs) DO
-      IF (SysErrs[i].err = err) THEN
+      IF NOT reported AND SysErrs[i].err = err THEN
         RTError.ReportPC (pc, SysErrs[i].msg);
-        IF (ctxt # NIL) AND (ctxt.Ebp # 0) THEN
-          RTMachInfo.DumpStack (LOOPHOLE (pc, ADDRESS),
-                                LOOPHOLE (ctxt.Ebp, ADDRESS));
-        END;
-        EXIT;
+        reported := TRUE;
       END;
     END;
-    RTThread.ResumeOthers ();
-(***
-    IF (old_filter # NIL)
-      THEN RETURN old_filter (info);
-      ELSE RTProcess.Crash (NIL);
+
+    (* otherwise report a mysterious error *)
+
+    IF NOT reported THEN
+      RTIO.PutText ("exception: 0x");
+      RTIO.PutHex (err);
+      RTIO.PutText ("\n");
+      RTIO.Flush ();
+      RTError.ReportPC (pc, RuntimeError.Tag (RTE.Unknown));
     END;
-***)
+
+    (* dump stack *)
+
+    RTThread.SuspendOthers ();
+
+    IF RTSignalC.Arch() = RTSignalC.i386() THEN
+      RTMachInfo.DumpStack (LOOPHOLE (pc, ADDRESS),
+                            LOOPHOLE (ctxt.Ebp, ADDRESS));
+    END;
+
+    RTThread.ResumeOthers ();
+
+    IF old_filter # NIL THEN RETURN old_filter (info) END;
+
     RETURN 0; (* == EXCEPTION_CONTINUE_SEARCH in EXCPT.H *)
   END RuntimeFilter;
 
-PROCEDURE Raise (rte: RTE;  err, pc: INTEGER;
-                 ctxt: ThreadContext.PCONTEXT): BOOLEAN =
-(* Alter the thread's stack and PC so that when it resumes, it looks
-   like it magically called "SystemError (rte, err, pc)" *)
-  TYPE Frame = RECORD ret_pc, rte, err, pc: INTEGER; END;
-  VAR f: UNTRACED REF Frame;
-  BEGIN
-    IF (ctxt = NIL) THEN RETURN FALSE; END;
-
-    IF RTSignalC.Arch() # RTSignalC.i386() THEN
-      SystemError (ORD (rte), err, LOOPHOLE (pc, ADDRESS));
-      RETURN TRUE;
-    END;
-
-    f := LOOPHOLE (ctxt.Esp - ADRSIZE (Frame), UNTRACED REF Frame);
-    IF WinBase.IsBadWritePtr (f, BYTESIZE(f^)) # 0 THEN
-      (* it doesn't look like we can push the arguments on the stack *)
-      RETURN FALSE;
-    END;
-
-    f.ret_pc := pc;
-    f.rte    := ORD (rte);
-    f.err    := err;
-    f.pc     := pc;
-
-    ctxt.Esp := LOOPHOLE (f, INTEGER);
-    ctxt.Eip := LOOPHOLE (SystemError, INTEGER);
-
-    RETURN TRUE;
-  END Raise;
-
-<*CALLBACK*>  (* so the fake call doesn't need to pop its arguments *)
-PROCEDURE SystemError (rte: INTEGER;  err: INTEGER;  pc: ADDRESS) RAISES ANY =
-  VAR a: RT0.RaiseActivation;
-  BEGIN
-    a.exception   := RuntimeError.Self ();
-    a.arg         := LOOPHOLE (rte, RT0.ExceptionArg);
-    a.module      := NIL;
-    a.line        := 0;
-    a.pc          := pc;
-    a.info0       := LOOPHOLE (err, ADDRESS);
-    a.info1       := NIL;
-    a.un_except   := NIL;
-    a.un_arg      := NIL;
-    RTException.Raise (a);
-  END SystemError;
-
+(* RuntimeFilter used to convert Windows structured exceptions
+* to typed catchable Modula-3 exceptions.
+*
+* Using this mapping.
+*
+* This is somewhat valid, somewhat invalid.
+*
+* - It is a nice seeming programming model. At least we used to think so.
+* - Running code after access violation is risky.
+* - It is not easily portable to Unix. Modula-3 does not try.
+* - Signal handling there is largely error, cleanup, exit.
+* - I suggest rely more on atexit.
+* - It is not all portable, i.e. ARM64 hardware usually does not have floating point traps.
+*   And divide by zero is special cased by the compiler.
+*   And integer overflow is missing, probably should be special cased.
+* - Doing this in the toplevel handler seems wrong.
+*   It breaks the scoping and interoperation with C and C++.
+*   That is, if you have a mix of C++ and Modula-3, each possibly
+*   wanting to handle these, the one lowest in the stack should handle it,
+*   not Modula-3 requiring it get to the top of the stack before getting a chance.
+* - The way Modula-3 x86 injected the exception possibly corrupted stack,
+*   by a random overrwrite, that, I do not know, would it ever return?
+* - I do not think CONTROL_C_EXIT ever gets here.
+* - I think the right way to attempt to do this involves _set_se_translator.
+* - And compiling /EHa.
+* - And possibly a signficantly different lowering of Modula-3 exceptions.
+* - Allocating heap in exception throw is a bad idea. Throw by value.
+* - What if the problem is heap corruption? (This strikes at: Running code after access violation is risky.)
+* - Modula-3's current ex_stack lowering of catch, examine, and rethrow
+*   if not handled seems extra bad, but I am not sure.
+*   I mean, the way _set_se_translator works, if you have a throw within
+*   the filter, or you fall out of the filter. The throw gives C++
+*   a chance to do type-based matching. For Modula-3 to always catch, seems bad.
+* - Heck, since this attempt to "productize SEH" is necessarily Windows specific,
+*   maybe it really begs for an SEH-specific lowering in the first place?
+* - Then we would have a very custom Windows SEH filter that handles this translation?
+*   Of course, everything SEH is Windows specific.
+* - This seems very plausible.
+* - And all of this motivates to throw away the entire historical RuntimeFilter.
+* - The repeated catch/rethrow of the ex_stack lowering means all this happened too late.
+*   Those frames are gone and cannot catch these errors even if they wanted to.
+*   _set_se_translator will probably fix that, as would a better lowering.
+*   Well, actually, that is probably false. The catch blocks would not have
+*   matched the type, and we are in the initial filter pass.
+*
+* The mapping is left for a future use with SEH-lowering or _set_se_translator.
+* SEH lowering seems like the best option, by far.
+* _set_se_translator manages one process global and bridges SEH and C++, assuming
+* reasonably idiomatic C++.
+* I question this model. I think one should have been able to at compile/link time
+* associate a translator with functions en-masses, but not require every function
+* to share one process global. And from that point of view, Modula-3 injecting
+* the translation into the lowering makes sense. Leave the translator for C++.
+* Attach ours statically. That way, sorta, we do not require -EHa, though the
+* requirement makes sense, though use of __try/__except/__finally will imply
+* it locally anyway.
+*
+* Keeping RuntimeFilter just to print "A thread stack overflowed."
+* does not seem worthwhile. Consider using _set_se_translator instead, overkill it also is,
+* or nothing, or a toplevel handler in main (ignoring the Modula-3 only in dll scenario),
+* or RunMainBody, InitRuntime, etc.
+*
+*)
 
 TYPE XX = RECORD err: INTEGER;  msg: TEXT;  rte: RTE;  END;
 CONST SysErrs = ARRAY OF XX {
