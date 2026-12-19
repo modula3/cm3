@@ -2765,10 +2765,16 @@ PROCEDURE GenProc (p: MSIR.Proc) =
 PROCEDURE DeclareLocals (p: MSIR.Proc) =
   VAR b: MSIR.Block;  vi: VInfo;  res: MSIR.Value;
   PROCEDURE Decl (vi: VInfo) =
+    VAR init: TEXT;
     BEGIN
       IF vi.arr THEN
+        (* at least a whole unit of its alignment, as MSIRToM3CG declares
+           it, and a slot zeroed: m3front copies a word from an empty
+           array's slot it never sets (p167) *)
+        IF vi.kind = VKind.Alloca THEN init := " = {0}" ELSE init := "" END;
         Wr.PutText (decls, "  M3_ALIGNED(" & Fmt.Int (vi.align) & ") UINT8 "
-                           & vi.c & "[" & Fmt.Int (MAX (vi.bytes, 1)) & "];\n");
+                           & vi.c & "[" & Fmt.Int (RoundUp (MAX (vi.bytes, 1), vi.align))
+                           & "]" & init & ";\n");
       ELSIF vi.struct # NIL THEN
         Wr.PutText (decls, "  M3_ALIGNED(" & Fmt.Int (vi.align) & ") "
                            & vi.ct & " " & vi.c & ";\n");
