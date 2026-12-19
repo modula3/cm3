@@ -76,7 +76,11 @@ proc automake(type, dotname, undername, compile_options, imported_libs) is
         exec(wsl, "autoreconf -i ")
     end
     if not FileExists("Makefile")
+      if defined ("GNU_PLATFORM")
+        exec(wsl, "./configure --disable-dependency-tracking --host=" & GNU_PLATFORM)
+      else
         exec(wsl, "./configure --disable-dependency-tracking")
+      end
     end
     exec(wsl, "make -j", M3_PARALLEL_BACK)
 end
