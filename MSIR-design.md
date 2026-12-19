@@ -2769,8 +2769,17 @@ discipline; nothing below is duplicated between back ends):
    under clang and gcc 16, at -O0 and -O2, through M3C, with `@M3msirc`
    and with `@M3msircallvolatile`.  M3C's C for m3core and libm3 built
    `ex_frame` is byte-identical before and after `SetjmpLines` (582
-   files).  AMD64_LINUX (magpie: msirv, and `ex_frame` under gcc and
-   clang with and without `@M3msirc`): pending.
+   files).  On AMD64_LINUX (magpie), `ex_frame` by `M3_EX_FRAME`, with
+   gcc and with clang as the configuration's compiler: m3core lowers 274
+   units (ExtendedFloat, with a 128-bit EXTENDED, falls back), libm3 283,
+   tcp 29, every one plain C11 under gcc and clang, `-Wall -Wextra -O2`,
+   with no diagnostics; the EH test passes in all three builds; m3tests
+   608/608 with and without `@M3msirc` under both compilers, and none of
+   the four #1637 failures that AMD64_LINUX-c lists.  Without
+   `M3_EX_FRAME` nothing changes: m3core, libm3 and m3front
+   byte-identical to f817e1e1af's in C and MSIRObj mode (msirv), the
+   LLVM link test 181/181, m3tests as before (C 604/608, MSIRObj
+   607/608, the known failures).
 
    *How it is developed and tested, given `ex_stack`:* the C
    configurations of ARM64_DARWIN, AMD64_DARWIN and AMD64_LINUX are
