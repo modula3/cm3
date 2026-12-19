@@ -69,6 +69,12 @@ PROCEDURE Rec (VAR n: INTEGER) =
 
 BEGIN
   debug := RTParams.IsPresent ("unwind-debug");
+
+  UnwindTest.Init();
+
+  UnwindTest.eh_show_backtrace(debug);
+  UnwindTest.eh_DumpStack(debug);
+
   (* Test fast and full. *)
   UnwindTest.set_mode(1);
     Rec (depth);
