@@ -4,7 +4,8 @@
 # convert, so no Modula-3 test reaches it: src/ builds the module by hand,
 # one procedure per source type (i1, w8, w32, an enumeration, i8, i32),
 # lowers it through MSIRToLLVM, MSIRToC and MSIRToM3CG, and checks that
-# each zero-extends the unsigned sources and sign-extends the signed ones.
+# each zero-extends the unsigned sources and sign-extends the signed ones;
+# and the same for a convert of each to an address (Tony, 2026-12-20).
 #
 # Prerequisites: cm3 on PATH from an install with m3middle and msir
 # shipped, and LLVM's llc in LLVM_PREFIX/bin where the install's default

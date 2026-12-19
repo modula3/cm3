@@ -1481,7 +1481,9 @@ PROCEDURE BuildRangeCheck(b: Block;  value, lo, hi: Value;
    unsigned kinds (W8 .. W64, Enum, an odd width TI made) by zero, the
    signed kinds (IsSignedInt: I8 .. I64, an odd width TIS made) by sign; to
    a narrower one it is truncated; to one of the same width its bits are
-   kept.  ZExt and SExt state the extension explicitly. *)
+   kept.  An integer narrower than an address converts to one extended by
+   the same rule (Tony, 2026-12-20).  ZExt and SExt state the extension
+   explicitly. *)
 PROCEDURE BuildConvert(b: Block;  name: TEXT;
                        value: Value;  targetType: T): Value;
 

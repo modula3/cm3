@@ -5506,6 +5506,12 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
           ELSIF IsPtr (st) THEN
             AddrToInt (dt);
           ELSIF IsPtr (dt) THEN
+            (* an integer narrower than an address extends by its
+               signedness (Tony, 2026-12-20): the stack holds an unsigned
+               one sign-extended *)
+            IF NOT MSIR.IsSignedInt (st) AND IntBits (st) < Target.Address.size THEN
+              Mask (st);
+            END;
             IntToAddr (st);
           ELSIF IsFloat (st) AND IsFloat (dt) THEN
             IF RType (st) # RType (dt) THEN cg.cvt_float (RType (st), RType (dt)) END;

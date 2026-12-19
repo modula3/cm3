@@ -1991,6 +1991,24 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
                   LLType(wr, intT); Wr.PutText(wr, " " & tmpName);
                   Wr.PutText(wr, " to "); LLType(wr, dstT); Wr.PutText(wr, "\n");
                 END;
+              ELSIF srcBits < Target.Address.size THEN
+                (* an integer narrower than an address extends by its
+                   signedness, as an integer widens (MSIR.BuildConvert;
+                   Tony, 2026-12-20), then becomes one: inttoptr alone
+                   would zero-extend *)
+                VAR tmpName := MSIR.ValueName(res) & ".ext";
+                    extOp   := "zext";
+                BEGIN
+                  IF MSIR.IsSignedInt(srcT) THEN extOp := "sext" END;
+                  Wr.PutText(wr, "  " & tmpName & " = " & extOp & " ");
+                  LLTypedVal(wr, src);
+                  Wr.PutText(wr, " to "); LLType(wr, MSIR.TI(Target.Address.size));
+                  Wr.PutText(wr, "\n");
+                  Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = inttoptr ");
+                  LLType(wr, MSIR.TI(Target.Address.size));
+                  Wr.PutText(wr, " " & tmpName & " to "); LLType(wr, dstT);
+                  Wr.PutText(wr, "\n");
+                END;
               ELSE
                 Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = inttoptr ");
                 LLTypedVal(wr, src);
