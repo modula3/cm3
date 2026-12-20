@@ -2311,6 +2311,37 @@ exception its own type lets the standard personality match by identity:
   but FINALLY-with-RETURN/EXIT, which could get a warning on `ex_stack`.
   Relevant if C stays on `ex_stack` anywhere (#1757).
 
+*Which targets can have the personality* (Tony, 2026-12-20).  It needs an
+LLVM back end for the CPU, a language-neutral unwinder (`_Unwind_*` or
+SEH), and, until O21, a 64-bit target.  For the targets CI builds:
+
+| Target | Through MSIRToLLVM | What it takes |
+|---|---|---|
+| AMD64_LINUX, ARM64_LINUX, AMD64_FREEBSD, S390X_LINUX | yes | the base ABI (`_Unwind_RaiseException`, DWARF tables), as above |
+| ARM64_DARWIN, AMD64_DARWIN | yes | the same, through compact unwind with DWARF fallback |
+| AMD64_NT, ARM64_NT | yes, with work | an SEH language-specific handler, and LLVM's funclet form (`catchswitch`, `catchpad`, `cleanuppad`) in place of `landingpad`: a second EH lowering in MSIRToLLVM |
+| AMD64_MINGW | yes, with some work | Itanium-style tables over SEH: the personality behind an SEH wrapper, as LLVM's `__gxx_personality_seh0` |
+| I386_LINUX | after O21 | DWARF unwinding, once MSIRToLLVM does 32-bit |
+| I386_NT | not realistically | 32-bit Windows SEH is frame-based (registration records through `fs:[0]`), not table-based: O21 and x86 SEH state tables |
+
+Beyond CI: ARM32 Linux needs O21 and an EHABI personality; WebAssembly
+(#1513) has its own exception model, whose matching lives in the catch
+code.  Targets with no usable LLVM support (HPPA, Alpha, IA64, VAX,
+PowerPC Darwin, IRIX and old Solaris toolchains; to be verified before it
+is relied on) cannot have it.
+
+*Where setjmp C stays the only model* (Tony, 2026-12-20).  I386_NT (its
+integrated back end and the gcc back end are `ex_frame` too), the legacy
+targets without LLVM (with m3cc, also `ex_frame`), and any new platform
+without LLVM.  I386_LINUX and ARM32 only until O21; WebAssembly perhaps
+not for good.  And every target at bootstrap: C is the bootstrap pathway,
+so each target first builds an `ex_frame` compiler from MSIRToC's C and,
+where LLVM serves it, then rebuilds itself on the zero-cost model, in
+two phases as CLAUDE.md describes for a move to `ex_stack`.  So `ex_frame`
+C is the universal baseline and the personality an upgrade per target;
+`ex_frame` cannot be dropped (#1757), and must stay conformant and tested
+(msir CI's `msirc-exframe` job).
+
 ### O23. MSIRToLLVM as the preferred backend.
 **Recorded (Tony, 2026-11-29).**  What making MSIRToLLVM the default on a
 target needs.  C stays available everywhere, as the fallback and for the
