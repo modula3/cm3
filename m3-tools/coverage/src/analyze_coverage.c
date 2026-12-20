@@ -414,7 +414,9 @@ void show_lines (char* source_file)
   fclose (code);
 }
 
-char* basename (char* n)
+/* Not basename: glibc's <string.h> declares one for C++ (with noexcept),
+   and clang++ rejects a definition that differs from it. */
+static char* base_name (char* n)
 {
   char* b = strrchr (n, '/');
   if (b == NULL) {
@@ -528,7 +530,7 @@ int main (int argc, char** argv)
 {
   output_file = stdout;
 
-  program_name = basename (argv[0]);
+  program_name = base_name (argv[0]);
   init_command (argc-1, argv+1);
 
   source_path = getenv ("COVERAGE_PATH");
@@ -566,7 +568,7 @@ int main (int argc, char** argv)
       case SHOW_LINES: {
         ensure_that_database_is_loaded ();
         while (arg_c-- > 0) {
-          show_lines (basename (*arg_v++)); }
+          show_lines (base_name (*arg_v++)); }
         break; }
       case SHOW_LINES_ALL: {
         collection c;
@@ -577,7 +579,7 @@ int main (int argc, char** argv)
       case SHOW_PROCS: {
         ensure_that_database_is_loaded ();
         while (arg_c-- > 0) {
-          show_procs (basename (*arg_v++)); }
+          show_procs (base_name (*arg_v++)); }
         break; }
       case SHOW_PROCS_ALL: {
         collection c;
