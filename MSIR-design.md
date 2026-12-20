@@ -3734,10 +3734,12 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
       reads and writes of the packed header is identical for ARM64_DARWIN,
       AMD64_DARWIN, AMD64_LINUX, ARM64_LINUX and AMD64_FREEBSD (narrow loads
       at fixed byte offsets, e.g. `UINT32` at 0 for `typecode`, `UINT8` at 2
-      for `gray`).  Only big-endian targets differ, and they are out of
-      scope; if they return, the fix belongs in the lowering (a packed
-      field as logical bits of its word-aligned container, read with
-      whole-container loads), not in the runtime source (D27).
+      for `gray`).  Only big-endian targets differ.  They were out of
+      scope when this was written; S390X_LINUX (#1627) has since brought
+      one into scope, so the revert waits until the lowering handles them
+      (a packed field as logical bits of its word-aligned container, read
+      with whole-container loads); the fix belongs there, not in the
+      runtime source (D27).
     - *Why `M3RT` stays.*  The compiler needs these layouts for every unit,
       including units that never import `RT0` (every unit has a module info
       and typecells; `RTHooks` does not import `RT0`) and while compiling
@@ -3764,6 +3766,56 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
       `RT0` declaration.
     - *Cost.*  Reverting the header part of #992 in m3core, and the check
       in the front end (one procedure, run when `RT0` is compiled or loaded).
+    - *Status (2026-12-20).*  The authority (1) holds; the check (2) is
+      done; the header as a packed record (3) is deferred.
+      - *The check* is m3front's `M3RTCheck`, called from
+        `Module.TypeCheck` once the unit's declarations check without
+        error, so it runs when `RT0` is compiled and whenever it is loaded
+        as an import (once per compiler process, as the AST is cached).
+        Its two tables, one line per field, are the contract: `RT0`'s
+        ModuleInfo, ImportInfo, ProcInfo, Revelation, Typecell (and its
+        alignment, `TC_ALIGN`), ObjectTypecell, ArrayTypecell,
+        ProcedureClosure, ExceptionDesc, RaiseActivation and
+        RefHeaderBits against `MI_`, `II_`, `PI_`, `RV_`, `TC_`, `OTC_`,
+        `ATC_`, `CL_`, `ED_`, `EA_` and `RH_`, each field's offset and size
+        and each record's size; `TypeKind` and the builtin typecodes and
+        `ClosureMarker` against M3RT's; and, when an `ex_frame` target
+        compiles `RTExFrame`, its frames against `EF_`..`EF4_`, its
+        `ScopeKind` against `HandlerClass` and its `Alloca_jmpbuf` against
+        `Target`'s.  All in bits, for the target being compiled for.  An
+        error reads, for example, `runtime layout differs from the
+        compiler's (M3RT): RT0.Typecell.dataSize is at bit 320, but
+        M3RT.TC_dataSize is 256` (with `dataSize` moved after `type_map`),
+        at the field's declaration.
+      - *Not checked, and why:* `OA_` (the compiler's own); `EX_` (no
+        runtime declaration, and unused by the compiler: a candidate for
+        deletion); `MUTEX_acquire`/`MUTEX_release` (methods of an object
+        type in `MutexRep`, not a record); `TypeLink` and the brand record
+        (no `M3RT` constants); the header bits as the runtime reads them,
+        at literal positions in `RT0.m3`'s accessors (code, which point 3
+        removes).  `RefHeaderBits`' offsets are the front end's logical
+        bit numbers, the same on every target, so the check says nothing
+        about where a big-endian lowering puts them; M3RT has no
+        `RH_SIZE`, and both header records are checked to be one word.
+      - *Drift it found:* `M3RT.EF2_info`, a FinallyProc frame's third
+        field, which `RTExFrame.PF2` does not declare and nothing reads or
+        writes (msir builds no FinallyProc frames; master's Marker uses
+        only `EF2_handler` and `EF2_frame`).  Removed; `EF2_SIZE` is now
+        the size the runtime declares.
+      - *m3core.h.*  Its C declarations of `RT0`'s records (Module,
+        Import, Proc, Revelation, Typecell) are live again, as in Jay's
+        #1773 on master (the same hunk, so the merge is clean), and
+        static asserts check their offsets and sizes against an
+        `M3RT_` transcription of `M3RT.Init`'s formulas in terms of
+        `sizeof (INTEGER)` and `sizeof (ADDRESS)` (C11 `_Static_assert`,
+        C++ `static_assert`, else `M3_STATIC_ASSERT`).  That is a second
+        statement of the formulas; generating it from `M3RT` for the
+        target (a driver builtin or option that m3core's m3makefile calls,
+        written to a header in the build directory) would make it one, at
+        the cost of a compiler-to-runtime build step that the cmake
+        bootstrap and older compilers lack; not done.
+      - *Point 3* (the header as a packed record again) waits for the
+        big-endian lowering above, now that S390X_LINUX is a target.
 - **D25. MSIR becomes the front end's only lowering; EH stays structured**
   (Tony, 2026-11-20).  The end state is m3front → MSIR only, with M3CG
   kept as the input to the existing backends (C, m3cc, IntLlvm*) and
