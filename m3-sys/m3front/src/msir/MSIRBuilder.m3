@@ -1839,12 +1839,33 @@ PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
         b := 0;
       END;
       IF b = 1 THEN
-        pos := bitOff + bit;
-        byteVals[pos DIV Target.Byte] := Word.Or(byteVals[pos DIV Target.Byte],
-                                          Word.Shift(1, pos MOD Target.Byte));
+        IF BigEndian () THEN
+          (* the field's most significant bit first, a byte's first bit
+             its top one (FieldShift) *)
+          pos := bitOff + bitWidth - 1 - bit;
+          byteVals[pos DIV Target.Byte] :=
+            Word.Or (byteVals[pos DIV Target.Byte],
+                     Word.Shift (1, Target.Byte - 1 - pos MOD Target.Byte));
+        ELSE
+          pos := bitOff + bit;
+          byteVals[pos DIV Target.Byte] := Word.Or(byteVals[pos DIV Target.Byte],
+                                            Word.Shift(1, pos MOD Target.Byte));
+        END;
       END;
     END;
   END PackConstBits;
+
+PROCEDURE PackConstByte (byteVals: REF ARRAY OF INTEGER;
+                         bitOff, bitWidth, k, byte: INTEGER) =
+  VAR w := MIN (Target.Byte, bitWidth - k * Target.Byte);
+  BEGIN
+    IF w <= 0 THEN RETURN END;
+    IF BigEndian () THEN
+      PackConstBits (byteVals, bitOff + bitWidth - k * Target.Byte - w, w, byte);
+    ELSE
+      PackConstBits (byteVals, bitOff + k * Target.Byte, w, byte);
+    END;
+  END PackConstByte;
 
 PROCEDURE EmitAssertFail(faultCond: MSIR.Value;  msgVal: MSIR.Value) =
   VAR
@@ -2556,6 +2577,92 @@ PROCEDURE BeginModuleInit(name: TEXT): BOOLEAN =
     RETURN TRUE;
   END BeginModuleInit;
 
+(*--------------------------------------------- the byte order of packed bits *)
+
+(* A packed field's offset is a logical bit number from the start of its
+   record or array, the same on every target: logical bit k lies in byte
+   k DIV 8.  Where in that byte, and so where a field's bits lie in an
+   integer made of its bytes, follows the target's byte order, as in
+   master's CG (Load, Store and Init_int on Target.endian; #1627, #1629).
+   On a little-endian target logical bit k is bit k MOD 8 of its byte,
+   counted from the least significant, and a field's least significant bit
+   comes first.  On a big-endian target it is bit 7 - k MOD 8, and a
+   field's most significant bit comes first.  Either way the numbering is
+   one stream of bits through memory, so a field is the same bits whether
+   it is read from the bytes it lies in, as here, or from a whole word
+   around it, as CG reads it; and a field of whole bytes at a byte offset
+   is the integer that a natural load or store of those bytes is (D27).
+
+   A record or array value in a packed field is its bytes: byte j of it is
+   the field's logical bits 8j .. 8j + 7.  As an integer of the field's
+   width that is byte j at bit 8j on a little-endian target, and on a
+   big-endian one byte 0 at the top (left-justified, as master's
+   Force_byte_align and Formal's #1629 left-justify a packed struct in a
+   word); see AggByteShift. *)
+
+PROCEDURE BigEndian (): BOOLEAN =
+  BEGIN
+    RETURN Target.endian = Target.Endian.Big;
+  END BigEndian;
+
+(* Where byte j of n goes in an integer made of the n bytes: where a load
+   of them as one integer puts it (MSIRLayout.OddIntShift, in the
+   lowerings, is the same rule). *)
+PROCEDURE ByteShift (j, n: INTEGER): INTEGER =
+  BEGIN
+    IF BigEndian () THEN RETURN 8 * (n - 1 - j) END;
+    RETURN 8 * j;
+  END ByteShift;
+
+(* The right shift that brings the w bits at logical bit r of an integer of
+   nBits bits, made of nBits DIV 8 bytes as ByteShift puts them, to its
+   low-order bits. *)
+PROCEDURE FieldShift (r, w, nBits: INTEGER): INTEGER =
+  BEGIN
+    IF BigEndian () THEN RETURN nBits - r - w END;
+    RETURN r;
+  END FieldShift;
+
+(* The left shift that puts byte j of a record or array value at its place
+   in a packed field of w bits that holds the value: negative for a right
+   shift (the value's bytes may be more than w bits, as AggByteSize rounds,
+   and the bits past w are dropped). *)
+PROCEDURE AggByteShift (j, w: INTEGER): INTEGER =
+  BEGIN
+    IF BigEndian () THEN RETURN w - 8 * (j + 1) END;
+    RETURN 8 * j;
+  END AggByteShift;
+
+(* x, of type t, shifted left by s bits; x itself if s is 0. *)
+PROCEDURE ShlBy (x: MSIR.Value;  s: INTEGER;  t: MSIR.T): MSIR.Value =
+  BEGIN
+    IF s = 0 THEN RETURN x END;
+    RETURN MSIR.BuildIShl (curBlock, "", x, MSIR.ConstInt (t, s));
+  END ShlBy;
+
+(* x, of type t, shifted left by s bits, or right (logically) by -s. *)
+PROCEDURE ShiftBy (x: MSIR.Value;  s: INTEGER;  t: MSIR.T): MSIR.Value =
+  BEGIN
+    IF s < 0 THEN
+      RETURN MSIR.BuildILShr (curBlock, "", x, MSIR.ConstInt (t, -s));
+    END;
+    RETURN ShlBy (x, s, t);
+  END ShiftBy;
+
+(* The byte of x, of type t, at bit s: an i8. *)
+PROCEDURE ByteAt (x: MSIR.Value;  s: INTEGER;  t: MSIR.T): MSIR.Value =
+  BEGIN
+    IF s # 0 THEN x := MSIR.BuildILShr (curBlock, "", x, MSIR.ConstInt (t, s)) END;
+    RETURN MSIR.BuildINarrow (curBlock, "", x, MSIR.TI (8));
+  END ByteAt;
+
+PROCEDURE ByteHead (byte: MSIR.Value;  bits: INTEGER): MSIR.Value =
+  BEGIN
+    IF bits >= 8 OR NOT BigEndian () THEN RETURN byte END;
+    (* a byte's first bits are its top ones *)
+    RETURN MSIR.BuildILShr (curBlock, "", byte, MSIR.ConstInt (MSIR.TI (8), 8 - bits));
+  END ByteHead;
+
 PROCEDURE ExtractRawBits (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
                           VAR wordBits: INTEGER): MSIR.Value =
   VAR
@@ -2565,23 +2672,27 @@ PROCEDURE ExtractRawBits (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
     p0        := MSIR.BuildPtrAdd (b, "", base, byteStart);
     b0        := MSIR.BuildLoad (b, "", MSIR.TI (8), p0);
     word      : MSIR.Value;
+    nBits     : INTEGER;  (* the bits of the bytes stitched into word *)
   BEGIN
     IF bitInByte + bitWidth <= 8 THEN
       word     := b0;
       wordBits := 8;
+      nBits    := 8;
     ELSIF bitInByte + bitWidth <= 16 THEN
-      (* Field spans exactly two bytes: stitch b0 | (b1 << 8) as i16 *)
+      (* Field spans exactly two bytes: stitch them as i16 *)
       VAR p1  := MSIR.BuildPtrAdd (b, "", base, byteStart + 1);
           b1  := MSIR.BuildLoad (b, "", MSIR.TI (8), p1);
-          b0w := MSIR.BuildZExt (b, "", b0, MSIR.TI (16));
-          b1w := MSIR.BuildZExt (b, "", b1, MSIR.TI (16));
+          i16 := MSIR.TI (16);
+          b0w := MSIR.BuildZExt (b, "", b0, i16);
+          b1w := MSIR.BuildZExt (b, "", b1, i16);
       BEGIN
-        word := MSIR.BuildIOr (b, "", b0w,
-                    MSIR.BuildIShl (b, "", b1w, MSIR.ConstInt (MSIR.TI (16), 8)));
+        word := MSIR.BuildIOr (b, "", ShlBy (b0w, ByteShift (0, 2), i16),
+                                      ShlBy (b1w, ByteShift (1, 2), i16));
       END;
       wordBits := 16;
+      nBits    := 16;
     ELSIF bitInByte + bitWidth <= 24 THEN
-      (* Field spans three bytes: stitch b0 | (b1<<8) | (b2<<16) as i32 *)
+      (* Field spans three bytes: stitch them as i32 *)
       VAR p1  := MSIR.BuildPtrAdd (b, "", base, byteStart + 1);
           p2  := MSIR.BuildPtrAdd (b, "", base, byteStart + 2);
           b1  := MSIR.BuildLoad (b, "", MSIR.TI (8), p1);
@@ -2592,30 +2703,46 @@ PROCEDURE ExtractRawBits (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
           b2w := MSIR.BuildZExt (b, "", b2, i32);
       BEGIN
         word := MSIR.BuildIOr (b, "",
-                  MSIR.BuildIOr (b, "", b0w,
-                    MSIR.BuildIShl (b, "", b1w, MSIR.ConstInt (i32, 8))),
-                  MSIR.BuildIShl (b, "", b2w, MSIR.ConstInt (i32, 16)));
+                  MSIR.BuildIOr (b, "", ShlBy (b0w, ByteShift (0, 3), i32),
+                                        ShlBy (b1w, ByteShift (1, 3), i32)),
+                  ShlBy (b2w, ByteShift (2, 3), i32));
       END;
       wordBits := 32;
+      nBits    := 24;
     ELSIF bitInByte + bitWidth > 32 THEN
       (* Field spans five to nine bytes (e.g. RTHeapRep.Desc.link, 46 bits at
-         bit 10): stitch the first min(8, n) bytes as i64.  A ninth byte
-         (a 64-bit field not starting on a byte boundary) supplies the bits
-         above 64 - bitInByte, ORed in after the shift below. *)
+         bit 10): stitch the first m = min(8, n) bytes as i64.  A ninth byte
+         (a 64-bit field not starting on a byte boundary) supplies the field's
+         last bits, put in place with the first eight's before the shift
+         below. *)
       VAR i64 := MSIR.TI (64);
           n   := (bitInByte + bitWidth + 7) DIV 8;
+          m   := MIN (n, 8);
       BEGIN
-        word := MSIR.BuildZExt (b, "", b0, i64);
-        FOR k := 1 TO MIN (n, 8) - 1 DO
+        word := ShlBy (MSIR.BuildZExt (b, "", b0, i64), ByteShift (0, m), i64);
+        FOR k := 1 TO m - 1 DO
           word := MSIR.BuildIOr (b, "", word,
-                    MSIR.BuildIShl (b, "",
+                    ShlBy (MSIR.BuildZExt (b, "",
+                             MSIR.BuildLoad (b, "", MSIR.TI (8),
+                               MSIR.BuildPtrAdd (b, "", base, byteStart + k)),
+                             i64),
+                           ByteShift (k, m), i64));
+        END;
+        nBits := 8 * m;
+        IF n > 8 AND BigEndian () THEN
+          (* the field's last bits are the ninth byte's first: shift the
+             field to the top and those in below it *)
+          word := MSIR.BuildIOr (b, "",
+                    MSIR.BuildIShl (b, "", word,
+                      MSIR.ConstInt (i64, bitInByte)),
+                    MSIR.BuildILShr (b, "",
                       MSIR.BuildZExt (b, "",
                         MSIR.BuildLoad (b, "", MSIR.TI (8),
-                          MSIR.BuildPtrAdd (b, "", base, byteStart + k)),
+                          MSIR.BuildPtrAdd (b, "", base, byteStart + 8)),
                         i64),
-                      MSIR.ConstInt (i64, 8 * k)));
-        END;
-        IF n > 8 THEN
+                      MSIR.ConstInt (i64, 8 - bitInByte)));
+          bitInByte := 0;  (* already shifted into place *)
+        ELSIF n > 8 THEN
           word := MSIR.BuildIOr (b, "",
                     MSIR.BuildILShr (b, "", word,
                       MSIR.ConstInt (i64, bitInByte)),
@@ -2644,18 +2771,19 @@ PROCEDURE ExtractRawBits (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
           b3w := MSIR.BuildZExt (b, "", b3, i32);
       BEGIN
         word := MSIR.BuildIOr (b, "",
-                  MSIR.BuildIOr (b, "", b0w,
-                    MSIR.BuildIShl (b, "", b1w, MSIR.ConstInt (i32, 8))),
-                  MSIR.BuildIOr (b, "",
-                    MSIR.BuildIShl (b, "", b2w, MSIR.ConstInt (i32, 16)),
-                    MSIR.BuildIShl (b, "", b3w, MSIR.ConstInt (i32, 24))));
+                  MSIR.BuildIOr (b, "", ShlBy (b0w, ByteShift (0, 4), i32),
+                                        ShlBy (b1w, ByteShift (1, 4), i32)),
+                  MSIR.BuildIOr (b, "", ShlBy (b2w, ByteShift (2, 4), i32),
+                                        ShlBy (b3w, ByteShift (3, 4), i32)));
       END;
       wordBits := 32;
+      nBits    := 32;
     END;
     VAR
       wordT    := MSIR.TI (wordBits);
       shifted  := MSIR.BuildILShr (b, "", word,
-                      MSIR.ConstInt (wordT, bitInByte));
+                      MSIR.ConstInt (wordT,
+                        FieldShift (bitInByte, bitWidth, nBits)));
       maskVal  : INTEGER := 1;
       extracted: MSIR.Value;
     BEGIN
@@ -2711,12 +2839,22 @@ PROCEDURE BitsToValue (extracted: MSIR.Value;  wordBits, bitWidth: INTEGER;
           BEGIN
             IF v.bytes > 0 THEN nB := MIN (nB, v.bytes) END;
             FOR j := 0 TO nB - 1 DO
-              MSIR.BuildStore (b,
-                MSIR.BuildINarrow (b, "",
-                  MSIR.BuildILShr (b, "", extracted,
-                    MSIR.ConstInt (wordT, j * 8)),
-                  MSIR.TI (8)),
-                MSIR.BuildPtrAdd (b, "", tmp, j));
+              (* byte j of the value (AggByteShift): on a big-endian
+                 target the value is left-justified in its field, as
+                 master's #1629 left-justifies it in a word *)
+              VAR sh := AggByteShift (j, bitWidth);  bits := extracted;
+              BEGIN
+                IF sh < 0 THEN
+                  bits := MSIR.BuildIShl (b, "", extracted,
+                            MSIR.ConstInt (wordT, -sh));
+                  sh := 0;
+                END;
+                MSIR.BuildStore (b,
+                  MSIR.BuildINarrow (b, "",
+                    MSIR.BuildILShr (b, "", bits, MSIR.ConstInt (wordT, sh)),
+                    MSIR.TI (8)),
+                  MSIR.BuildPtrAdd (b, "", tmp, j));
+              END;
             END;
             RETURN MSIR.BuildLoad (b, "", fieldMsir, tmp);
           END;
@@ -2770,8 +2908,8 @@ PROCEDURE BitsToValue (extracted: MSIR.Value;  wordBits, bitWidth: INTEGER;
 (* The bytes that a field of width bits (64 at most) at bit position pos
    from base lies in.  first is the address of the first of them, odd the
    field's bit offset in it (0 .. 7), and last the number of the last
-   (0 .. 8).  The result is the first eight as one 64-bit integer, least
-   significant byte first, and ninth the ninth (NIL if width is too small
+   (0 .. 8).  The result is the first eight as one 64-bit integer, put
+   together as ByteShift puts eight bytes, and ninth the ninth (NIL if width is too small
    for the field ever to reach one).  Only the bytes the field lies in are
    read; in place of one after the last, the last is read again, since a
    byte after the field may be past the end of what base addresses.  pos is
@@ -2794,9 +2932,7 @@ PROCEDURE SpanAt (base, pos: MSIR.Value;  width: INTEGER;
     acc := MSIR.ConstInt (i64T, 0);
     FOR k := 0 TO MIN (n, 8) - 1 DO
       byte := SpanLoad (first, SpanByte (k, last));
-      IF k > 0 THEN
-        byte := MSIR.BuildIShl (b, "", byte, MSIR.ConstInt (i64T, 8 * k));
-      END;
+      byte := ShlBy (byte, ByteShift (k, 8), i64T);
       acc := MSIR.BuildIOr (b, "", acc, byte);
     END;
     ninth := NIL;
@@ -2859,6 +2995,17 @@ PROCEDURE ExtractRawAt (base, pos: MSIR.Value;  width: INTEGER): MSIR.Value =
     acc := SpanAt (base, pos, width, first, odd, last, ninth);
     b := curBlock;
     odd := To64 (odd);
+    IF BigEndian () THEN
+      (* the field to the top, the ninth byte's first bits below it (none
+         if odd is 0), then down to the low bits *)
+      acc := MSIR.BuildIShl (b, "", acc, odd);
+      IF ninth # NIL THEN
+        acc := MSIR.BuildIOr (b, "", acc,
+                 MSIR.BuildILShr (b, "", ninth,
+                   MSIR.BuildISub (b, "", MSIR.ConstInt (i64T, 8), odd)));
+      END;
+      RETURN ShiftBy (acc, width - 64, i64T);
+    END;
     acc := MSIR.BuildILShr (b, "", acc, odd);
     IF ninth # NIL THEN
       (* its bits from 64 - odd up: none of them if odd is 0.  When the
@@ -2897,6 +3044,10 @@ PROCEDURE InsertBitsAt (base, pos: MSIR.Value;  width: INTEGER;
     END;
     mask := WidthMask (width);
     v := MSIR.BuildIAnd (b, "", v, mask);
+    IF BigEndian () THEN
+      InsertBitsAtBE (acc, first, odd, last, ninth, width, mask, v);
+      RETURN;
+    END;
     acc := MSIR.BuildIOr (b, "",
              MSIR.BuildIAnd (b, "", acc,
                MSIR.BuildIXor (b, "", MSIR.BuildIShl (b, "", mask, odd),
@@ -2932,14 +3083,64 @@ PROCEDURE InsertBitsAt (base, pos: MSIR.Value;  width: INTEGER;
     END;
   END InsertBitsAt;
 
-(* Byte rel (0 .. 7) of the 64-bit acc. *)
+(* InsertBitsAt on a big-endian target: v (width bits, masked by mask) into
+   the span acc that SpanAt read, at its bit odd, and the span written
+   back.  The field's last bits, if it reaches a ninth byte, are that
+   byte's first. *)
+PROCEDURE InsertBitsAtBE (acc, first, odd, last, ninth: MSIR.Value;
+                          width: INTEGER;  mask, v: MSIR.Value) =
+  VAR
+    b    := curBlock;
+    i64T := MSIR.TI (64);  i8T := MSIR.TI (8);
+    intT := MSIR.TI (Target.Integer.size);
+    ones := MSIR.ConstInt (i64T, -1);
+    rel, at, byte: MSIR.Value;
+  BEGIN
+    (* the field's bits from the top, odd down *)
+    at := MSIR.BuildILShr (b, "", ShlBy (ones, 64 - width, i64T), odd);
+    acc := MSIR.BuildIOr (b, "",
+             MSIR.BuildIAnd (b, "", acc, MSIR.BuildIXor (b, "", at, ones)),
+             MSIR.BuildILShr (b, "", ShlBy (v, 64 - width, i64T), odd));
+    FOR k := 0 TO MIN ((width + 14) DIV 8, 8) - 1 DO
+      rel := SpanByte (k, last);
+      MSIR.BuildStore (b, SpanPart (acc, rel),
+                       MSIR.BuildPtrAddDyn (b, "", first, rel));
+    END;
+    IF ninth # NIL THEN
+      (* the value's low 72 - width - odd bits, if any, are the ninth
+         byte's first: up by 72 - width - odd (1 .. 14: ninth is read
+         only when width is 58 or more) and its low byte *)
+      VAR up := MSIR.BuildISub (b, "", MSIR.ConstInt (i64T, 72 - width), odd);
+          ff := MSIR.ConstInt (i64T, 16_FF);
+      BEGIN
+        ninth := MSIR.BuildIOr (b, "",
+                   MSIR.BuildIAnd (b, "", ninth,
+                     MSIR.BuildIXor (b, "",
+                       MSIR.BuildIAnd (b, "", MSIR.BuildIShl (b, "", mask, up), ff),
+                       ones)),
+                   MSIR.BuildIAnd (b, "", MSIR.BuildIShl (b, "", v, up), ff));
+      END;
+      rel := SpanByte (8, last);
+      byte := MSIR.BuildSelect (b, "",
+                MSIR.BuildICmp (b, "", MSIR.CmpPred.Ult, last,
+                                MSIR.ConstInt (intT, 8)),
+                SpanPart (acc, MSIR.BuildIAnd (b, "", rel,
+                                               MSIR.ConstInt (intT, 7))),
+                MSIR.BuildINarrow (b, "", ninth, i8T));
+      MSIR.BuildStore (b, byte, MSIR.BuildPtrAddDyn (b, "", first, rel));
+    END;
+  END InsertBitsAtBE;
+
+(* Byte rel (0 .. 7) of the 64-bit acc, as SpanAt put it there. *)
 PROCEDURE SpanPart (acc, rel: MSIR.Value): MSIR.Value =
   VAR b := curBlock;  i64T := MSIR.TI (64);
+      at := MSIR.BuildIShl (b, "", To64 (rel), MSIR.ConstInt (i64T, 3));
   BEGIN
-    RETURN MSIR.BuildINarrow (b, "",
-             MSIR.BuildILShr (b, "", acc,
-               MSIR.BuildIShl (b, "", To64 (rel), MSIR.ConstInt (i64T, 3))),
-             MSIR.TI (8));
+    IF BigEndian () THEN
+      at := MSIR.BuildISub (b, "", MSIR.ConstInt (i64T, 56), at);
+    END;
+    RETURN MSIR.BuildINarrow (b, "", MSIR.BuildILShr (b, "", acc, at),
+                              MSIR.TI (8));
   END SpanPart;
 
 (*---------------------------------------- more than 64 bits at a bit location *)
@@ -2979,6 +3180,10 @@ PROCEDURE ExtractWide (base, pos: MSIR.Value;  bitOff, width: INTEGER;
       END;
       b := curBlock;
       IF wordBits > 8 THEN v := MSIR.BuildINarrow (b, "", v, MSIR.TI (8)) END;
+      IF w < 8 AND BigEndian () THEN
+        (* a last part byte: its bits are the byte's first, the top *)
+        v := ShlBy (v, 8 - w, MSIR.TI (8));
+      END;
       MSIR.BuildStore (b, v, MSIR.BuildPtrAdd (b, "", tmp, j));
     END;
     RETURN MSIR.BuildLoad (curBlock, "", t, tmp);
@@ -3008,6 +3213,7 @@ PROCEDURE InsertWide (base, pos: MSIR.Value;  bitOff, width: INTEGER;
       w := MIN (8, width - 8 * j);
       byte := MSIR.BuildLoad (b, "", MSIR.TI (8),
                               MSIR.BuildPtrAdd (b, "", tmp, j));
+      byte := ByteHead (byte, w);
       IF pos = NIL THEN
         InsertBitField (base, bitOff + 8 * j, w, byte);
       ELSE
@@ -3065,17 +3271,28 @@ PROCEDURE RhsBits (rhs: MSIR.Value;  bitWidth: INTEGER): MSIR.Value =
         aggB := AggByteSize (aggT);
         IF aggB > 0 THEN nB := MIN (nB, aggB) END;
         (* an integer that holds them: of more than four bytes, 64 bits
-           on a 32-bit target too *)
-        IF nB * Target.Byte > Target.Integer.size THEN intT := MSIR.TI (64) END;
+           on a 32-bit target too; on a big-endian one, wide enough for
+           the field, which they start *)
+        IF nB * Target.Byte > Target.Integer.size
+           OR BigEndian () AND bitWidth > Target.Integer.size THEN
+          intT := MSIR.TI (64);
+        END;
         acc := MSIR.ConstInt (intT, 0);
         MSIR.BuildStore (b, rhs, tmp);
         FOR j := 0 TO nB - 1 DO
           VAR bj := MSIR.BuildLoad (b, "", MSIR.TI (8),
                       MSIR.BuildPtrAdd (b, "", tmp, j));
+              sh := AggByteShift (j, bitWidth);
           BEGIN
-            acc := MSIR.BuildIOr (b, "", acc,
-                     MSIR.BuildIShl (b, "", MSIR.BuildZExt (b, "", bj, intT),
-                       MSIR.ConstInt (intT, j * 8)));
+            IF sh < 0 THEN
+              acc := MSIR.BuildIOr (b, "", acc,
+                       MSIR.BuildILShr (b, "", MSIR.BuildZExt (b, "", bj, intT),
+                         MSIR.ConstInt (intT, -sh)));
+            ELSE
+              acc := MSIR.BuildIOr (b, "", acc,
+                       MSIR.BuildIShl (b, "", MSIR.BuildZExt (b, "", bj, intT),
+                         MSIR.ConstInt (intT, sh)));
+            END;
           END;
         END;
         RETURN acc;
@@ -3161,8 +3378,11 @@ PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
           b := curBlock;
           VAR bitsNow := MIN (8, bitsLeft);
               jByte   := (boff - bitOff) DIV 8;
+              (* the chunk's bits of the value: on a big-endian target
+                 the first chunk is the value's most significant *)
               shifted := MSIR.BuildILShr (b, "", rhsNat,
-                             MSIR.ConstInt (intT, jByte * 8));
+                             MSIR.ConstInt (intT,
+                               FieldShift (jByte * 8, bitsNow, bitWidth)));
               byteJ   := MSIR.BuildIAnd (b, "", shifted,
                              MSIR.ConstInt (intT, 16_FF));
           BEGIN
@@ -3180,8 +3400,9 @@ PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
     maskVal := maskVal - 1;   (* (1 << bitWidth) - 1 *)
     IF bitInByte + bitWidth <= 8 THEN
       VAR mk : INTEGER := maskVal;
+          sh := FieldShift (bitInByte, bitWidth, 8);
       BEGIN
-        FOR i := 1 TO bitInByte DO mk := mk * 2 END;
+        FOR i := 1 TO sh DO mk := mk * 2 END;
         mk := mk MOD 256;
         VAR i8T     := MSIR.TI (8);
             rhsBits := MSIR.BitWidth (MSIR.ValueType (rhs));
@@ -3203,7 +3424,7 @@ PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
              subrange is all ones above them *)
           shifted := MSIR.BuildIShl (b, "",
                        MSIR.BuildIAnd (b, "", val8, MSIR.ConstInt (i8T, maskVal)),
-                       MSIR.ConstInt (i8T, bitInByte));
+                       MSIR.ConstInt (i8T, sh));
           cleared := MSIR.BuildIAnd (b, "", b0, notMask);
           merged  := MSIR.BuildIOr  (b, "", cleared, shifted);
           MSIR.BuildStore (b, merged, p0);
@@ -3211,15 +3432,17 @@ PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
       END;
     ELSE
       VAR
+        i16  := MSIR.TI (16);
         p1   := MSIR.BuildPtrAdd (b, "", base, byteStart + 1);
         b1   := MSIR.BuildLoad   (b, "", MSIR.TI (8), p1);
-        b0w  := MSIR.BuildZExt   (b, "", b0, MSIR.TI (16));
-        b1w  := MSIR.BuildZExt   (b, "", b1, MSIR.TI (16));
-        word := MSIR.BuildIOr    (b, "", b0w,
-                    MSIR.BuildIShl (b, "", b1w, MSIR.ConstInt (MSIR.TI (16), 8)));
+        b0w  := MSIR.BuildZExt   (b, "", b0, i16);
+        b1w  := MSIR.BuildZExt   (b, "", b1, i16);
+        word := MSIR.BuildIOr    (b, "", ShlBy (b0w, ByteShift (0, 2), i16),
+                                         ShlBy (b1w, ByteShift (1, 2), i16));
+        sh   := FieldShift (bitInByte, bitWidth, 16);
         mk16 : INTEGER := maskVal;
       BEGIN
-        FOR i := 1 TO bitInByte DO mk16 := mk16 * 2 END;
+        FOR i := 1 TO sh DO mk16 := mk16 * 2 END;
         VAR
           notMask16 := MSIR.ConstInt (MSIR.TI (16), (16_10000 - mk16 - 1) MOD 16_10000);
           rhsBitsX  := MSIR.BitWidth (MSIR.ValueType (rhs));
@@ -3237,18 +3460,28 @@ PROCEDURE InsertBitField (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
           END;
           val16    := MSIR.BuildZExt  (b, "", valTrunc, MSIR.TI (16));
           shiftedV := MSIR.BuildIShl  (b, "", val16,
-                          MSIR.ConstInt (MSIR.TI (16), bitInByte));
+                          MSIR.ConstInt (MSIR.TI (16), sh));
           merged   := MSIR.BuildIOr (b, "",
                           MSIR.BuildIAnd (b, "", word, notMask16), shiftedV);
-          MSIR.BuildStore (b, MSIR.BuildINarrow (b, "", merged, MSIR.TI (8)), p0);
-          MSIR.BuildStore (b, MSIR.BuildINarrow (b, "",
-                                MSIR.BuildILShr (b, "", merged,
-                                    MSIR.ConstInt (MSIR.TI (16), 8)),
-                                MSIR.TI (8)), p1);
+          MSIR.BuildStore (b, ByteAt (merged, ByteShift (0, 2), i16), p0);
+          MSIR.BuildStore (b, ByteAt (merged, ByteShift (1, 2), i16), p1);
         END;
       END;
     END;
   END InsertBitField;
+
+(* The right shift that brings the element of eltPack bits at logical bit
+   off (a value of type t, known at run time) of an integer of nBits bits,
+   loaded from memory, to its low-order bits (FieldShift). *)
+PROCEDURE DynFieldShift (off: MSIR.Value;  eltPack, nBits: INTEGER;
+                         t: MSIR.T): MSIR.Value =
+  BEGIN
+    IF BigEndian () THEN
+      RETURN MSIR.BuildISub (curBlock, "",
+               MSIR.ConstInt (t, nBits - eltPack), off);
+    END;
+    RETURN off;
+  END DynFieldShift;
 
 (* The dynamic (runtime index) variant for packed-element arrays, as
    InsertBitFieldDyn: the element's byte when eltPack divides 8, else the
@@ -3284,9 +3517,10 @@ PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
             ELSE idxW := MSIR.BuildZExt  (b, "", idx, wideT)  (* e.g. i8→i32  *)
           END;
         END;
-        (* shift = idx * eltPack *)
-        VAR shift := MSIR.BuildIMul (b, "", idxW,
-                       MSIR.ConstInt (wideT, eltPack));
+        (* shift = idx * eltPack, as DynFieldShift places it *)
+        VAR shift := DynFieldShift (MSIR.BuildIMul (b, "", idxW,
+                       MSIR.ConstInt (wideT, eltPack)), eltPack, containerBits,
+                       wideT);
             shiftedW := MSIR.BuildILShr (b, "", loaded, shift);
         BEGIN
           FOR i := 1 TO eltPack DO maskV := maskV * 2 END;
@@ -3314,9 +3548,9 @@ PROCEDURE ExtractBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
             loaded     := MSIR.BuildLoad (b, "", i8T, bytePtr);
             (* bitInByte = (idx AND (elemsPerByte-1)) * eltPack *)
             modMask    := MSIR.ConstInt (intT, elemsPerByte - 1);
-            bitInByteW := MSIR.BuildIMul (b, "",
+            bitInByteW := DynFieldShift (MSIR.BuildIMul (b, "",
                               MSIR.BuildIAnd (b, "", idxW, modMask),
-                              MSIR.ConstInt (intT, eltPack));
+                              MSIR.ConstInt (intT, eltPack)), eltPack, 8, intT);
             bitInByte8 := MSIR.BuildINarrow (b, "", bitInByteW, i8T);
             shifted    := MSIR.BuildILShr (b, "", loaded, bitInByte8);
             maskVal    : INTEGER := 1;
@@ -3373,8 +3607,9 @@ PROCEDURE InsertBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
         END;
         FOR i := 1 TO eltPack DO maskV := maskV * 2 END;
         maskV := maskV - 1;   (* (1 << eltPack) - 1 *)
-        VAR shift   := MSIR.BuildIMul (b, "", idxW,
-                         MSIR.ConstInt (wideT, eltPack));
+        VAR shift   := DynFieldShift (MSIR.BuildIMul (b, "", idxW,
+                         MSIR.ConstInt (wideT, eltPack)), eltPack, containerBits,
+                         wideT);
             maskW   := MSIR.ConstInt (wideT, maskV);
             notMask := MSIR.BuildIXor (b, "",
                          MSIR.BuildIShl (b, "", maskW, shift),
@@ -3404,9 +3639,9 @@ PROCEDURE InsertBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
             bytePtr    := MSIR.BuildPtrAddDyn (b, "", base, byteOff);
             b0         := MSIR.BuildLoad (b, "", i8T, bytePtr);
             modMask    := MSIR.ConstInt (intT, elemsPerByte - 1);
-            bitInByteW := MSIR.BuildIMul (b, "",
+            bitInByteW := DynFieldShift (MSIR.BuildIMul (b, "",
                               MSIR.BuildIAnd (b, "", idxW, modMask),
-                              MSIR.ConstInt (intT, eltPack));
+                              MSIR.ConstInt (intT, eltPack)), eltPack, 8, intT);
             bitInByte8 := MSIR.BuildINarrow (b, "", bitInByteW, i8T);
             maskVal    : INTEGER := 1;
         BEGIN

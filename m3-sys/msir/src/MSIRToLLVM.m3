@@ -6135,6 +6135,15 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
     needsEH    : BOOLEAN;
     needsGC    : BOOLEAN;
   BEGIN
+    IF Target.endian # Target.Endian.Little THEN
+      (* What MSIRBuilder builds follows the target's byte order (packed
+         fields, wide text literals), but this lowering has not been
+         checked on a big-endian one, and parts of it assume a
+         little-endian one: FPHex gives a typecell's fingerprint as an i64
+         whose least significant byte is the first.  No big-endian target
+         uses it (S390X_LINUX's back end is C, through MSIRToM3CG). *)
+      Process.Crash ("MSIRToLLVM: big-endian targets are not supported");
+    END;
     IF NOT rtLayoutChecked THEN CheckRTLayouts (); rtLayoutChecked := TRUE END;
     (* The runtime ops (D31-D36) to ordinary code and runtime calls, then
        EH scopes (D26) to the invoke / landing-pad form emitted below. *)

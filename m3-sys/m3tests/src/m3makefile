@@ -718,6 +718,7 @@ p_test ("p3", "p451", "FINALLY and LOCK clauses on the way to a handler run, how
 p_test ("p3", "p452", "an exception no handler takes reaches the backstop at the RAISE, before any FINALLY clause runs (#1637)")
 p_test ("p3", "p453", "an exception no handler takes is RuntimeError.E at the RAISE, which a top-level handler takes (#1637)")
 p_test ("p3", "p454", "records holding floats in arrays passed to and returned from C by value through EXTERNAL procedures")
+p_test ("p3", "p455", "packed fields in the target's byte order: a field reads the same however it was written (big-endian)")
 p_test ("p3", "p429", "RTStack/libunwind")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")

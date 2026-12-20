@@ -202,8 +202,9 @@ PROCEDURE Compile (p: P): MSIR.Value =
   END Compile;
 
 PROCEDURE WideBytes (s: M3WString.T): TEXT =
-  (* each WIDECHAR of s as little-endian bytes, as the MSIR module's text
-     literal table holds a wide literal *)
+  (* each WIDECHAR of s as its bytes in the target's byte order, as the
+     MSIR module's text literal table holds a wide literal (and as Brand's
+     Image lays out a wide brand) *)
   VAR wlen       := M3WString.Length (s);
       wcharBytes := Target.WideCharSize () DIV Target.Char.size;
       bytes      := NEW (REF ARRAY OF CHAR, wlen * wcharBytes);
@@ -212,8 +213,12 @@ PROCEDURE WideBytes (s: M3WString.T): TEXT =
       VAR cp := M3WString.GetChar (s, k);
       BEGIN
         FOR b := 0 TO wcharBytes - 1 DO
-          bytes[k * wcharBytes + b] :=
-            VAL (Word.And (Word.RightShift (cp, b * 8), 16_FF), CHAR);
+          WITH c = VAL (Word.And (Word.RightShift (cp, b * 8), 16_FF), CHAR) DO
+            IF Target.endian = Target.Endian.Big
+              THEN bytes[k * wcharBytes + wcharBytes - 1 - b] := c;
+              ELSE bytes[k * wcharBytes + b] := c;
+            END;
+          END;
         END;
       END;
     END;
