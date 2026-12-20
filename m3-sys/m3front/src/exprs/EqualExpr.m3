@@ -606,6 +606,7 @@ PROCEDURE CompileRaw (p: P): MSIR.Value =
             tbElts : INTEGER;
             (* Per-dim static extents for fixed side *)
             tbDimExtents : REF ARRAY OF INTEGER := NIL;
+            rvDimExtents : REF ARRAY OF INTEGER := NIL;  (* the rhs's, if fixed *)
             (* Heap pointer for each OA side (for extra dims beyond MSIR rank) *)
             heapLV : MSIR.Value := NIL;
             heapRV : MSIR.Value := NIL;
@@ -646,17 +647,14 @@ PROCEDURE CompileRaw (p: P): MSIR.Value =
               tbDimExtents := FixedSideExtents (p.a, lv, openRank, tbElts);
             END;
             IF NOT rvIsOA THEN
-              IF tbDimExtents = NIL THEN
-                tbDimExtents := FixedSideExtents (p.b, rv, openRank, tbElts);
-              ELSE
-                (* Both sides fixed: still recompute tbElts from the rhs so a
-                   later `total` uses a valid count (semantics unchanged: with
-                   both sides static, the shapes were checked at compile time). *)
-                VAR dummy := FixedSideExtents (p.b, rv, openRank, tbElts);
-                BEGIN
-                  <* ASSERT dummy # NIL *>
-                END;
-              END;
+              (* the rhs's own extents: with both sides fixed they may still
+                 differ, two constructors of an open array type of different
+                 lengths (p371, OA {1, n} = OA {1, n, 3}), so the shape check
+                 compares the two; tbElts is the rhs's, and the loop runs only
+                 if the shapes agree *)
+              rvDimExtents := FixedSideExtents (p.b, rv, openRank, tbElts);
+              <* ASSERT rvDimExtents # NIL *>
+              IF tbDimExtents = NIL THEN tbDimExtents := rvDimExtents END;
             END;
 
             (* Helper: get dim 'd' size from an OA value. When d < msirRank,
@@ -685,7 +683,7 @@ PROCEDURE CompileRaw (p: P): MSIR.Value =
                                                                 shapeB + dim * intB));
                   END;
                 ELSE
-                  sb := MSIR.ConstInt (intT, tbDimExtents[dim]);
+                  sb := MSIR.ConstInt (intT, rvDimExtents[dim]);
                 END;
                 blk := MSIRBuilder.CurrentBlock ();
                 VAR eq := MSIR.BuildICmp (blk, "", MSIR.CmpPred.Eq, sa, sb);
