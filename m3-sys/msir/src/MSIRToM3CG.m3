@@ -3439,8 +3439,13 @@ TYPE TInfo = REF RECORD
   d: MSIR.DbgT;
   uid := 0;                 (* the declared typeid; 0: none *)
   ok := TRUE;               (* can be declared *)
-  emitted := FALSE;
+  emitted := FALSE;         (* EmitType has started on it *)
+  done := FALSE;            (* ... and finished: its typeid is declared *)
+  names: Pending := NIL;    (* names for its typeid, until done *)
 END;
+
+(* A name for a typeid that is not declared yet (NameOf). *)
+TYPE Pending = REF RECORD uid: INTEGER;  name: TEXT;  next: Pending END;
 
 VAR
   tinfos: TextRefTbl.T := NIL;   (* Fmt.Int (DbgSeq) -> TInfo, per unit *)
@@ -3891,10 +3896,34 @@ PROCEDURE IndirectTo (e: TInfo): INTEGER =
 
 (* Declare the type ti describes, and those it needs, once. *)
 PROCEDURE EmitType (ti: TInfo) =
+  VAR p: Pending;
+  BEGIN
+    IF ti.emitted OR NOT ti.ok THEN RETURN END;
+    EmitType1 (ti);
+    ti.done := TRUE;
+    p := ti.names;  ti.names := NIL;
+    WHILE p # NIL DO DeclareName (p.uid, p.name);  p := p.next END;
+  END EmitType;
+
+(* Name uid, the typeid of owner, now if owner is declared, or once it is.
+   A type declared in a cycle (RT0.ModulePtr, through ModuleInfo's fields
+   and the binder's result) is reached again while it is being declared,
+   under another debug type with the same UID; the CG walk names a type
+   after declaring it, and the llvm back end (M3CG_LLVM) requires that. *)
+PROCEDURE NameOf (owner: TInfo;  uid: INTEGER;  name: TEXT) =
+  BEGIN
+    IF owner = NIL OR owner.done OR NOT owner.ok THEN
+      DeclareName (uid, name);
+    ELSE
+      owner.names := NEW (Pending, uid := uid, name := name,
+                          next := owner.names);
+    END;
+  END NameOf;
+
+PROCEDURE EmitType1 (ti: TInfo) =
   VAR d := ti.d;  e: TInfo;  lo, hi: Target.Int;  dom: INTEGER;
       traced: BOOLEAN;  brand: TEXT;  n: INTEGER;
   BEGIN
-    IF ti.emitted OR NOT ti.ok THEN RETURN END;
     ti.emitted := TRUE;
     IF ti.uid # 0 THEN  (* a builtin, ADDRESS, or an opaque type *)
       IF IsOpaque (ti.uid) THEN DeclareName (ti.uid, MSIR.DbgName (d)) END;
@@ -3906,7 +3935,7 @@ PROCEDURE EmitType (ti: TInfo) =
       IF u # 0 AND MSIR.DbgKindOf (d) # MSIR.DbgKind.Alias THEN
         IF declared.get (Fmt.Int (u), r) THEN
           ti.uid := u;
-          DeclareName (u, MSIR.DbgName (d));
+          NameOf (NARROW (r, TInfo), u, MSIR.DbgName (d));
           RETURN;
         END;
         EVAL declared.put (Fmt.Int (u), ti);
@@ -3968,7 +3997,7 @@ PROCEDURE EmitType (ti: TInfo) =
           END;
         ELSE
           ti.uid := e.uid;
-          DeclareName (ti.uid, MSIR.DbgName (d));
+          NameOf (e, ti.uid, MSIR.DbgName (d));
         END;
     | MSIR.DbgKind.Pointer =>
         ti.uid := Sign32 (MSIR.DbgUID (d));
@@ -4031,7 +4060,7 @@ PROCEDURE EmitType (ti: TInfo) =
     IF MSIR.DbgKindOf (d) # MSIR.DbgKind.Alias THEN
       DeclareName (ti.uid, MSIR.DbgName (d));
     END;
-  END EmitType;
+  END EmitType1;
 
 (* Declare the types of p's locals and parameters, for every p. *)
 PROCEDURE DeclareTypes (m: MSIR.Module) =
