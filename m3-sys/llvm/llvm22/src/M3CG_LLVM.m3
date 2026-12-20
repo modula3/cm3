@@ -89,6 +89,11 @@ REVEAL
       curLocalOwner: LvProc;     (* Most recent procedure, introduced either by
                                     declare_procedure or begin_procedure. *)
       abortFunc: LvProc;
+      pendingAbort: LLVM.ValueRef := NIL;
+        (* Calls to ReportFault built before set_runtime_proc named it (an
+           M3CG stream that sets the runtime procedures after the bodies,
+           as MSIRToM3CG's does) call this placeholder, which
+           set_runtime_proc replaces. *)
 
       procStack: RefSeq.T := NIL;
 
@@ -1898,6 +1903,11 @@ PROCEDURE set_runtime_proc (self: U; n: Name; p: Proc) =
       proc.noReturn := TRUE;
     END;
     self.buildFunc(p);
+    IF self.abortFunc = proc AND self.pendingAbort # NIL THEN
+      LLVM.ReplaceAllUsesWith(self.pendingAbort, proc.lvProc);
+      LLVM.DeleteFunction(self.pendingAbort);
+      self.pendingAbort := NIL;
+    END;
   END set_runtime_proc;
 
 (*------------------------------------------------- variable declarations ---*)
@@ -4742,8 +4752,29 @@ PROCEDURE abort (self: U; code: RuntimeError) =
     codeVal := LLVM.ConstInt(IntPtrTy, VAL(ORD(codeAndLine), LONGINT), TRUE);
     paramsArr[0] := self.globalDataVar.lv;
     paramsArr[1] := codeVal;
-    EVAL LLVM.BuildCall2(builderIR, self.abortFunc.procTy,
-                         self.abortFunc.lvProc, paramsRef, numParams, "");
+    IF self.abortFunc # NIL THEN
+      EVAL LLVM.BuildCall2(builderIR, self.abortFunc.procTy,
+                           self.abortFunc.lvProc, paramsRef, numParams, "");
+    ELSE
+      (* ReportFault is not named yet: call a placeholder of its type,
+         (module, info) -> void, which set_runtime_proc replaces. *)
+      VAR
+        tyArr: TypeArrType;
+        tyRef := NewTypeArr(tyArr, numParams);
+        fnTy  : LLVM.TypeRef;
+      BEGIN
+        tyArr[0] := AdrTy;
+        tyArr[1] := IntPtrTy;
+        fnTy := LLVM.FunctionType(LLVM.VoidTypeInContext(ctx), tyRef,
+                                  numParams, IsVarArg := FALSE);
+        IF self.pendingAbort = NIL THEN
+          self.pendingAbort :=
+            LLVM.AddFunction(modRef, "m3_pending_ReportFault", fnTy);
+        END;
+        EVAL LLVM.BuildCall2(builderIR, fnTy, self.pendingAbort, paramsRef,
+                             numParams, "");
+      END;
+    END;
   END abort;
 
 PROCEDURE DoCheck
