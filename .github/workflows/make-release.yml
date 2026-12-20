@@ -4,6 +4,17 @@ name: make release
 on:
   push:
     tags: ["d*.*.*"]
+  # A dry run from the weekly scheduled workflow (scheduled.yml): the same
+  # builds and verify jobs on master, without the release.  It catches a
+  # bootstrap that only the release builds before a tag is pushed (as the
+  # AMD64_MINGW verify did for d5.12.4, #1767).
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit, branch or PR ref to build; empty for the caller's.
+        default: ''
+        required: false
+        type: string
 
 
 jobs:
@@ -35,8 +46,11 @@ jobs:
 
     - name: Fetch sources
       uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.ref }}
 
     - name: Fetch tag
+      if: github.event_name == 'push'
       run: git fetch --force origin ${{ github.ref }}:${{ github.ref }}
 
     - name: Upgrade compiler
@@ -88,8 +102,11 @@ jobs:
 
     - name: Fetch sources
       uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.ref }}
 
     - name: Fetch tag
+      if: github.event_name == 'push'
       run: git fetch --force origin ${{ github.ref }}:${{ github.ref }}
 
     - name: Upgrade compiler
@@ -183,6 +200,7 @@ jobs:
 
   create-release:
     needs: [build-linux, build-macos, verify]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
 
     steps:

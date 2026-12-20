@@ -3,8 +3,8 @@
 
 UNSAFE MODULE RTMachInfo;
 
-IMPORT RTHooks, RTIO, RTError, RTLinker, RTProcedure, RTProcedureSRC;
-IMPORT RTException, WinBase, WinDef;
+IMPORT RTIO, RTLinker, RTProcedure, RTProcedureSRC;
+IMPORT WinBase, WinDef;
 
 TYPE
   Frame = UNTRACED REF RECORD saved_fp, saved_pc: ADDRESS; END;
@@ -23,78 +23,52 @@ VAR dumping := FALSE;
 PROCEDURE DumpStack (pc, xfp: ADDRESS) =
   VAR
     fp        : Frame    := xfp;
-    n_skipped : CARDINAL := 0;
     n_found   : CARDINAL := 0;
-    hit_bottom: BOOLEAN  := FALSE;
-    lines     : ARRAY [0..31] OF PrintLine;
+    z: PrintLine;
+    arbitrary_limit := 99;
+    first := TRUE;
   BEGIN
     IF dumping THEN RETURN; END;
     dumping := TRUE;
 
-    (* scan for the frames that are to be printed *)
-    WHILE (n_found < NUMBER (lines)) DO
-      WITH z = lines [n_found] DO
-        z.pc := pc;
-        z.fp := fp;
-        IF WinBase.IsBadCodePtr (LOOPHOLE (pc-1, WinDef.FARPROC)) # 0 THEN
-          (* ouch.  Bail out *)
-          INC (n_found); EXIT;
-        END;
-        RTProcedureSRC.FromPC (pc-1, z.proc, z.file, z.name);
+    (* scan and print frames *)
 
-        IF (z.proc = LOOPHOLE (RTLinker.RunMainBody, ADDRESS)) THEN
-          (* bail out, and don't bother reporting this frame. *)
-          hit_bottom := TRUE;  EXIT;
-        ELSIF (z.proc = LOOPHOLE (RTLinker.InitRuntime, ADDRESS)) THEN
-          (* bail out, and don't bother reporting this frame. *)
-          hit_bottom := TRUE;  EXIT;
-        ELSIF (z.proc = LOOPHOLE (RTHooks.ReportFault, ADDRESS)) THEN
-          (* skip this frame and its caller, a compiler-generated stub *)
-          n_skipped := n_found+2;
-        ELSIF (z.proc = LOOPHOLE (RTHooks.AssertFailed, ADDRESS)) THEN
-          n_skipped := n_found+1;    (* skip this frame *)
-        ELSIF (z.proc = LOOPHOLE (RTHooks.Raise, ADDRESS)) THEN
-          n_skipped := n_found+1;    (* skip this frame *)
-        ELSIF (z.proc = LOOPHOLE (RTHooks.ResumeRaise, ADDRESS)) THEN
-          n_skipped := n_found+1;    (* skip this frame *)
-        ELSIF (z.proc = LOOPHOLE (RTException.Raise, ADDRESS)) THEN
-          n_skipped := n_found+1;    (* skip this frame *)
-        ELSIF (z.proc = LOOPHOLE (RTException.ResumeRaise, ADDRESS)) THEN
-          n_skipped := n_found+1;    (* skip this frame *)
-        ELSIF (z.proc = LOOPHOLE (RTError.Msg, ADDRESS)) THEN
-          n_skipped := n_found+1;    (* skip this frame *)
-        ELSIF (z.proc = LOOPHOLE (RTError.MsgS, ADDRESS)) THEN
-          n_skipped := n_found+1;    (* skip this frame *)
-        ELSIF (z.proc = LOOPHOLE (RTError.MsgI, ADDRESS)) THEN
-          n_skipped := n_found+1;    (* skip this frame *)
-        ELSIF (z.proc = LOOPHOLE (RTError.MsgPC, ADDRESS)) THEN
-          n_skipped := n_found+1;    (* skip this frame *)
-        ELSIF (z.proc = LOOPHOLE (RTError.ReportPC, ADDRESS)) THEN
-          n_skipped := n_found+1;    (* skip this frame *)
-        END;
+    WHILE n_found < arbitrary_limit DO
+      z.pc := pc;
+      z.fp := fp;
+
+      RTProcedureSRC.FromPC (pc - 1, z.proc, z.file, z.name);
+
+      IF first THEN
+        first := FALSE;
+        RTIO.PutText ("Stack trace:\r\n");
+        RTIO.PutText ("   FP         PC      Procedure\r\n");
+        RTIO.PutText ("---------  ---------  -------------------------------\r\n");
+        RTIO.Flush ();
       END;
+
+      DumpFrame (z);
+      RTIO.Flush ();
+
+      IF WinBase.IsBadCodePtr (LOOPHOLE (pc - 1, WinDef.FARPROC)) # 0 THEN
+        (* ouch.  Bail out *)
+        EXIT;
+      END;
+
       pc := fp.saved_pc;
       IF WinBase.IsBadReadPtr (fp.saved_fp, BYTESIZE (fp^)) # 0 THEN EXIT; END;
       IF (fp.saved_fp <= fp) OR (fp + 8000 < fp.saved_fp) THEN EXIT; END;
       fp := fp.saved_fp;
       INC (n_found);
+
+      IF (z.proc = LOOPHOLE (RTLinker.RunMainBody, ADDRESS)) OR
+         (z.proc = LOOPHOLE (RTLinker.InitRuntime, ADDRESS)) THEN
+        EXIT; (* exit after reporting this frame *)
+      END;
     END;
 
-    (* print the frames *)
-    IF (n_found > n_skipped) THEN
-      RTIO.PutText ("Stack trace:\r\n");
-      RTIO.PutText ("   FP         PC      Procedure\r\n");
-      RTIO.PutText ("---------  ---------  -------------------------------\r\n");
-      IF (n_found > n_skipped+10) THEN
-        n_found := n_skipped + 10;
-        hit_bottom := FALSE;
-      END;
-      FOR i := n_skipped TO n_found-1 DO
-        DumpFrame (lines[i]);
-      END;
-      IF NOT hit_bottom THEN
-        RTIO.PutText (".........  .........  ... more frames ...\r\n");
-      END;
+    IF n_found = arbitrary_limit THEN
+      RTIO.PutText (".........  .........  ... more frames ...\r\n");
       RTIO.Flush ();
     END;
 

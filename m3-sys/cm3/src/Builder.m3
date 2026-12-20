@@ -1939,6 +1939,13 @@ PROCEDURE M3isStale (s: State;  u: M3Unit.T): BOOLEAN =
       RETURN TRUE;
     END;
 
+    (* check the interfaces I export: their declarations are in my scope *)
+    IF ExportsChanged (s, u) THEN
+      ExplainF ("exported interface changed -> compiling ", u);
+      ETimer.Pop ();
+      RETURN TRUE;
+    END;
+
     (* finally, add my self to the set *)
     DebugF ("merging initial link info for ", u);
     IF NOT MergeUnit (s, u.link_info, optional := TRUE) THEN
@@ -2012,6 +2019,49 @@ PROCEDURE NewGenerics (s: State;  u: M3Unit.T): BOOLEAN =
     END;
     RETURN FALSE;
   END NewGenerics;
+
+PROCEDURE ExportsChanged (s: State;  u: M3Unit.T): BOOLEAN =
+  (* TRUE if the source of an interface that "u" exports, or of a generic
+     interface it instantiates, is newer than "u"'s object.  The
+     declarations of an exported interface are in "u"'s scope, so a new one
+     can change what "u" means: a procedure "u" defines privately becomes
+     the interface's implementation, and a variable or constant "u"
+     declares becomes an error, as a clean build reports.  Merging "u"'s
+     link info finds neither: "u" recorded no stamp for a name its
+     interface did not declare when "u" was compiled.  (Issue #1560.)
+
+     The interface's source, not its object, is compared: an interface is
+     also recompiled when its list of exporters turns out wrong ("new
+     exporters"), with no change to its declarations.  As in
+     "ObjectIsStale", files of the same second are taken to be in order. *)
+  VAR
+    uu       := u.link_info;
+    obj_time := Utils.LocalModTime (u.object);
+    intf     : M3Unit.T;
+  BEGIN
+    IF (uu.interface) THEN RETURN FALSE END;
+    WITH z = uu.exported_units DO
+      FOR i := z.start TO z.start + z.cnt - 1 DO
+        intf := M3Unit.Get (s.units, uu.info[i], UK.I3);
+        IF (intf # NIL) AND (NOT intf.imported) THEN
+          IF (obj_time < Utils.ModificationTime (UnitPath (intf))) THEN
+            RETURN TRUE;
+          END;
+          IF (intf.link_info # NIL) THEN
+            WITH ii = intf.link_info, g = ii.imported_generics DO
+              FOR j := g.start TO g.start + g.cnt - 1 DO
+                IF (obj_time < FindGeneric (s, M3ID.ToText (ii.info[j]),
+                                            interface := TRUE)) THEN
+                  RETURN TRUE;
+                END;
+              END;
+            END;
+          END;
+        END;
+      END;
+    END;
+    RETURN FALSE;
+  END ExportsChanged;
 
 PROCEDURE FindGeneric (s: State;  name: TEXT;  interface: BOOLEAN): INTEGER =
   CONST Map = ARRAY BOOLEAN OF UK { UK.MG, UK.IG };

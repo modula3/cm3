@@ -39,7 +39,9 @@ SYSTEM_LIBORDER = [ "LIBC" ]
 
 proc compile_c(source, object, options, optimize, debug) is
   % clang probably works too
-  local g = [ ]
+  % Windows 10 or later; mingw-w64's headers default lower.
+  % scripts/bootstrap.cmake sets the same for the bootstrap.
+  local g = [ "-D_WIN32_WINNT=0x0A00" ]
   if debug g += "-g" end
   exec ("@x86_64-w64-mingw32-g++", g, "-xc++", "-c", options, source, "-o", object)
   return 0

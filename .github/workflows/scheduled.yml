@@ -1,6 +1,7 @@
 ---
 name: scheduled
-# Slow, emulated and heavier targets (#1693): weekly, if master has changed
+# Slow, emulated and heavier targets (#1693), and a dry run of the release
+# workflow (make-release.yml): weekly, if master has changed
 # since the last successful scheduled run, and by hand (workflow_dispatch),
 # for example to test a PR before it merges.  Never required for merging.
 #
@@ -56,8 +57,16 @@ jobs:
     uses: ./.github/workflows/s390x_linux.yml
     with: {ref: '${{ inputs.ref }}'}
 
+  # make-release's builds and verify jobs on master, without the release:
+  # every bootstrap built by CMake on its own toolchain, as a tag would.
+  release-dry-run:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/make-release.yml
+    with: {ref: '${{ inputs.ref }}'}
+
   report:
-    needs: [gate, AMD64_LINUX-tools, AMD64_FREEBSD, S390X_LINUX]
+    needs: [gate, AMD64_LINUX-tools, AMD64_FREEBSD, S390X_LINUX, release-dry-run]
     if: always() && needs.gate.outputs.run == 'true' && contains(needs.*.result, 'failure')
     permissions: {issues: write}
     uses: ./.github/workflows/scheduled-report.yml

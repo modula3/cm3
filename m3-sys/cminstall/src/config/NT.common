@@ -859,7 +859,9 @@ proc compile_c_gnu(source, object, options, optimize, debug) is
     if debug
         args += "-g"
     end
-    return try_exec("@g++", escape(subst_chars(args, "\\", "/")), "-c", subst_chars(source, "\\", "/"), "-o", object)
+    % Windows 10 or later; mingw-w64's headers default lower.
+    % scripts/bootstrap.cmake sets the same for the bootstrap.
+    return try_exec("@g++", "-D_WIN32_WINNT=0x0A00", escape(subst_chars(args, "\\", "/")), "-c", subst_chars(source, "\\", "/"), "-o", object)
 end
 
 proc compile_c(source, object, options, optimize, debug) is

@@ -437,7 +437,7 @@ end
 % run a test case
 %
 
-cm3opts = ""
+cm3opts = "-DTARGET=" & TARGET & " "
 runopts = ""
 % cm3 -DHTML -DM3TESTS_OPT=-O2 compiles every test with that option, as
 % CI's optimised job does (#1659): the C compiler then optimises the
@@ -1015,10 +1015,10 @@ p_run_flags_test ("p2", "p213", "runtime arguments: @M3paranoidgc", "@M3paranoid
 
 % programs that we do not actually run
 
-readonly proc build_flags_test (group, uid, comment, cm3opts) is
+readonly proc build_flags_test (group, uid, comment, flags) is
   local run = FALSE
   %local runopts = ""
-  run_test ("_build_flags_tests", group, uid, comment, run, cm3opts, runopts, "probeForTargetSpecificFiles")
+  run_test ("_build_flags_tests", group, uid, comment, run, cm3opts & flags, runopts, "probeForTargetSpecificFiles")
 end
 
 % The following test won't run until FSUtils.RmRec() is fixed

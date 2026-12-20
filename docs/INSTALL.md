@@ -83,7 +83,7 @@ brew install cmake ninja
 
 Optionally, `brew install libiodbc` as well, for the ODBC database library. Without it, that library is skipped.
 
-**Windows:** install Visual Studio (the Community edition is fine) with the C++ workload, plus [Python 3](https://www.python.org/downloads/windows/), [CMake](https://cmake.org/download/), [Git](https://git-scm.com/download/win) and [7-Zip](https://www.7-zip.org/). Run every command below from the **x64 Native Tools Command Prompt** (for `AMD64_NT`) or the **x86 Native Tools Command Prompt** (for `I386_NT`).
+**Windows** (Windows 10 or later): install Visual Studio (the Community edition is fine) with the C++ workload, plus [Python 3](https://www.python.org/downloads/windows/), [CMake](https://cmake.org/download/), [Git](https://git-scm.com/download/win) and [7-Zip](https://www.7-zip.org/). Run every command below from the **x64 Native Tools Command Prompt** (for `AMD64_NT`) or the **x86 Native Tools Command Prompt** (for `I386_NT`).
 
 ### Step 1: build the bootstrap compiler
 

@@ -11,6 +11,10 @@
 #define M3UNWIND_TEST 0
 #endif
 #ifdef _WIN32
+/* GetCurrentThreadStackLimits is Windows 8 (0x0602). The Windows
+ * targets require Windows 10: Visual C++ headers default to it, and
+ * MinGW builds set _WIN32_WINNT=0x0A00 (scripts/bootstrap.cmake and
+ * the *_MINGW configs' compile_c). */
 #include "m3core.h"
 #include "m3unwind.h"
 #if M3UNWIND_TEST
