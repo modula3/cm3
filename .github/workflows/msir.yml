@@ -9,8 +9,8 @@ name: msir
 # front end's only output is MSIR, so their default build goes through
 # MSIRToM3CG to M3C, m3cc, M3x86 or the integrated LLVM back end.  They
 # judge m3tests against msir's lists, known-failures/<TARGET>-msircg
-# (-msircg-<backend> for a back end other than C), and the Windows jobs are
-# advisory, as on master (#1287).  MSIR-design D25 step 9 asks that every
+# (-msircg-<backend> for a back end other than C).  AMD64_NT and ARM64_NT
+# gate (2026-12-21); I386_NT and AMD64_MINGW stay advisory, as on master (#1287).  MSIR-design D25 step 9 asks that every
 # master CI target pass through MSIR.
 #
 # master's slower targets (scheduled.yml, nightly.yml) run on msir only by
@@ -234,12 +234,12 @@ jobs:
   AMD64_NT:
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'
     uses: ./.github/workflows/amd64_nt.yml
-    with: {known-failures: msircg, advisory: true}
+    with: {known-failures: msircg}
 
   ARM64_NT:
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'
     uses: ./.github/workflows/arm64_nt.yml
-    with: {known-failures: msircg, advisory: true}
+    with: {known-failures: msircg}
 
   # c and integrated (M3x86).
   I386_NT:
