@@ -52,7 +52,13 @@ def binders(lib):
             n = parts[2]
             if sys.platform == "darwin" and n.startswith("_"):
                 n = n[1:]
-            if re.match(r"[A-Za-z][A-Za-z0-9_]*_(M3|I3)$", n):
+            # A binder is Unit_M3 or Unit_I3.  Other procedures' names may
+            # end so too, and called with 0 they would run: Unit__Proc, a
+            # procedure of Unit (msir's body procedure, Unit__Unit_M3, which
+            # the binder calls), and MSIRToLLVM's MSIR_InitGlobals_Unit_M3
+            # and MSIR_InitTypeLinks_Unit_M3.  Those are not taken.
+            if (re.match(r"[A-Za-z][A-Za-z0-9_]*_(M3|I3)$", n)
+                    and "__" not in n and not n.startswith("MSIR_")):
                 names.append(n)
     return names
 
