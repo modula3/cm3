@@ -3312,7 +3312,7 @@ char *gdtoa_D2A(FPI *fpi, int be, ULong *bits, int *kindp, int mode,
     dval(d) *= 1 << j1;
   word0(d) += j << Exp_shift - 2 & Exp_mask;
 #else
-  word0(d) += (be + bbits - 1) << Exp_shift;
+  word0(d) += (ULong)(be + bbits - 1) << Exp_shift; /* unsigned: the exponent is negative below 1 */
 #endif
   if (k >= 0 && k <= Ten_pmax) {
     if (dval(d) < tens[k])
