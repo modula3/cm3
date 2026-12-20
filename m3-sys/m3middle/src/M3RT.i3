@@ -15,8 +15,10 @@
     EF frames) RTExFrame; this is the compiler's copy of their layouts.
     The front end checks the copy against those declarations whenever it
     compiles or imports them (m3front's M3RTCheck, which lists what is
-    checked).  A change here needs the same change in RT0 (or
-    RTExFrame) and in M3RTCheck's table.
+    checked), and m3core.h's C declarations of RT0's records are checked
+    against a transcription of Init's formulas.  A change here needs the
+    same change in RT0 (or RTExFrame), in M3RTCheck's table, and in
+    m3core.h.
 
     see also m3-libs/m3core/src/runtime/ex*
 *)
