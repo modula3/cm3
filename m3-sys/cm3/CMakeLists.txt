@@ -6,6 +6,7 @@ target_link_libraries(cm3 PRIVATE
    Threads::Threads
    m3back
    m3front
+   msir
    m3linker
    m3objfile
    m3quake
