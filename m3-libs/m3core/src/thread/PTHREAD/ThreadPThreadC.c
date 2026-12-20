@@ -167,7 +167,7 @@ ThreadPThread__RestartThread (m3_pthread_t mt)
 
 void
 ThreadPThread__ProcessStopped (m3_pthread_t mt, ADDRESS top, ADDRESS context,
-                               ADDRESS regbottom, ADDRESS bsp, void (*p)(void *start, void *limit))
+                               ADDRESS regbottom, ADDRESS bsp, void (*p)(ADDRESS start, ADDRESS limit))
 {
   // process stack and registers and second ia64 stack
   if (top && context)
@@ -175,7 +175,7 @@ ThreadPThread__ProcessStopped (m3_pthread_t mt, ADDRESS top, ADDRESS context,
     if ((char*)context < (char*)top) // typical growdown stack, context in stack
       p(context, top);
     else // unusual growup stack, e.g. hppa
-      p(top, 1 + (ucontext_t*)context);
+      p(top, (ADDRESS)(1 + (ucontext_t*)context));
   }
 
   if (regbottom && bsp)
@@ -198,7 +198,7 @@ void ThreadPThread__sigsuspend(void)        { M3_DIRECT_SUSPEND_ASSERT_FALSE }
 
 M3_NO_INLINE // because alloca
 void
-ThreadPThread__ProcessLive(ADDRESS top, ADDRESS regbottom, void (*p)(void *start, void *limit))
+ThreadPThread__ProcessLive(ADDRESS top, ADDRESS regbottom, void (*p)(ADDRESS start, ADDRESS limit))
 {
   char* bsp = 0;
   M3SigJmpBuf jb;
