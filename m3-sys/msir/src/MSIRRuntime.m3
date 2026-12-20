@@ -595,6 +595,11 @@ PROCEDURE ExpandProc (m: MSIR.Module;  p: MSIR.Proc;  keep: Keep) =
 
 PROCEDURE Expand (m: MSIR.Module;  keep: Keep := NIL) =
   BEGIN
+    (* the check blocks' labels numbered per unit, so that a unit's output
+       does not depend on the units the same cm3 compiled before it (as
+       master's #1631 for C); unique within the unit, which one Expand
+       expands whole *)
+    seq := 0;
     FOR i := 0 TO MSIR.ModuleProcCount (m) - 1 DO
       ExpandProc (m, MSIR.ModuleProc (m, i), keep);
     END;
