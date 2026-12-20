@@ -3791,10 +3791,10 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
         compiler's (M3RT): RT0.Typecell.dataSize is at bit 320, but
         M3RT.TC_dataSize is 256` (with `dataSize` moved after `type_map`),
         at the field's declaration.
-      - *Not checked, and why:* `OA_` (the compiler's own); `EX_` (no
-        runtime declaration, and unused by the compiler: a candidate for
-        deletion); `MUTEX_acquire`/`MUTEX_release` (methods of an object
-        type in `MutexRep`, not a record); `TypeLink` and the brand record
+      - *Not checked, and why:* `OA_` (the compiler's own; `EX_`, with
+        no runtime declaration and no user, was deleted 2026-12-21);
+        `MUTEX_acquire`/`MUTEX_release` (methods of an object type in
+        `MutexRep`, not a record); `TypeLink` and the brand record
         (no `M3RT` constants); the header bits as the runtime reads them,
         at literal positions in `RT0.m3`'s accessors (code, which point 3
         removes).  `RefHeaderBits`' offsets are the front end's logical

@@ -12,7 +12,6 @@ PROCEDURE Init () =
   VAR
     IP := Target.Integer.pack; (* 32 or 64, same as Target.Address.pack *)
     AP := Target.Address.pack; (* 32 or 64, same as Target.Integer.pack *)
-    CP := Target.Char.pack;    (* 8 *)
   BEGIN
     (* closure offsets *)
     CL_marker := 0;                (* : INTEGER *)
@@ -25,17 +24,6 @@ PROCEDURE Init () =
     ED_name     := ED_uid + IP;      (* : ADDRESS (String) *)
     ED_implicit := ED_name + AP;     (* : INTEGER (boolean) *)
     ED_SIZE     := ED_implicit + IP;
-
-    (* exception scope descriptors *)
-    EX_class       := 0;                   (* : CHAR(HandlerClass)*)
-    EX_outermost   := EX_class + CP;       (* : CHAR(BOOLEAN)     *)
-    EX_end_of_list := EX_outermost + CP;   (* : CHAR(BOOLEAN)     *)
-    EX_pad         := EX_end_of_list + CP; (* : CHAR(BOOLEAN)     *)
-    EX_start       := MAX (EX_pad + CP, EX_class + AP); (* : ADDRESS *)
-    EX_stop        := EX_start + AP;       (* : ADDRESS           *)
-    EX_excepts     := EX_stop  + AP;       (* : ADDRESS           *)
-    EX_offset      := EX_excepts + AP;     (* : INTEGER           *)
-    EX_SIZE        := EX_offset + IP;
 
     (* exception info record *)
     EA_exception   := 0;                   (* : ADDRESS *)

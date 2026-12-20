@@ -53,8 +53,6 @@ IMPORT Expr, Error, Scanner, Target, TInt, M3RT, Fmt;
 
    - OA_* (the open-array dope): the compiler's own, with no runtime
      declaration (D24).
-   - EX_* (scope descriptors for stack walkers): no runtime declares them
-     and no part of the compiler uses them.
    - MUTEX_acquire, MUTEX_release: method offsets in MUTEX's method suite,
      which MutexRep declares as an object type, not a record.
    - RT0.TypeLink and the brand record behind RT0.BrandPtr: M3RT has no

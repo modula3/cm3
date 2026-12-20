@@ -46,24 +46,13 @@ VAR
   ED_SIZE     : CARDINAL;
 
 (*------------------------------------------------------ exception support --*)
-(* Exception scope descriptors for systems with stack walkers. *)
+(* The kinds of handler scope (RTExFrame.ScopeKind). *)
 
 TYPE
   HandlerClass = { Except, ExceptElse,
                    Finally, FinallyProc,
                    Raises, RaisesNone,
                    Lock };
-
-VAR
-  EX_class       : CARDINAL; (* : CHAR(HandlerClass)*)
-  EX_outermost   : CARDINAL; (* : CHAR(BOOLEAN)     *)
-  EX_end_of_list : CARDINAL; (* : CHAR(BOOLEAN)     *)
-  EX_pad         : CARDINAL; (* : CHAR(BOOLEAN)     *)
-  EX_start       : CARDINAL; (* : ADDRESS           *)
-  EX_stop        : CARDINAL; (* : ADDRESS           *)
-  EX_excepts     : CARDINAL; (* : ADDRESS           *)
-  EX_offset      : CARDINAL; (* : INTEGER           *)
-  EX_SIZE        : CARDINAL;
 
 VAR (* RT0.RaiseActivation *)
   EA_exception   : CARDINAL; (* : ADDRESS *)
