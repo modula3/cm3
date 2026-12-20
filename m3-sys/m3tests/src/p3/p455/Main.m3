@@ -9,14 +9,17 @@
    is the integer that a natural load or store of those bytes is, and a
    field reads the same however it was written: by a constant or a
    run-time constructor, NEW, an assignment, or an element at a run-time
-   index.
+   index.  A value LOOPHOLE'd to a record of its bytes is those bytes as
+   they are in memory.
 
    Each case checks the bytes of a packed record or array against the
    image those rules give for the target, and reads the fields back.  The
    output is the same on every target.  msir laid a packed field's bytes
    out little-endian whatever the target, while it read a field of whole
    bytes with a natural load: on S390X_LINUX, m3linker's Mx.TypeName
-   fields (case Rev below) came out byte-reversed. *)
+   fields (case Rev below) came out byte-reversed.  It also stored a value
+   LOOPHOLE'd to a record at its computation width, a word, so
+   Swap.FindByteOrder saw the high half of the word (TestLoophole). *)
 
 UNSAFE MODULE Main;
 IMPORT IO, Fmt, Text, Word, Compiler;
@@ -285,6 +288,25 @@ PROCEDURE TestObj () =
     Same ("Obj.t", o.t, T);
   END TestObj;
 
+(*------------- a value seen as a record of its bytes (Swap.FindByteOrder) *)
+
+TYPE Four = RECORD b0, b1, b2, b3: BITS 8 FOR [0 .. 255] END;
+
+PROCEDURE Id (x: Int32): Int32 =
+  BEGIN
+    RETURN x;
+  END Id;
+
+PROCEDURE TestLoophole (v: INTEGER) =
+  CONST i: Int32 = 16_01020304;
+  VAR x := LOOPHOLE (i, Four);  y := LOOPHOLE (Id (v), Four);
+  BEGIN
+    Clear ();  Field (0, 32, i);
+    Check ("LOOPHOLE (constant, Four)", ADR (x), 4);
+    Clear ();  Field (0, 32, v);
+    Check ("LOOPHOLE (value, Four)", ADR (y), 4);
+  END TestLoophole;
+
 BEGIN
   TestRev ();
   TestTwo (16_A, 16_BCD, 16_1234);
@@ -293,5 +315,6 @@ BEGIN
   TestArrays (3);
   TestPair ('A', 'z');
   TestObj ();
+  TestLoophole (16_0a0b0c0d);
   IF failures = 0 THEN IO.Put ("ok\n") ELSE IO.Put ("FAILED\n") END;
 END Main.

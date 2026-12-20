@@ -369,6 +369,20 @@ PROCEDURE StructBits (p: P;  dstT: MSIR.T): MSIR.Value =
                            MSIR.RetypeValue (slot, MSIR.TPtr (dstT)));
   END StructBits;
 
+(* The value v of p.expr at its type's storage width, to be stored in a
+   temporary and seen as another type, as CG stores it there (Prep, at
+   the source's size): an ordinal comes at its computation width
+   (MSIRType.ComputeType), and stored at that width its bytes are not the
+   source's on a big-endian target, where its high-order bytes come first.
+   Swap.FindByteOrder's LOOPHOLE of an Int32 to a record of four bytes saw
+   the zero high half of a 64-bit word on S390X_LINUX. *)
+PROCEDURE SourceValue (p: P;  v: MSIR.Value): MSIR.Value =
+  VAR srcT := MSIRType.Translate (Expr.TypeOf (p.expr));
+  BEGIN
+    IF v = NIL OR srcT = NIL THEN RETURN v END;
+    RETURN MSIRBuilder.FitToSlot (MSIRBuilder.CurrentBlock (), v, srcT);
+  END SourceValue;
+
 PROCEDURE Compile (p: P): MSIR.Value =
   VAR dstT := MSIRType.Translate (p.tipe);
       blk  : MSIR.Block;
@@ -514,7 +528,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
           MSIRBuilder.Abandon ("LOOPHOLE V_to_S: dest type not translatable in MSIR");
           RETURN NIL;
         END;
-        VAR v := Expr.Compile (p.expr); BEGIN
+        VAR v := SourceValue (p, Expr.Compile (p.expr)); BEGIN
           IF v = NIL THEN RETURN NIL END;
           blk := MSIRBuilder.CurrentBlock ();
           VAR srcT := MSIR.ValueType (v);
@@ -611,7 +625,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
             END;
             blk  := MSIRBuilder.CurrentBlock ();
             slot := MSIR.BuildAlloca (blk, "", srcMsirT);
-            v    := Expr.Compile (p.expr);
+            v    := SourceValue (p, Expr.Compile (p.expr));
             IF v = NIL THEN RETURN NIL END;
             blk  := MSIRBuilder.CurrentBlock ();
             MSIR.BuildStore (blk, v, slot);
@@ -635,7 +649,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
             MSIRBuilder.Abandon ("LOOPHOLE V_to_S: dest type not translatable in MSIR");
             RETURN NIL;
           END;
-          v := Expr.Compile (p.expr);
+          v := SourceValue (p, Expr.Compile (p.expr));
           IF v = NIL THEN RETURN NIL END;
           blk  := MSIRBuilder.CurrentBlock ();
           slot := MSIR.BuildAlloca (blk, "", MSIR.ValueType (v));
