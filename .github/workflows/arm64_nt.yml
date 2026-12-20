@@ -7,6 +7,20 @@ name: ARM64_NT
 on:
   workflow_call:
     inputs:
+      known-failures:
+        description: >-
+          The known-failures lists, for a branch that keeps its own (msir.yml
+          gives msircg): with NAME, <TARGET>-NAME for the C back end and
+          <TARGET>-NAME-<backend> for another; empty for master's,
+          <TARGET>-<backend>.
+        default: ''
+        required: false
+        type: string
+      advisory:
+        description: A failure does not fail the calling workflow (msir.yml)
+        default: false
+        required: false
+        type: boolean
       os:
         default: windows-11-arm
         required: false
@@ -23,6 +37,7 @@ on:
 jobs:
   build-and-test:
     runs-on: ${{ inputs.os }}
+    continue-on-error: ${{ inputs.advisory }}
     timeout-minutes: 60
 
     strategy:
@@ -35,6 +50,7 @@ jobs:
 
     env:
       CM3_TARGET: ARM64_NT
+      KNOWN_FAILURES: ARM64_NT-${{ inputs.known-failures || 'c' }}
 
     steps:
     - name: Install command-line tools
@@ -92,7 +108,7 @@ jobs:
     - name: Check m3tests against known failures
       if: ${{ !cancelled() }}
       run: |
-        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml m3-sys/m3tests/known-failures/%CM3_TARGET%-c
+        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml m3-sys/m3tests/known-failures/%KNOWN_FAILURES%
 
     - name: Upload dumps of a hung cm3
       if: always()

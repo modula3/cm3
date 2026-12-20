@@ -3,6 +3,15 @@ name: ARM64_DARWIN
 on:
   workflow_call:
     inputs:
+      known-failures:
+        description: >-
+          The known-failures lists, for a branch that keeps its own (msir.yml
+          gives msircg): with NAME, <TARGET>-NAME for the C back end and
+          <TARGET>-NAME-<backend> for another; empty for master's,
+          <TARGET>-<backend>.
+        default: ''
+        required: false
+        type: string
       os:
         default: macos-latest
         required: false
@@ -31,6 +40,7 @@ jobs:
 
     env:
       CM3_TARGET: ARM64_DARWIN
+      KNOWN_FAILURES: ARM64_DARWIN-${{ inputs.known-failures && (matrix.backend == 'c' && inputs.known-failures || format('{0}-{1}', inputs.known-failures, matrix.backend)) || matrix.backend }}
 
     steps:
     - name: Install prerequisites
@@ -89,5 +99,5 @@ jobs:
     - name: Check m3tests against known failures
       if: ${{ !cancelled() }}
       run: |
-        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${CM3_TARGET}-${{ matrix.backend }}"
+        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${KNOWN_FAILURES}"
 

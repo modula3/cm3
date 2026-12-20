@@ -11,6 +11,15 @@ name: S390X_LINUX native
 on:
   workflow_call:
     inputs:
+      known-failures:
+        description: >-
+          The known-failures lists, for a branch that keeps its own (msir.yml
+          gives msircg): with NAME, <TARGET>-NAME for the C back end and
+          <TARGET>-NAME-<backend> for another; empty for master's,
+          <TARGET>-<backend>.
+        default: ''
+        required: false
+        type: string
       ref:
         description: The commit to test; empty for the caller's
         default: ''
@@ -40,6 +49,7 @@ jobs:
 
     env:
       CM3_TARGET: S390X_LINUX
+      KNOWN_FAILURES: S390X_LINUX-${{ inputs.known-failures || 'c' }}
 
     steps:
     # The image follows GitHub's Ubuntu image but may lack a package or
@@ -101,4 +111,4 @@ jobs:
     - name: Check m3tests against known failures
       if: ${{ !cancelled() }}
       run: |
-        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${CM3_TARGET}-c"
+        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${KNOWN_FAILURES}"

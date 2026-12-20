@@ -1,0 +1,7 @@
+# ARM64_NT through MSIRToM3CG and the C backend (M3C); as ARM64_NT-c
+r014 r015  # #1637: M3C on ex_stack compiles TRY FINALLY and LOCK as C++ catch
+           # clauses, so an exception that no handler takes runs them before it
+           # is reported, and a FINALLY that RETURNs hides it (MSIRObj conforms)
+p452       # #1637: as r014; the backstop does not run (Windows: no search before the throw)
+p453       # #1637: as r014; and the top-level handler of RuntimeError.E never
+           # sees the unhandled exception: it is reported instead

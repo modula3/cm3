@@ -4,6 +4,15 @@ name: AMD64_LINUX
 on:
   workflow_call:
     inputs:
+      known-failures:
+        description: >-
+          The known-failures lists, for a branch that keeps its own (msir.yml
+          gives msircg): with NAME, <TARGET>-NAME for the C back end and
+          <TARGET>-NAME-<backend> for another; empty for master's,
+          <TARGET>-<backend>.
+        default: ''
+        required: false
+        type: string
       os:
         default: ubuntu-latest
         required: false
@@ -42,6 +51,7 @@ jobs:
 
     env:
       CM3_TARGET: AMD64_LINUX
+      KNOWN_FAILURES: AMD64_LINUX-${{ inputs.known-failures && (matrix.backend == 'c' && inputs.known-failures || format('{0}-{1}', inputs.known-failures, matrix.backend)) || matrix.backend }}${{ matrix.optimize }}
 
     steps:
     - name: Install prerequisites
@@ -114,4 +124,4 @@ jobs:
     - name: Check m3tests against known failures
       if: ${{ !cancelled() }}
       run: |
-        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${CM3_TARGET}-${{ matrix.backend }}${{ matrix.optimize }}"
+        python3 m3-sys/m3tests/check-results.py m3-sys/m3tests/m3tests-results.xml "m3-sys/m3tests/known-failures/${KNOWN_FAILURES}"

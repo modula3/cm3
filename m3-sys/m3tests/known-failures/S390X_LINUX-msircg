@@ -1,0 +1,4 @@
+# S390X_LINUX through MSIRToM3CG and the C backend, natively on IBM's s390x
+# runner (msir.yml, by hand); as S390X_LINUX-c
+# No known failures: p005-p007, p442 and p446, which fail under qemu-user
+# (S390X_LINUX-msircg-qemu), are expected to pass on a real kernel.

@@ -1,0 +1,7 @@
+# S390X_LINUX through MSIRToM3CG and the C backend, under qemu-user
+# (msir.yml, by hand); as S390X_LINUX-c-qemu
+p005  # qemu-user only: pthread_kill with real-time signals 60-64 returns EINVAL (62-64 in qemu 8.2) (#1627)
+p006  # qemu-user only: as p005
+p007  # qemu-user only: as p005
+p442  # qemu-user only: as p005; p442 always has a second thread alive when it collects (#1732)
+p446  # qemu-user only: as p005; it collects while other threads are alive (#1761)
