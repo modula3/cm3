@@ -74,7 +74,8 @@ TYPE
     kind : ValKind;
     var  : M3CG.Var;
     t    : MSIR.T;
-    temp := FALSE;  (* var is a declare_temp, freed after the value's last use *)
+    pool : Pool := NIL;  (* var is a shared slot of pool's, given back after
+                            the value's last use (SlotReuse) *)
   END;
   FreeList = REF RECORD name: TEXT;  next: FreeList END;
 
@@ -102,8 +103,8 @@ VAR
   noDead    := FALSE;        (* @M3nomsirdead: a temporary for every value, used or not *)
   noCalls   := FALSE;        (* @M3nomsircalltrees: every call result a temporary *)
   noFree    := FALSE;        (* @M3nomsirfreetemps: every temporary a local, never freed *)
-  blockTemp : TextRefTbl.T;   (* SSA name -> its Insn, if read only in its own block *)
-  insnTemps := NEW (RefSeq.T).init ();  (* temps of the current instruction *)
+  blockTemp : TextRefTbl.T;   (* SSA name -> its DefAt, if read only in its own block *)
+  insnTemps := NEW (RefSeq.T).init ();  (* Held slots of the current instruction *)
   freeAfter : REF ARRAY OF REF ARRAY OF FreeList;
                               (* [block][insn]: temporaries to free after the
                                  instruction is generated, per procedure *)
@@ -1679,48 +1680,162 @@ PROCEDURE ReturnLine (p: MSIR.Proc): INTEGER =
 
 (*--------------------------------------------------------------- values *)
 
-(* A scalar's temporary: a temp, which the back end may share with others
-   once it is freed, or a local of its own. *)
-PROCEDURE TempFor (t: MSIR.T;  temp: BOOLEAN): M3CG.Var =
-  VAR z := ZType (t);  sz: INTEGER;
+(* Slot reuse.  The memory that holds SSA values is shared by
+   MSIRToM3CG itself, not left to the back end: M3C ignores free_temp and
+   gives every declare_temp a C local of its own, so a procedure's frame
+   at -O0 grew with every value it spilled (cm3's recursive
+   Builder.GetLibraries.Recurse overflowed Windows' 1 MB main stack).
+
+   A slot belongs to a pool, one per kind of slot: a scalar's by its
+   ZType, an aggregate's by its size and alignment; slots of different
+   pools are never shared, so a slot keeps one C type.  Slots are
+   procedure-wide locals (declare_local), declared when a pool first runs
+   short.  Only block-local values (PlanFrees) share them: such a value is
+   written and read only while its block's code is generated, which is
+   straight-line code generated once, so its lifetime is the interval from
+   the instruction that defines it to the one that reads it last (in the
+   order of generation), and the slot goes back to its pool once that
+   instruction is generated (FreeTemps).  Intervals of one block are
+   disjoint from those of every other, so taking the first free slot at
+   each definition is an optimal colouring of them: a pool has as many
+   slots as the most of its values live at once in any one block.  A
+   scratch slot that only one instruction's code uses (PushWideConst, an
+   aggregate Def's source, an overflow check) is taken and given back
+   within that instruction.
+
+   Safety.  A value read in another block, a block parameter, an alloca
+   (whose address may escape), and the EH frames, selectors and saved
+   result keep locals of their own.  No block-local value is live where
+   control can leave its block's straight-line code, so none is live into
+   a handler or FINALLY code, or across the second return of a setjmp
+   (ex_frame), and sharing changes nothing #1638 asked of the locals that
+   are; M3C still makes every local of a procedure that calls setjmp
+   volatile.  A slot given back holds the dead value until it is reused;
+   the collector scans frames conservatively, so a stale reference only
+   keeps its referent (as a dead local always has), and a live one is
+   never overwritten, since a slot is not handed out while its value is
+   live.  When the slot goes back, nothing generated from the value is
+   left on the M3CG stack (PlanFrees), so no back end reads it after
+   another value is stored into it. *)
+
+TYPE
+  Pool = REF RECORD
+    size, align: INTEGER;
+    z    : M3CG.Type;       (* a ZType, or Struct for an aggregate *)
+    inMem: BOOLEAN;
+    free : VarList := NIL;  (* slots holding no live value *)
+    next : Pool := NIL;     (* the procedure's next aggregate pool *)
+  END;
+  VarList = REF RECORD v: M3CG.Var;  next: VarList END;
+  Held = REF RECORD pool: Pool;  v: M3CG.Var END;  (* an instruction's scratch *)
+
+VAR
+  scalarPools: ARRAY M3CG.ZType OF Pool;  (* per procedure *)
+  aggPools   : Pool := NIL;               (* per procedure *)
+  slotsOut   := 0;    (* slots taken and not given back, per procedure *)
+
+PROCEDURE ResetPools () =
   BEGIN
-    CASE z OF
-    | M3CG.Type.XReel => sz := 16;
-    ELSE sz := TargetMap.CG_Bytes[z];
+    FOR z := FIRST (scalarPools) TO LAST (scalarPools) DO scalarPools[z] := NIL END;
+    aggPools := NIL;  slotsOut := 0;
+  END ResetPools;
+
+PROCEDURE ScalarBytes (z: M3CG.ZType): INTEGER =
+  BEGIN
+    IF z = M3CG.Type.XReel THEN RETURN 16 END;
+    RETURN TargetMap.CG_Bytes[z];
+  END ScalarBytes;
+
+PROCEDURE ScalarPool (z: M3CG.ZType): Pool =
+  VAR sz := ScalarBytes (z);
+  BEGIN
+    IF scalarPools[z] = NIL THEN
+      scalarPools[z] := NEW (Pool, size := sz, align := sz, z := z,
+                             inMem := FALSE);
     END;
-    IF temp THEN RETURN cg.declare_temp (sz, sz, z, FALSE) END;
+    RETURN scalarPools[z];
+  END ScalarPool;
+
+PROCEDURE AggPool (t: MSIR.T): Pool =
+  VAR a: INTEGER;  sz := Size (t, a);  p := aggPools;
+  BEGIN
+    sz := RoundUp (MAX (sz, 1), a);
+    WHILE p # NIL DO
+      IF p.size = sz AND p.align = a THEN RETURN p END;
+      p := p.next;
+    END;
+    aggPools := NEW (Pool, size := sz, align := a, z := M3CG.Type.Struct,
+                     inMem := TRUE, next := aggPools);
+    RETURN aggPools;
+  END AggPool;
+
+(* A free slot of p's, declared if it has none. *)
+PROCEDURE Take (p: Pool): M3CG.Var =
+  VAR v: M3CG.Var;
+  BEGIN
+    INC (slotsOut);
+    IF p.free # NIL THEN
+      v := p.free.v;  p.free := p.free.next;
+      RETURN v;
+    END;
+    RETURN cg.declare_local (M3ID.NoID, p.size, p.align, p.z, 0, p.inMem,
+                             FALSE, M3CG.Maybe);
+  END Take;
+
+(* v, one of p's slots, holds no live value any more. *)
+PROCEDURE Give (p: Pool;  v: M3CG.Var) =
+  BEGIN
+    <* ASSERT slotsOut > 0 *>
+    DEC (slotsOut);
+    p.free := NEW (VarList, v := v, next := p.free);
+  END Give;
+
+(* A scratch slot for the instruction being generated, given back after
+   it (FreeTemps). *)
+PROCEDURE Scratch (p: Pool): M3CG.Var =
+  VAR v := Take (p);
+  BEGIN
+    insnTemps.addhi (NEW (Held, pool := p, v := v));
+    RETURN v;
+  END Scratch;
+
+(* A scalar's local of its own. *)
+PROCEDURE TempFor (t: MSIR.T): M3CG.Var =
+  VAR z := ZType (t);  sz := ScalarBytes (z);
+  BEGIN
     RETURN cg.declare_local (M3ID.NoID, sz, sz, z, 0, FALSE, FALSE,
                              M3CG.Maybe);
   END TempFor;
 
 (* The ValLoc of an SSA value defined in the current procedure, creating
-   its temporary on first use. *)
+   its temporary on first use: a shared slot if the value is block-local,
+   otherwise a local of its own. *)
 PROCEDURE Loc0 (v: MSIR.Value): ValLoc =
   VAR r: REFANY;  l: ValLoc;  name := MSIR.ValueName (v);
   BEGIN
     IF vals.get (name, r) THEN RETURN r END;
     <* ASSERT NOT IsDeferred (v) *>  (* no local: reached only by Push (B59) *)
     l := NEW (ValLoc, kind := ValKind.Temp, t := MSIR.ValueType (v));
-    l.temp := blockTemp # NIL AND blockTemp.get (name, r);
-    IF IsAgg (l.t) THEN
-      l.kind := ValKind.AddrOf;
-      l.var := AggTemp (l.t, l.temp);
+    IF IsAgg (l.t) THEN l.kind := ValKind.AddrOf END;
+    IF blockTemp # NIL AND blockTemp.get (name, r) THEN
+      IF IsAgg (l.t) THEN l.pool := AggPool (l.t)
+      ELSE l.pool := ScalarPool (ZType (l.t))
+      END;
+      l.var := Take (l.pool);
+    ELSIF IsAgg (l.t) THEN
+      l.var := AggTemp (l.t);
     ELSE
-      l.var := TempFor (l.t, l.temp);
+      l.var := TempFor (l.t);
     END;
     IF stats THEN CountTemp (v, IsAgg (l.t)) END;
     EVAL vals.put (name, l);
     RETURN l;
   END Loc0;
 
-(* An aggregate's temporary, in memory: a temp or a local, as TempFor. *)
-PROCEDURE AggTemp (t: MSIR.T;  temp: BOOLEAN): M3CG.Var =
+(* An aggregate's local of its own, in memory. *)
+PROCEDURE AggTemp (t: MSIR.T): M3CG.Var =
   VAR a: INTEGER;  sz := Size (t, a);
   BEGIN
-    IF temp THEN
-      RETURN cg.declare_temp (RoundUp (MAX (sz, 1), a), a, M3CG.Type.Struct,
-                              TRUE);
-    END;
     RETURN cg.declare_local (M3ID.NoID, RoundUp (MAX (sz, 1), a), a,
                              M3CG.Type.Struct, 0, TRUE, FALSE, M3CG.Maybe);
   END AggTemp;
@@ -1964,12 +2079,12 @@ PROCEDURE Mask (t: MSIR.T) =
 
 
 (* Push the address of a fresh temporary holding the constant v of type t.
-   Only the instruction being generated reads it, so where temporaries are
-   shared it is freed once that instruction is (FreeTemps). *)
+   Only the instruction being generated reads it, so it is a scratch slot,
+   given back once that instruction is generated (FreeTemps). *)
 PROCEDURE PushWideConst (READONLY v: Target.Int;  t: MSIR.T) =
-  VAR tmp := AggTemp (t, freeAfter # NIL);
+  VAR tmp: M3CG.Var;
   BEGIN
-    IF freeAfter # NIL THEN insnTemps.addhi (tmp) END;
+    tmp := Scratch (AggPool (t));
     FOR k := 0 TO SetBytes (t) DIV Target.Integer.bytes - 1 DO
       PushIntT (MSIRLayout.WideWord (v, k), Int);
       cg.store (tmp, k * Target.Integer.bytes, Int, Int);
@@ -2099,14 +2214,13 @@ PROCEDURE Def (v: MSIR.Value) =
     l := Loc0 (v);
     IF l.kind = ValKind.AddrOf THEN
       (* an aggregate: the stack holds the address of its new value *)
-      VAR src := cg.declare_temp (Target.Address.bytes, Target.Address.bytes,
-                                  Addr, FALSE);
+      VAR pool := ScalarPool (Addr);  src := Take (pool);
       BEGIN
         cg.store (src, 0, Addr, Addr);
         cg.load_address (l.var, 0);
         cg.load (src, 0, Addr, Addr);
         CopyAgg (l.t);
-        cg.free_temp (src);
+        Give (pool, src);
       END;
       RETURN;
     END;
@@ -2246,7 +2360,7 @@ PROCEDURE SetupScopes (p: MSIR.Proc): BOOLEAN =
     FOR k := 0 TO n - 1 DO returns := returns OR eh[k].x.returns END;
     IF returns AND rt # NIL AND MSIR.Kind (rt) # TypeKind.Void
        AND NOT IsAgg (rt) THEN
-      retSlot := TempFor (rt, FALSE);
+      retSlot := TempFor (rt);
     END;
     placedBlk := NEW (REF ARRAY OF BOOLEAN, MSIR.ProcBlockCount (p));
     FOR k := 0 TO LAST (placedBlk^) DO placedBlk[k] := FALSE END;
@@ -2325,8 +2439,9 @@ PROCEDURE PlaceBlock (p: MSIR.Proc;  bi: INTEGER;  label := TRUE) =
     curScope := MSIR.BlockScope (b);
     curPad := PadOf (curScope);
     FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
-      GenInsn (MSIR.BlockInsn (b, ii));  FreeTemps (bi, ii);
+      GenInsn (MSIR.BlockInsn (b, ii));  FreeTemps (bi, ii, MSIR.BlockInsn (b, ii));
     END;
+    <* ASSERT slotsOut = 0 *>  (* every block-local value dead at its end *)
   END PlaceBlock;
 
 (*----- ex_frame *)
@@ -3202,11 +3317,10 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
 (* Temporaries that can be shared.  An SSA value whose every reader
    is in the block that defines it lives only while that block's code is
    generated, which is contiguous (each block is placed once), so its
-   temporary is a declare_temp, freed once the instruction that reads it
-   last is generated; the integrated back end then reuses the slot, as it
-   does the CG walk's temps.  "Last" is in the order of generation: a
-   deferred instruction is generated inside its user's, so its reads count
-   as its outermost user's.  At that point nothing generated from the
+   temporary is a shared slot, given back once the instruction that reads
+   it last is generated (slot reuse, above).  "Last" is in the order of
+   generation: a deferred instruction is generated inside its user's, so
+   its reads count as its outermost user's.  At that point nothing generated from the
    value is left on the M3CG stack: a call left there for its user (a call
    tree) has been made, and its operands with it.  An aggregate's readers
    use its address only while they are generated: Store, Load, Ret and the
@@ -3214,7 +3328,7 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
    address to a callee that copies it on entry.  A value read in another
    block and a block parameter keep a local of their own. *)
 
-TYPE DefAt = REF RECORD blk: INTEGER;  last := -1;  cross := FALSE END;
+TYPE DefAt = REF RECORD blk, def: INTEGER;  last := -1;  cross := FALSE END;
 
 PROCEDURE PlanFrees (p: MSIR.Proc;  uses: TextRefTbl.T) =
   VAR
@@ -3244,7 +3358,7 @@ PROCEDURE PlanFrees (p: MSIR.Proc;  uses: TextRefTbl.T) =
         res := MSIR.InsnResult (i);
         IF res # NIL AND MSIR.ValueName (res) # NIL
            AND MSIR.InsnOp (i) # Op.Alloca THEN
-          EVAL defs.put (MSIR.ValueName (res), NEW (DefAt, blk := bi));
+          EVAL defs.put (MSIR.ValueName (res), NEW (DefAt, blk := bi, def := j));
         END;
       END;
     END;
@@ -3283,7 +3397,11 @@ PROCEDURE PlanFrees (p: MSIR.Proc;  uses: TextRefTbl.T) =
     BEGIN
       WHILE it.next (name, r) DO
         WITH d = NARROW (r, DefAt) DO
-          IF NOT d.cross AND d.last >= 0 THEN
+          (* a value nothing reads (a gc.load's, which its read barrier
+             reads back while it is generated) lives only while its own
+             instruction is generated *)
+          IF NOT d.cross AND d.last < 0 THEN d.last := d.def END;
+          IF NOT d.cross THEN
             EVAL blockTemp.put (name, d);
             freeAfter[d.blk][d.last] :=
               NEW (FreeList, name := name, next := freeAfter[d.blk][d.last]);
@@ -3302,7 +3420,8 @@ PROCEDURE PlanFrees (p: MSIR.Proc;  uses: TextRefTbl.T) =
    placed in any order: a block-local temp freed in a block placed earlier
    that runs while the local is live (a loop) overwrites it (QScanner.Init
    on I386_NT, CI 47252492340).  Declared first, no local shares a slot
-   with a temp.  These are the values Def gives a local: block parameters
+   with a temp.  (MSIRToM3CG no longer frees a temp: its shared slots are
+   locals too.)  These are the values Def gives a local: block parameters
    and named results that are not dead, deferred, unused, allocas or
    block-local. *)
 PROCEDURE DeclareCrossBlock (p: MSIR.Proc) =
@@ -3335,25 +3454,37 @@ PROCEDURE DeclareCrossBlock (p: MSIR.Proc) =
     END;
   END DeclareCrossBlock;
 
-(* Free the temporaries whose values were last read by b's instruction j,
-   now generated. *)
-PROCEDURE FreeTemps (bi, j: INTEGER) =
-  VAR f: FreeList;  r: REFANY;
+(* b's instruction j, i, has been generated (or skipped).  Give back the
+   slots of the values it was the last to read, and the scratch slots of
+   the code generated since the last instruction generated in place.  Not
+   after a deferred instruction (B59), nor a call left on the M3CG stack for
+   its user: the code that reads its scratch is still on the stack, and a
+   back end may not have emitted it yet (M3C keeps an expression as text
+   until a statement takes it), so it goes back after the outermost user;
+   nor after a dead one, generated not at all, between a call tree and its
+   user. *)
+PROCEDURE FreeTemps (bi, j: INTEGER;  i: MSIR.Insn) =
+  VAR f: FreeList;  r: REFANY;  res := MSIR.InsnResult (i);
   BEGIN
-    IF freeAfter = NIL THEN RETURN END;
-    f := freeAfter[bi][j];
-    WHILE f # NIL DO
-      IF vals.get (f.name, r) THEN
-        WITH l = NARROW (r, ValLoc) DO
-          IF l.temp AND l.var # NIL THEN
-            cg.free_temp (l.var);
-            l.var := NIL;
+    IF freeAfter # NIL THEN
+      f := freeAfter[bi][j];
+      WHILE f # NIL DO
+        IF vals.get (f.name, r) THEN
+          WITH l = NARROW (r, ValLoc) DO
+            IF l.pool # NIL AND l.var # NIL THEN
+              Give (l.pool, l.var);
+              l.var := NIL;
+            END;
           END;
         END;
+        f := f.next;
       END;
-      f := f.next;
     END;
-    WHILE insnTemps.size () > 0 DO cg.free_temp (insnTemps.remhi ()) END;
+    IF NOT IsDeferred (res) AND NOT IsDead (res) THEN
+      WHILE insnTemps.size () > 0 DO
+        WITH h = NARROW (insnTemps.remhi (), Held) DO Give (h.pool, h.v) END;
+      END;
+    END;
   END FreeTemps;
 
 (* @M3msircgstats: a temporary has been made for v.  Count it under the
@@ -4312,6 +4443,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
       TRY Wr.PutText (Stdio.stderr, "msircg proc " & sym & "\n");  Wr.Flush (Stdio.stderr);
       EXCEPT Wr.Failure, Thread.Alerted => END;
     END;
+    ResetPools ();
     ChooseDeferred (p);
     EVAL paramVars.get (sym, r);
     pv := r;
@@ -4370,12 +4502,15 @@ PROCEDURE GenProc (p: MSIR.Proc) =
         b := MSIR.ProcBlock (p, bi);
         IF bi > 0 THEN cg.set_label (LabelOf (b)) END;
         FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
-          GenInsn (MSIR.BlockInsn (b, ii));  FreeTemps (bi, ii);
+          GenInsn (MSIR.BlockInsn (b, ii));  FreeTemps (bi, ii, MSIR.BlockInsn (b, ii));
         END;
+        <* ASSERT slotsOut = 0 *>  (* every block-local value dead at its end *)
       END;
     END;
     IF raisesPad # M3CG.No_label THEN EndRaises (p) END;
     cg.end_procedure (q);
+    <* ASSERT slotsOut = 0 AND insnTemps.size () = 0 *>
+    ResetPools ();
     vals := NIL;  blockTemp := NIL;  freeAfter := NIL;
     deferred := NIL;
     blocks := NIL;
@@ -4447,9 +4582,9 @@ PROCEDURE OverflowFlag (i: MSIR.Insn) =
     END Widen;
 
   PROCEDURE Save (u: M3CG.Type): M3CG.Var =
-    (* pop the stack into a new temp of type u *)
-    VAR bytes := TargetMap.CG_Bytes[u];
-        v := cg.declare_temp (bytes, bytes, u, FALSE);
+    (* pop the stack into a new temp of type u, a scratch slot: what the
+       instruction leaves on the stack reads it *)
+    VAR v := Scratch (ScalarPool (u));
     BEGIN
       cg.store (v, 0, u, u);
       RETURN v;
@@ -4474,13 +4609,11 @@ PROCEDURE OverflowFlag (i: MSIR.Insn) =
           Push (a);  Get (r, z);  cg.xor (z);  x := Save (z);
           Push (b);  Get (r, z);  cg.xor (z);  Get (x, z);  cg.and (z);
           PushIntT (TInt.Zero, z);  cg.compare (z, Int, M3CG.CompareOp.LT);
-          cg.free_temp (r);  cg.free_temp (x);
       | Op.ISubOverflows =>
           Push (a);  Push (b);  cg.subtract (z);  r := Save (z);
           Push (a);  Push (b);  cg.xor (z);  x := Save (z);
           Push (a);  Get (r, z);  cg.xor (z);  Get (x, z);  cg.and (z);
           PushIntT (TInt.Zero, z);  cg.compare (z, Int, M3CG.CompareOp.LT);
-          cg.free_temp (r);  cg.free_temp (x);
       | Op.IMulOverflows =>
           PushProduct ();  p := Save (z);
           PushTrivial ();  tr := Save (Int);
@@ -4494,7 +4627,6 @@ PROCEDURE OverflowFlag (i: MSIR.Insn) =
           cg.and (Int);
           PushEq (a, TInt.MOne);  PushEq (b, first);  cg.and (Int);
           cg.or (Int);
-          cg.free_temp (p);  cg.free_temp (tr);  cg.free_temp (d);
       ELSE <* ASSERT FALSE *>
       END;
     END Wide;
