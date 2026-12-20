@@ -62,8 +62,8 @@ if defined("M3_USE_STACK_WALKER")
   SYSTEM_LIBS{"UNWIND"} = [ "-lgcc_s", "-lunwind-x86_64", "-lunwind" ]
 end
 
-% M3C declares EXTENDED as _Float128, which g++ < 13 (Debian 12) lacks in C++;
-% __float128 is the same IEEE binary128 type on x86-64.
-if not equal(try_exec("@echo '_Float128 x;' | g++ -x c++ -fsyntax-only - >/dev/null 2>&1"), 0)
-  SYSTEM_CC = SYSTEM_CC & " -D_Float128=__float128"
-end
+% M3C declares EXTENDED as _Float128, which g++ < 13 and clang++ lack in C++;
+% its prelude maps _Float128 to __float128 in C++ itself.  Don't pass
+% -D_Float128=__float128 here: ahead of every header it turns glibc's
+% "typedef __float128 _Float128;" (for clang too from glibc 2.41) into
+% "typedef __float128 __float128;", which clang rejects.

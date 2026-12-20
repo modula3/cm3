@@ -26,6 +26,13 @@ The cminstall change stays until a new boot archive exists. The bootstrap and th
 first full-upgrade stage run the old M3C, which lacks the mapping. Once a boot
 archive carries the m3back fix, the config probe can be removed.
 
+It was removed once the d5.12.3 boot archive carried the mapping. The probe
+also broke clang++ on glibc 2.41 and later: their `<bits/floatn.h>` declares
+`typedef __float128 _Float128;` for clang as well as for g++ < 13, and the
+command-line macro, which comes before every header, made that
+`typedef __float128 __float128;`, which clang rejects. g++ accepts it, so g++ 12
+on Debian 12 never showed the problem.
+
 `__STDCPP_FLOAT128_T__` would not work as the guard: it is defined only in C++23 mode.
 
 ## Verification
