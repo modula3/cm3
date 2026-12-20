@@ -153,6 +153,14 @@ jobs:
         name: ${{ matrix.artifact }}
         path: ../dl
 
+    - name: Check out Windows installer recipe
+      if: matrix.target == 'AMD64_NT' && github.event_name == 'push'
+      uses: actions/checkout@v7
+      with:
+        path: installer-source
+        sparse-checkout: scripts/install/windows
+        fetch-tags: true
+
     - name: Install (Unix)
       if: matrix.kind == 'unix'
       run: |
@@ -176,8 +184,72 @@ jobs:
       run: |
         mkdir "../build"
         7z x -o.. ../dl/cm3-dist-${{ matrix.target }}-*.7z
+        rem Keep GitInfo at the tag while building sources from the archive.
+        if "${{ matrix.target }}"=="AMD64_NT" if "${{ github.event_name }}"=="push" set "GIT_DIR=%GITHUB_WORKSPACE%\installer-source\.git"
         cd ../build
         python3 ../cm3/scripts/concierge.py install --prefix ../install --target ${{ matrix.target }}
+
+    - name: Install Inno Setup for AMD64_NT
+      if: matrix.target == 'AMD64_NT' && github.event_name == 'push'
+      shell: pwsh
+      run: |
+        $download = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1-x64.exe'
+        $installRoot = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1'
+        Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile $download
+        $expectedHash = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
+        $actualHash = (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actualHash -ne $expectedHash) {
+          throw 'Inno Setup download does not match the pinned SHA256.'
+        }
+        $signature = Get-AuthenticodeSignature -LiteralPath $download
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Pyrsys') {
+          throw 'Inno Setup download has no valid publisher signature.'
+        }
+        $arguments = '/PORTABLE=1 /CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $installRoot + '"'
+        $setup = Start-Process -FilePath $download -ArgumentList $arguments -Wait -PassThru
+        $compiler = Join-Path $installRoot 'ISCC.exe'
+        if ($setup.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $compiler)) {
+          throw "Inno Setup installation failed with exit code $($setup.ExitCode)."
+        }
+
+    - name: Build AMD64_NT installer
+      if: matrix.target == 'AMD64_NT' && github.event_name == 'push'
+      shell: pwsh
+      run: |
+        $recipeRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-source\scripts\install\windows'
+        $sourceRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-source'
+        $installRoot = Join-Path $env:GITHUB_WORKSPACE '..\install'
+        $compiler = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1\ISCC.exe'
+        $outputRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-output'
+        & (Join-Path $recipeRoot 'build-installer.ps1') `
+          -Cm3Root $installRoot `
+          -SourceRoot $sourceRoot `
+          -NoticeRoot $env:GITHUB_WORKSPACE `
+          -ReleaseTag $env:GITHUB_REF_NAME `
+          -OutputDir $outputRoot `
+          -IsccPath $compiler
+
+    - name: Smoke test AMD64_NT installer
+      if: matrix.target == 'AMD64_NT' && github.event_name == 'push'
+      shell: pwsh
+      run: |
+        $recipeRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-source\scripts\install\windows'
+        $sourceRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-source'
+        $sourceCommit = (& git -C $sourceRoot rev-parse HEAD).Trim()
+        $installer = Join-Path $env:GITHUB_WORKSPACE "installer-output\cm3-$env:GITHUB_REF_NAME-AMD64_NT-setup.exe"
+        & (Join-Path $recipeRoot 'test-installer.ps1') `
+          -InstallerPath $installer `
+          -ReleaseTag $env:GITHUB_REF_NAME `
+          -SourceCommit $sourceCommit `
+          -TestRoot (Join-Path $env:RUNNER_TEMP 'cm3-smoke')
+
+    - name: Upload AMD64_NT installer
+      if: matrix.target == 'AMD64_NT' && github.event_name == 'push'
+      uses: actions/upload-artifact@v6
+      with:
+        name: installer-amd64-nt
+        path: installer-output/*
+        if-no-files-found: error
 
     - uses: msys2/setup-msys2@v2
       if: matrix.kind == 'mingw'
@@ -214,6 +286,11 @@ jobs:
       with:
         name: dist-macos
 
+    - name: Download AMD64_NT installer
+      uses: actions/download-artifact@v7
+      with:
+        name: installer-amd64-nt
+
     - name: Create release
       uses: softprops/action-gh-release@v3
       with:
@@ -221,3 +298,5 @@ jobs:
         files: |
           *.7z
           *.tar.xz
+          *.exe
+          *.sha256

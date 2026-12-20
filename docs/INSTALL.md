@@ -4,7 +4,7 @@ CM3's compiler is written in Modula-3, so you need a Modula-3 compiler to build 
 
 - **A source distribution** for each supported target: the sources together with the compiler pre-translated to C++. One command builds and installs everything. This is the simplest route.
 - **A bootstrap tarball** for each supported target: just the pre-translated compiler. You build it with CMake, then use it to build the full system from a clone of this repository. Use this to track the latest sources.
-- **A ready-made package** for a few systems: a Debian package and a Windows installer, from release d5.12.0.
+- **A ready-made package** for a few systems: a Debian package or a Windows installer when the release includes one.
 
 All downloads are on the [Releases](https://github.com/modula3/cm3/releases) page. The examples below use release `d5.12.2`. Substitute the latest release.
 
@@ -37,7 +37,9 @@ It needs glibc 2.40 or later (Debian 13, Ubuntu 25.04 or later). On older system
 
 ### Windows
 
-`cm3_win32_5.12.0_setup.exe`, from release [d5.12.0](https://github.com/modula3/cm3/releases/tag/d5.12.0), is a Windows installer. For d5.12.2, use the source distribution above.
+`cm3_win32_5.12.0_setup.exe`, from release [d5.12.0](https://github.com/modula3/cm3/releases/tag/d5.12.0), is a 32-bit Windows installer.
+
+Releases that include `cm3-d<version>-AMD64_NT-setup.exe` offer a 64-bit installer with the compiler and libraries. It can install Microsoft C++ Build Tools and a Windows SDK if needed. It also includes the x64 Visual C++ runtime installer. If the release has no AMD64_NT installer, use the source distribution above.
 
 ## Building from a bootstrap tarball
 
