@@ -2926,6 +2926,42 @@ discipline; nothing below is duplicated between back ends):
 6. *C's rules:* drop #1669's flags for MSIRToC output; m3tests at -O2
    under gcc and clang (#1675's job), and once with
    `-fsanitize=undefined` as a checker.
+   *Done (2026-12-20, branch `msirc-step2`, for review):*
+   - *The flags per unit.*  #1669's flags are Unix.common's
+     `m3back_c_semantics`: `-fno-strict-aliasing`, `-fwrapv`,
+     `-fno-strict-overflow`.  `M3Backend.typedC` says whether MSIRToC
+     wrote the unit just compiled, the Builder defines `M3_C_TYPED`
+     ("TRUE" or "") before calling `compile_c` for the unit's C, and
+     `compile_c` leaves the flags out for a typed unit.  M3C's units,
+     fallen-back ones included, keep them; without `@M3msirc` nothing
+     changes; a config that does not read `M3_C_TYPED` keeps them
+     everywhere.
+   - *-O2:* m3tests with m3core and libm3 built `-O @M3msirc` and every
+     test `-O @M3msirc`, MSIRToC's units without the flags: ARM64_DARWIN
+     (clang) `ex_frame` 609/609, `ex_stack` 605/609 (the four #1637
+     known failures).  AMD64_LINUX (magpie), gcc and clang, the same
+     at -O2: with `@M3msirc` `ex_frame` 609/609 and `ex_stack` 605/609
+     under both compilers.  No place was found where strict aliasing or
+     undefined overflow changes MSIRToC's behaviour.  Without
+     `@M3msirc` (M3C, with the flags) gcc gives the same, but clang -O2
+     fails p329 and p371 in both EH models, M3C's findings, not
+     MSIRToC's: p329's `Long.Insert (16_FF, 16_5A, 64, 0)` gives
+     garbage (a shift by the full width), and p371 faults a subscript
+     out of range in an open-array constructor's equality; MSIRToC
+     passes both.  Without `@M3msirc` the default build is unchanged
+     (msirv: m3core, libm3 and m3front byte-identical in C and MSIRObj,
+     m3tests C 605/609 and MSIRObj 608/609, LLVM link test 181/181).
+   - *-fsanitize=undefined* (ARM64_DARWIN, `ex_frame`, everything
+     through MSIRToC, `-O`): 608/609.  Two reports, neither MSIRToC's:
+     m3core's dtoa.c:3315 shifts a negative value left (gdtoa's own C,
+     a runtime-library finding, harmless in practice), and r002, whose
+     intended stack overflow the sanitizer's own SEGV handler takes
+     (a false positive).  `-fsanitize=address` was not run.
+
+   *Choice step 6 made (for Tony):* the per-unit flags go through a
+   quake variable the Builder sets and `compile_c` reads, not a new
+   `compile_c` parameter (which every config's `compile_c` would have to
+   take) nor pragmas in the C (clang ignores `#pragma GCC optimize`).
 7. *Bootstrap:* `make-bootstrap` from MSIRToC; then M3C retires once no
    target and no unit needs it (the MSVC targets checked on the Windows
    VM).
