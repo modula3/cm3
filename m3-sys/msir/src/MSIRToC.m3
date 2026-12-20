@@ -353,8 +353,24 @@ PROCEDURE SigCType (p: MSIR.Proc;  t: MSIR.T): TEXT =
       cs := ExtStruct (t);
       IF cs # NIL THEN RETURN cs.name END;
     END;
-    RETURN CType (t);
+    RETURN SigInt (CType (t));
   END SigCType;
+
+(* The C type a function type states for a parameter or result of C type
+   ct: an integer as the signed type of its width.  A procedure value's
+   call states the argument values' types, which can differ from the
+   formals' in signedness alone (an INTEGER passed for a CARDINAL), and
+   C's function types, which -fsanitize=function checks on every call
+   through a pointer, tell them apart; the bits are the same. *)
+PROCEDURE SigInt (ct: TEXT): TEXT =
+  BEGIN
+    IF ct = NIL THEN RETURN NIL END;
+    IF Text.Equal (ct, "UINT8") THEN RETURN "INT8" END;
+    IF Text.Equal (ct, "UINT16") THEN RETURN "INT16" END;
+    IF Text.Equal (ct, "UINT32") THEN RETURN "INT32" END;
+    IF Text.Equal (ct, "UINT64") THEN RETURN "INT64" END;
+    RETURN ct;
+  END SigInt;
 
 PROCEDURE CheckProcSig (w: Why;  p: MSIR.Proc) =
   VAR what := "";  ok := w.ok;
@@ -3171,7 +3187,7 @@ PROCEDURE Survey (p: MSIR.Proc) =
       WITH v = MSIR.ProcParam (p, k) DO
         EVAL vals.put (MSIR.ValueName (v), NEW (VInfo, kind := VKind.Param,
                        c := Unique (ParamName (p, k)),
-                       ct := CType (MSIR.ValueType (v))));
+                       ct := SigInt (CType (MSIR.ValueType (v)))));
       END;
     END;
     FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
@@ -3742,9 +3758,9 @@ PROCEDURE ArgList (i: MSIR.Insn;  first: INTEGER;  p: MSIR.Proc): TEXT =
         Wr.PutText (wr, a);
       ELSE
         IF p # NIL THEN
-          ct := CType (MSIR.ValueType (MSIR.ProcParam (p, k - first)));
+          ct := SigInt (CType (MSIR.ValueType (MSIR.ProcParam (p, k - first))));
         ELSE
-          ct := CType (MSIR.ValueType (v));
+          ct := SigInt (CType (MSIR.ValueType (v)));
         END;
         Wr.PutText (wr, Cast (ct, Val (v)));
       END;
@@ -3760,13 +3776,13 @@ PROCEDURE FnType (i: MSIR.Insn): TEXT =
   BEGIN
     IF rt = NIL OR MSIR.Kind (rt) = TypeKind.Void
       THEN Wr.PutText (wr, "void")
-      ELSE Wr.PutText (wr, CType (rt));
+      ELSE Wr.PutText (wr, SigInt (CType (rt)));
     END;
     Wr.PutText (wr, " (" & CallConv (MSIR.InsnCallConv (i)) & " *)(");
     IF n <= 1 THEN Wr.PutText (wr, "void") END;
     FOR k := 1 TO n - 1 DO
       IF k > 1 THEN Wr.PutText (wr, ", ") END;
-      Wr.PutText (wr, CType (MSIR.ValueType (MSIR.InsnOperand (i, k))));
+      Wr.PutText (wr, SigInt (CType (MSIR.ValueType (MSIR.InsnOperand (i, k)))));
     END;
     Wr.PutText (wr, ")");
     RETURN TextWr.ToText (wr);
