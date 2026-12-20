@@ -10,7 +10,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $IsccPath,
     [string] $NoticeRoot = $SourceRoot,
-    [string] $VCRedistPath
+    [string] $VCRedistPath,
+    [switch] $AllowUntaggedSource
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,9 +39,20 @@ $sourceCommit = (& git -C $SourceRoot rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) {
     throw 'Could not read the source revision.'
 }
-$tagCommit = (& git -C $SourceRoot rev-parse ($ReleaseTag + '^{commit}')).Trim()
-if ($LASTEXITCODE -ne 0 -or $sourceCommit -ne $tagCommit) {
-    throw "Source HEAD must be the $ReleaseTag tag commit."
+$versionFile = Join-Path $SourceRoot 'scripts\version'
+$versionLines = @(Get-Content -LiteralPath $versionFile | Where-Object { $_ -match '^CM3VERSION\s+' })
+if ($versionLines.Count -ne 1) {
+    throw 'The source must contain one CM3VERSION line in scripts\version.'
+}
+$versionMatch = [regex]::Match($versionLines[0], '^CM3VERSION\s+(d\d+\.\d+\.\d+)$')
+if (-not $versionMatch.Success -or $versionMatch.Groups[1].Value -ne $ReleaseTag) {
+    throw "The source version does not match $ReleaseTag."
+}
+if (-not $AllowUntaggedSource) {
+    $tagCommit = (& git -C $SourceRoot rev-parse ($ReleaseTag + '^{commit}')).Trim()
+    if ($LASTEXITCODE -ne 0 -or $sourceCommit -ne $tagCommit) {
+        throw "Source HEAD must be the $ReleaseTag tag commit."
+    }
 }
 
 $compilerVersion = & $compiler -version 2>&1 | Out-String

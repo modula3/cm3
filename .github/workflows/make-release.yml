@@ -154,12 +154,32 @@ jobs:
         path: ../dl
 
     - name: Check out Windows installer recipe
-      if: matrix.target == 'AMD64_NT' && github.event_name == 'push'
+      if: matrix.target == 'AMD64_NT'
       uses: actions/checkout@v7
       with:
         path: installer-source
-        sparse-checkout: scripts/install/windows
+        ref: ${{ inputs.ref }}
+        sparse-checkout: scripts
         fetch-tags: true
+
+    - name: Read AMD64_NT installer version
+      if: matrix.target == 'AMD64_NT'
+      shell: pwsh
+      run: |
+        $versionFile = Join-Path $env:GITHUB_WORKSPACE 'installer-source\scripts\version'
+        $versionLines = @(Get-Content -LiteralPath $versionFile | Where-Object { $_ -match '^CM3VERSION\s+' })
+        if ($versionLines.Count -ne 1) {
+          throw 'Expected one CM3VERSION line in scripts\version.'
+        }
+        $versionMatch = [regex]::Match($versionLines[0], '^CM3VERSION\s+(d\d+\.\d+\.\d+)$')
+        if (-not $versionMatch.Success) {
+          throw 'The CM3VERSION line has an invalid release version.'
+        }
+        $releaseVersion = $versionMatch.Groups[1].Value
+        if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_NAME -ne $releaseVersion) {
+          throw 'The pushed tag does not match scripts\version.'
+        }
+        Add-Content -LiteralPath $env:GITHUB_ENV -Value "CM3_INSTALLER_VERSION=$releaseVersion"
 
     - name: Install (Unix)
       if: matrix.kind == 'unix'
@@ -184,13 +204,13 @@ jobs:
       run: |
         mkdir "../build"
         7z x -o.. ../dl/cm3-dist-${{ matrix.target }}-*.7z
-        rem Keep GitInfo at the tag while building sources from the archive.
-        if "${{ matrix.target }}"=="AMD64_NT" if "${{ github.event_name }}"=="push" set "GIT_DIR=%GITHUB_WORKSPACE%\installer-source\.git"
+        rem Keep GitInfo at the checked-out source revision while building from the archive.
+        if "${{ matrix.target }}"=="AMD64_NT" set "GIT_DIR=%GITHUB_WORKSPACE%\installer-source\.git"
         cd ../build
         python3 ../cm3/scripts/concierge.py install --prefix ../install --target ${{ matrix.target }}
 
     - name: Install Inno Setup for AMD64_NT
-      if: matrix.target == 'AMD64_NT' && github.event_name == 'push'
+      if: matrix.target == 'AMD64_NT'
       shell: pwsh
       run: |
         $download = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1-x64.exe'
@@ -213,7 +233,7 @@ jobs:
         }
 
     - name: Build AMD64_NT installer
-      if: matrix.target == 'AMD64_NT' && github.event_name == 'push'
+      if: matrix.target == 'AMD64_NT'
       shell: pwsh
       run: |
         $recipeRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-source\scripts\install\windows'
@@ -225,21 +245,22 @@ jobs:
           -Cm3Root $installRoot `
           -SourceRoot $sourceRoot `
           -NoticeRoot $env:GITHUB_WORKSPACE `
-          -ReleaseTag $env:GITHUB_REF_NAME `
+          -ReleaseTag $env:CM3_INSTALLER_VERSION `
           -OutputDir $outputRoot `
+          -AllowUntaggedSource:($env:GITHUB_EVENT_NAME -ne 'push') `
           -IsccPath $compiler
 
     - name: Smoke test AMD64_NT installer
-      if: matrix.target == 'AMD64_NT' && github.event_name == 'push'
+      if: matrix.target == 'AMD64_NT'
       shell: pwsh
       run: |
         $recipeRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-source\scripts\install\windows'
         $sourceRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-source'
         $sourceCommit = (& git -C $sourceRoot rev-parse HEAD).Trim()
-        $installer = Join-Path $env:GITHUB_WORKSPACE "installer-output\cm3-$env:GITHUB_REF_NAME-AMD64_NT-setup.exe"
+        $installer = Join-Path $env:GITHUB_WORKSPACE "installer-output\cm3-$env:CM3_INSTALLER_VERSION-AMD64_NT-setup.exe"
         & (Join-Path $recipeRoot 'test-installer.ps1') `
           -InstallerPath $installer `
-          -ReleaseTag $env:GITHUB_REF_NAME `
+          -ReleaseTag $env:CM3_INSTALLER_VERSION `
           -SourceCommit $sourceCommit `
           -TestRoot (Join-Path $env:RUNNER_TEMP 'cm3-smoke')
 
