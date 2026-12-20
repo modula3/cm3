@@ -2259,6 +2259,58 @@ must be zero-cost and setjmp C (`ex_frame`, a cost on each TRY) as the
 portable fallback: O24's plain-C option.  The exemption above stands until
 that is chosen.
 
+*An alternative within C++: one C++ type per Modula-3 exception*
+(2026-12-20; for discussion, not adopted).  Today every Modula-3 exception
+is thrown as the one C++ type `_M3Exc`, and a TRY-EXCEPT is `catch
+(_M3Exc&)`, a test of the exception's uid, and a rethrow if it does not
+match.  So in C++'s search phase every TRY-EXCEPT is a handler for every
+exception (p453), and an exception that passes through n such scopes is
+caught and rethrown n times (the per-frame cost behind #1755).  Giving each
+exception its own type lets the standard personality match by identity:
+- *Types.*  `struct M3Exc_<uid> : _M3Exc {}` per `EXCEPTION`, named by the
+  exception's uid.
+- *Raise.*  The runtime raises without knowing the static type, so each
+  exception's descriptor (`RT0.Exception`) gains a compiler-generated
+  thrower, `M3Throw_<uid> (act) { throw M3Exc_<uid>{act}; }`, which
+  `RTStack__ThrowM3Exc` calls.  This is a runtime record change: compiler and
+  runtime change together, link-incompatibly, like #1747.
+- *Handlers.*  `EXCEPT E1 => ... | E2 => ...` is `catch (M3Exc_E1&)` and
+  `catch (M3Exc_E2&)`, with no test and no rethrow; `ELSE` is `catch
+  (_M3Exc&)`.  A RAISES clause is `catch (M3Exc_Ei&) { throw; }` for each
+  listed exception and then `catch (_M3Exc&)` raising BlockedException: a
+  handler at the procedure boundary, as #1635 has it.  `RuntimeError.E` is
+  one more exception.
+- *FINALLY and LOCK.*  A destructor is a cleanup, which the search phase
+  skips; with no handler, the Itanium ABI calls `std::terminate` without
+  unwinding (MSVC likewise), so nothing has run and the stack is the
+  raise's, as the language wants.  So LOCK, and a FINALLY whose body
+  neither leaves the procedure (RETURN, EXIT) nor can raise, become a
+  guard object's destructor.  The rest stay `catch (...) { S2; throw; }`:
+  a destructor cannot return from its procedure, and one that raises while
+  an exception unwinds is `std::terminate`, where the language makes S2's
+  outcome supersede S1's.  Which FINALLY bodies qualify is known at compile
+  time.
+- *Type identity across images.*  Itanium matches by type info; it must be
+  emitted `linkonce_odr` with default visibility to match across
+  `libm3core` and the program (the AMD64_DARWIN x86_64 form above; arm64's
+  hidden, name-compared form also works).  MSVC compares type descriptor
+  names, which works across DLLs.  Cost: about 100 bytes of type info per
+  exception, emitted weakly where used.
+- *What it fixes.*  Handler matching (p453), and LOCK and simple FINALLY no
+  longer handlers (p452's case), with zero-cost TRY kept and the
+  catch-and-rethrow chains gone.  It does not fix a FINALLY whose body
+  RETURNs or EXITs (r014, r015): in C++ source only `catch` runs code that
+  may then leave the procedure.  Only lowering below C++ (LLVM's cleanup
+  landing pads, which may branch anywhere) or `ex_frame` conforms there.
+- *For MSIRToLLVM.*  The same per-exception type info in its landing pads'
+  catch clauses would fix p453 under `__gxx_personality_v0`, with no
+  personality of our own, at the price of the C++ runtime dependency this
+  section means to drop.  So at most an interim step on the way to
+  `__m3_personality_v0`.
+- *For M3C.*  The strongest form of a conforming C++ back end: everything
+  but FINALLY-with-RETURN/EXIT, which could get a warning on `ex_stack`.
+  Relevant if C stays on `ex_stack` anywhere (#1757).
+
 ### O23. MSIRToLLVM as the preferred backend.
 **Recorded (Tony, 2026-11-29).**  What making MSIRToLLVM the default on a
 target needs.  C stays available everywhere, as the fallback and for the
