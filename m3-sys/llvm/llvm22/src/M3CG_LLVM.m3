@@ -2721,8 +2721,13 @@ PROCEDURE end_procedure (self: U; p: Proc) =
     prevInstr := LLVM.GetLastInstruction(curBB);
     IF prevInstr # NIL THEN
       opCode := LLVM.GetInstructionOpcode(prevInstr);
-      (* CHECK: what about other terminators ? *)
-      IF opCode # LLVM.Opcode.LLVMRet THEN
+      (* Not after another terminator: a block ends at its first.  The body
+         may end with a jump (MSIRToM3CG ends a loop's last block with its
+         back edge), and a return after it left an instruction in no block,
+         which the bitcode reader rejects ("Invalid instruction with no
+         BB"). *)
+      IF opCode # LLVM.Opcode.LLVMRet
+         AND LLVM.IsATerminatorInst(prevInstr) = NIL THEN
         FixBrokenReturn(proc);
       END
     ELSE
