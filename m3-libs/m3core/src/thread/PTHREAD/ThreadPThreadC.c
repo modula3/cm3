@@ -37,7 +37,21 @@ int pthread_attr_setsuspendstate_np(pthread_attr_t*, int);
 // about taking address of array. i.e. on OSF.
 // cc: Warning: ThreadPThreadC.c, line 170: In this statement, & before array "jb" is ignored. (addrarray)
 //     p(&jb, ((char *)&jb) + sizeof(jb));
-typedef struct { sigjmp_buf jb; } M3SigJmpBuf;
+//
+// The union aligns the buffer for a pointer.  ProcessLive saves the
+// registers in it with sigsetjmp so that the collector finds the references
+// they hold, and the collector reads the stack a pointer at a time, at
+// pointer-aligned addresses.  Darwin's sigjmp_buf is an array of int, only
+// 4-aligned, and its setjmp stores each callee-saved register as an 8-byte
+// word from an 8-byte offset in the buffer (on ARM64, x19 and x20 at 0): in
+// a buffer at 4 modulo 8, every saved register straddles two of the words
+// the collector reads.  A reference held only in a callee-saved register
+// across an allocation was then missed, and the collector moved the object
+// under it.  Code compiled without optimization keeps no reference in those
+// registers across a call, so it took optimized code calling an m3core
+// compiled without (ARM64_DARWIN: p005 and p040 built through MSIRObj at
+// -O3 against C-built libraries).
+typedef union { sigjmp_buf jb; void* align; } M3SigJmpBuf;
 
 #ifdef M3_DIRECT_SUSPEND
 #define M3_DIRECT_SUSPEND_ASSERT_FALSE do {            \
