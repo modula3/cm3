@@ -11,7 +11,7 @@ UNSAFE MODULE Module;
 IMPORT M3, M3ID, M3CG, Value, ValueRep, Scope, Stmt, Error, ESet, External;
 IMPORT Variable, Type, Procedure, Ident, M3Buf, BlockStmt;
 IMPORT Host, Token, Revelation, Coverage, Decl, Scanner, WebInfo;
-IMPORT ProcBody, Target, M3RT, File, Tracer;
+IMPORT ProcBody, Target, M3RT, M3RTCheck, File, Tracer;
 IMPORT MSIR, MSIREmit, MSIRBuilder, MSIRPuns;
 
 FROM Scanner IMPORT GetToken, Fail, Match, MatchID, cur;
@@ -591,6 +591,11 @@ PROCEDURE TypeCheck (t: T;  main: BOOLEAN;  VAR cs: Value.CheckState) =
 
           Revelation.TypeCheck (t.revelations);
           Scope.TypeCheck (t.localScope, cs);
+          Error.Count (n_errs, n_warns);
+          IF (n_errs = n_initial_errs) THEN
+            (* the runtime's declarations against M3RT (D24) *)
+            M3RTCheck.Unit (t.name, t.interface, t.localScope);
+          END;
           IF (NOT t.interface) THEN
             BlockStmt.CheckTrace (t.trace, cs);
             Stmt.TypeCheck (t.block, cs);

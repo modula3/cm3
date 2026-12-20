@@ -11,6 +11,13 @@
 
     Note that all runtime structures have their fields naturally aligned.
 
+    The runtime declares these structures in Modula-3, in RT0 and (the
+    EF frames) RTExFrame; this is the compiler's copy of their layouts.
+    The front end checks the copy against those declarations whenever it
+    compiles or imports them (m3front's M3RTCheck, which lists what is
+    checked).  A change here needs the same change in RT0 (or
+    RTExFrame) and in M3RTCheck's table.
+
     see also m3-libs/m3core/src/runtime/ex*
 *)
 
