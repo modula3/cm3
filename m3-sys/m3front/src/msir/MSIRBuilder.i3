@@ -409,9 +409,18 @@ PROCEDURE AddRevelation (lhsUID, rhsUID: INTEGER;  partial := FALSE);
 
 (* The bitWidth bits at bit offset bitOff from base (bitOff MOD 8 + bitWidth
    <= 72, bitWidth <= 64), zero-extended in an integer of wordBits bits (8, 16,
-   32 or 64), with no conversion to an M3 type. *)
+   32 or 64), with no conversion to an M3 type.  bitOff is a logical bit
+   number, the same on every target; the target's byte order says which of
+   the bits is the value's most significant (MSIRBuilder.m3, "the byte order
+   of packed bits"). *)
 PROCEDURE ExtractRawBits (base: MSIR.Value;  bitOff, bitWidth: INTEGER;
                           VAR wordBits: INTEGER): MSIR.Value;
+
+(* The first bits bits (1 .. 8) of byte, an i8 that is one of the bytes of
+   a record or array value, as an integer whose low bits they are, for
+   InsertBitField: byte itself if bits is 8 or the target is little-endian,
+   else its top bits. *)
+PROCEDURE ByteHead (byte: MSIR.Value;  bits: INTEGER): MSIR.Value;
 
 (* Read-modify-write: store rhs into bitWidth bits at bit offset bitOff
    in the byte array at base.  Single-byte or two-byte depending on span. *)
@@ -600,15 +609,23 @@ PROCEDURE FitToSlot(blk: MSIR.Block;  v: MSIR.Value;  slotT: MSIR.T): MSIR.Value
 PROCEDURE WidenCallResult(v: MSIR.Value;  zt: MSIR.T): MSIR.Value;
 (* zt is the result type's computation type (MSIRType.ComputeType). *)
 
-(* OR the low bitWidth bits of `value` into the little-endian byte array
-   `byteVals` starting at bit offset `bitOff`, matching InsertBitField's layout
-   (byte = bit DIV 8, bit-in-byte = bit MOD 8).  Used to assemble packed
+(* OR the low bitWidth bits of `value` into the byte array `byteVals` as a
+   field at logical bit offset `bitOff`, matching InsertBitField's layout
+   (byte = bit DIV 8; the bit in the byte, and which of the value's bits comes
+   first, as the target's byte order puts them).  Used to assemble packed
    BITS-n-FOR array/record CONSTANTS at compile time so their const-init bytes
    match what the runtime constructor path (InsertBitField) and the readers
    (ExtractBitField) expect.  Callers pre-zero byteVals and pass non-overlapping
    fields, so bits are only ever set (never cleared). *)
 PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
                         bitOff, bitWidth, value: INTEGER);
+
+(* PackConstBits for byte k (0 the least significant) of a value of
+   bitWidth bits at bitOff, given as its bytes (a Target.Int, a
+   TFloat.ToBytes image): the byte's bits that are within bitWidth, at their
+   place in the field.  Nothing if 8 * k >= bitWidth. *)
+PROCEDURE PackConstByte(byteVals: REF ARRAY OF INTEGER;
+                        bitOff, bitWidth, k, byte: INTEGER);
 
 (* Front-end INTEGER helpers — avoid LONGINT in m3front source files. *)
 PROCEDURE ConstInt       (t: MSIR.T;  READONLY v: Target.Int): MSIR.Value;

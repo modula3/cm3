@@ -499,7 +499,9 @@ PROCEDURE CompileLV (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
                       IF bitsNow > 8 THEN bitsNow := 8 END;
                       MSIRBuilder.InsertBitField (slot,
                           fieldInfo.offset + j * Target.Byte, bitsNow,
-                          MSIR.BuildZExt (b, "", srcByte, MSIR.TI (Target.Integer.size)));
+                          MSIR.BuildZExt (b, "",
+                            MSIRBuilder.ByteHead (srcByte, bitsNow),
+                            MSIR.TI (Target.Integer.size)));
                     END;
                   END;
                 END;
@@ -854,10 +856,11 @@ PROCEDURE PackConst (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
         RETURN TRUE;  (* all zero bits *)
     | MSIR.ValueKind.ConstFloat =>
         MSIR.GetFloatVal (fv, f);
+        (* its representation, as an integer of the field's width: buf
+           is its bytes, the least significant first *)
         n := TFloat.ToBytes (f, buf);
         FOR k := 0 TO n - 1 DO
-          MSIRBuilder.PackConstBits (bytes, bitOff + k * Target.Byte,
-                                     Target.Byte, buf[k]);
+          MSIRBuilder.PackConstByte (bytes, bitOff, info.size, k, buf[k]);
         END;
         RETURN TRUE;
     | MSIR.ValueKind.ConstAggArray, MSIR.ValueKind.ConstStruct =>
@@ -876,17 +879,12 @@ PROCEDURE PackConst (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
             END;
             (* byte by byte (a Target.Int is its bytes, low byte first, in
                two's complement): a word of a set need not fit a host
-               INTEGER *)
+               INTEGER.  Word j is an integer of w bits at bit j * w, or
+               of the bits left of the field if fewer. *)
             tv := MSIR.GetTIntVal (bv);
             FOR k := 0 TO w DIV Target.Byte - 1 DO
-              VAR at := j * w + k * Target.Byte;
-              BEGIN
-                IF at < info.size THEN
-                  MSIRBuilder.PackConstBits (
-                    bytes, bitOff + at, MIN (Target.Byte, info.size - at),
-                    tv[k]);
-                END;
-              END;
+              MSIRBuilder.PackConstByte (bytes, bitOff + j * w,
+                                         MIN (w, info.size - j * w), k, tv[k]);
             END;
           END;
           RETURN TRUE;

@@ -1996,7 +1996,7 @@ PROCEDURE ConstLength (p: T;  indexT: Type.T): INTEGER =
 PROCEDURE PackedConstBytes (p: T;  n, eltPack, nBytes: INTEGER)
   : REF ARRAY OF MSIR.Value =
 (* The n sub-byte (BITS eltPack FOR, eltPack < 8) elements of p bit-packed
-   into nBytes bytes, zero-padded: the little-endian bit-within-byte layout
+   into nBytes bytes, zero-padded: the layout (in the target's byte order)
    InsertBitField uses on the runtime constructor path, so the packed reads
    (ExtractBitField) see the same bits.  NIL (after Abandon) if an element is
    not a constant integer. *)

@@ -63,11 +63,15 @@ IMPORT Expr, Error, Scanner, Target, TInt, M3RT, Fmt;
      (code, not a declaration, so not checked here); and RefHeaderBits,
      the packed record that is its "conceptual definition", whose fields
      are checked against RH_*.  The front end's offsets in a packed record
-     are logical bit numbers, the same on every target; where a lowering
-     places them in memory on a big-endian target is the question that D24
-     (its third point, the header as a packed record again) and D27 leave
-     open.  M3RT has no RH_SIZE: the compiler takes the header to be one
-     word, Target.Address.size bits, and that is what is checked. *)
+     are logical bit numbers, the same on every target; the lowerings
+     place them in the target's byte order, as CG does (MSIRBuilder, "the
+     byte order of packed bits"), so on a big-endian target a field's
+     logical bit k is not Word bit k of the header word, and RT0's
+     accessors and the packed record agree only on a little-endian one
+     (D24's third point, the header as a packed record again, would make
+     the record the only statement).  M3RT has no RH_SIZE: the compiler
+     takes the header to be one word, Target.Address.size bits, and that
+     is what is checked. *)
 
 VAR
   rt0, rtExFrame := M3ID.NoID;
