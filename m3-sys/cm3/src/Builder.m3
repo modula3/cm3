@@ -3069,59 +3069,65 @@ PROCEDURE GetLibraries (s: State;  result_time: INTEGER;
        them in top-down order.  We still have to build the list 
        left-to-right, so that if there are multiple libs in the same
        path, they all follow the -L and Rpath options for the path.  
-       So we reverse library order without altering s.units by recursing. *)
+       So we reverse library order without altering s.units by visiting
+       them from an array, last first.  Not by recursing: that is as deep
+       as the unit list, and overflowed Windows' 1 MB main stack. *)
   VAR
     libs := Arg.NewList ();
     lib_path := NEW (IntRefTbl.Default).init();
     link_dir : TEXT := NIL;
+    n := 0;
+    x := s.units.head;
+    units: REF ARRAY OF M3Unit.T;
 
-  PROCEDURE Recurse (u: M3Unit.T) =
+  PROCEDURE Visit (u: M3Unit.T) =
     VAR 
       lib_file : TEXT;
       lib_link : TEXT;
     BEGIN 
-      IF u # NIL THEN 
-        Recurse (u.next);
-        IF (u.imported AND u.kind = UK.M3LIB) OR (u.kind = UK.LIB) THEN
-          lib_file := UnitPath (u);
-          IF valid AND (Utils.ModificationTime (lib_file) > result_time) THEN
-            IF (verb # NIL) THEN
-              Msg.Explain ("new \"",lib_file,"\" -> ", verb & result);
-            END;
-            valid := FALSE;
+      IF (u.imported AND u.kind = UK.M3LIB) OR (u.kind = UK.LIB) THEN
+        lib_file := UnitPath (u);
+        IF valid AND (Utils.ModificationTime (lib_file) > result_time) THEN
+          IF (verb # NIL) THEN
+            Msg.Explain ("new \"",lib_file,"\" -> ", verb & result);
           END;
-          IF use_links THEN
-            IF link_dir = NIL THEN
-              link_dir := result & ".libs";
-              IF NOT M3File.IsDirectory (link_dir) THEN
-                Dirs.MkDir (link_dir);
-              END;
-            END;
-            IF (u.loc.path # NIL) THEN
-              lib_link := M3Path.New (link_dir, M3Unit.FileName (u));
-              Utils.SymbolicLinkFile (lib_file, lib_link);
-            END;
-            Arg.Append (libs, "-l" & M3ID.ToText (u.name));
-          ELSIF (NOT shared OR s.keep_resolved) THEN
-            Arg.Append (libs, lib_file);
-          ELSE
-            IF (u.loc.path # NIL)
-               AND NOT lib_path.put (M3ID.Add (u.loc.path), NIL) THEN
-            (* A path we have not seen before. *) 
-              IF (s.Rpath_flag # NIL) AND (Text.Length (s.Rpath_flag) > 0) THEN
-                (* For shared libs, augment the run-time library search path. *)
-                Arg.Append (libs, s.Rpath_flag & u.loc.path)
-              END;
-              Arg.Append (libs, "-L" & u.loc.path);
-            END;
-            Arg.Append (libs, "-l" & M3ID.ToText (u.name));
-          END;
+          valid := FALSE;
         END;
-      END; 
-    END Recurse; 
+        IF use_links THEN
+          IF link_dir = NIL THEN
+            link_dir := result & ".libs";
+            IF NOT M3File.IsDirectory (link_dir) THEN
+              Dirs.MkDir (link_dir);
+            END;
+          END;
+          IF (u.loc.path # NIL) THEN
+            lib_link := M3Path.New (link_dir, M3Unit.FileName (u));
+            Utils.SymbolicLinkFile (lib_file, lib_link);
+          END;
+          Arg.Append (libs, "-l" & M3ID.ToText (u.name));
+        ELSIF (NOT shared OR s.keep_resolved) THEN
+          Arg.Append (libs, lib_file);
+        ELSE
+          IF (u.loc.path # NIL)
+             AND NOT lib_path.put (M3ID.Add (u.loc.path), NIL) THEN
+          (* A path we have not seen before. *) 
+            IF (s.Rpath_flag # NIL) AND (Text.Length (s.Rpath_flag) > 0) THEN
+              (* For shared libs, augment the run-time library search path. *)
+              Arg.Append (libs, s.Rpath_flag & u.loc.path)
+            END;
+            Arg.Append (libs, "-L" & u.loc.path);
+          END;
+          Arg.Append (libs, "-l" & M3ID.ToText (u.name));
+        END;
+      END;
+    END Visit; 
  
   BEGIN
-    Recurse (s.units.head); 
+    WHILE x # NIL DO INC (n);  x := x.next END;
+    units := NEW (REF ARRAY OF M3Unit.T, n);
+    x := s.units.head;
+    FOR i := 0 TO n - 1 DO units[i] := x;  x := x.next END;
+    FOR i := n - 1 TO 0 BY -1 DO Visit (units[i]) END;
     IF link_dir # NIL THEN Arg.Prepend (libs, "-L" & link_dir); END;
     Arg.AppendL (libs, s.sys_libs);
     RETURN libs;
