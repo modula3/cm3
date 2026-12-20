@@ -11,22 +11,9 @@ FROM RT0 IMPORT RaiseActivation;
 IMPORT Cstring;
 *)
 
-
 VAR
   DEBUG := FALSE;
   dump_enabled := FALSE;
-
-TYPE
-  CharArr = REF ARRAY OF CHAR;
-
-(* The unwinder needs to alloc buffers for the context and the cursor.
-   Called from the unwinder. *)
-PROCEDURE AllocBuf(size : INTEGER) : ADDRESS =
-  VAR arr : CharArr;
-  BEGIN
-    arr := NEW(CharArr,size);
-    RETURN ADR(arr[0]);
-  END AllocBuf;
 
 (* A raise is a C++ throw of the address of a heap copy of the activation.
    The landing pad cuts the stack back to the handler's frame before the
@@ -103,9 +90,11 @@ PROCEDURE DumpStack () =
   END DumpStack;
 
 PROCEDURE PrintStack (uid : INTEGER) =
+
+PROCEDURE PrintStackInternal (f: RTStack.Frame) =
+
   CONST CallInstructionSize = 8; (* was 4 - should be gotten from Target *)
   VAR
-    here, f: RTStack.Frame;
     name: RTProcedureSRC.Name;
   BEGIN
     IF NOT RTStack.Has_walker () THEN
@@ -120,10 +109,9 @@ PROCEDURE PrintStack (uid : INTEGER) =
     RTIO.PutText ("------------------------- STACK DUMP ---------------------------\n");
     RTIO.PutText ("----PC----      ----SP----      --------Procedure--------\n");
 
-    RTStack.CurrentFrame (here);
-    RTStack.PreviousFrame (here, f); (* skip self *)
+    RTStack.PreviousFrame (f); (* skip self *)
 
-    WHILE (f.pc # NIL) DO
+    WHILE (RTStack.pc (f) # NIL) DO
 
       IF uid # 0 THEN
       (* fixme - scan and print the dwarf eh scopes found by the unwinder
@@ -135,9 +123,9 @@ PROCEDURE PrintStack (uid : INTEGER) =
       (* This is only approximate. The pc will be the one after the call that
          results in the chain leading to crash (which prints this trace).
          And call instructions can vary in size. *)
-      RTIO.PutAddr (f.pc - CallInstructionSize, 10);
+      RTIO.PutAddr (RTStack.pc (f) - CallInstructionSize, 10);
       RTIO.PutText ("  ");
-      RTIO.PutAddr (f.sp, 10);
+      RTIO.PutAddr (RTStack.sp (f), 10);
 
       name := RTStack.ProcName (f);
       RTIO.PutText ("  [");
@@ -148,18 +136,23 @@ PROCEDURE PrintStack (uid : INTEGER) =
         RTIO.PutString (name);
       ELSE
         (* The walker has no name for it (unwind_walker/ never does). *)
-        PutProcName (f.pc);
+        PutProcName (RTStack.pc (f));
       END;
       RTIO.PutText ("]\n");
 
       (* try the previous frame *)
-      RTStack.PreviousFrame (f, f);
+      RTStack.PreviousFrame (f);
     END;
 
     RTIO.PutText ("----------------------------------------------------------------\n");
     RTIO.Flush ();
 
     RTOS.UnlockHeap (); (* re-enable thread switching *)
+
+  END PrintStackInternal;
+
+  BEGIN
+    RTStack.CallWithCurrentFrame (PrintStackInternal);
   END PrintStack;
 
 PROCEDURE PutProcName (pc: ADDRESS) =

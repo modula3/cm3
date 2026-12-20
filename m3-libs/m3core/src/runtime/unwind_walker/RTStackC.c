@@ -45,24 +45,27 @@
 #endif
 #include "m3core.h"
 
+#define Closure      RTStack_Closure
+#define FlatCallback RTStack_FlatCallback
+#define Frame        RTStack_Frame
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Frame must match RTStack.Frame.  This walker uses only pc, sp and lock. */
+/* Frame prefix must match RTStack.Frame. Modula-3 uses pc, sp, start_ip, end_ip. */
 typedef struct {
   WORD_T pc;
   WORD_T sp;
-  INTEGER lock;
-  WORD_T exceptionRef;
-  INTEGER tTypeIndex;
-  WORD_T cursor;
   WORD_T start_ip;
   WORD_T end_ip;
-  WORD_T lsda;
-  WORD_T persFn;
-  WORD_T landingPad;
+/* After this is private to this file. */
+  INTEGER lock;
+  WORD_T cursor;
 } Frame;
+
+typedef void (*Closure)(Frame* frame);
+typedef void (*FlatCallback)(Closure closure, Frame* frame);
 
 #ifdef M3_UNWIND_WALKER
 
@@ -93,52 +96,57 @@ static _Unwind_Reason_Code Step (struct _Unwind_Context *c, void *arg)
   return _URC_END_OF_STACK;  /* found: stop the walk */
 }
 
-/*---------------------------------------------------------------------------*/
-/* PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame)
-   The frame of RTStack__CurFrame's caller, as the libunwind walker gives:
-   the second the unwinder reports, since this calls it directly and the
-   first is this one's own. */
-
-void RTStack__CurFrame (Frame *f)
+/*---------------------------------------------------------------------------
+* PROCEDURE CallWithCurrentFrame (closure: Closure; PROCEDURE flatCallback(closure; frame: Frame)
+*
+* Call with CallWithCurrentFrame's caller, as the libunwind walker gives:
+* the second the unwinder reports, since this calls it directly and the
+* first is this one's own.
+*
+* Size and alignment of Frame is hidden from Modula-3.
+* In practise Closure is a nested function that C/C++ cannot directly call.
+*
+* The current frame is passed to flatCallback and on to closure.
+*/
+M3_NO_INLINE
+void RTStackC__CallWithCurrentFrame (Closure closure, FlatCallback flatCallback)
 {
-  Walk w;
+  Walk w = {0};
+  Frame f = {0};
 
-  ZERO_MEMORY (*f);
-  f->lock = FrameLock;
+  ZeroMemory (&f, sizeof (f));
+  ZeroMemory (&w, sizeof (w));
+  f.lock = FrameLock;
   w.above = 0;
-  w.skip = 1;  /* our own frame */
-  w.out = f;
+  w.skip = 2;  /* our own frame and the closure wrapper */
+  w.out = &f;
   _Unwind_Backtrace (Step, &w);
-  if (f->lock != FrameLock) abort ();  /* and not a tail call */
+  flatCallback (closure, &f);
+  if (f.lock != FrameLock) abort(); /* avoid tail call (passing address of local makes that already unlikely) */
 }
 
 /*---------------------------------------------------------------------------*/
-/* PROCEDURE PreviousFrame (READONLY callee: Frame;  VAR(*OUT*) caller: Frame)
-   Return the stack frame that called "callee".  Returns with pc = NIL if
-   "callee" is the first frame on the stack or has pc = NIL. */
-
-void RTStack__PrevFrame (Frame *callee, Frame *caller)
+/* PROCEDURE PreviousFrame (frame: Frame)
+   Move frame to it caller. Returns with pc = NIL if
+   "frame" is the first frame on the stack or has pc = NIL. */
+M3_NO_INLINE
+void RTStack__PreviousFrame (Frame *frame)
 {
-  Walk w;
+  Walk w = {0};
   WORD_T self = (WORD_T) __builtin_frame_address (0);
-  WORD_T callee_sp;
+  WORD_T sp = frame->sp;
+  WORD_T pc = frame->pc;
 
-  if (callee->lock != FrameLock) abort ();
-  if (callee->pc == 0) { *caller = *callee; return; }
-  /* Read before writing *caller, which may be *callee: RTExStack.PrintStack
-     steps with PreviousFrame (f, f). */
-  callee_sp = callee->sp;
-  *caller = *callee;
-  caller->pc = 0;
-  caller->sp = 0;
-  /* Above this frame too: when the callee has returned (a procedure that
-     called CurrentFrame and passed the frame back), this frame may lie above
-     where it was. */
-  w.above = (callee_sp > self) ? callee_sp : self;
-  w.skip = 0;
-  w.out = caller;
+  if (frame->lock != FrameLock) abort ();
+  if (pc == 0) return;
+  frame->pc = 0;
+  frame->sp = 0;
+  /* Above this frame too: when the callee is frame 0, which has returned,
+     this frame may lie above where it was. */
+  w.above = (sp > self) ? sp : self;
+  w.out = frame;
   _Unwind_Backtrace (Step, &w);
-  if (caller->lock != FrameLock) abort ();  /* and not a tail call */
+  if (frame->lock != FrameLock) abort ();  /* and not a tail call */
 }
 
 #else /* no walker here: the stubs of no_walker/ */
@@ -148,12 +156,12 @@ INTEGER RTStack_Has_walker (void)
     return FALSE;
 }
 
-void RTStack__CurFrame (Frame *f)
+void RTStackC__CallWithCurrentFrame (Closure closure, FlatCallback flatCallback)
 {
   abort ();
 }
 
-void RTStack__PrevFrame (Frame *callee, Frame *caller)
+void RTStack__PreviousFrame (Frame *frame)
 {
   abort ();
 }
@@ -172,3 +180,7 @@ ADDRESS RTStack__ProcName (Frame *f)
 #ifdef __cplusplus
 } /* extern "C" */
 #endif
+
+#undef Closure
+#undef FlatCallback
+#undef Frame

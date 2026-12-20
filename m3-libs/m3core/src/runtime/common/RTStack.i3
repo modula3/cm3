@@ -49,36 +49,39 @@ PROCEDURE Has_walker (): BOOLEAN;
    is "FALSE", it is a checked runtime error to call any of the routines
    described below. *)
 
-TYPE
-  Frame = RECORD
-    pc  : ADDRESS;
-    sp  : ADDRESS;
-    lock: INTEGER;        (* to ensure that cxt isn't overrun!! *)
-    excRef  : ADDRESS;    (* ref to the exception activation *)
-    tTypeIndex : INTEGER; (* tTypeIndex from the unwinder *)
-    cursor : ADDRESS;     (* libunwind cursor to cur frame *)
-    startIP : ADDRESS;    (* libunwind start ip of current proc *)
-    endIP : ADDRESS;      (* libunwind end ip of current proc *)
-    lsda : ADDRESS;       (* libunwind lsda *)
-    persFn : ADDRESS;     (* libunwind handler pers fn *)
-    landingPad : ADDRESS; (* libunwind landing pad - the IP of the handler *)
-  END;
+TYPE Frame <: ADDRESS;
+
+PROCEDURE pc (f: Frame): ADDRESS;
+PROCEDURE sp (f: Frame): ADDRESS;
+PROCEDURE endIP (f: Frame): ADDRESS;
+PROCEDURE startIP (f: Frame): ADDRESS;
+
 (* A stack frame, as the walker reports it.  Callers use only "pc" and
    "sp"; the rest is the walker's state.  "sp" is an address in the frame (its
    stack pointer, or its frame pointer where that is what the walker has),
    which places it on the stack; a walker that cannot give it
    leaves it NIL.  The layout must match "Frame" in walker/RTStackC.c and
    unwind_walker/RTStackC.c.  It used to be RTMachine.FrameInfo, from a
-   time when it differed between targets; it no longer does. *)
+   time when it differed between targets; it no longer does.
 
-<*EXTERNAL "RTStack__CurFrame" *>
-PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame);
-(* Return in "f" the frame of its caller.  Returns with f.pc=NIL on failure.*)
+  Frames are allocated in C/C++ on stack.
+  Only C/C++ knows its full size, layout, alignment.
+  Modula-3 must call C/C++ to "allocate" a Frame
+  and give a closure to use it.
 
-<*EXTERNAL "RTStack__PrevFrame" *>
-PROCEDURE PreviousFrame (READONLY callee: Frame;  VAR(*OUT*)caller: Frame);
-(* Return in "caller" the stack frame that called "callee".
-   Returns with pc = NIL if  "callee" is the first frame on
+  This is only the prefix and must match */RTStackC.c
+ *)
+
+(* Use this to allocate frames for use with CurFrame, PrevFrame. *)
+TYPE Closure = PROCEDURE(frame: Frame);
+
+PROCEDURE CallWithCurrentFrame (closure: Closure);
+(* Calls closure with the frame of its caller, or frame.pc=NIL on failure.*)
+
+<*EXTERNAL "RTStack__PreviousFrame" *>
+PROCEDURE PreviousFrame (frame: Frame);
+(* Return in "frame" the stack frame that called it.
+   Returns with pc = NIL if  "frame" is the first frame on
    the stack or its predecessor is ill-formed. *)
 
 <*EXTERNAL "RTStack__ProcName" *>

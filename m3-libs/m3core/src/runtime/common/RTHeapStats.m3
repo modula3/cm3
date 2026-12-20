@@ -602,22 +602,23 @@ PROCEDURE MinInfoBytes (READONLY s: InfoSet): INTEGER =
   END MinInfoBytes;
 
 PROCEDURE DumpStack (READONLY ti: ThreadInfo) =
+
+  PROCEDURE DumpStackInternal (cur: RTStack.Frame) =
+
   CONST Max_proc = 4096;  (* good enough for 99% of the procedures *)
   VAR
     fp: UNTRACED REF ADDRESS; p, last: ADDRESS;
     cons_cnt, cons_bytes : INTEGER;
     opt_cnt, opt_bytes   : INTEGER;
     have_frames : BOOLEAN;
-    cur, prev: RTStack.Frame;
     proc_start: RTProcedure.Proc;
     file, proc_name: RTProcedureSRC.Name;
   BEGIN
     (* Frames are known only for our own stack. *)
     have_frames := (ti.id = self_id) AND RTStack.Has_walker ();
     IF have_frames THEN
-      RTStack.CurrentFrame (cur);
       (* frames are placed among the stack's words by "sp" *)
-      IF cur.pc = NIL OR cur.sp = NIL THEN have_frames := FALSE; END;
+      IF RTStack.pc (cur) = NIL OR RTStack.sp (cur) = NIL THEN have_frames := FALSE; END;
     END;
 
     PutText ("-------------------------------------------------\n");
@@ -636,15 +637,15 @@ PROCEDURE DumpStack (READONLY ti: ThreadInfo) =
     WHILE (fp <= last) DO
 
       IF have_frames THEN
-        WHILE (cur.sp <= fp) AND (cur.pc # NIL) DO
-          RTProcedureSRC.FromPC (cur.pc, proc_start, file, proc_name);
-          IF (proc_start # NIL) AND (cur.pc - proc_start < Max_proc) THEN
-            PutInt  (cur.sp - ti.stack_start, 5);
+        WHILE (RTStack.sp (cur) <= fp) AND (RTStack.pc (cur) # NIL) DO
+          RTProcedureSRC.FromPC (RTStack.pc (cur), proc_start, file, proc_name);
+          IF (proc_start # NIL) AND (RTStack.pc (cur) - proc_start < Max_proc) THEN
+            PutInt  (RTStack.sp (cur) - ti.stack_start, 5);
             PutText ("                                 --> ");
             PutStr  (proc_name);
-            IF (cur.pc # proc_start) THEN
+            IF (RTStack.pc (cur) # proc_start) THEN
               PutText (" + ");
-              PutInt (cur.pc - proc_start);
+              PutInt (RTStack.pc (cur) - proc_start);
             END;
             IF (file # NIL) THEN
               PutText (" in ");
@@ -652,8 +653,7 @@ PROCEDURE DumpStack (READONLY ti: ThreadInfo) =
             END;
             PutText ("\n");
           END;
-          RTStack.PreviousFrame (cur, prev);
-          cur := prev;
+          RTStack.PreviousFrame (cur);
         END;
       END;
 
@@ -717,9 +717,12 @@ PROCEDURE DumpStack (READONLY ti: ThreadInfo) =
 
       INC (fp, RTThread.PointerAlignment);
     END;
-  END DumpStack;
+  END DumpStackInternal;
 
-     
+BEGIN
+  RTStack.CallWithCurrentFrame (DumpStackInternal);
+END DumpStack;
+
 (*--------------------------------------------------------- low-level I/O ---*)
 
 PROCEDURE PathTail (a: ADDRESS): ADDRESS =
