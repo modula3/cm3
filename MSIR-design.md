@@ -3041,6 +3041,30 @@ discipline; nothing below is duplicated between back ends):
      a runtime-library finding, harmless in practice), and r002, whose
      intended stack overflow the sanitizer's own SEGV handler takes
      (a false positive).  `-fsanitize=address` was not run.
+     *Corrected (2026-12-20):* Apple clang accepts `-fsanitize=function`
+     on arm64 but checks nothing, so that run could not see function-type
+     mismatches.  On AMD64_LINUX with clang 22 (`ex_frame`, m3core,
+     libm3, tcp and every test through MSIRToC) it found MSIRToC
+     declaring an integer formal by its MSIR type (a CARDINAL as UINT64)
+     while a call through a procedure value or method states the
+     argument's (INT64): TextCat's get_chars, Atom's AtomAtomTbl.Init,
+     Pickle's WriteInt, 860 reports in all.  MSIRToC's function types
+     now state every integer as the signed type of its width (`SigInt`),
+     in definitions, prototypes and indirect calls alike.  Also found:
+     m3core's ThreadPThreadC.c called the collector's stack callback, a
+     `PROCEDURE (start, limit: ADDRESS)`, as `void (*)(void *, void *)`;
+     it now states the Modula-3 type.  What remains is outside
+     MSIRToC: test programs' C calling Modula-3 procedures with C's own
+     types (`long` for INTEGER, `P4 *` for a record's address: p427,
+     p430), Modula-3 calling those C functions through procedure values
+     with its own (`char *` for an array, `long long` for `long`), which
+     Modula-3 cannot know; dtoa.c's shift of a negative value; and r002,
+     whose intended stack overflow the sanitizer's SEGV handler takes.
+     With both fixes, under `-fno-sanitize-recover=all`: m3tests 605/609,
+     failing r002, p427 and p430 (the test programs' C types) and p040
+     (dtoa.c); in recover mode 608/609 (r002), four reports in all.
+     `@M3msirc` m3tests otherwise as before (ARM64_DARWIN and AMD64_LINUX,
+     gcc and clang, both EH models), the default build unchanged.
 
    *Choice step 6 made (for Tony):* the per-unit flags go through a
    quake variable the Builder sets and `compile_c` reads, not a new
