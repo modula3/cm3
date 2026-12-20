@@ -1,0 +1,4 @@
+interface ("XR")
+c_source ("XR")
+implementation ("Main")
+include ("../../Test.common")
