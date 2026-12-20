@@ -17,6 +17,21 @@
 #include "m3core.h"
 #endif
 
+#define Closure      RTStack_Closure
+#define FlatCallback RTStack_FlatCallback
+#define Frame        RTStack_Frame
+
+/* Frame prefix must match RTStack.Frame. Modula-3 uses pc, sp, start_ip, end_ip. */
+typedef struct {
+  WORD_T pc;
+  WORD_T sp;
+  WORD_T start_ip;
+  WORD_T end_ip;
+} Frame;
+
+typedef void (*Closure)(Frame* frame);
+typedef void (*FlatCallback)(Closure closure, Frame* frame);
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -26,20 +41,22 @@ INTEGER RTStack_Has_walker (void)
     return FALSE;
 }
 
-/*---------------------------------------------------------------------------*/
-/* PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame);
-   Return in "f" the frame of its caller.  Returns with pc = NIL on failure. */
-
-void RTStack__CurFrame (RTStack__Frame* f)
+/*---------------------------------------------------------------------------
+* PROCEDURE CallWithCurrentFrame (closure: Closure; PROCEDURE flatCallback(closure; frame: Frame)
+*/
+void RTStackC__CallWithCurrentFrame (Closure closure, FlatCallback flatCallback)
 {
-  abort ();
+  /* Some callers might chose to go ahead with CallWithCurrentFrame before
+  * checking Has_walker, and also terminate on the NIL pc/sp. */
+  Frame frame = {0};
+  flatCallback (closure, &frame);
 }
 
 /*---------------------------------------------------------------------------*/
-/* PROCEDURE PreviousFrame (READONLY f: Frame): Frame;
+/* PROCEDURE PreviousFrame (f: Frame);
    Return the stack frame that called "f".  Returns with pc = NIL if
    "f" is the first frame on the stack or its predecessor is ill-formed. */
-void RTStack__PrevFrame (RTStack__Frame* callee, RTStack__Frame* caller)
+void RTStack__PreviousFrame (Frame* frame)
 {
   abort ();
 }
@@ -49,7 +66,7 @@ void RTStack__PrevFrame (RTStack__Frame* callee, RTStack__Frame* caller)
    Return the null-terminated constant string that names the procedure
    corresponding to the stack frame "f".  Returns NIL if no name is
    known. */
-ADDRESS RTStack__ProcName (RTStack__Frame* f)
+ADDRESS RTStack__ProcName (Frame* f)
 {
   return 0;
 }

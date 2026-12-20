@@ -20,6 +20,10 @@
 #endif
 #include "m3core.h"
 
+#define Closure      RTStack_Closure
+#define FlatCallback RTStack_FlatCallback
+#define Frame        RTStack_Frame
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -29,23 +33,20 @@ INTEGER RTStack_Has_walker (void)
     return TRUE;
 }
 
-/* External M3 allocator, avoids a memory leak in CurFrame. */
-char * RTException__AllocBuf (INTEGER size);
-
-/* Frame must match RTStack.Frame. */
+/* Frame prefix must match RTStack.Frame. Modula-3 uses pc, sp, start_ip, end_ip. */
 typedef struct {
   WORD_T pc;
   WORD_T sp;
-  INTEGER lock;
-  WORD_T exceptionRef;
-  INTEGER tTypeIndex;
-  unw_cursor_t *cursor;
   unw_word_t start_ip;
   unw_word_t end_ip;
-  unw_word_t lsda;
-  unw_word_t persFn;
-  unw_word_t landingPad;
+/* After this is private to this file. */
+  INTEGER lock;
+  unw_cursor_t cursor;
+  unw_context_t uc;
 } Frame;
+
+typedef void (*Closure)(Frame* frame);
+typedef void (*FlatCallback)(Closure closure, Frame* frame);
 
 #define FrameLock ((INTEGER)((sizeof(size_t) >= 8) ? 0x1234567890 : 0x12345678))
 
@@ -59,15 +60,13 @@ void RTStack__GetProcInfo(Frame *f) {
   int res = 0;
   unw_proc_info_t info = {0};
 
-  res = unw_get_proc_info(f->cursor, &info);
+  res = unw_get_proc_info(&f->cursor, &info);
   if (res < 0) {
     printf("unw_get_proc_info error\n");
     abort();
   }
   f->start_ip = info.start_ip;
   f->end_ip   = info.end_ip;
-  f->lsda     = info.lsda;
-  f->persFn   = info.handler;
 }
 
 /*---------------------------------------------------------------------------*/
@@ -86,7 +85,7 @@ char* RTStack__ProcName (Frame *f)
   /* Small leak is acceptable, only called for debug/diagnostic output. */
   name = (char *) calloc (1, name_len);
 
-  res = unw_get_proc_name (f->cursor, name, name_len, &ofp);
+  res = unw_get_proc_name (&f->cursor, name, name_len, &ofp);
   if (res == 0)
     return name;
 
@@ -95,67 +94,56 @@ char* RTStack__ProcName (Frame *f)
 }
 
 /*---------------------------------------------------------------------------*/
-/* PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame)
- * Returns the frame that corresponds to the caller of this function. */
-
-void RTStack__CurFrame (Frame *f)
+/* PROCEDURE CallWithCurrentFrame (closure: Closure; PROCEDURE flatCallback(closure; frame: Frame)
+* This function serves to hide the size and alignment of Frame
+* from Modula-3. In practise Closure is a nested function that C/C++ cannot directly call.
+*
+* The current frame is passed to flatCallback and on to closure.
+*/
+M3_NO_INLINE
+void RTStackC__CallWithCurrentFrame (Closure closure, FlatCallback flatCallback)
 {
-  unw_context_t *uc = 0;
-  unw_cursor_t *cursor = 0;
-  unw_word_t ip = 0, sp = 0;
+  Frame f = {0};
 
-  /* Allocate from the M3 heap so the cursor lifetime is managed there. */
-  uc     = (unw_context_t *) RTException__AllocBuf(sizeof(unw_context_t));
-  cursor = (unw_cursor_t *)  RTException__AllocBuf(sizeof(unw_cursor_t));
+  f.lock = FrameLock;
+  unw_getcontext(&f.uc);
+  unw_init_local(&f.cursor, &f.uc);
 
-  f->lock = FrameLock;
-  unw_getcontext(uc);
-  unw_init_local(cursor, uc);
+  /* Step out of this frame to honor contract. */
+  /* Twice because of the closure wrapper. */
+  unw_step(&f.cursor);
+  unw_step(&f.cursor);
 
-  /* Step out of this frame so cursor remains valid. */
-  unw_step(cursor);
+  unw_get_reg(&f.cursor, UNW_REG_IP, &f.pc);
+  unw_get_reg(&f.cursor, UNW_REG_SP, &f.sp);
 
-  unw_get_reg(cursor, UNW_REG_IP, &ip);
-  unw_get_reg(cursor, UNW_REG_SP, &sp);
+  RTStack__GetProcInfo(&f);
 
-  f->cursor = cursor;
-  f->pc     = ip;
-  f->sp     = sp;
-  RTStack__GetProcInfo(f);
+  flatCallback (closure, &f);
 
-  if (f->lock != FrameLock) abort();
+  if (f.lock != FrameLock) abort(); /* avoid tail call (passing address of local makes that already unlikely) */
 }
 
 /*---------------------------------------------------------------------------*/
-/* PROCEDURE PreviousFrame (READONLY callee: Frame;  VAR(*OUT*) caller: Frame)
-   Return the stack frame that called "callee".  Returns with pc = NIL if
-   "callee" is the first frame on the stack or its predecessor is ill-formed.
+/* PROCEDURE PreviousFrame (frame: Frame)
+   Return the stack frame that called "frame".  Returns with pc = NIL if
+   "frame" is the first frame on the stack or its predecessor is ill-formed.
    */
-
-void RTStack__PrevFrame (Frame* callee, Frame* caller)
+void RTStack__PreviousFrame (Frame* frame)
 {
-  unw_word_t ip = 0, sp = 0;
-  int res = 0;
+  if (frame->lock != FrameLock) abort();
 
-  if (!callee->cursor)           abort();
-  if (callee->lock != FrameLock) abort();
-
-  *caller = *callee;
-
-  res = unw_step(caller->cursor);
+  int res = unw_step(&frame->cursor);
   if (res > 0) {
-    unw_get_reg(caller->cursor, UNW_REG_IP, &ip);
-    unw_get_reg(caller->cursor, UNW_REG_SP, &sp);
-
-    caller->pc = ip;
-    caller->sp = sp;
-    RTStack__GetProcInfo(caller);
+    unw_get_reg(&frame->cursor, UNW_REG_IP, &frame->pc);
+    unw_get_reg(&frame->cursor, UNW_REG_SP, &frame->sp);
+    RTStack__GetProcInfo(frame);
   } else {
-    caller->pc = 0;
-    caller->sp = 0;
+    frame->pc = 0;
+    frame->sp = 0;
   }
 
-  if (caller->lock != FrameLock) abort();
+  if (frame->lock != FrameLock) abort();
 }
 
 /*
@@ -187,3 +175,6 @@ void show_backtrace (void) {
 } /* extern "C" */
 #endif
 
+#undef Closure
+#undef FlatCallback
+#undef Frame

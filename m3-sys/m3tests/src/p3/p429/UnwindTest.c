@@ -27,6 +27,13 @@
 * and to fast frame pointer unwind on ARM64. */
 #include <stdio.h>
 #include "m3core.h"
+
+M3_NO_INLINE /* work hard to defeat optimizer */
+ADDRESS UnwindTest_DefeatOptimizer (void* p)
+{
+  return p;
+}
+
 #if !(defined (_WIN32) || defined (__CYGWIN__))
 #ifdef __cplusplus
 extern "C" {
