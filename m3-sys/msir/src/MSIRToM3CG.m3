@@ -3442,6 +3442,9 @@ TYPE TInfo = REF RECORD
   emitted := FALSE;         (* EmitType has started on it *)
   done := FALSE;            (* ... and finished: its typeid is declared *)
   names: Pending := NIL;    (* names for its typeid, until done *)
+  same: TInfo := NIL;       (* the TInfo that declares its typeid, if
+                               another does (an alias, or a second debug
+                               type for one UID) *)
 END;
 
 (* A name for a typeid that is not declared yet (NameOf). *)
@@ -3912,6 +3915,7 @@ PROCEDURE EmitType (ti: TInfo) =
    after declaring it, and the llvm back end (M3CG_LLVM) requires that. *)
 PROCEDURE NameOf (owner: TInfo;  uid: INTEGER;  name: TEXT) =
   BEGIN
+    WHILE owner # NIL AND owner.same # NIL DO owner := owner.same END;
     IF owner = NIL OR owner.done OR NOT owner.ok THEN
       DeclareName (uid, name);
     ELSE
@@ -3935,7 +3939,8 @@ PROCEDURE EmitType1 (ti: TInfo) =
       IF u # 0 AND MSIR.DbgKindOf (d) # MSIR.DbgKind.Alias THEN
         IF declared.get (Fmt.Int (u), r) THEN
           ti.uid := u;
-          NameOf (NARROW (r, TInfo), u, MSIR.DbgName (d));
+          ti.same := NARROW (r, TInfo);
+          NameOf (ti, u, MSIR.DbgName (d));
           RETURN;
         END;
         EVAL declared.put (Fmt.Int (u), ti);
@@ -3997,7 +4002,8 @@ PROCEDURE EmitType1 (ti: TInfo) =
           END;
         ELSE
           ti.uid := e.uid;
-          NameOf (e, ti.uid, MSIR.DbgName (d));
+          ti.same := e;
+          NameOf (ti, ti.uid, MSIR.DbgName (d));
         END;
     | MSIR.DbgKind.Pointer =>
         ti.uid := Sign32 (MSIR.DbgUID (d));
