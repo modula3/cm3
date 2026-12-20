@@ -1557,8 +1557,14 @@ PROCEDURE declare_typename (self: U; t: TypeUID; n: Name) =
          after the main module proc which has tag 1.  Anon types will have
          procTag 0 so we use this in DebugScope to work out the debug scope for
          types.  Most types will be file or func scope so this is probably
-         overkill. *)
-      baseObj.procTag := self.curLocalOwner.tag;
+         overkill.  A type named before any procedure is declared (as
+         MSIRToM3CG names every type, at the head of the unit) is global:
+         tag 0, file scope too. *)
+      IF self.curLocalOwner # NIL THEN
+        baseObj.procTag := self.curLocalOwner.tag;
+      ELSE
+        baseObj.procTag := 0;
+      END;
       IF self.debugLexStack.size() > 0 THEN
         blockRef := Get(self.debugLexStack);
         baseObj.scope := blockRef.value;
