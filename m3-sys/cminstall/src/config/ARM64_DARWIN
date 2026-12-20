@@ -8,8 +8,15 @@ readonly DarwinArch = "arm64"
 % ARM64 Darwin has no native CM3 code generator; the C backend is required.
 % Darwin.common would default to "3" (native x86 assembler backend), so we
 % must set this before including it.
+% On the msir branch MSIRObj is the default, but a mode cm3.cfg sets first
+% stands: concierge writes M3_BACKEND_MODE = "C" there for --backend c, so
+% that an install built with the C backend also compiles with it (master's
+% ARM64_DARWIN c job, run by msir.yml, tests MSIRToM3CG and M3C).  The
+% assignment stays at the start of its line, for scripts that rewrite it.
 % M3_BACKEND_MODE = "C"
+if not defined("M3_BACKEND_MODE")
 M3_BACKEND_MODE = "MSIRObj"
+end
 
 % Enable C++ zero-cost exception handling (ex_stack).
 % Must be set before including Darwin.common so its guard fires correctly.
