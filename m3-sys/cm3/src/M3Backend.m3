@@ -77,6 +77,7 @@ PROCEDURE Open (library (* or program *): TEXT;
                ): M3CG.T =
   VAR cg: M3CG_Ops.Public := NIL;  tee := TRUE;
   BEGIN
+    typedC := FALSE;
     IF backend_mode = Target.M3BackendMode_t.C THEN
       (* C backend: *)
       cg := M3C.New (library, source_base_name, target_wr, target_name);
@@ -219,6 +220,7 @@ PROCEDURE Close (<*UNUSED*> cg: M3CG.T;  ok := TRUE) =
       m := MSIREmit.LastModule ();
       IF c_wr # NIL AND RTParams.IsPresent ("msirc") AND LowerC (m) THEN
         (* MSIRToC wrote the unit; M3C, given nothing, writes nothing *)
+        typedC := TRUE;
       ELSE
         why := VerboseWr ();
         IF m = NIL OR NOT MSIRToM3CG.Lowerable (m, why) THEN

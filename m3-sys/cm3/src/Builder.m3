@@ -1820,6 +1820,14 @@ PROCEDURE PushOneM3 (s: State;  u: M3Unit.T): BOOLEAN =
                so m3_optimize in an m3makefile and -O on the command line
                were silently ignored by the C back end and every build
                was unoptimized with debug forced on. *)
+            (* C that MSIRToC wrote holds to C's own rules: compile_c
+               leaves out the flags that relax them for M3C's
+               (m3back_c_semantics; O24 step 6) *)
+            TRY
+              Quake.Define (s.machine, "M3_C_TYPED",
+                            ARRAY BOOLEAN OF TEXT {"", "TRUE"}[M3Backend.typedC]);
+            EXCEPT Quake.Error => (* an older config: the flags stay *)
+            END;
             ok := RunCC (s, CCodeName, u.object, u.debug, u.optimize,
                          s.include_path_empty);
           END;

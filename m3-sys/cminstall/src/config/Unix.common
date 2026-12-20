@@ -281,7 +281,16 @@ proc compile_c(source, object, options, optimize, debug) is
     check_c_semantics()
 
     local args = options
-    args += m3back_c_semantics
+    % C that MSIRToC wrote (@M3msirc) is typed and states its arithmetic,
+    % so C's own aliasing and overflow rules hold for it: cm3 defines
+    % M3_C_TYPED as "TRUE" for such a unit (MSIR-design O24, step 6).
+    local typed = FALSE
+    if defined("M3_C_TYPED")
+      if equal(M3_C_TYPED, "TRUE") typed = TRUE end
+    end
+    if not typed
+      args += m3back_c_semantics
+    end
     if M3_PROFILING args += "-pg" end
 
     % Debugger information only when asked for (m3_debug, which -g0 turns

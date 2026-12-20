@@ -23,6 +23,12 @@ PROCEDURE Open (library (* or program *): TEXT;
    caller's M3CG goes straight to the backend. *)
 
 PROCEDURE Close (cg: M3CG.T;  ok := TRUE);
+
+VAR typedC := FALSE;
+(* After Close: whether MSIRToC wrote the unit's C (@M3msirc).  Its C is
+   typed and states its arithmetic, so the C compiler's own rules hold for
+   it, and the Builder tells compile_c so (M3_C_TYPED; MSIR-design O24
+   step 6). *)
 (* ok: the front end compiled the unit without error.  If not, there is
    nothing to lower, and nothing more to report. *)
 
