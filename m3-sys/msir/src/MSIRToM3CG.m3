@@ -4136,12 +4136,19 @@ PROCEDURE DeclareTypes (m: MSIR.Module) =
     Settle ();
     FOR k := 0 TO tlist.size () - 1 DO EmitType (tlist.get (k)) END;
     (* opaque types and full revelations, as Type.Compile and
-       Revelation.Compile declare them *)
+       Revelation.Compile declare them.  Revelation.Compile declares the
+       concrete type first; a revelation whose concrete type this unit has
+       not declared (an object type with an opaque supertype, whose debug
+       type has no fields: RdClass's REVEAL Rd.T = Private BRANDED OBJECT)
+       is left out, as the llvm back end requires both types known. *)
     FOR k := 0 TO MSIR.ModuleTypeRelCount (m) - 1 DO
-      VAR isReveal: BOOLEAN;  a, b: INTEGER;
+      VAR isReveal: BOOLEAN;  a, b: INTEGER;  r: REFANY;
       BEGIN
         MSIR.ModuleTypeRel (m, k, isReveal, a, b);
-        IF isReveal THEN cg.reveal_opaque (a, b) END;
+        IF isReveal AND (IsBuiltin (b) OR IsOpaque (b)
+                         OR declared.get (Fmt.Int (Sign32 (b)), r)) THEN
+          cg.reveal_opaque (a, b);
+        END;
       END;
     END;
     (* an indirect type to each VAR/READONLY formal's (or by-address
