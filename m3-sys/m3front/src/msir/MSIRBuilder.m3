@@ -2243,6 +2243,16 @@ PROCEDURE FitsIn (x: INTEGER;  t: MSIR.T;  w: INTEGER): BOOLEAN =
     END;
   END FitsIn;
 
+PROCEDURE ShiftCount(blk: MSIR.Block;  i: MSIR.Value;  w: INTEGER): MSIR.Value =
+  VAR c: INTEGER;
+  BEGIN
+    IF MSIR.GetValueKind(i) = MSIR.ValueKind.ConstInt THEN
+      c := MSIR.GetIntVal(i);
+      IF 0 <= c AND c < w THEN RETURN i END;
+    END;
+    RETURN MSIR.BuildIAnd(blk, "", i, MSIR.ConstInt(MSIR.ValueType(i), w - 1));
+  END ShiftCount;
+
 PROCEDURE CoerceToMSIR(blk: MSIR.Block;  v: MSIR.Value;  rt: MSIR.T): MSIR.Value =
   (* Sign-aware widening/truncation for arithmetic operators.
      SExt for signed I-kind (I8, I16, I32, I64 — signed subranges like [-20..20]).

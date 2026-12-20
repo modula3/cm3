@@ -107,6 +107,10 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
                      MSIR.BuildICmp (b, "", MSIR.CmpPred.Eq, n,
                                      MSIR.ConstInt (wt, 0)),
                      MSIR.ConstInt (wt, 0), mask);
+    (* i + n <= W (CheckBits), so i = W only when n = 0, where the mask is
+       0 and the shifts do not matter; a shift by W is poison in MSIR, as
+       in LLVM, and undefined in C (p329 at clang -O2): shift by i MOD W *)
+    i           := MSIRBuilder.ShiftCount (b, i, W);
     shiftedMask := MSIR.BuildIShl  (b, "", mask, i);
     invMask     := MSIR.BuildIXor  (b, "", shiftedMask, ones);
     xCleared    := MSIR.BuildIAnd  (b, "", x, invMask);

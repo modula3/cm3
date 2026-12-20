@@ -119,7 +119,9 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
                  MSIR.BuildICmp (b, "", MSIR.CmpPred.Eq, n,
                                  MSIR.ConstInt (wt, 0)),
                  MSIR.ConstInt (wt, 0), mask);
-    shifted := MSIR.BuildILShr (b, "", x, i);
+    (* likewise i = W only when n = 0, where the mask is 0: shift by i MOD W
+       (a shift by W is poison in MSIR, as in LLVM) *)
+    shifted := MSIR.BuildILShr (b, "", x, MSIRBuilder.ShiftCount (b, i, W));
     RETURN MSIR.BuildIAnd (b, "", shifted, mask);
   END Compile;
 

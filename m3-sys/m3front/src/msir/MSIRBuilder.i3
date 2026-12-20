@@ -578,6 +578,12 @@ PROCEDURE SetIndex(blk: MSIR.Block;  v: MSIR.Value;  minOrd: INTEGER): MSIR.Valu
    Returns v unchanged if bit-widths are identical or either is unknown. *)
 PROCEDURE CoerceToMSIR(blk: MSIR.Block;  v: MSIR.Value;  rt: MSIR.T): MSIR.Value;
 
+PROCEDURE ShiftCount(blk: MSIR.Block;  i: MSIR.Value;  w: INTEGER): MSIR.Value;
+(* Word.Insert's and Word.Extract's offset i (0 <= i <= w, a w-bit word) as
+   a shift count: i MOD w.  i = w only when the field is empty, where the
+   shift does not matter; a shift by w is poison in MSIR, as in LLVM (and
+   undefined in C).  A constant offset below w is returned as it is. *)
+
 (* v as a value of slotT, the element type of a variable's slot: an integer
    extended or truncated to slotT's width (by v's own sign), then retyped
    if slotT is an enumeration or BOOLEAN.  Any other v is returned as is.
