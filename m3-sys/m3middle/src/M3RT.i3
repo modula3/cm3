@@ -56,7 +56,7 @@ VAR
   EX_offset      : CARDINAL; (* : INTEGER           *)
   EX_SIZE        : CARDINAL;
 
-VAR (* RTException.Activation *)
+VAR (* RT0.RaiseActivation *)
   EA_exception   : CARDINAL; (* : ADDRESS *)
   EA_arg         : CARDINAL; (* : ADDRESS *)
   EA_module      : CARDINAL; (* : ADDRESS *)
@@ -85,7 +85,6 @@ VAR (* Except, ExceptElse, and Finally  frames *)
 VAR (* FinallyProc frames *)
   EF2_handler    : CARDINAL;  (* : ADDRESS (PROC) *)
   EF2_frame      : CARDINAL;  (* : ADDRESS *)
-  EF2_info       : CARDINAL;  (* : ADDRESS *)
   EF2_SIZE       : CARDINAL;
 
 VAR (* Raises frames *)
