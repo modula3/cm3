@@ -68,7 +68,7 @@ PROCEDURE Rec (VAR n: INTEGER) =
   END Rec;
 
 BEGIN
-  debug := RTParams.IsPresent ("unwind-debug");
+  debug := RTParams.IsPresent ("unwind-debug") OR RTParams.IsPresent ("debug");
   (* Test fast and full. *)
   UnwindTest.set_mode(1);
     Rec (depth);
