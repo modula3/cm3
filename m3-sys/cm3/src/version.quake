@@ -87,27 +87,53 @@ proc version_impl(name) is
         % or in sysutils (System.RdExecute) / libm3 (Process.Create),
         % or at least here in version.quake use a probe that matches the execution.
 
-        if  not equal (TARGET_OS, "CYGWIN") and
+        % A source distribution (concierge.py make-dist) has no git
+        % metadata.  make-dist records the facts git would give here in
+        % scripts/gitinfo.quake (never in git), and they are used only
+        % when the source tree is not itself a git checkout, so that a
+        % stale copy in a checkout is ignored.
+
+        local root = path() & SL & ".." & SL & ".." & SL & ".."
+        local gitinfo = root & SL & "scripts" & SL & "gitinfo.quake"
+        local have_git_info = FALSE
+        local revision = ""
+        local branch = ""
+        local remote_url = ""
+
+        if fs_exists(gitinfo) and not fs_exists(root & SL & ".git")
+          include(gitinfo)
+          revision = CM3_GIT_REVISION
+          branch = CM3_GIT_BRANCH
+          remote_url = CM3_GIT_REMOTE_URL
+          have_git_info = TRUE
+        else if  not equal (TARGET_OS, "CYGWIN") and
             equal (0, try_exec("@git rev-parse --verify HEAD >", nul)) % or git rev-list -n 1 HEAD
-          local revision = compress(q_exec_get("git rev-parse --verify HEAD")[1])
-          local branch = compress(q_exec_get("git symbolic-ref -q --short HEAD")[1])
+          revision = compress(q_exec_get("git rev-parse --verify HEAD")[1])
+          branch = compress(q_exec_get("git symbolic-ref -q --short HEAD")[1])
           local remote_name = ""
           if not equal(branch, "")
             remote_name = compress(q_exec_get("git config branch." & branch & ".remote")[1])
           end
 
           % A release is built from a tag, with HEAD detached: no branch, so
-          % no branch remote.  Fall back to origin, and link the history at
-          % the revision itself.
+          % no branch remote.  Fall back to origin.
 
           if equal(remote_name, "")
             remote_name = "origin"
           end
+          remote_url = compress(q_exec_get("git config remote." & remote_name & ".url")[1])
+          have_git_info = TRUE
+        end end
+
+        if have_git_info
+
+          % With no branch (HEAD detached at a release tag), link the
+          % history at the revision itself.
+
           local history = branch
           if equal(history, "")
             history = revision
           end
-          local remote_url = compress(q_exec_get("git config remote." & remote_name & ".url")[1])
 
           % Replace git@github.com:x.git with https://github.com/x
           % First requires ssh, second is open to public.
