@@ -124,7 +124,7 @@ typedef struct _unw_cursor_t {
  * walk. */
 int unw_getcontext_internal(unw_context_t* context);
 PCONTEXT m3_unwind_wincontext(unw_context_t* uc);
-#define unw_getcontext(c) (unw_getcontext_internal(c) ? RtlCaptureContext(m3_unwind_wincontext(c)) : 0)
+#define unw_getcontext(c) (unw_getcontext_internal(c) ? RtlCaptureContext(m3_unwind_wincontext(c)) : ((void)0))
 
 void unw_get_reg(unw_cursor_t*, unsigned short, size_t*);
 #define UNW_REG_IP 1
