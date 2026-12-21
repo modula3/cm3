@@ -234,6 +234,10 @@ try {
     try {
         $setup = Invoke-Setup -SetupPath $InstallerPath -InstallDir $freshDir -LogName 'fresh.log'
         if ($setup.ExitCode -ne 0) {
+            if (Test-Path -LiteralPath $setup.LogPath) {
+                Get-Content -LiteralPath $setup.LogPath -Tail 80 |
+                    ForEach-Object { Write-Output "Setup log: $_" }
+            }
             throw "Fresh install failed with exit code $($setup.ExitCode). See $($setup.LogPath)."
         }
         Assert-TestPath -Expected $freshBin -Step 'Fresh install from an empty PATH'
