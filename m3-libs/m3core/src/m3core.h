@@ -407,7 +407,15 @@ typedef ptrdiff_t ssize_t;
 #include <ucontext.h>
 #endif /* Apple */
 #endif /* OpenBSD, Cygwin, VMS */
+
+#ifdef __CYGWIN__
+#ifndef ZeroMemory
 #define ZeroMemory(a, b) (memset((a), 0, (b)))
+#endif
+#else
+#define ZeroMemory(a, b) (memset((a), 0, (b)))
+#endif
+
 // Posix says include <arpa/inet.h>, but FreeBSD 4 inet.h
 // requires netinet/in.h
 #include <netinet/in.h>
