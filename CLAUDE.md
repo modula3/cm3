@@ -123,7 +123,7 @@ CM3 has two EH implementations, selected by the platform config's `M3_USE_STACK_
 
 Which configs ask for `ex_stack` (`M3_USE_STACK_WALKER = TRUE`): ARM64_DARWIN, AMD64_DARWIN, ARM64_NT; AMD64_LINUX with the C or MSIR back ends; AMD64_NT, NT386 and I386_LINUX with the C back end when the compiler has the `cpp_source` builtin. The setting must come **before** the `include(...)` calls.
 
-`-DM3_EX_FRAME`, or `M3_EX_FRAME` set non-empty in the environment (which nested `cm3` runs, concierge and m3tests, also see), makes the ARM64_DARWIN, AMD64_DARWIN and AMD64_LINUX configs `ex_frame` in C mode, for testing MSIRToC's exception handling (MSIR-design O24 step 4; msir CI's `msirc-exframe` job). It is an error in the LLVM modes.
+`-DM3_EX_FRAME`, or `M3_EX_FRAME` set non-empty in the environment (which nested `cm3` runs, concierge and m3tests, also see), makes the ARM64_DARWIN, AMD64_DARWIN, AMD64_LINUX, I386_LINUX and I386_NT configs `ex_frame` in C mode, for testing MSIRToC's exception handling (MSIR-design O24 step 4; msir CI's `msirc-exframe` job, on AMD64_LINUX and I386_LINUX). It is an error in the LLVM modes.
 
 m3core then picks its runtime in `m3-libs/m3core/src/runtime/m3makefile`: `M3CORE_EX_STACK` is TRUE when the config asks for it and the back end is C or MSIR's LLVM lowering (MSIRObj, MSIRAsm), and then `ex_stack/` is built; otherwise `ex_frame/` (master retired `ex_stack_llvm/` in #1682). The native x86 assembler back end does not implement `Start_try`/`End_try`/`Landing_pad`, so it is always `ex_frame`.
 
