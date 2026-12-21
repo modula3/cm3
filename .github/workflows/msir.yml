@@ -178,7 +178,10 @@ jobs:
     - name: Install prerequisites
       run: |
         sudo apt-get update --quiet
-        sudo apt-get install --quiet --assume-yes ninja-build binutils-gold ${{ matrix.packages }}
+        # one at a time, as i386_linux.yml: g++-multilib and the i686 cross
+        # compiler conflict when asked for together
+        for p in ${{ matrix.packages }}; do sudo apt-get install --quiet --assume-yes $p; done
+        sudo apt-get install --quiet --assume-yes ninja-build binutils-gold
 
     - name: Define install location
       run: |
