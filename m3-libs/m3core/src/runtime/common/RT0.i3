@@ -197,6 +197,10 @@ CONST (* Type UIDs for the builtin types *)
 CONST
   SB = BITSIZE (ADDRESS) - 26;  (* # spare bits in a ref header *)
 
+(* The compiler reads 'typecode', 'gray' and 'dirty' itself, and writes the
+   whole header of a TEXT literal: the RH_* constants in m3middle's M3RT
+   must agree with this record. *)
+
 TYPE
   RefHeader = RECORD
     forwarded : BITS  1 FOR BOOLEAN    := FALSE; (* used during collection *)

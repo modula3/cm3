@@ -156,7 +156,24 @@ PROCEDURE Init () =
     (* offsets in a MUTEX method list *)
     MUTEX_acquire := 0 * AP;          (*: PROC() *)
     MUTEX_release := 1 * AP;          (*: PROC() *)
+
+    (* the REF header word *)
+    rh_word_size  := Target.Integer.size;
+    rh_big_endian := (Target.endian = Target.Endian.Big);
   END Init;
+
+VAR
+  rh_word_size  : CARDINAL := 0;
+  rh_big_endian : BOOLEAN  := FALSE;
+
+PROCEDURE RH_shift (offset, size: CARDINAL): CARDINAL =
+  BEGIN
+    <*ASSERT rh_word_size > 0 AND offset + size <= rh_word_size *>
+    IF rh_big_endian
+      THEN RETURN rh_word_size - offset - size;
+      ELSE RETURN offset;
+    END;
+  END RH_shift;
 
 PROCEDURE RoundUp (a, b: INTEGER): INTEGER =
   BEGIN
