@@ -32,7 +32,8 @@ function Assert-TrustedParents {
             throw "The CM3 parent directory must not be a reparse point: $parent"
         }
 
-        $acl = Get-Acl -LiteralPath $parent.FullName
+        # Setup may be unable to load the PowerShell module that provides Get-Acl.
+        $acl = [System.IO.Directory]::GetAccessControl($parent.FullName)
         $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
         if ($owner -notin @($administrators.Value, $system.Value, $trustedInstaller)) {
             throw "The CM3 parent directory has an untrusted owner: $parent"
@@ -86,7 +87,7 @@ function Assert-ProtectedAcl {
         throw "The CM3 directory must be a regular directory: $Path"
     }
 
-    $actual = Get-Acl -LiteralPath $Path
+    $actual = [System.IO.Directory]::GetAccessControl($Path)
     $expected = New-ProtectedAcl
     if (-not $actual.AreAccessRulesProtected -or
         $actual.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $administrators.Value) {
