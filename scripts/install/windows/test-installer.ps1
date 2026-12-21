@@ -38,6 +38,9 @@ if (Test-Path -LiteralPath $testRoot) {
     throw "The smoke test root already exists: $testRoot"
 }
 New-Item -ItemType Directory -Path $testRoot | Out-Null
+if ($InstallMode -eq 'AllUsers') {
+    & (Join-Path $PSScriptRoot 'install-directory-acl.ps1') -Action Protect -Directory $testRoot
+}
 
 if ($InstallMode -eq 'AllUsers') {
     $hive = [Microsoft.Win32.RegistryHive]::LocalMachine
@@ -69,6 +72,40 @@ function Assert-TestPath {
     $actual = [string] $environmentKey.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
     if ($actual -cne $Expected) {
         throw "$Step changed the $InstallMode PATH unexpectedly. Expected '$Expected', got '$actual'."
+    }
+}
+
+function Assert-ProtectedDirectory {
+    param([string] $InstallDir)
+    if ($InstallMode -ne 'AllUsers') {
+        return
+    }
+
+    $administrators = 'S-1-5-32-544'
+    $system = 'S-1-5-18'
+    $writeRights = [System.Security.AccessControl.FileSystemRights]::WriteData -bor
+        [System.Security.AccessControl.FileSystemRights]::AppendData -bor
+        [System.Security.AccessControl.FileSystemRights]::Delete -bor
+        [System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
+        [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor
+        [System.Security.AccessControl.FileSystemRights]::TakeOwnership
+
+    foreach ($path in @($InstallDir, (Join-Path $InstallDir 'bin'),
+        (Join-Path $InstallDir 'unins000.exe'))) {
+        $acl = Get-Acl -LiteralPath $path
+        if ($path -eq $InstallDir -and
+            (-not $acl.AreAccessRulesProtected -or
+             $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $administrators)) {
+            throw "The all-users install directory has inherited permissions or an unsafe owner: $path"
+        }
+        foreach ($rule in $acl.GetAccessRules($true, $true,
+            [System.Security.Principal.SecurityIdentifier])) {
+            if ($rule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow -and
+                $rule.IdentityReference.Value -notin @($administrators, $system) -and
+                ($rule.FileSystemRights -band $writeRights)) {
+                throw "A standard account can write to the all-users installation: $path"
+            }
+        }
     }
 }
 
@@ -119,6 +156,7 @@ function Assert-InstalledCm3 {
             throw 'The installed libm3 notice does not match the source distribution.'
         }
     }
+    Assert-ProtectedDirectory -InstallDir $InstallDir
     $version = & $compiler -version 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0 -or
         $version -notmatch [regex]::Escape("version $ReleaseTag") -or
@@ -213,6 +251,30 @@ try {
     }
     Assert-TestPath -Expected $baseline -Step 'Refused manual installation'
 
+    if ($InstallMode -eq 'AllUsers') {
+        $unsafeParent = Join-Path $testRoot 'unsafe-parent'
+        New-Item -ItemType Directory -Path $unsafeParent | Out-Null
+        $unsafeAcl = Get-Acl -LiteralPath $unsafeParent
+        $users = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
+        $inheritance = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+        $unsafeRule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+            $users, [System.Security.AccessControl.FileSystemRights]::Modify,
+            $inheritance, [System.Security.AccessControl.PropagationFlags]::None,
+            [System.Security.AccessControl.AccessControlType]::Allow
+        )
+        $unsafeAcl.AddAccessRule($unsafeRule)
+        Set-Acl -LiteralPath $unsafeParent -AclObject $unsafeAcl
+        $unsafeDir = Join-Path $unsafeParent 'cm3'
+        $setup = Invoke-Setup -SetupPath $InstallerPath -InstallDir $unsafeDir `
+            -LogName 'unsafe-parent.log'
+        if ($setup.ExitCode -eq 0 -or
+            (Test-Path -LiteralPath (Join-Path $unsafeDir 'unins000.exe')) -or
+            (Get-Content -LiteralPath $setup.LogPath -Raw) -notmatch 'could not protect') {
+            throw 'Setup did not refuse an all-users directory under a writable parent.'
+        }
+        Assert-TestPath -Expected $baseline -Step 'Refused writable parent'
+    }
+
     $fixturePayload = Join-Path $testRoot 'obsolete-package.txt'
     'obsolete installer file' | Set-Content -LiteralPath $fixturePayload -Encoding ascii
     $fixtureOutput = Join-Path $testRoot 'fixture-output'
@@ -236,6 +298,27 @@ try {
     $userData = Join-Path $upgradeDir 'user-data.txt'
     'keep this user data' | Set-Content -LiteralPath $userData -Encoding ascii
     Set-TestPath -Value $baseline
+    if ($InstallMode -eq 'AllUsers') {
+        $protectedKey = $registryRoot.OpenSubKey('Software\CM3\AMD64_NT', $true)
+        if (-not $protectedKey) {
+            throw 'The fixture did not create its protected directory record.'
+        }
+        try {
+            $protectedKey.DeleteValue('ProtectedInstallDir')
+            $refused = Invoke-Setup -SetupPath $InstallerPath -InstallDir $upgradeDir `
+                -LogName 'unprotected-upgrade.log'
+            if ($refused.ExitCode -eq 0 -or
+                -not (Test-Path -LiteralPath $obsoletePackage) -or
+                (Get-Content -LiteralPath $refused.LogPath -Raw) -notmatch 'no protected directory record') {
+                throw 'Setup did not preserve an all-users installation without a protected directory record.'
+            }
+            Assert-TestPath -Expected $baseline -Step 'Refused unprotected upgrade'
+        } finally {
+            $protectedKey.SetValue('ProtectedInstallDir', $upgradeDir,
+                [Microsoft.Win32.RegistryValueKind]::String)
+            $protectedKey.Close()
+        }
+    }
     try {
         $setup = Invoke-Setup -SetupPath $InstallerPath -InstallDir $upgradeDir -LogName 'upgrade.log'
         if ($setup.ExitCode -ne 0) {
@@ -250,6 +333,16 @@ try {
         if (-not $SkipToolchainCheck) {
             Assert-CompilerBuild -InstallDir $upgradeDir
         }
+        $setup = Invoke-Setup -SetupPath $InstallerPath -InstallDir $upgradeDir `
+            -LogName 'self-upgrade.log'
+        if ($setup.ExitCode -ne 0) {
+            throw "Upgrade from this installer failed with exit code $($setup.ExitCode). See $($setup.LogPath)."
+        }
+        Assert-TestPath -Expected ($baseline + ';' + $upgradeBin) -Step 'Upgrade from this installer'
+        Assert-InstalledCm3 -InstallDir $upgradeDir
+        if ((Get-Content -LiteralPath $userData -Raw).Trim() -ne 'keep this user data') {
+            throw 'Upgrade from this installer removed user data.'
+        }
     } finally {
         if (Test-Path -LiteralPath (Join-Path $upgradeDir 'unins000.exe')) {
             Invoke-Uninstall -InstallDir $upgradeDir -ExpectedPath $baseline
@@ -258,6 +351,29 @@ try {
             throw 'Uninstall removed user data.'
         }
     }
+
+    $leftoverDir = Join-Path $testRoot 'leftover-package'
+    Set-TestPath -Value $baseline
+    $fixture = Invoke-Setup -SetupPath $fixtureInstaller -InstallDir $leftoverDir `
+        -LogName 'leftover-fixture.log'
+    if ($fixture.ExitCode -ne 0) {
+        throw 'The leftover-package installer fixture failed.'
+    }
+    $userPackage = Join-Path $leftoverDir 'pkg\user-package.txt'
+    'user package' | Set-Content -LiteralPath $userPackage -Encoding ascii
+    $setup = Invoke-Setup -SetupPath $InstallerPath -InstallDir $leftoverDir `
+        -LogName 'leftover-upgrade.log'
+    if ($setup.ExitCode -eq 0 -or
+        -not (Test-Path -LiteralPath $userPackage) -or
+        (Test-Path -LiteralPath (Join-Path $leftoverDir 'unins000.exe'))) {
+        throw 'Setup did not stop after the old uninstall left a user package.'
+    }
+    $leftoverLog = Get-Content -LiteralPath $setup.LogPath -Raw
+    if ($leftoverLog -notmatch 'previous CM3 installation was removed' -or
+        $leftoverLog -notmatch [regex]::Escape($leftoverDir)) {
+        throw 'The leftover-package message did not explain that the previous version was removed.'
+    }
+    Assert-TestPath -Expected $baseline -Step 'Refused upgrade with a leftover package'
 
     $preexistingDir = Join-Path $testRoot 'preexisting-path'
     $preexistingBin = Join-Path $preexistingDir 'bin'

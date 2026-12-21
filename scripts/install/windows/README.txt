@@ -15,6 +15,14 @@ The C++ tools and SDK are needed to compile Modula-3 programs. Setup also
 checks the x64 Visual C++ runtime and installs the bundled Microsoft
 redistributable if needed. The runtime is needed to run the compiler.
 
+An all-users installation lets standard accounts read and run CM3, but
+shipping packages with "cm3 -ship" needs an elevated prompt. Choose a
+per-user installation if you ship your own packages. An upgrade removes
+the files installed by the previous version, including any local changes
+to bin\cm3.cfg or bin\config. Back up those changes before upgrading.
+Setup refuses an all-users location under a directory that standard accounts
+can replace. The default C:\cm3 location is protected.
+
 CM3 source and installation instructions:
 https://github.com/modula3/cm3
 https://github.com/modula3/cm3/blob/master/docs/INSTALL.md

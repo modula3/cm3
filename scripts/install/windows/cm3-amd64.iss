@@ -33,10 +33,14 @@ Name: "buildtools"; Description: "Install Microsoft C++ Build Tools and Windows 
 
 [Files]
 Source: "install-prerequisites.ps1"; Flags: dontcopy noencryption
+Source: "install-directory-acl.ps1"; Flags: dontcopy noencryption
 Source: "{#StageDir}\vc_redist.x64.exe"; Flags: dontcopy noencryption
 Source: "{#StageDir}\cm3\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "cm3-dev.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.txt"; DestDir: "{app}"; Flags: ignoreversion
+
+[Registry]
+Root: HKLM; Subkey: "Software\CM3\AMD64_NT"; ValueType: string; ValueName: "ProtectedInstallDir"; ValueData: "{app}"; Flags: uninsdeletevalue; Check: IsAdminInstallMode
 
 [Icons]
 Name: "{group}\CM3 x64 Developer Command Prompt"; Filename: "{app}\cm3-dev.bat"; WorkingDir: "{app}"; Comment: "CM3 and the x64 Visual C++ build environment"
@@ -48,6 +52,7 @@ const
   AbortIfHung = 2;
   PathMarkerKey = 'Software\CM3\AMD64_NT';
   PathMarkerName = 'AddedPath';
+  ProtectedDirectoryName = 'ProtectedInstallDir';
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\CM3.AMD64_NT_is1';
 
 function SendTextMessageTimeout(hWnd: HWND; Msg: UINT; wParam: UINT_PTR;
@@ -172,6 +177,7 @@ begin
   end;
 
   WrappedPath := ';' + CurrentPath + ';';
+  { SupportDBCS is true here. The exact PATH text written by Setup is removed. }
   if StringChangeEx(WrappedPath, ';' + Cm3Bin + ';', ';', True) = 0 then
   begin
     ClearPathMarker;
@@ -189,6 +195,30 @@ begin
     MsgBox('CM3 was removed, but Uninstall could not update PATH.', mbError, MB_OK);
 end;
 
+function CheckDirectoryPermissions(const Action, Directory: String): Boolean;
+var
+  PowerShell: String;
+  Parameters: String;
+  ResultCode: Integer;
+  Output: TExecOutput;
+  OutputIndex: Integer;
+begin
+  PowerShell := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' +
+    ExpandConstant('{tmp}\install-directory-acl.ps1') + '" -Action ' + Action +
+    ' -Directory "' + Directory + '"';
+  Result := ExecAndCaptureOutput(PowerShell, Parameters, '', SW_SHOWNORMAL,
+    ewWaitUntilTerminated, ResultCode, Output);
+  if Result then
+  begin
+    for OutputIndex := 0 to GetArrayLength(Output.StdOut) - 1 do
+      Log('Directory permissions: ' + Output.StdOut[OutputIndex]);
+    for OutputIndex := 0 to GetArrayLength(Output.StdErr) - 1 do
+      Log('Directory permissions error: ' + Output.StdErr[OutputIndex]);
+    Result := ResultCode = 0;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   TargetDir: String;
@@ -203,6 +233,7 @@ var
   ResultCode: Integer;
   Output: TExecOutput;
   OutputIndex: Integer;
+  ProtectedDir: String;
 begin
   Result := '';
   TargetDir := ExpandConstant('{app}');
@@ -251,6 +282,25 @@ begin
     Exit;
   end;
 
+  ExtractTemporaryFile('install-directory-acl.ps1');
+  if HasPrevious and IsAdminInstallMode then
+  begin
+    if not RegQueryStringValue(HKEY_LOCAL_MACHINE, PathMarkerKey,
+      ProtectedDirectoryName, ProtectedDir) or
+      not SameDirectory(ProtectedDir, PreviousDir) then
+    begin
+      Result := 'The previous all-users CM3 installation has no protected directory record. ' +
+        'Remove it manually before running Setup again.';
+      Exit;
+    end;
+    if not CheckDirectoryPermissions('Verify', PreviousDir) then
+    begin
+      Result := 'The previous all-users CM3 directory is not protected. ' +
+        'Remove that installation manually before running Setup again.';
+      Exit;
+    end;
+  end;
+
   ExtractTemporaryFile('install-prerequisites.ps1');
   ExtractTemporaryFile('vc_redist.x64.exe');
 
@@ -283,33 +333,63 @@ begin
     Result := 'A Visual C++ prerequisite could not be installed. ' +
       'See the Setup log for details. Exit code: ' + IntToStr(ResultCode) + '.';
 
-  if (Result <> '') or not HasPrevious then
+  if Result <> '' then
     Exit;
 
-  if not Exec(Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '',
-    SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+  if HasPrevious then
   begin
-    Result := 'The previous CM3 installation could not be removed. Setup stopped before copying new files.';
+    if not Exec(Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '',
+      SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+    begin
+      Result := 'The previous CM3 installation could not be removed. Setup stopped before copying new files.';
+      Exit;
+    end;
+
+    for Retry := 1 to 50 do
+    begin
+      if not RegKeyExists(PathRegistryRoot, UninstallKey) then
+        Break;
+      Sleep(200);
+    end;
+    if RegKeyExists(PathRegistryRoot, UninstallKey) then
+    begin
+      Result := 'The previous CM3 uninstall did not finish. Run Setup again after it completes.';
+      Exit;
+    end;
+
+    if SameDirectory(TargetDir, PreviousDir) and
+      (FileExists(AddBackslash(TargetDir) + 'bin\cm3.exe') or
+        FileExists(AddBackslash(TargetDir) + 'bin\cm3.cfg') or
+        DirectoryHasEntries(AddBackslash(TargetDir) + 'pkg')) then
+    begin
+      Result := 'The previous CM3 installation was removed, but files remain at ' +
+        TargetDir + '. Move the remaining CM3 files out before running Setup again.';
+      Exit;
+    end;
+  end;
+
+  if IsAdminInstallMode and
+    HasPrevious and SameDirectory(TargetDir, PreviousDir) and
+    DirExists(TargetDir) and
+    not CheckDirectoryPermissions('Verify', TargetDir) then
+  begin
+    Result := 'The previous CM3 installation was removed, but the remaining directory ' +
+      'is not protected: ' + TargetDir + '. Move its files out before running Setup again.';
     Exit;
   end;
 
-  for Retry := 1 to 50 do
+  if IsAdminInstallMode then
   begin
-    if not RegKeyExists(PathRegistryRoot, UninstallKey) then
-      Break;
-    Sleep(200);
+    if not CheckDirectoryPermissions('Protect', TargetDir) then
+    begin
+      Result := 'Setup could not protect the all-users CM3 directory at ' +
+        TargetDir + '. See the Setup log for details.';
+      Exit;
+    end;
+    if (not HasPrevious or not SameDirectory(TargetDir, PreviousDir)) and
+      DirectoryHasEntries(TargetDir) then
+      Result := 'This folder already contains files that this installer does not own. Choose an empty folder.';
   end;
-  if RegKeyExists(PathRegistryRoot, UninstallKey) then
-  begin
-    Result := 'The previous CM3 uninstall did not finish. Run Setup again after it completes.';
-    Exit;
-  end;
-
-  if SameDirectory(TargetDir, PreviousDir) and
-    (FileExists(AddBackslash(TargetDir) + 'bin\cm3.exe') or
-      FileExists(AddBackslash(TargetDir) + 'bin\cm3.cfg') or
-      DirectoryHasEntries(AddBackslash(TargetDir) + 'pkg')) then
-    Result := 'CM3 files remain after uninstall. Move them out of this folder before running Setup again.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

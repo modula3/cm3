@@ -262,6 +262,11 @@ jobs:
         $installer = Join-Path $env:GITHUB_WORKSPACE "installer-output\cm3-$env:CM3_INSTALLER_VERSION-AMD64_NT-setup.exe"
         $iscc = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1\ISCC.exe'
         foreach ($mode in @('CurrentUser', 'AllUsers')) {
+          $testRoot = if ($mode -eq 'AllUsers') {
+            Join-Path $env:SystemDrive "cm3-smoke-$mode"
+          } else {
+            Join-Path $env:RUNNER_TEMP "cm3-smoke-$mode"
+          }
           & (Join-Path $recipeRoot 'test-installer.ps1') `
             -InstallerPath $installer `
             -ReleaseTag $env:CM3_INSTALLER_VERSION `
@@ -269,7 +274,7 @@ jobs:
             -IsccPath $iscc `
             -InstallMode $mode `
             -NoticeRoot $noticeRoot `
-            -TestRoot (Join-Path $env:RUNNER_TEMP "cm3-smoke-$mode") `
+            -TestRoot $testRoot `
             -IsolatedWindows
         }
 
