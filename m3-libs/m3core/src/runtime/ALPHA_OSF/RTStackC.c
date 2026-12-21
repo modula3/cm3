@@ -79,24 +79,6 @@ char* RTStack__ProcName (Frame *f)
 }
 
 /*---------------------------------------------------------------------------*/
-/* PROCEDURE GetThreadFrame (VAR f: Frame;  start: ADDRESS;  len: INTEGER);
-   Return in "f" the frame of the thread whose machine state is in bytes
-   [start .. start+len).  Returns with f.pc=NIL on failure. */
-
-void RTStack__GetThreadFrame (Frame *f, char *start, int len)
-{
-  f->lock = FrameLock;
-  f->pc   = 0;
-  f->sp   = 0;
-  if (len == sizeof (struct sigcontext)) {
-    memcpy (&(f->cxt), start, sizeof (struct sigcontext));
-    f->pc = f->cxt.sc_pc;
-    f->sp = f->cxt.sc_sp;
-    if (f->lock != FrameLock) abort ();
-  }
-}
-
-/*---------------------------------------------------------------------------*/
 /* PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame)
  * returns the frame that corresponds to its caller. */
 

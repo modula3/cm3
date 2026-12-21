@@ -151,16 +151,6 @@ void RTStack__PrevFrame (Frame *callee, Frame *caller)
 #endif /* M3_UNWIND_WALKER */
 
 /*---------------------------------------------------------------------------*/
-/* PROCEDURE GetThreadFrame (VAR f: Frame;  start: ADDRESS;  len: INTEGER);
-   Not available: the base ABI unwinds only the running thread.  Report
-   failure as the interface allows (RTHeapStats copes with pc=NIL). */
-
-void RTStack__GetThreadFrame (Frame *f, ADDRESS start, INTEGER len)
-{
-  ZERO_MEMORY (*f);
-}
-
-/*---------------------------------------------------------------------------*/
 /* PROCEDURE ProcName (READONLY f: Frame): ADDRESS;
    No names from the base ABI; callers that want one use RTProcedureSRC. */
 
