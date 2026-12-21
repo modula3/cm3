@@ -31,11 +31,5 @@ if(MSVC)
    endif()
 endif()
 
-# The Windows targets require Windows 10.  The Windows SDK that Visual C++
-# uses defaults _WIN32_WINNT to the newest Windows, but mingw-w64's headers
-# default lower (MSYS2: Windows 7) and then hide newer declarations, such as
-# GetCurrentThreadStackLimits (Windows 8).  The *_MINGW configs' compile_c
-# sets the same value for cm3's own builds.
-if(MINGW)
-   add_definitions(-D_WIN32_WINNT=0x0A00)
-endif()
+# The Windows targets require Windows XP or newer.
+add_definitions(-D_WIN32_WINNT=0x0501)

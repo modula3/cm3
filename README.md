@@ -36,7 +36,7 @@ Continuous integration builds these targets on every change, and runs the compil
 | `I386_NT` | 32-bit Windows, Visual C++ |
 | `AMD64_MINGW` | 64-bit Windows, MinGW |
 
-The Windows targets require Windows 10 or later. MinGW builds set `_WIN32_WINNT` to `0x0A00`; Visual C++ builds use the Windows SDK's default.
+The Windows targets require Windows XP or later (_WIN32_WINNT=0x0501).
 
 Configurations for many other systems are in [`m3-sys/cminstall/src/config`](m3-sys/cminstall/src/config), but they are not regularly tested.
 

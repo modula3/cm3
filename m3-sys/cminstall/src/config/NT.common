@@ -669,6 +669,8 @@ proc compile_c_ms_internal (options, optimize, debug) is
 %
         "-nologo",
 
+        "-D_WIN32_WINNT=0x0400", % Windows NT 4.0 or later (2000, XP, 2003, Vista, 7, 8, 8.1, 10, 11, etc.)
+
 % Don't put any default library names in .objs.
 %
         "-Zl",

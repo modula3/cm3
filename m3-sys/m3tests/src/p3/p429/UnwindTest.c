@@ -38,6 +38,7 @@ void UnwindTest_unwind_null_function_entry(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose)
 void UnwindTest_eh_show_backtrace(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
 void UnwindTest_eh_DumpStack(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
 void UnwindTest_Init(void) {}
+void UnwindTest_StackBounds(GCC_ATTRIBUTE_UNUSED BOOLEAN verbose) {}
 #ifdef __cplusplus
 }
 #endif
@@ -67,6 +68,77 @@ void UnwindTest_set_mode(INTEGER mode)
 static int no_printf(const char* format, ...) {return 0;}
 
 int volatile m3_unwind_test_hardware_exception;
+
+/*in case _WIN32_WINNT < 0x0602*/
+WINBASEAPI
+VOID
+WINAPI
+GetCurrentThreadStackLimits(
+    _Out_ PULONG_PTR LowLimit,
+    _Out_ PULONG_PTR HighLimit
+    );
+
+void UnwindTest_StackBounds(BOOLEAN verbose)
+{
+  int (*print)(const char*, ...) = (verbose ? printf : no_printf);
+  SIZE_T api_hi = 0, api_lo = 0;
+  MEMORY_BASIC_INFORMATION info1 = {0};
+  MEMORY_BASIC_INFORMATION info2 = {0};
+  MEMORY_BASIC_INFORMATION info3 = {0};
+
+  GetCurrentThreadStackLimits(&api_lo, &api_hi);
+
+  /* There are a few interesting places on the stack.
+  * 1 The bottom of the reserve.
+  *   VirtualQuery AllocationBase, GetThreadStackLimits low.
+  *   Private NtCurrentTeb()->DeallocationStack
+  * 2 The top of the reserve and commit.
+  *   VirtualQuery?
+  *    One call or multiple?
+  *    Can get it via by increasing query while AllocationBase is equal.
+  *    Or presumably QueryVirtualMemoryInformation.
+  *   GetThreadStackLimits hi.
+  *   NtCurrentTeb()->StackBase
+  * 3 The bottom of the commit. The lowest the stack pointer has been.
+  *   NtCurrentTeb()->StackLimit
+  * 4 The current stack pointer (could be above the commit bottom).
+  *   Address of local, _AddressOfReturnAddress(), alloca(1), assembly, etc.
+  * 5 And how much space is reserved for stack overflow handling.
+  *   SetThreadStackGuarantee?
+  *
+  * The useful point of this test is to confirm the TEB access suffices.
+  * It is knowingly not equivalent to anything else (well, you can it
+  * slowly via some combination of VirtualQuery, QueryVirtualMemoryInformation, SetThreadStackGuarantee,
+  * but reading TEB is fast, correct, public, downlevel portable.
+  *
+  * Well, given we are walking from current thread/frame,
+  * we can be even better and use current stack for the commit bottom.
+  *
+  * Commit/reserve top is still from TEB.
+  */
+  assert (VirtualQuery (&info1, &info1, sizeof (info1)) >= sizeof (info1));
+
+  print("VirtualQuery.AllocationBase: %p\n", info1.AllocationBase);
+  print("VirtualQuery.BaseAddress: %p\n", info1.BaseAddress);
+  print("VirtualQuery.RegionSize: %zX\n", info1.RegionSize);
+  assert (api_lo == (size_t)info1.AllocationBase);
+  assert (info1.State == MEM_COMMIT) ;
+  assert (info1.Protect == PAGE_READWRITE);
+
+#define NtCurrentTib() ((PNT_TIB)NtCurrentTeb())
+
+  assert (NtCurrentTib()->StackBase == (PCH)api_hi);
+  assert (NtCurrentTib()->StackLimit >= (PCH)api_lo);
+  assert (NtCurrentTib()->StackLimit < (PCH)api_hi);
+
+  assert (VirtualQuery (NtCurrentTib()->StackLimit, &info2, sizeof (info2)) >= sizeof (info2));
+  assert (info2.State == MEM_COMMIT);
+  assert (info2.Protect == PAGE_READWRITE);
+
+  assert (VirtualQuery (((PCH)NtCurrentTib()->StackLimit) - 1, &info3, sizeof (info3)) >= sizeof (info3));
+  assert (info3.State == MEM_COMMIT);
+  assert (info3.Protect == (PAGE_READWRITE | PAGE_GUARD));
+}
 
 __declspec(noinline)
 void UnwindTest_show_backtrace(BOOLEAN verbose)
@@ -271,8 +343,11 @@ void UnwindTest_Init(void)
 }
 #endif
 #ifdef UNWINDTEST_MAIN
-int main(void) {
+int main(void)
+{
   UnwindTest_ProcInfo[0].proc = (ADDRESS)GetProcAddress(LoadLibrary("ntdll.dll"), "KiUserExceptionDispatcher");
+
+  UnwindTest_StackBounds(1);
 
   printf("KiUserExceptionDispatcher:%p main:%p UnwindTest_eh_show_backtrace:%p\n",
     UnwindTest_ProcInfo[0].proc, &main, &UnwindTest_eh_show_backtrace);

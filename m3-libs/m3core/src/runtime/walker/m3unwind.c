@@ -11,10 +11,6 @@
 #define M3UNWIND_TEST 0
 #endif
 #ifdef _WIN32
-/* GetCurrentThreadStackLimits is Windows 8 (0x0602). The Windows
- * targets require Windows 10: Visual C++ headers default to it, and
- * MinGW builds set _WIN32_WINNT=0x0A00 (scripts/bootstrap.cmake and
- * the *_MINGW configs' compile_c). */
 #include "m3core.h"
 #include "m3unwind.h"
 #if M3UNWIND_TEST
@@ -246,8 +242,21 @@ void unw_init_local(unw_cursor_t* cursor, unw_context_t* unw_context)
 {
   ZeroMemory(cursor, sizeof(*cursor));
 
-  /* Get stack bounds to guide unwind bounds. */
+  /* Get stack bounds to guide unwind bounds.
+  * GetCurrentThreadStackLimits requires Windows 8 and gives the reserve bounds, like VirtualQuery but faster.
+  * TEB members are public and give the current commit bounds, which stack should be within. */
+#if 0
   GetCurrentThreadStackLimits(&cursor->StackLow, &cursor->StackHigh);
+#else
+#define NtCurrentTib() ((PNT_TIB)NtCurrentTeb())
+  /* StackBase is where the stack starts (start of next page), and grows down from. */
+  cursor->StackHigh = (SIZE_T)NtCurrentTib()->StackBase;
+#if 0 /* StackLimit is lowest stack seen so far. The commit start. This is lower than we need. */
+  cursor->StackLow  = (SIZE_T)NtCurrentTib()->StackLimit;
+#else
+  cursor->StackLow = alloca(1);
+#endif /* TEB for low vs. alloca */
+#endif /* GetCurrentThreadStackLimits vs. TEB/alloca for high and low */
 
   /* Copy initial context to cursor. */
 
