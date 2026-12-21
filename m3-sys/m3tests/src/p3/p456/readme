@@ -1,0 +1,3 @@
+A reference that only a callee-saved register holds while the collector
+runs keeps its object where it is: the collector's save of the
+registers is aligned so that its scan of the stack reads each one whole.

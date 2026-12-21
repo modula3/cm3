@@ -163,6 +163,10 @@ void ThreadWin32__DeleteContext(void** p)
 /*-------------------------------------------------------------------------*/
 /* process stopped and live stack and registers (garbage collection) */
 
+/* p, the collector's callback, is a Modula-3 PROCEDURE (start, limit:
+   ADDRESS), and ADDRESS is char* in C: p is declared and called with that
+   type, the one the callee is defined with. */
+
 /* A thread can be stopped while its stack is growing: its stack pointer
    has already moved into the guard page below the committed stack, but it
    has not yet touched that page.  Reading the page from the collector would
@@ -292,7 +296,7 @@ void ThreadWin32__ProcessStopped(
     char* stackStart,
     char* stackEnd,
     CONTEXT* context,
-    void (*p)(void* start, void* limit))
+    void (*p)(char* start, char* limit))
 {
   volatile char assertReadable = { 0 };
   char* top = { 0 };
@@ -321,9 +325,9 @@ void ThreadWin32__ProcessStopped(
  /* process registers */
 
 #ifdef _X86_
-  p(&context->Edi, &context->Eip); /* carefully pick out just a few registers */
+  p((char*)&context->Edi, (char*)&context->Eip); /* carefully pick out just a few registers */
 #else
-  p(context, context + 1); /* just do the whole thing */
+  p((char*)context, (char*)(context + 1)); /* just do the whole thing */
 #endif
 
     /* ?? handle register stack; don't know if this is correct ?? */
@@ -335,7 +339,7 @@ void ThreadWin32__ProcessStopped(
 #endif
 }
 
-void ThreadWin32__ProcessLive(char *bottom, void (*p)(void *start, void *limit))
+void ThreadWin32__ProcessLive(char *bottom, void (*p)(char *start, char *limit))
 {
   // Wrap in struct to avoid warning about taking address of array.
   struct {
@@ -358,7 +362,7 @@ void ThreadWin32__ProcessLive(char *bottom, void (*p)(void *start, void *limit))
         p(top, bottom);
     else if (top > bottom)
         p(bottom, top);
-    p(&s, 1 + &s);
+    p((char*)&s, (char*)(1 + &s));
 #ifdef _IA64_
 #error ia64?
     p(bottom, __getReg(?)); /* bsp? bspstore? try numbers until we find it? */

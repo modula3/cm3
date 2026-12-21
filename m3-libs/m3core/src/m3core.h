@@ -1171,16 +1171,15 @@ typedef unsigned char    RT0__Fingerprint[8]; // 64 bits, no alignment (but actu
 /* This is correct but there are type hash collisions.
 *typedef RT0__Module* (__cdecl*RT0__Binder)(INTEGER mode);*/
 #define RT0__Binder RT0__Binder /* inhibit m3c type */
-// The correct type for RT0__Binder is:
-// typedef RT0__Module* (__cdecl*RT0__Binder)(INTEGER mode);
-// but we cannot use that due to type collision hashes,
-// until/unless significant m3c changes.
-// This works:
+// A binder's C type is ADDRESS (__cdecl*)(INTEGER mode): m3c defines every
+// procedure whose result type is RT0.ModulePtr as returning ADDRESS, the
+// type it calls a Binder value through (ReturnTypeText in M3C.m3).
+// RT0__Binder is not declared that way here because of type collision
+// hashes (#661). C code never calls through it, and the actual use and
+// pass casts, so what matters is only that it is the same in all function
+// declarations/definitions. This works:
 typedef void (__cdecl*M3PROC)(void); // from MxGen.m3
 typedef M3PROC RT0__Binder;
-// The actual use and pass casts and so getting the type correct here does
-// not really matter. What matters is that it is the same in all function
-// declarations/definitions.
 
 typedef         void (__cdecl*RT0__TypeInitProc)(ADDRESS);
 typedef RT0__Module* RT0__ModulePtr;

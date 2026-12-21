@@ -49,8 +49,9 @@ int pthread_attr_setsuspendstate_np(pthread_attr_t*, int);
 // across an allocation was then missed, and the collector moved the object
 // under it.  Code compiled without optimization keeps no reference in those
 // registers across a call, so it took optimized code calling an m3core
-// compiled without (ARM64_DARWIN: p005 and p040 built through MSIRObj at
-// -O3 against C-built libraries).
+// compiled without (ARM64_DARWIN: a Main compiled at -O3 kept Stdio.stdout
+// in x19 across Fmt calls that allocate; p005 and p040 built through MSIRObj
+// at -O3 against C-built libraries).  m3tests p456 checks it.
 typedef union { sigjmp_buf jb; void* align; } M3SigJmpBuf;
 
 #ifdef M3_DIRECT_SUSPEND

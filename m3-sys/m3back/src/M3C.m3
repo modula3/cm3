@@ -96,6 +96,7 @@ T = M3CG_DoNothing.T OBJECT
         RTHooks_ReportFault_id := M3ID.NoID;
         RTHooks_ReportFault_imported_or_declared := FALSE;
         RTStack_ThrowM3Exc_id := M3ID.NoID;
+        RT0_ModulePtr_id := M3ID.NoID;
         alloca_id := M3ID.NoID;
         setjmp_id := M3ID.NoID;
         memcmp_id := M3ID.NoID;
@@ -2904,6 +2905,7 @@ BEGIN
     self.RTException_ResumeRaise_id := M3ID.Add("RTException__ResumeRaise");
     self.RTHooks_AssertFailed_id := M3ID.Add("RTHooks__AssertFailed");
     self.RTStack_ThrowM3Exc_id := M3ID.Add("RTStack__ThrowM3Exc");
+    self.RT0_ModulePtr_id := M3ID.Add("RT0__ModulePtr");
     SuppressLineDirective(self, 1, "begin_unit");
     IF NUMBER(multipass.op_data[M3CG_Binary.Op.case_jump]^) > 0 THEN
         IF CaseDefaultAssertFalse THEN
@@ -5994,6 +5996,30 @@ END Segments_init_float;
 
 (*------------------------------------------------------------ PROCEDUREs ---*)
 
+PROCEDURE ReturnTypeText (self: T; cgtype: CGType; typeid: TypeUID; name: Name): TEXT =
+(* The C result type of a procedure.  A procedure whose result type is
+   RT0.ModulePtr returns ADDRESS.  Such a procedure may be called through
+   an RT0.Binder value: module binders (m3front's Module.EmitDecl and
+   BuildImportLink, RTLinkerX) and any procedure assigned to a Binder
+   (p247).  RTLinker calls binders that way, and call_indirect calls a
+   procedure value through a C type made from cgtypes alone,
+   ADDRESS (__cdecl* )(INTEGER), so a binder must be defined with that type:
+   calling a function through a pointer to a different function type is
+   undefined in C and C++, and clang's -fsanitize=function reports it.
+   The name "RT0__ModulePtr" is no such type: TypeText typedefs it to
+   ADDRESS in a unit that has not declared RT0.ModulePtr, but a unit that
+   has declared it, such as RTLinker.i3, makes it a pointer to the module
+   record, so a binder's C type depended on the unit that defined it.
+   TypeText is still called for its typedef, which later uses of the name
+   in this unit may need. *)
+VAR text := TypeText (self, cgtype, typeid, name);
+BEGIN
+    IF name = self.RT0_ModulePtr_id AND cgtype = CGType.Addr THEN
+        RETURN cgtypeToText[cgtype] & " ";
+    END;
+    RETURN text;
+END ReturnTypeText;
+
 PROCEDURE import_procedure(
     self: T; name: Name; parameter_count: INTEGER;
     return_type: CGType; callingConvention: CallingConvention;
@@ -6018,7 +6044,7 @@ BEGIN
     proc := NEW(Proc_t, name := name, parameter_count := parameter_count,
                 return_type := return_type, imported := TRUE,
                 external := external,
-                return_type_text := TypeText (self, return_type, return_typeid, return_typename),
+                return_type_text := ReturnTypeText (self, return_type, return_typeid, return_typename),
                 callingConvention := callingConvention).Init(self);
 
     IF name = self.RTHooks_ReportFault_id THEN
@@ -6075,7 +6101,7 @@ BEGIN
 
     proc := NEW(Proc_t, name := name, parameter_count := parameter_count,
                 return_type := return_type, level := level,
-                return_type_text := TypeText (self, return_type, return_typeid, return_typename),
+                return_type_text := ReturnTypeText (self, return_type, return_typeid, return_typename),
                 callingConvention := callingConvention, exported := exported,
                 parent := parent).Init(self);
 
