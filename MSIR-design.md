@@ -3076,6 +3076,100 @@ discipline; nothing below is duplicated between back ends):
    quake variable the Builder sets and `compile_c` reads, not a new
    `compile_c` parameter (which every config's `compile_c` would have to
    take) nor pragmas in the C (clang ignores `#pragma GCC optimize`).
+6a. *32-bit targets* (step 7's first prerequisite).
+   *Done (2026-12-21, branch `msirc-32`, for review):* `Lowerable` no
+   longer declines every unit of a 32-bit target; MSIRToC takes targets
+   whose addresses and INTEGER are 32 or 64 bits and of one size.
+   - *INTEGER and words by the target* (`Setup`): `IntC`, INTEGER's C type
+     (INT32 or INT64), in the runtime records (`FK.Int`), binders,
+     `m3_fault`, brands, TEXT literals, TYPECASE and handler tables,
+     selectors and the RefHeader word the barriers read; `WordC`, a word's
+     (UINT32 or UINT64), for multi-word sets (D19's words are
+     `Target.Word.size`, so a 32-bit set of 96 bits is three words, which
+     the 64-bit stride missed) and their constants.  LONGINT is INT64 and
+     LONGREAL `double` everywhere, as MSIR types them; 64-bit arithmetic,
+     division included, is C's own on a 32-bit target (the compiler's
+     helpers: libgcc's `__divdi3`, MSVC's `_alldiv`), as in M3C.
+   - *Alignment: C's, not a bound* (`CAlign`).  An 8-byte scalar member
+     or global is aligned as the target's C ABI aligns it in a struct
+     (`Target.Longint.align`, #1662's `Align64On32`: 4 under the i386
+     System V ABI, 8 under Visual C++ and ARM's EABI), not 4 on every
+     32-bit target as `CTarget.ScalarAlign` has it for M3C, which only needs
+     a bound.  MSIRToC leaves out the padding C's own alignment would put
+     in (p428), so it must know that alignment exactly; with
+     ScalarAlign's 4 a LONGINT at 4 mod 8 on I386_NT would be declared
+     without padding and C would move it, and a constant's leaves (which
+     have no offset assertion each) would shift.
+   - *Sizes:* an `ADDRESS` leaf is `Target.Address.bytes`; an address or
+     set-word constant is an integer of `Target.Integer.size`.
+   - *Counts and bounds:* a subscript check compares unsigned at
+     INTEGER's width (or an operand's, if wider); a CASE switches on
+     INTEGER's type unless the selector is wider; a shift's or rotate's
+     count is tested or masked in a word's unsigned type or its own if
+     wider (a LONGINT count on a 32-bit target), not always UINT64, which
+     g++ -m32 warned of as an overflow when the count was a negative
+     constant (p136).
+   - *A 32-bit cm3:* `Lit64` and `IntLit` read the same whatever the width
+     of the compiler's INTEGER (FIRST (INTEGER) is -2^31 there, which
+     `Lit64` printed as INT64's minimum), and a CASE label range is
+     walked without `FOR v := lo TO hi`, which never ends for hi =
+     LAST (INTEGER) (p186: the compiler ran out of memory).
+   - *An exception argument wider than a word* by value falls back (the
+     activation's argument is a word; m3front passes it by reference).
+   - *I386_NT's conventions* need nothing new: a WINAPI procedure, called
+     or called through a procedure value, is declared `__stdcall` as M3C
+     declares it (`CallConv`), so the C compiler decorates and pops as for
+     M3C's units; `__cdecl` elsewhere.
+   - *Found on the way, in m3front:* `Word.Extract` and `Insert` (and
+     `Long`'s) bounded `i + n` below by the compiler's FIRST (INTEGER), not
+     the target's, so a 64-bit cm3 generating a 32-bit target's code
+     checked `i + n < (INT32)-2^63`, that is `< 0`, where a 32-bit cm3
+     checks nothing; now `Target.Integer.min`.  On 64-bit targets the
+     MSIR is the same.
+   - `M3_EX_FRAME` (step 4) now also switches I386_LINUX's and I386_NT's C
+     configurations to `ex_frame`, and msir CI's `msirc-exframe` job runs
+     on I386_LINUX (`known-failures/I386_LINUX-msirc-exframe`, empty) as
+     well as AMD64_LINUX.
+
+   Verified (2026-12-22):
+   - *64-bit unchanged.*  AMD64_LINUX (magpie): m3core, libm3, set,
+     sysutils, tcp, m3middle, msir and m3front compiled with `@M3msirc`
+     under `ex_stack` and under `ex_frame`: of 1,341 C files in each, all
+     but the five whose sources changed (MSIRToC.m3 and m3front's
+     Word/Long Extract and Insert) byte-identical to 172c933893's, the
+     same units lowered (1,303 and 1,404).  The default build (msirv):
+     C and MSIRObj output of m3core, libm3 and m3front byte-identical, no
+     abandons, LLVM link test 181/181, m3tests C 607/611 and MSIRObj
+     610/611, known only.  ARM64_DARWIN: m3tests C 607/611 and MSIRObj
+     610/611, known only; LLVM link test 181/181.
+   - *I386_LINUX* (magpie, the d5.12.3 bootstrap, `M3_EX_FRAME=1
+     concierge upgrade`, g++ -m32 as the configuration's compiler, as
+     `ci-msirc-exframe.sh` does): m3core and libm3 shipped through MSIRToC,
+     the EH test passing through M3C, `@M3msirc` and
+     `@M3msircallvolatile` at -O2, and m3tests with `@M3msirc` on every
+     test 611/611, 1,546 units lowered and none fallen back; through M3C
+     (the same install, before MSIRToC) also 611/611.  The stress probes
+     (aj, exs, exs2, p447) through MSIRToC at -O0 and -O and through M3C
+     at -O: 2,940 runs, none failing.  A 64-bit cm3 generating
+     I386_LINUX's C for m3core (`-DTARGET=I386_LINUX`) writes the same 290
+     files as the 32-bit cm3 does (eight differed before the m3front fix).
+   - *I386_NT* (the Windows VM, MSVC 2022 x86, compiling MSIRToC's C as
+     C++ as the configuration names it `.cpp`; the d5.12.3 install,
+     `M3_EX_FRAME=1 concierge upgrade`): m3core and libm3 shipped through
+     MSIRToC, m3tests with `@M3msirc` on every test 611/611 (954 units
+     lowered, none fallen back); through M3C 611/611.  #1637's p452, p453,
+     r014 and r015 pass on both 32-bit targets under `ex_frame`.
+
+   *Choices made (for Tony):*
+   - *C's exact alignment for 8-byte scalars* (`CAlign` from
+     `Target.Longint.align`), in MSIRToC only; `CTarget.ScalarAlign`
+     keeps M3C's bound.
+   - *INTEGER's width for the C a check, CASE or count is written in*
+     (INT32/UINT32 on 32-bit), not INT64 everywhere: the C compiler then
+     works in the machine word, and 64-bit output is unchanged.
+   - *64-bit arithmetic on 32-bit targets is plain C on INT64/UINT64*,
+     the compiler's runtime helpers included, not helpers of MSIRToC's
+     own: the C compilers have done it for decades, and M3C does the same.
 7. *Bootstrap:* `make-bootstrap` from MSIRToC; then M3C retires once no
    target and no unit needs it (the MSVC targets checked on the Windows
    VM).
