@@ -145,8 +145,10 @@ PROCEDURE IsAgg (t: MSIR.T): BOOLEAN =
              OR IsWideSet (t));
   END IsAgg;
 
-(* The integer type of INTEGER (64-bit targets only, Lowerable). *)
-CONST IntC = "INT64";
+(* The C types of INTEGER and of a word, and a word's size in bytes and
+   bits (Setup): 32 or 64 bits, by the target.  LONGINT is INT64 on
+   every target. *)
+VAR IntC := "INT64";  WordC := "UINT64";  WordBytes := 8;  WordBits := 64;
 
 (*--------------------------------------------------------------- names *)
 
@@ -621,8 +623,9 @@ PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN =
        MSIRToM3CG would have lowered *)
     MSIRToM3CG.Expand (m);
     Setup (m);
-    IF Target.Address.size # 64 OR Target.Integer.size # 64 THEN
-      Fail (w, "a 32-bit target");
+    IF NOT Target.Address.size IN SET OF [0..64] {32, 64}
+       OR Target.Integer.size # Target.Address.size THEN
+      Fail (w, "a target of " & Fmt.Int (Target.Address.size) & "-bit addresses");
     END;
     IF MSIR.ModuleIncomplete (m) # NIL THEN
       Fail (w, "incomplete: " & MSIR.ModuleIncomplete (m));
@@ -663,6 +666,8 @@ PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN =
 PROCEDURE Setup (m: MSIR.Module) =
   BEGIN
     mod := m;
+    IntC := SType (Target.Integer.size);  WordC := UType (Target.Word.size);
+    WordBits := Target.Word.size;  WordBytes := WordBits DIV 8;
     modName := MSIR.ModuleName (m);
     isIface := MSIR.ModuleIsInterface (m);
     lay := MSIRLayout.New (m, NOT Target.Has_stack_walker);
@@ -954,7 +959,12 @@ CONST RTName = ARRAY RT OF TEXT {
 (* A field's C type: ADDRESS, INTEGER, a byte, or a 64-bit fingerprint's
    eight bytes. *)
 TYPE FK = {Ptr, Int, Byte, Fp};
-CONST FKType = ARRAY FK OF TEXT {"ADDRESS", IntC, "UINT8", "UINT8"};
+PROCEDURE FKType (k: FK): TEXT =
+  BEGIN
+    IF k = FK.Ptr THEN RETURN "ADDRESS" END;
+    IF k = FK.Int THEN RETURN IntC END;
+    RETURN "UINT8";
+  END FKType;
 
 TYPE RTField = RECORD name: TEXT;  bits: INTEGER;  kind: FK END;
 
@@ -1106,7 +1116,7 @@ PROCEDURE DeclareRT (wr: Wr.T;  r: RT) =
       IF f[k].kind = FK.Fp THEN
         Wr.PutText (wr, " UINT8 " & f[k].name & "[8];");
       ELSE
-        Wr.PutText (wr, " " & FKType[f[k].kind] & " " & f[k].name & ";");
+        Wr.PutText (wr, " " & FKType (f[k].kind) & " " & f[k].name & ";");
       END;
       INC (off, sz);
     END;
@@ -1419,7 +1429,7 @@ PROCEDURE PlanGlobals () =
         END;
         IF m.ct # NIL THEN
           m.decl := m.ct;
-          m.typed := m.off MOD CTarget.ScalarAlign (m.size) = 0;
+          m.typed := m.off MOD CAlign (m.size) = 0;
         ELSIF m.struct # NIL THEN
           m.decl := m.struct.name;
           m.typed := m.off MOD m.struct.align = 0;
@@ -1523,9 +1533,24 @@ PROCEDURE AddLeaf (ls: Leaves;  off: INTEGER;  ct, e: TEXT) =
     INC (ls.n);
   END AddLeaf;
 
+(* The alignment C gives a struct member, or a global, of a scalar type
+   of this size: CTarget.ScalarAlign's, but for an 8-byte scalar on a
+   32-bit target its C ABI's (Target.Align64On32: 4 under the i386
+   System V ABI, 8 under Visual C++'s and ARM's EABI), since the members
+   between which MSIRToC leaves no padding must be where C puts them, not
+   only no less aligned. *)
+PROCEDURE CAlign (bytes: INTEGER): INTEGER =
+  BEGIN
+    IF bytes = 8 AND Target.Word.size = 32 THEN
+      RETURN MAX (Target.Longint.align DIV 8, 4);
+    END;
+    RETURN CTarget.ScalarAlign (bytes);
+  END CAlign;
+
 (* The scalar size of a leaf of C type ct. *)
 PROCEDURE LeafSize (ct: TEXT): INTEGER =
   BEGIN
+    IF Text.Equal (ct, "ADDRESS") THEN RETURN Target.Address.bytes END;
     IF Text.Equal (ct, "INT8") OR Text.Equal (ct, "UINT8") THEN RETURN 1 END;
     IF Text.Equal (ct, "INT16") OR Text.Equal (ct, "UINT16") THEN RETURN 2 END;
     IF Text.Equal (ct, "INT32") OR Text.Equal (ct, "UINT32")
@@ -1544,7 +1569,7 @@ PROCEDURE Flatten (w: Why;  ls: Leaves;  off: INTEGER;  v: MSIR.Value;
   VAR name := MSIR.ValueName (v);
   PROCEDURE One (ct, e: TEXT): BOOLEAN =
     BEGIN
-      IF off MOD CTarget.ScalarAlign (LeafSize (ct)) # 0 THEN
+      IF off MOD CAlign (LeafSize (ct)) # 0 THEN
         IF w # NIL THEN Fail (w, "data: misaligned constant") END;
         RETURN FALSE;
       END;
@@ -1571,7 +1596,7 @@ PROCEDURE Flatten (w: Why;  ls: Leaves;  off: INTEGER;  v: MSIR.Value;
               x := MSIRLayout.WideWord (MSIR.GetTIntVal (v), k);
               IF NOT TInt.EQ (x, TInt.Zero) THEN
                 ok := ok AND Flatten1 (w, ls, off + k * Target.Integer.bytes, IntC,
-                                       IntLit (x, MSIR.TI (64)));
+                                       IntLit (x, MSIR.TI (Target.Integer.size)));
               END;
             END;
             RETURN ok;
@@ -1579,7 +1604,7 @@ PROCEDURE Flatten (w: Why;  ls: Leaves;  off: INTEGER;  v: MSIR.Value;
             RETURN TRUE;
           ELSIF IsPtr (t) THEN
             (* an address constant other than NIL: its bits *)
-            RETURN One (IntC, IntLit (x, MSIR.TI (64)));
+            RETURN One (IntC, IntLit (x, MSIR.TI (Target.Integer.size)));
           ELSIF MSIRLayout.IsOddInt (t) THEN
             VAR n := MSIRLayout.OddIntBytes (t);  b: Target.Int;
             BEGIN
@@ -1647,7 +1672,7 @@ PROCEDURE Flatten (w: Why;  ls: Leaves;  off: INTEGER;  v: MSIR.Value;
 (* A leaf of C type ct with value e at off. *)
 PROCEDURE Flatten1 (w: Why;  ls: Leaves;  off: INTEGER;  ct, e: TEXT): BOOLEAN =
   BEGIN
-    IF off MOD CTarget.ScalarAlign (LeafSize (ct)) # 0 THEN
+    IF off MOD CAlign (LeafSize (ct)) # 0 THEN
       IF w # NIL THEN Fail (w, "data: misaligned constant") END;
       RETURN FALSE;
     END;
@@ -2242,9 +2267,9 @@ PROCEDURE StructOf (uid: INTEGER): CStruct =
         m.size := f.bitSize DIV 8;
         a := 1;
         IF CType (f.type) # NIL AND NOT IsOddInt (f.type) AND Size (f.type, a0) = m.size
-           AND m.off MOD CTarget.ScalarAlign (m.size) = 0 THEN
+           AND m.off MOD CAlign (m.size) = 0 THEN
           m.ct := CType (f.type);  m.scalar := TRUE;
-          a := CTarget.ScalarAlign (m.size);
+          a := CAlign (m.size);
         ELSIF MSIR.Kind (f.type) = TypeKind.Struct THEN
           m.inner := StructOf (MSIR.TypeUID (f.type));
           IF m.inner # NIL AND m.inner.ok AND m.inner.size = m.size
@@ -2285,8 +2310,8 @@ PROCEDURE ArrayMember (VAR m: Member;  t: MSIR.T;  VAR a: INTEGER) =
       RETURN;
     END;
     IF CType (e) # NIL AND NOT IsOddInt (e) AND es = LeafSize (CType (e))
-       AND m.off MOD CTarget.ScalarAlign (es) = 0 THEN
-      m.ct := CType (e);  m.count := n;  a := CTarget.ScalarAlign (es);
+       AND m.off MOD CAlign (es) = 0 THEN
+      m.ct := CType (e);  m.count := n;  a := CAlign (es);
     ELSIF MSIR.Kind (e) = TypeKind.Struct THEN
       ecs := StructOf (MSIR.TypeUID (e));
       IF ecs # NIL AND ecs.ok AND ecs.size = es AND m.off MOD ecs.align = 0 THEN
@@ -2527,6 +2552,11 @@ PROCEDURE CheckScopes (w: Why;  p: MSIR.Proc) =
             IF IsFloat (t) AND NOT MSIR.BitWidth (t) IN SET OF [0..128] {32, 64} THEN
               Fail (w, "exception argument: float of "
                          & Fmt.Int (MSIR.BitWidth (t)) & " bits by value");
+            ELSIF CType (t) # NIL AND NOT IsPtr (t)
+                  AND MSIR.BitWidth (t) > Target.Address.size THEN
+              (* the activation's argument is a word: the front end passes
+                 a wider argument by reference *)
+              Fail (w, "exception argument wider than a word by value");
             END;
           END;
         END;
@@ -3392,7 +3422,7 @@ PROCEDURE IntLit (READONLY v: Target.Int;  t: MSIR.T): TEXT =
   BEGIN
     IF Text.Equal (txt, "-9223372036854775808") THEN
       lit := "(-INT64_(9223372036854775807) - 1)";
-    ELSIF TInt.ToInt (v, x) AND ABS (x) < 16_7FFFFFFF THEN
+    ELSIF TInt.ToInt (v, x) AND -16_7FFFFFFF < x AND x < 16_7FFFFFFF THEN
       lit := txt;
     ELSE
       lit := "INT64_(" & txt & ")";
@@ -3601,13 +3631,13 @@ PROCEDURE Def (res: MSIR.Value;  e: TEXT) =
 PROCEDURE WideConst (READONLY x: Target.Int;  t: MSIR.T): TEXT =
   VAR n := Unique ("_set");  e := "";  w: Target.Int;  u: INTEGER;
   BEGIN
-    FOR k := 0 TO SetBytes (t) DIV 8 - 1 DO
+    FOR k := 0 TO SetBytes (t) DIV WordBytes - 1 DO
       w := MSIRLayout.WideWord (x, k);
       EVAL TInt.ToInt (w, u);
       IF k > 0 THEN e := e & ", " END;
-      e := e & "(UINT64)" & Lit64 (u);
+      e := e & "(" & WordC & ")" & Lit64 (u);
     END;
-    Wr.PutText (decls, "  static const UINT64 " & n & "[] = {" & e & "};\n");
+    Wr.PutText (decls, "  static const " & WordC & " " & n & "[] = {" & e & "};\n");
     RETURN "((ADDRESS)" & n & ")";
   END WideConst;
 
@@ -3965,6 +3995,14 @@ PROCEDURE GenStore (val, addr: MSIR.Value) =
     END;
   END GenStore;
 
+(* The unsigned type a shift's or rotate's count n is tested or masked
+   in: a word's, or n's own if wider (a LONGINT's count on a 32-bit
+   target), so that no bit of it is lost. *)
+PROCEDURE CountType (n: MSIR.Value): TEXT =
+  BEGIN
+    RETURN UType (MAX (WordBits, IntBits (MSIR.ValueType (n))));
+  END CountType;
+
 (* x op y in the unsigned type of the width, as t. *)
 PROCEDURE Arith (i: MSIR.Insn;  op: TEXT): TEXT =
   VAR t := MSIR.ValueType (MSIR.InsnResult (i));  at := AType (IntBits (t));
@@ -4087,7 +4125,8 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
         END;
     | Op.IShl, Op.ILShr, Op.IAShr =>
         VAR w := IntBits (rt);  x := Op0 ();  n := Op1 ();
-            ut := UType (w);  st := SType (w);  big := "(UINT64)" & n & " >= " & Fmt.Int (w);
+            ut := UType (w);  st := SType (w);
+            big := "(" & CountType (MSIR.InsnOperand (i, 1)) & ")" & n & " >= " & Fmt.Int (w);
             e: TEXT;
         BEGIN
           CASE op OF
@@ -4105,7 +4144,8 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
         END;
     | Op.IRotL, Op.IRotR =>
         VAR w := IntBits (rt);  ut := UType (w);  x := Cast (ut, Op0 ());
-            k := "((UINT64)" & Op1 () & " & " & Fmt.Int (w - 1) & ")";
+            k := "((" & CountType (MSIR.InsnOperand (i, 1)) & ")" & Op1 () & " & "
+                 & Fmt.Int (w - 1) & ")";
             l := "<<";  r := ">>";
         BEGIN
           IF op = Op.IRotR THEN l := ">>";  r := "<<" END;
@@ -4161,7 +4201,8 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
     | Op.SetUnion, Op.SetIntersect, Op.SetDifference, Op.SetSymDifference =>
         (* word by word into res's bytes (M3C's m3_set_union and friends) *)
         IF IsRead (res) THEN
-          VAR o: TEXT;  y := "m3_ld_UINT64(" & Op1 () & " + 8 * _k)";
+          VAR o: TEXT;  wb := Fmt.Int (WordBytes);
+              y := "m3_ld_" & WordC & "(" & Op1 () & " + " & wb & " * _k)";
           BEGIN
             CASE op OF
             | Op.SetUnion => o := " | " & y;
@@ -4169,28 +4210,32 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
             | Op.SetDifference => o := " & ~" & y;
             ELSE o := " ^ " & y;
             END;
-            Put ("{ size_t _k; for (_k = 0; _k < " & Fmt.Int (SetBytes (rt) DIV 8)
-                 & "; ++_k) m3_st_UINT64((ADDRESS)" & ResName (res)
-                 & " + 8 * _k, m3_ld_UINT64(" & Op0 () & " + 8 * _k)" & o & "); }");
+            Put ("{ size_t _k; for (_k = 0; _k < " & Fmt.Int (SetBytes (rt) DIV WordBytes)
+                 & "; ++_k) m3_st_" & WordC & "((ADDRESS)" & ResName (res)
+                 & " + " & wb & " * _k, m3_ld_" & WordC & "(" & Op0 () & " + " & wb
+                 & " * _k)" & o & "); }");
           END;
         END;
     | Op.SetSingleton, Op.SetRange =>
         IF IsRead (res) THEN
-          VAR lo := "(UINT64)" & Op0 ();  hi := lo;
+          VAR lo := "(" & WordC & ")" & Op0 ();  hi := lo;
+              wb := Fmt.Int (WordBytes);  wn := Fmt.Int (WordBits);
           BEGIN
-            IF op = Op.SetRange THEN hi := "(UINT64)" & Op1 () END;
+            IF op = Op.SetRange THEN hi := "(" & WordC & ")" & Op1 () END;
             Put ("m3_memset((ADDRESS)" & ResName (res) & ", 0, " & Fmt.Int (SetBytes (rt)) & ");");
-            Put ("{ UINT64 _a = " & lo & ", _b = " & hi & ", _e;");
-            Put ("  for (_e = _a; _e <= _b && _e >= _a; ++_e) m3_st_UINT64((ADDRESS)"
-                 & ResName (res) & " + 8 * (_e / 64), m3_ld_UINT64((ADDRESS)" & ResName (res)
-                 & " + 8 * (_e / 64)) | ((UINT64)1 << (_e % 64))); }");
+            Put ("{ " & WordC & " _a = " & lo & ", _b = " & hi & ", _e;");
+            Put ("  for (_e = _a; _e <= _b && _e >= _a; ++_e) m3_st_" & WordC & "((ADDRESS)"
+                 & ResName (res) & " + " & wb & " * (_e / " & wn & "), m3_ld_" & WordC
+                 & "((ADDRESS)" & ResName (res) & " + " & wb & " * (_e / " & wn
+                 & ")) | ((" & WordC & ")1 << (_e % " & wn & "))); }");
           END;
         END;
     | Op.SetMember =>
-        VAR e := "(UINT64)" & Op1 ();
+        VAR e := "(" & WordC & ")" & Op1 ();  wn := Fmt.Int (WordBits);
         BEGIN
-          Def (res, Cast (ct, "((m3_ld_UINT64(" & Op0 () & " + 8 * (" & e & " / 64)) >> ("
-                              & e & " % 64)) & 1)"));
+          Def (res, Cast (ct, "((m3_ld_" & WordC & "(" & Op0 () & " + " & Fmt.Int (WordBytes)
+                              & " * (" & e & " / " & wn & ")) >> (" & e & " % " & wn
+                              & ")) & 1)"));
         END;
     | Op.ICmp =>
         VAR p := MSIR.InsnCmpPred (i);  t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
@@ -4375,8 +4420,13 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
           Fault (VAL (MSIR.InsnCheckCode (i), M3CG.RuntimeError), MSIR.InsnSrcLine (i));
         END;
     | Op.SubscriptCheck =>
-        (* 0 <= idx < bound, compared unsigned *)
-        Put ("if ((UINT64)" & Op0 () & " >= (UINT64)" & Op1 () & ")");
+        (* 0 <= idx < bound, compared unsigned, at INTEGER's width *)
+        VAR ut := UType (MAX (Target.Integer.size,
+                              MAX (IntBits (MSIR.ValueType (MSIR.InsnOperand (i, 0))),
+                                   IntBits (MSIR.ValueType (MSIR.InsnOperand (i, 1))))));
+        BEGIN
+          Put ("if ((" & ut & ")" & Op0 () & " >= (" & ut & ")" & Op1 () & ")");
+        END;
         Fault (VAL (MSIR.InsnCheckCode (i), M3CG.RuntimeError), MSIR.InsnSrcLine (i));
     | Op.RangeCheck =>
         VAR v := MSIR.InsnOperand (i, 0);  t := MSIR.ValueType (v);
@@ -4510,7 +4560,7 @@ PROCEDURE GenCase (i: MSIR.Insn) =
   BEGIN
     MSIR.InsnCaseBounds (i, selMin, selMax);
     IF selMin >= 0 THEN k := UType (IntBits (t)) ELSE k := SType (IntBits (t)) END;
-    x := Cast ("INT64", Cast (k, Val (sel)));
+    x := Cast (SType (MAX (IntBits (t), Target.Integer.size)), Cast (k, Val (sel)));
     FOR j := 0 TO n - 1 DO
       cl := MSIR.InsnCaseLabel (i, j);
       IF cl.hi - cl.lo >= Wide OR cl.hi - cl.lo < 0 THEN
@@ -4522,8 +4572,15 @@ PROCEDURE GenCase (i: MSIR.Insn) =
     FOR j := 0 TO n - 1 DO
       cl := MSIR.InsnCaseLabel (i, j);
       IF NOT (cl.hi - cl.lo >= Wide OR cl.hi - cl.lo < 0) THEN
-        FOR v := cl.lo TO cl.hi DO
-          Put ("case " & Lit64 (v) & ":");
+        (* not FOR v := cl.lo TO cl.hi: on a 32-bit cm3, hi may be
+           LAST (INTEGER) (p186) *)
+        VAR v := cl.lo;
+        BEGIN
+          LOOP
+            Put ("case " & Lit64 (v) & ":");
+            IF v = cl.hi THEN EXIT END;
+            INC (v);
+          END;
         END;
         Put ("  goto " & LabelOf (cl.block) & ";");
       END;
@@ -4533,10 +4590,16 @@ PROCEDURE GenCase (i: MSIR.Insn) =
     Put ("}");
   END GenCase;
 
+(* An integer literal of the value v, as C reads it the same whatever the
+   width of the compiler's own INTEGER (a 32-bit cm3 for a 32-bit target, or
+   a 64-bit one generating its C). *)
 PROCEDURE Lit64 (v: INTEGER): TEXT =
+  CONST Min32 = -16_7FFFFFFF - 1;
   BEGIN
-    IF v = FIRST (INTEGER) THEN RETURN "(-INT64_(9223372036854775807) - 1)" END;
-    IF ABS (v) < 16_7FFFFFFF THEN RETURN Fmt.Int (v) END;
+    IF -16_7FFFFFFF < v AND v < 16_7FFFFFFF THEN RETURN Fmt.Int (v) END;
+    IF v = FIRST (INTEGER) AND FIRST (INTEGER) < Min32 THEN
+      RETURN "(-INT64_(9223372036854775807) - 1)";
+    END;
     RETURN "INT64_(" & Fmt.Int (v) & ")";
   END Lit64;
 

@@ -1,0 +1,2 @@
+# I386_LINUX, ex_frame C install (M3_EX_FRAME), every test with @M3msirc
+# (msir CI job msirc-exframe).  ex_frame has none of #1637's failures.

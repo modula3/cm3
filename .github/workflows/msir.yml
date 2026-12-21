@@ -149,23 +149,36 @@ jobs:
 
   # MSIRToC's exception handling (O24 step 4): an ex_frame C install
   # (M3_EX_FRAME), the EH test at -O2, and m3tests with @M3msirc
-  # (m3-sys/msir/test/ci-msirc-exframe.sh).
+  # (m3-sys/msir/test/ci-msirc-exframe.sh); on a 64-bit and a 32-bit
+  # target (I386_LINUX, cross-compiled on the x86_64 host as i386_linux.yml).
   msirc-exframe:
-    name: AMD64_LINUX ex_frame (MSIRToC)
+    name: ${{ matrix.target }} ex_frame (MSIRToC)
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: AMD64_LINUX
+            release: d5.12.2
+            packages: libunwind-dev
+            toolchain: ''
+          - target: I386_LINUX
+            release: d5.12.3
+            packages: g++-multilib g++-multilib-i686-linux-gnu
+            toolchain: scripts/i686-linux-gnu.toolchain.cmake
 
     env:
-      CM3_TARGET: AMD64_LINUX
-      RELEASE: https://github.com/modula3/cm3/releases/download/d5.12.2
-      BOOTSTRAP: cm3-boot-AMD64_LINUX-d5.12.2.tar.xz
+      CM3_TARGET: ${{ matrix.target }}
+      RELEASE: https://github.com/modula3/cm3/releases/download/${{ matrix.release }}
+      BOOTSTRAP: cm3-boot-${{ matrix.target }}-${{ matrix.release }}.tar.xz
 
     steps:
     - name: Install prerequisites
       run: |
         sudo apt-get update --quiet
-        sudo apt-get install --quiet --assume-yes ninja-build binutils-gold libunwind-dev
+        sudo apt-get install --quiet --assume-yes ninja-build binutils-gold ${{ matrix.packages }}
 
     - name: Define install location
       run: |
@@ -175,10 +188,14 @@ jobs:
       uses: actions/checkout@v4
 
     - name: Install bootstrap release
+      env:
+        M3_TOOLCHAIN_FILE: ${{ matrix.toolchain }}
       run: |
         mkdir ../bootstrap ../build
         curl --location --silent --fail "$RELEASE/$BOOTSTRAP" | tar Jxf - --directory=../bootstrap --strip-components=1
-        cmake -S ../bootstrap -B ../build -G Ninja -DCMAKE_INSTALL_PREFIX="${CM3_INSTALL}"
+        tc=()
+        [ -n "$M3_TOOLCHAIN_FILE" ] && tc=(-DCMAKE_TOOLCHAIN_FILE="$(pwd)/$M3_TOOLCHAIN_FILE")
+        cmake -S ../bootstrap -B ../build -G Ninja -DCMAKE_INSTALL_PREFIX="${CM3_INSTALL}" "${tc[@]}"
         cmake --build ../build
         cmake --install ../build
         echo "${CM3_INSTALL}/bin" >> $GITHUB_PATH
@@ -192,7 +209,7 @@ jobs:
       if: always() && hashFiles('m3-sys/m3tests/m3tests-results.xml') != ''
       uses: dorny/test-reporter@v2
       with:
-        name: m3tests msirc (AMD64_LINUX ex_frame)
+        name: m3tests msirc (${{ matrix.target }} ex_frame)
         fail-on-error: false
         max-annotations: 49
         path: m3-sys/m3tests/m3tests-results.xml
