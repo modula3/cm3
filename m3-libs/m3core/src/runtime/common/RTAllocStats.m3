@@ -12,7 +12,7 @@ IMPORT RTStack, RTProcedure, RTProcedureSRC, Text, Convert;
 FROM RT0 IMPORT Typecode;
 
 CONST
-  MaxSiteID = 255; (* == LAST (RT0.RefHeader.spare) *)
+  MaxSiteID = 63; (* == LAST (RT0.RefHeader.spare) *)
   MaxDepth  = 6;
 
 TYPE
