@@ -1720,7 +1720,7 @@ PROCEDURE RefSanityCheck (<*UNUSED*>v: RTHeapMap.Visitor;  cp  : ADDRESS) =
     IF ref # NIL THEN
       VAR
         h  := HeaderOf(ref);
-        tc := h.typecode;
+        tc: Typecode := h.typecode;
       BEGIN
         (* the compiler generates Text.T that are not in the traced heap *)
         IF tc # RT0.TextLitTypecode THEN
@@ -1742,7 +1742,7 @@ PROCEDURE CleanOlderRefSanityCheck (<*UNUSED*> v: RTHeapMap.Visitor;
     IF ref # NIL THEN
       VAR
         h  := HeaderOf(ref);
-        tc := h.typecode;
+        tc: Typecode := h.typecode;
       BEGIN
         (* the compiler generates Text.T that are not in the traced heap *)
         IF tc # RT0.TextLitTypecode THEN
