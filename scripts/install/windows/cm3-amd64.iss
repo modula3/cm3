@@ -48,6 +48,7 @@ const
   AbortIfHung = 2;
   PathMarkerKey = 'Software\CM3\AMD64_NT';
   PathMarkerName = 'AddedPath';
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\CM3.AMD64_NT_is1';
 
 function SendTextMessageTimeout(hWnd: HWND; Msg: UINT; wParam: UINT_PTR;
   lParam: PAnsiChar; fuFlags: UINT; uTimeout: UINT;
@@ -80,6 +81,44 @@ begin
     Result := 'Environment';
 end;
 
+function OtherInstallRoot: Integer;
+begin
+  if IsAdminInstallMode then
+    Result := HKEY_CURRENT_USER
+  else
+    Result := HKEY_LOCAL_MACHINE;
+end;
+
+function SameDirectory(const First, Second: String): Boolean;
+begin
+  Result := CompareText(AddBackslash(ExpandFileName(First)),
+    AddBackslash(ExpandFileName(Second))) = 0;
+end;
+
+function DirectoryHasEntries(const Directory: String): Boolean;
+var
+  Entry: TFindRec;
+begin
+  Result := False;
+  if not DirExists(Directory) then
+    Exit;
+
+  if FindFirst(AddBackslash(Directory) + '*', Entry) then
+  begin
+    try
+      repeat
+        if (Entry.Name <> '.') and (Entry.Name <> '..') then
+        begin
+          Result := True;
+          Exit;
+        end;
+      until not FindNext(Entry);
+    finally
+      FindClose(Entry);
+    end;
+  end;
+end;
+
 procedure ClearPathMarker;
 begin
   RegDeleteValue(PathRegistryRoot, PathMarkerKey, PathMarkerName);
@@ -100,8 +139,10 @@ begin
 
   if CurrentPath = '' then
     CurrentPath := Cm3Bin
+  else if CurrentPath[Length(CurrentPath)] = ';' then
+    CurrentPath := CurrentPath + Cm3Bin
   else
-    CurrentPath := Cm3Bin + ';' + CurrentPath;
+    CurrentPath := CurrentPath + ';' + Cm3Bin;
 
   if RegWriteExpandStringValue(PathRegistryRoot, PathRegistryKey, 'Path', CurrentPath) then
   begin
@@ -150,6 +191,13 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
+  TargetDir: String;
+  PreviousDir: String;
+  OtherDir: String;
+  UninstallCommand: String;
+  Uninstaller: String;
+  HasPrevious: Boolean;
+  Retry: Integer;
   PowerShell: String;
   Parameters: String;
   ResultCode: Integer;
@@ -157,6 +205,52 @@ var
   OutputIndex: Integer;
 begin
   Result := '';
+  TargetDir := ExpandConstant('{app}');
+  HasPrevious := RegKeyExists(PathRegistryRoot, UninstallKey);
+
+  if HasPrevious then
+  begin
+    if not RegQueryStringValue(PathRegistryRoot, UninstallKey,
+      'Inno Setup: App Path', PreviousDir) or
+      not RegQueryStringValue(PathRegistryRoot, UninstallKey,
+      'UninstallString', UninstallCommand) then
+    begin
+      Result := 'The existing CM3 installer record is incomplete. Remove that installation before continuing.';
+      Exit;
+    end;
+
+    Uninstaller := RemoveQuotes(UninstallCommand);
+    if not SameDirectory(ExtractFileDir(Uninstaller), PreviousDir) or
+      not WildcardMatch(Lowercase(ExtractFileName(Uninstaller)), 'unins*.exe') or
+      not FileExists(Uninstaller) then
+    begin
+      Result := 'The existing CM3 uninstaller could not be verified. Remove that installation before continuing.';
+      Exit;
+    end;
+  end;
+
+  if RegKeyExists(OtherInstallRoot, UninstallKey) then
+  begin
+    if not RegQueryStringValue(OtherInstallRoot, UninstallKey,
+      'Inno Setup: App Path', OtherDir) then
+    begin
+      Result := 'Another CM3 installer record is incomplete. Remove that installation before continuing.';
+      Exit;
+    end;
+    if SameDirectory(TargetDir, OtherDir) then
+    begin
+      Result := 'This folder belongs to a CM3 installation in the other install mode. Choose another folder.';
+      Exit;
+    end;
+  end;
+
+  if DirectoryHasEntries(TargetDir) and
+    (not HasPrevious or not SameDirectory(TargetDir, PreviousDir)) then
+  begin
+    Result := 'This folder already contains files that this installer does not own. Choose an empty folder.';
+    Exit;
+  end;
+
   ExtractTemporaryFile('install-prerequisites.ps1');
   ExtractTemporaryFile('vc_redist.x64.exe');
 
@@ -188,6 +282,34 @@ begin
   else if ResultCode <> 0 then
     Result := 'A Visual C++ prerequisite could not be installed. ' +
       'See the Setup log for details. Exit code: ' + IntToStr(ResultCode) + '.';
+
+  if (Result <> '') or not HasPrevious then
+    Exit;
+
+  if not Exec(Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '',
+    SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+  begin
+    Result := 'The previous CM3 installation could not be removed. Setup stopped before copying new files.';
+    Exit;
+  end;
+
+  for Retry := 1 to 50 do
+  begin
+    if not RegKeyExists(PathRegistryRoot, UninstallKey) then
+      Break;
+    Sleep(200);
+  end;
+  if RegKeyExists(PathRegistryRoot, UninstallKey) then
+  begin
+    Result := 'The previous CM3 uninstall did not finish. Run Setup again after it completes.';
+    Exit;
+  end;
+
+  if SameDirectory(TargetDir, PreviousDir) and
+    (FileExists(AddBackslash(TargetDir) + 'bin\cm3.exe') or
+      FileExists(AddBackslash(TargetDir) + 'bin\cm3.cfg') or
+      DirectoryHasEntries(AddBackslash(TargetDir) + 'pkg')) then
+    Result := 'CM3 files remain after uninstall. Move them out of this folder before running Setup again.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

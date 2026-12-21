@@ -238,13 +238,14 @@ jobs:
       run: |
         $recipeRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-source\scripts\install\windows'
         $sourceRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-source'
+        $noticeRoot = Join-Path $env:GITHUB_WORKSPACE '..\cm3'
         $installRoot = Join-Path $env:GITHUB_WORKSPACE '..\install'
         $compiler = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1\ISCC.exe'
         $outputRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-output'
         & (Join-Path $recipeRoot 'build-installer.ps1') `
           -Cm3Root $installRoot `
           -SourceRoot $sourceRoot `
-          -NoticeRoot $env:GITHUB_WORKSPACE `
+          -NoticeRoot $noticeRoot `
           -ReleaseTag $env:CM3_INSTALLER_VERSION `
           -OutputDir $outputRoot `
           -AllowUntaggedSource:($env:GITHUB_EVENT_NAME -ne 'push') `
@@ -256,13 +257,21 @@ jobs:
       run: |
         $recipeRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-source\scripts\install\windows'
         $sourceRoot = Join-Path $env:GITHUB_WORKSPACE 'installer-source'
+        $noticeRoot = Join-Path $env:GITHUB_WORKSPACE '..\cm3'
         $sourceCommit = (& git -C $sourceRoot rev-parse HEAD).Trim()
         $installer = Join-Path $env:GITHUB_WORKSPACE "installer-output\cm3-$env:CM3_INSTALLER_VERSION-AMD64_NT-setup.exe"
-        & (Join-Path $recipeRoot 'test-installer.ps1') `
-          -InstallerPath $installer `
-          -ReleaseTag $env:CM3_INSTALLER_VERSION `
-          -SourceCommit $sourceCommit `
-          -TestRoot (Join-Path $env:RUNNER_TEMP 'cm3-smoke')
+        $iscc = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1\ISCC.exe'
+        foreach ($mode in @('CurrentUser', 'AllUsers')) {
+          & (Join-Path $recipeRoot 'test-installer.ps1') `
+            -InstallerPath $installer `
+            -ReleaseTag $env:CM3_INSTALLER_VERSION `
+            -SourceCommit $sourceCommit `
+            -IsccPath $iscc `
+            -InstallMode $mode `
+            -NoticeRoot $noticeRoot `
+            -TestRoot (Join-Path $env:RUNNER_TEMP "cm3-smoke-$mode") `
+            -IsolatedWindows
+        }
 
     - name: Upload AMD64_NT installer
       if: matrix.target == 'AMD64_NT' && github.event_name == 'push'

@@ -6,11 +6,12 @@ CM3 system, source license notices, and a Microsoft signed x64 Visual C++
 redistributable. The installer offers an optional download of Microsoft C++
 Build Tools and the Windows SDK.
 
-The build script checks that the source checkout is at the release tag. The
-release job uses that checkout for Git metadata while compiling sources from
-the distribution archive. This keeps the compiler's GitInfo at the tag. The
-build script checks the installed compiler's tag, source commit, and AMD64_NT
-target. The output name and version come from the tag.
+For a tag push, the build script checks that the source checkout is at the
+release tag. A weekly dry run reads the release version from `scripts/version`.
+The release job uses that checkout for Git metadata while compiling sources
+from the distribution archive. The build script checks the installed
+compiler's version, source commit, and AMD64_NT target. The output name and
+version come from `scripts/version`, which must match a pushed tag.
 
 ## Build locally
 
@@ -30,18 +31,28 @@ Visual Studio with the C++ workload. Then run this from a PowerShell prompt:
 
 Use the actual tag and paths for your build. `SourceRoot` must be a Git
 checkout at the named tag. `NoticeRoot` can point at the extracted source
-distribution when the checkout is sparse. Pass `-VCRedistPath` if the build
-script cannot find the redistributable under Visual Studio.
+distribution when the checkout is sparse. The release workflow uses the
+extracted `..\cm3` directory so package notices are included. Pass
+`-VCRedistPath` if the build script cannot find the redistributable under
+Visual Studio.
 
-Keep the extraction, build, and install paths short on Windows. A long build
-path can exceed the compiler's generated include path limit in d5.12.4.
+Keep the install prefix short on Windows. With a 42-character prefix,
+building `m3-sys/cm3` on d5.12.4 generated a 1,067-character include
+argument and failed at `M3ID.m3:58`, which has a 1,025-character buffer.
 
 The script writes the installer and a SHA256 file to `OutputDir`. It verifies
 the bundled redistributable's Microsoft signature before packaging. The
 release workflow pins the Inno Setup download by SHA256 and checks its
-publisher signature. It then installs and uninstalls the generated installer
-in a temporary user location, checks PATH cleanup, and compiles and runs a
-small Modula-3 program through the developer prompt.
+publisher signature. It tests both install modes on a disposable Windows
+runner. The smoke test checks fresh installation, upgrade cleanup, refusal
+of an unowned CM3 directory, package notices, PATH order and removal, and a
+small Modula-3 program built through the developer prompt.
+
+Setup removes a previous installer-owned installation in the selected mode
+before copying the new release. It refuses to copy into a nonempty directory
+that it does not own. Uninstall leaves user files in the install directory.
+If CM3 files remain after an upgrade uninstall, move them out before running
+Setup again.
 
 The installer is unsigned unless the release team adds code signing. The
 Build Tools option downloads Microsoft's current bootstrapper at install

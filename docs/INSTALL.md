@@ -41,6 +41,8 @@ It needs glibc 2.40 or later (Debian 13, Ubuntu 25.04 or later). On older system
 
 Releases that include `cm3-d<version>-AMD64_NT-setup.exe` offer a 64-bit installer with the compiler and libraries. It can install Microsoft C++ Build Tools and a Windows SDK if needed. It also includes the x64 Visual C++ runtime installer. If the release has no AMD64_NT installer, use the source distribution above.
 
+The 64-bit installer removes an earlier installation that it owns in the same install mode before installing a new release. It refuses to install into a nonempty manual CM3 directory, including `C:\cm3`. Choose an empty directory or move the manual installation first. Uninstall keeps files that a user added to the install directory.
+
 ## Building from a bootstrap tarball
 
 This takes three steps:
