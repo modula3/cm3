@@ -63,6 +63,8 @@ Interface ("RTHeapEvent")
 Interface ("RTProcedureSRC")
 Interface ("RTSignal")
 Interface ("RTStack")
+module ("RTStackGrows")
+c_source ("RTStackGrowsC")
 Interface ("RTTypeSRC")
 interface ("RTOS")
 

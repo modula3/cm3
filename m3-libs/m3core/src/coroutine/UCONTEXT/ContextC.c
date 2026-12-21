@@ -137,8 +137,6 @@ Coroutine__Supported(void)
 
 #define DEBUG 1
 
-static int stack_grows_downward;
-
 /* expand C names */
 #define Closure ContextC__Closure /* This is not Coroutine__Closure, which exists, nearby, is something else. */
 
@@ -291,7 +289,7 @@ ContextC__MakeContext(void    (*p)(void*),   // CoroutineUcontext__Entry
   slim -= pagesize;
 
   /* the stack is now ready for use */
-  if (stack_grows_downward) {
+  if (RTStackGrows__Downward ()) {
     c->stackbase = slim;
   } else {
     c->stackbase = sbeg;
@@ -306,7 +304,7 @@ ContextC__MakeContext(void    (*p)(void*),   // CoroutineUcontext__Entry
    * in other words, the sp given to the garbage collector will include
    * arg but the sp given to swapcontext will not 
    */
-  if (stack_grows_downward) {
+  if (RTStackGrows__Downward ()) {
     *(void **)(slim - sizeof(void *)) = arg;
 
     /* adjust stack region accordingly */
@@ -401,16 +399,6 @@ void
 ContextC__InitC(int* stack)
 {
   int r = { 0 };
-  stack_grows_downward = (stack > (int*)alloca(sizeof(int)));
-#if defined(__APPLE__)   || \
-    defined(__FreeBSD__) || \
-    defined(__INTERIX)   || \
-    defined(__i386__)    || \
-    defined(__x86_64__)  || \
-    defined(_AMD64_)     || \
-    defined(_X86_)
-    assert(stack_grows_downward);
-#endif
   M3_RETRY(pthread_key_create(&current_coroutine, NULL)); assert(r == 0);
 }
 

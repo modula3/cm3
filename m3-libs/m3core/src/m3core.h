@@ -634,6 +634,9 @@ typedef sigjmp_buf*   Csetjmp__jmp_buf;
 typedef jmp_buf*      Csetjmp__jmp_buf;
 #endif
 
+INTEGER RTStackGrows__Get (void);
+BOOLEAN RTStackGrows__Downward (void);
+
 #define ContextC__T                    ContextC__T                    /* inhibit m3c type */
 #define CoroutineUcontext__Arg         CoroutineUcontext__Arg         /* inhibit m3c type */
 #define CoroutineUcontext__Entry       CoroutineUcontext__Entry       /* inhibit m3c type */

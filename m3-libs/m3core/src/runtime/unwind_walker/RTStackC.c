@@ -23,14 +23,11 @@
    walker, so the file decides for itself whether the walker can work here.
    It needs a compiler that speaks GNU C (for __builtin_frame_address and
    the base ABI's <unwind.h>), <unwind.h> itself where the compiler can say
-   (__has_include), and a stack that grows down: not HPPA's, which grows up.
-   (IA64's memory stack grows down; _Unwind_GetCFA reports it, not the
-   register backing store, which grows up.)  Elsewhere, such as a vendor cc
-   without gcc's runtime, it is the stubs of no_walker/: Has_walker is FALSE,
+   (__has_include). Elsewhere, such as a vendor cc without gcc's runtime,
+   it is the stubs of no_walker/: Has_walker is FALSE,
    as it was there before. */
 
-#if (defined (__GNUC__) || defined (__clang__)) \
-    && !defined (__hppa__) && !defined (__hppa) && !defined (__hppa64__)
+#if defined (__GNUC__) || defined (__clang__)
 #  if defined (__has_include)
 #    if __has_include (<unwind.h>)
 #      define M3_UNWIND_WALKER 1
@@ -79,13 +76,21 @@ typedef struct {
   Frame *out;
 } Walk;
 
+M3_NO_INLINE
 static _Unwind_Reason_Code Step (struct _Unwind_Context *c, void *arg)
 {
   Walk *w = (Walk *) arg;
   WORD_T pc = (WORD_T) _Unwind_GetIP (c);
   WORD_T sp = (WORD_T) _Unwind_GetCFA (c);
 
-  if (sp <= w->above) return _URC_NO_REASON;  /* not out that far yet */
+  if (RTStackGrows__Downward ())
+  {
+    if (sp <= w->above) return _URC_NO_REASON;  /* not out that far yet */
+  }
+  else
+  {
+    if (sp >= w->above) return _URC_NO_REASON;  /* not out that far yet */
+  }
   if (w->skip > 0) { w->skip--; return _URC_NO_REASON; }
   if (pc == 0) return _URC_END_OF_STACK;
   w->out->pc = pc;
@@ -99,6 +104,7 @@ static _Unwind_Reason_Code Step (struct _Unwind_Context *c, void *arg)
    the second the unwinder reports, since this calls it directly and the
    first is this one's own. */
 
+M3_NO_INLINE
 void RTStack__CurFrame (Frame *f)
 {
   Walk w;
@@ -134,7 +140,10 @@ void RTStack__PrevFrame (Frame *callee, Frame *caller)
   /* Above this frame too: when the callee has returned (a procedure that
      called CurrentFrame and passed the frame back), this frame may lie above
      where it was. */
-  w.above = (callee_sp > self) ? callee_sp : self;
+  if (RTStackGrows__Downward ())
+    w.above = (callee_sp > self) ? callee_sp : self;
+  else
+    w.above = (callee_sp < self) ? callee_sp : self;
   w.skip = 0;
   w.out = caller;
   _Unwind_Backtrace (Step, &w);
