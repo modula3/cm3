@@ -108,7 +108,7 @@ typedef struct _unw_cursor_t {
   SIZE_T StackHigh;        /* to terminate unwind at end of stack */
 #if M3_UNWIND_HAS_FUNCTION_ENTRY
   PRUNTIME_FUNCTION FunctionEntry;
-  size_t ImageBase;
+  SIZE_T ImageBase;
 #endif
 #if M3_UNWIND_SOMETIMES_FAST
   BOOL is_fast;
