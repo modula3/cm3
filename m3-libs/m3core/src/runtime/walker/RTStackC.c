@@ -95,19 +95,6 @@ char* RTStack__ProcName (Frame *f)
 }
 
 /*---------------------------------------------------------------------------*/
-/* PROCEDURE GetThreadFrame (VAR f: Frame;  start: ADDRESS;  len: INTEGER);
-   Return in "f" the frame of the thread whose machine state is in bytes
-   [start .. start+len).  Returns with f.pc=NIL on failure. */
-
-void RTStack__GetThreadFrame (Frame *f, char *start, int len)
-{
-  /* Not implemented: report failure as the interface allows, rather than
-     aborting.  RTHeapStats.DumpStack calls this for every thread but its
-     own, and copes with pc=NIL by omitting the frame annotations. */
-  ZERO_MEMORY (*f);
-}
-
-/*---------------------------------------------------------------------------*/
 /* PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame)
  * Returns the frame that corresponds to the caller of this function. */
 

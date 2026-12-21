@@ -70,28 +70,6 @@ void RTStack__CurFrame (Frame *f)
 }
 
 /*---------------------------------------------------------------------------*/
-/* PROCEDURE GetThreadFrame (VAR f: Frame;  start: ADDRESS;  len: INTEGER);
-   Return in "f" the frame of the thread whose machine state is in bytes
-   [start .. start+len).  Returns with f.pc=NIL on failure. */
-
-void RTStack__GetThreadFrame (Frame *f, void *start, int len)
-{
-  greg_t *reg = f->ctxt.uc_mcontext.gregs;
-
-  f->lock = FrameLock;
-  f->pc = 0;
-  f->sp = 0;
-  if (len == sizeof (ucontext_t)) {
-    RTStack__SaveRegsInStack();
-
-    f->ctxt = *(ucontext_t *)start;
-    f->pc = (void *)reg[REG_PC];
-    f->fp = (f->sp = (struct frame *)reg[REG_SP])->fr_savfp;
-    if (f->lock != FrameLock) abort();
-  }
-}
-
-/*---------------------------------------------------------------------------*/
 /* PROCEDURE ProcName (READONLY f: Frame): ADDRESS;
    Return the null-terminated constant string that names the procedure
    corresponding to the stack frame "f".  Returns NIL if no name is
