@@ -106,7 +106,7 @@ typedef _STRUCT_ARM_THREAD_STATE64 m3_thread_state_t;
 
 void
 ThreadPThread__ProcessStopped (m3_pthread_t mt, ADDRESS top, ADDRESS context,
-                               ADDRESS regbottom, ADDRESS bsp, void (*p)(void *start, void *limit))
+                               ADDRESS regbottom, ADDRESS bsp, void (*p)(ADDRESS start, ADDRESS limit))
 {
   char *sp = { 0 };
   m3_thread_state_t state = { 0 };
@@ -143,7 +143,7 @@ ThreadPThread__ProcessStopped (m3_pthread_t mt, ADDRESS top, ADDRESS context,
   else if (sp > top)
       p(top, sp);
   /* process the registers */
-  p(&state, &state + 1);
+  p((ADDRESS)&state, (ADDRESS)(&state + 1));
 }
 
 #endif /* Apple */

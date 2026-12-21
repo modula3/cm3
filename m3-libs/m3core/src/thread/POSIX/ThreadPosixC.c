@@ -436,7 +436,7 @@ DisposeContext(Context** pc)
 M3_NO_INLINE // because alloca
 void
 ProcessContext(Context *c, char *bottom, char *top,
-               void (*p) (void *start, void *limit))
+               void (*p) (ADDRESS start, ADDRESS limit))
 {
   if (top == NULL)
   {
@@ -454,9 +454,9 @@ ProcessContext(Context *c, char *bottom, char *top,
   else
     p(top, bottom);
 #if defined(__APPLE__) && !defined(M3_USE_SIGALTSTACK)
-  p(&(c->uc.uc_mcontext[0]), &(c->uc.uc_mcontext[1]));
+  p((ADDRESS)&(c->uc.uc_mcontext[0]), (ADDRESS)&(c->uc.uc_mcontext[1]));
 #else
-  p(&c[0], &c[1]);
+  p((ADDRESS)&c[0], (ADDRESS)&c[1]);
 #endif
 }
 
