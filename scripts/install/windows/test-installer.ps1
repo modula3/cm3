@@ -166,9 +166,17 @@ function Assert-CompilerBuild {
         throw 'The installed CM3 system could not build a small Modula-3 program.'
     }
     $program = Join-Path $projectRoot 'AMD64_NT\smoke.exe'
-    $programOutput = (& $program 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $programOutput -ne 'CM3 installer test') {
-        throw 'The test program did not run with the expected output.'
+    $originalProcessPath = $env:PATH
+    try {
+        # Registry PATH updates do not change this PowerShell process.
+        $env:PATH = (Join-Path $InstallDir 'bin') + ';' + $originalProcessPath
+        $programOutput = (& $program 2>&1 | Out-String).Trim()
+        $programExitCode = $LASTEXITCODE
+    } finally {
+        $env:PATH = $originalProcessPath
+    }
+    if ($programExitCode -ne 0 -or $programOutput -ne 'CM3 installer test') {
+        throw "The test program exited with code $programExitCode and output '$programOutput'."
     }
 }
 
