@@ -3159,6 +3159,9 @@ discipline; nothing below is duplicated between back ends):
      MSIRToC, m3tests with `@M3msirc` on every test 611/611 (954 units
      lowered, none fallen back); through M3C 611/611.  #1637's p452, p453,
      r014 and r015 pass on both 32-bit targets under `ex_frame`.
+   - *msir CI* (run 50909870180 on `msirc-32`): every job green, the new
+     I386_LINUX `msirc-exframe` leg included (the EH test; m3tests
+     611/611 with `@M3msirc`, 937 units lowered, none fallen back).
 
    *Choices made (for Tony):*
    - *C's exact alignment for 8-byte scalars* (`CAlign` from
