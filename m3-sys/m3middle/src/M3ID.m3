@@ -8,8 +8,8 @@
 
 UNSAFE MODULE M3ID;
 
-IMPORT Cstring, Ctypes, Text, Word;
-IMPORT M3Buf, IO;
+IMPORT Cstring, Ctypes, M3toC, Text, Word;
+IMPORT M3Buf;
 
 CONST
   MaxLength   = 8192 - BYTESIZE(ADDRESS) (* allocator goo *);
@@ -52,12 +52,17 @@ PROCEDURE Add (x: TEXT;  class: [0..255]): T =
     len := Text.Length (x);
     buf : ARRAY [0..1024] OF CHAR;
   BEGIN
-    IF len > NUMBER(buf) THEN
-      IO.Put(x);
+    IF len <= NUMBER (buf) THEN
+      Text.SetChars (buf, x);
+      t := FromStr (buf, len);
+    ELSE
+      (* A long text: quake makes one of these, for example, from a list
+         used as a table key, such as the C compiler's -I options. *)
+      WITH big = NEW (REF ARRAY OF CHAR, len) DO
+        Text.SetChars (big^, x);
+        t := FromStr (big^, len);
+      END;
     END;
-    <*ASSERT len <= NUMBER (buf) *>
-    Text.SetChars (buf, x);
-    t := FromStr (buf, len);
     IF (class # 0) THEN classes [t] := class; END;
     IF (ids[t].text = NIL) THEN ids[t].text := x; END;
     RETURN t;
@@ -96,17 +101,25 @@ PROCEDURE FromStr (READONLY buf: ARRAY OF CHAR;  length: INTEGER): T =
     IF (t >= NUMBER (ids^)) THEN ExpandIDs (); END;
     hashTable[bucket] := t;
 
-    (* make sure we've got room to stuff the characters *)
-    IF (next_char + length >= LAST (chars^)) THEN ExpandChars (); END;
-
     (* initialize the descriptor and stuff the characters *)
     WITH z = ids[t] DO
-      z.start := ADR (chars[next_char]);
       z.hash  := hash;
       z.text  := NIL;
-      SUBARRAY (chars^, next_char, length) := SUBARRAY (buf, 0, length);
-      chars [next_char + length] := NullChar;
-      INC (next_char, length + 1);
+      IF (length >= MaxLength - 1) THEN
+        (* too long for a shared buffer: give it its own *)
+        WITH own = NEW (UNTRACED REF ARRAY OF CHAR, length + 1) DO
+          SUBARRAY (own^, 0, length) := SUBARRAY (buf, 0, length);
+          own [length] := NullChar;
+          z.start := ADR (own[0]);
+        END;
+      ELSE
+        (* make sure we've got room to stuff the characters *)
+        IF (next_char + length >= LAST (chars^)) THEN ExpandChars (); END;
+        z.start := ADR (chars[next_char]);
+        SUBARRAY (chars^, next_char, length) := SUBARRAY (buf, 0, length);
+        chars [next_char + length] := NullChar;
+        INC (next_char, length + 1);
+      END;
     END;
 
     (* make sure we're not overloading the hash table *)
@@ -116,15 +129,13 @@ PROCEDURE FromStr (READONLY buf: ARRAY OF CHAR;  length: INTEGER): T =
   END FromStr;
 
 PROCEDURE ToText (t: T): TEXT =
-  VAR ptr: StrPtr;  len: INTEGER;  x: TEXT;
+  VAR x: TEXT;
   BEGIN
     <*ASSERT t < next_t*>
     IF (t = NoID) THEN RETURN NIL END;
     x := ids[t].text;
     IF (x = NIL) THEN
-      ptr := ids[t].start;
-      len := Cstring.strlen (LOOPHOLE (ptr, Ctypes.char_star));
-      x   := Text.FromChars (SUBARRAY (LOOPHOLE (ptr, CharBuffer)^, 0, len));
+      x := M3toC.CopyStoT (LOOPHOLE (ids[t].start, Ctypes.const_char_star));
       ids[t].text := x;
     END;
     RETURN x;
@@ -143,7 +154,10 @@ PROCEDURE Put (wr: M3Buf.T;  t: T) =
     <*ASSERT t < next_t*>
     IF (t = NoID) THEN RETURN END;
     len := Cstring.strlen (LOOPHOLE (ptr, Ctypes.char_star));
-    M3Buf.PutSub (wr, SUBARRAY (ptr^, 0, len));
+    IF (len <= NUMBER (ptr^))
+      THEN M3Buf.PutSub (wr, SUBARRAY (ptr^, 0, len));
+      ELSE M3Buf.PutText (wr, ToText (t)); (* one with its own buffer *)
+    END;
   END Put;
 
 PROCEDURE GetClass (t: T): INTEGER =
