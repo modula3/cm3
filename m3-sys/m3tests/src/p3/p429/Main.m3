@@ -69,14 +69,25 @@ PROCEDURE Rec (VAR n: INTEGER) =
 
 BEGIN
   debug := RTParams.IsPresent ("unwind-debug") OR RTParams.IsPresent ("debug");
+
+  UnwindTest.Init();
+
   (* Test fast and full. *)
-  UnwindTest.set_mode(1);
+
+  FOR mode := 0 TO 1 DO
+    IF debug THEN
+      RTIO.PutText ("mode:");
+      RTIO.PutInt (mode);
+      RTIO.PutText ("\n");
+    END;
+    UnwindTest.set_mode(mode);
+    UnwindTest.eh_show_backtrace(debug);
+    UnwindTest.eh_DumpStack(debug);
+    depth := 0;
     Rec (depth);
     UnwindTest.show_backtrace (debug);
     UnwindTest.unwind_null_function_entry (debug);
-  UnwindTest.set_mode(0);
-    Rec (depth);
-    UnwindTest.show_backtrace (debug);
-    UnwindTest.unwind_null_function_entry (debug);
+  END;
+
   IF failures = 0 THEN IO.Put ("ok\n") END;
 END Main.

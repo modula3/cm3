@@ -1158,7 +1158,7 @@ int UnixC__pipe (int* files);
 #define RTStack__Frame RTStack__Frame /* inhibit m3c type */
 STRUCT_TYPEDEF(RTStack__Frame)
 
-#if 0
+#if 1
 
 #define RT0__Binder       RT0__Binder       /* inhibit m3c type */
 #define RT0__Fingerprint  RT0__Fingerprint  /* inhibit m3c type */
@@ -1177,11 +1177,25 @@ STRUCT_TYPEDEF(RT0__TypeLink)
 STRUCT_TYPEDEF(RT0__Proc)
 
 typedef unsigned char    RT0__Fingerprint[8]; // 64 bits, no alignment (but actually 2pointer aligned)
-typedef RT0__Module* (__cdecl*RT0__Binder)(INTEGER mode);
+
+// This is correct but there are type hash collisions:
+//   typedef RT0__Module* (__cdecl*RT0__Binder)(INTEGER mode);*/
+//
+// A binder's C type is ADDRESS (__cdecl*)(INTEGER mode): m3c defines every
+// procedure whose result type is RT0.ModulePtr as returning ADDRESS, the
+// type it calls a Binder value through (ReturnTypeText in M3C.m3).
+// RT0__Binder is not declared that way here because of type collision
+// hashes (#661). C code never calls through it, and the actual use and
+// pass casts, so what matters is only that it is the same in all function
+// declarations/definitions. This works:
+typedef void (__cdecl*M3PROC)(void); // from MxGen.m3
+typedef M3PROC RT0__Binder;
+
 typedef         void (__cdecl*RT0__TypeInitProc)(ADDRESS);
 typedef RT0__Module* RT0__ModulePtr;
 
 void RTLinker__PrintModule(RT0__Module* module);
+void RTLinker__AddUnit(RT0__Binder binder);
 
 struct RT0__Proc // one of these is generated for each top-level procedure
 {
@@ -1288,17 +1302,6 @@ typedef void* (__cdecl*ThreadPThread__start_routine_t)(void*);
 
 #define ThreadPThread__ProcessThreadStack ThreadPThread__ProcessThreadStack
 typedef void (__cdecl*ThreadPThread__ProcessThreadStack)(void* start, void* limit);
-
-#define RT0__Binder RT0__Binder /* inhibit m3c type */
-// A binder's C type is ADDRESS (__cdecl*)(INTEGER mode): m3c defines every
-// procedure whose result type is RT0.ModulePtr as returning ADDRESS, the
-// type it calls a Binder value through (ReturnTypeText in M3C.m3).
-// RT0__Binder is not declared that way here because of type collision
-// hashes (#661). C code never calls through it, and the actual use and
-// pass casts, so what matters is only that it is the same in all function
-// declarations/definitions. This works:
-typedef void (__cdecl*M3PROC)(void); // from MxGen.m3
-typedef M3PROC RT0__Binder;
 
 struct _BY_HANDLE_FILE_INFORMATION;
 struct _FILETIME;
