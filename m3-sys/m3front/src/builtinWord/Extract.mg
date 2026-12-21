@@ -67,7 +67,7 @@ PROCEDURE CheckBits (VAR i, n: MSIR.Value;  ie, ne: Expr.T): BOOLEAN =
       MSIRBuilder.EmitRangeCheck (
         MSIR.BuildIAdd (blk, "", MSIRBuilder.CoerceToMSIR (blk, i, intT),
                                  MSIRBuilder.CoerceToMSIR (blk, n, intT)),
-        MSIR.ConstInt (intT, FIRST (INTEGER)),
+        MSIR.ConstIntT (intT, Target.Integer.min),  (* the target's, not the compiler's *)
         MSIR.ConstInt (intT, Word_types[rep].size), FALSE,
         ORD (M3CG.RuntimeError.ValueOutOfRange));
     END;
