@@ -58,6 +58,7 @@ read and run CM3 but cannot change its files. An older all-users installation
 without these protected permissions must be removed manually before upgrading.
 Setup also requires an all-users install directory under parents that standard
 accounts cannot replace. The default `C:\cm3` location meets that rule.
+Setup refuses an existing directory unless it already has protected permissions.
 Shipping packages with `cm3 -ship` into an all-users installation requires an
 elevated prompt. Choose a per-user installation if you ship your own packages.
 

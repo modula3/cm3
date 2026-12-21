@@ -43,6 +43,8 @@ Releases that include `cm3-d<version>-AMD64_NT-setup.exe` offer a 64-bit install
 
 The 64-bit installer removes an earlier installation that it owns in the same install mode before installing a new release. It refuses to install into a nonempty manual CM3 directory, including a manual installation at `C:\cm3`. Choose an empty directory or move the manual installation first. Uninstall keeps files that a user added to the install directory.
 
+Shipping packages with `cm3 -ship` into an all-users installation needs an elevated prompt. Choose a per-user installation if you ship your own packages.
+
 ## Building from a bootstrap tarball
 
 This takes three steps:

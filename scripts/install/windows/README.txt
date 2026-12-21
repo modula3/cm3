@@ -21,7 +21,8 @@ per-user installation if you ship your own packages. An upgrade removes
 the files installed by the previous version, including any local changes
 to bin\cm3.cfg or bin\config. Back up those changes before upgrading.
 Setup refuses an all-users location under a directory that standard accounts
-can replace. The default C:\cm3 location is protected.
+can replace. Setup creates the default C:\cm3 directory with protected
+permissions and refuses an existing directory without them.
 
 CM3 source and installation instructions:
 https://github.com/modula3/cm3

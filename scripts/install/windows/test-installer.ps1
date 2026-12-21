@@ -37,9 +37,17 @@ $testRoot = [System.IO.Path]::GetFullPath($TestRoot)
 if (Test-Path -LiteralPath $testRoot) {
     throw "The smoke test root already exists: $testRoot"
 }
-New-Item -ItemType Directory -Path $testRoot | Out-Null
 if ($InstallMode -eq 'AllUsers') {
-    & (Join-Path $PSScriptRoot 'install-directory-acl.ps1') -Action Protect -Directory $testRoot
+    # The installer uses Windows PowerShell, which can create a directory with its ACL in one call.
+    $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File `
+        (Join-Path $PSScriptRoot 'install-directory-acl.ps1') `
+        -Action Protect -Directory $testRoot
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not protect the all-users test root: $testRoot"
+    }
+} else {
+    New-Item -ItemType Directory -Path $testRoot | Out-Null
 }
 
 if ($InstallMode -eq 'AllUsers') {
@@ -252,6 +260,21 @@ try {
     Assert-TestPath -Expected $baseline -Step 'Refused manual installation'
 
     if ($InstallMode -eq 'AllUsers') {
+        $existingDir = Join-Path $testRoot 'existing-empty'
+        New-Item -ItemType Directory -Path $existingDir | Out-Null
+        $originalExistingAcl = (Get-Acl -LiteralPath $existingDir).Sddl
+        $setup = Invoke-Setup -SetupPath $InstallerPath -InstallDir $existingDir `
+            -LogName 'existing-empty.log'
+        $existingLog = Get-Content -LiteralPath $setup.LogPath -Raw
+        if ($setup.ExitCode -eq 0 -or
+            (Test-Path -LiteralPath (Join-Path $existingDir 'unins000.exe')) -or
+            (Get-Acl -LiteralPath $existingDir).Sddl -cne $originalExistingAcl -or
+            $existingLog -notmatch 'could not protect' -or
+            $existingLog -notmatch [regex]::Escape($existingDir)) {
+            throw 'Setup did not preserve an empty, unprotected directory.'
+        }
+        Assert-TestPath -Expected $baseline -Step 'Refused empty existing directory'
+
         $unsafeParent = Join-Path $testRoot 'unsafe-parent'
         New-Item -ItemType Directory -Path $unsafeParent | Out-Null
         $unsafeAcl = Get-Acl -LiteralPath $unsafeParent
@@ -317,6 +340,24 @@ try {
             $protectedKey.SetValue('ProtectedInstallDir', $upgradeDir,
                 [Microsoft.Win32.RegistryValueKind]::String)
             $protectedKey.Close()
+        }
+
+        $originalUpgradeAcl = Get-Acl -LiteralPath $upgradeDir
+        $modifiedUpgradeAcl = Get-Acl -LiteralPath $upgradeDir
+        $modifiedUpgradeAcl.AddAccessRule($unsafeRule)
+        Set-Acl -LiteralPath $upgradeDir -AclObject $modifiedUpgradeAcl
+        try {
+            $refused = Invoke-Setup -SetupPath $InstallerPath -InstallDir $upgradeDir `
+                -LogName 'modified-acl-upgrade.log'
+            if ($refused.ExitCode -eq 0 -or
+                -not (Test-Path -LiteralPath (Join-Path $upgradeDir 'unins000.exe')) -or
+                -not (Test-Path -LiteralPath $obsoletePackage) -or
+                (Get-Content -LiteralPath $refused.LogPath -Raw) -notmatch 'is not protected') {
+                throw 'Setup did not preserve an installation with a modified ACL.'
+            }
+            Assert-TestPath -Expected $baseline -Step 'Refused modified ACL upgrade'
+        } finally {
+            Set-Acl -LiteralPath $upgradeDir -AclObject $originalUpgradeAcl
         }
     }
     try {

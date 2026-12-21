@@ -118,17 +118,8 @@ Assert-TrustedParents -Path $Directory
 
 if ($Action -eq 'Protect') {
     $protectedAcl = New-ProtectedAcl
-    if (-not (Test-Path -LiteralPath $Directory)) {
-        # Creation applies the ACL before another account can access the new folder.
-        [System.IO.Directory]::CreateDirectory($Directory, $protectedAcl) | Out-Null
-    } else {
-        $item = Get-Item -LiteralPath $Directory -Force
-        if (-not $item.PSIsContainer -or
-            ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
-            throw "The CM3 directory must be a regular directory: $Directory"
-        }
-        Set-Acl -LiteralPath $Directory -AclObject $protectedAcl
-    }
+    # Existing directories are never modified. The final check rejects them unless already protected.
+    [System.IO.Directory]::CreateDirectory($Directory, $protectedAcl) | Out-Null
 }
 
 Assert-TrustedParents -Path $Directory
