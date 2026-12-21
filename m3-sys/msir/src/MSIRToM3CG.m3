@@ -2041,12 +2041,16 @@ PROCEDURE Canon (t: MSIR.T) =
    the target's byte order; a loaded value is then sign-extended, as every
    integer on the stack is. *)
 
-PROCEDURE LoadOddInt (addr: MSIR.Value;  t: MSIR.T) =
-  VAR n := OddIntBytes (t);
+PROCEDURE LoadOddInt (i: MSIR.Insn;  addr: MSIR.Value;  t: MSIR.T) =
+  VAR n := OddIntBytes (t);  off: INTEGER;  local := LocalPart (i, off);
   BEGIN
     FOR k := 0 TO n - 1 DO
-      Push (addr);
-      cg.load_indirect (k, M3CG.Type.Word8, StackZ (t));
+      IF local # NIL THEN
+        cg.load (local, off + k, M3CG.Type.Word8, StackZ (t));
+      ELSE
+        Push (addr);
+        cg.load_indirect (k, M3CG.Type.Word8, StackZ (t));
+      END;
       IF MSIRLayout.OddIntShift (k, n) # 0 THEN
         PushInt (MSIRLayout.OddIntShift (k, n));
         cg.shift_left (StackW (t));
@@ -2056,17 +2060,22 @@ PROCEDURE LoadOddInt (addr: MSIR.Value;  t: MSIR.T) =
     Canon (t);
   END LoadOddInt;
 
-PROCEDURE StoreOddInt (val: MSIR.Value;  t: MSIR.T;  addr: MSIR.Value) =
-  VAR n := OddIntBytes (t);
+PROCEDURE StoreOddInt (i: MSIR.Insn;  val: MSIR.Value;  t: MSIR.T;
+                       addr: MSIR.Value) =
+  VAR n := OddIntBytes (t);  off: INTEGER;  local := LocalPart (i, off);
   BEGIN
     FOR k := 0 TO n - 1 DO
-      Push (addr);
+      IF local = NIL THEN Push (addr) END;
       Push (val);
       IF MSIRLayout.OddIntShift (k, n) # 0 THEN
         PushInt (MSIRLayout.OddIntShift (k, n));
         cg.shift_right (StackW (t));
       END;
-      cg.store_indirect (k, StackZ (t), M3CG.Type.Word8);
+      IF local # NIL THEN
+        cg.store (local, off + k, StackZ (t), M3CG.Type.Word8);
+      ELSE
+        cg.store_indirect (k, StackZ (t), M3CG.Type.Word8);
+      END;
     END;
   END StoreOddInt;
 
@@ -2182,6 +2191,101 @@ PROCEDURE AllocaVar (v: MSIR.Value): M3CG.Var =
       RETURN l.var;
     END;
   END AllocaVar;
+
+(* Accesses to a part of a local.  A load or store whose address is a
+   constant offset into an alloca, through field.addr, ptr.add and
+   array.elem_addr at a constant index, any number of them, is made to
+   the local itself at that offset (load and store of the variable, as
+   the CG walk accesses a field of a local record or an element of a
+   local array at a constant index), not through the address
+   (load_address, add_offset, load_indirect or store_indirect).  A back
+   end then sees which variable is accessed: M3C, in a procedure that
+   calls setjmp (ex_frame), makes every access to an automatic variable
+   volatile (#1638, Var_Volatile), but not one through an address, so a
+   store to a local record's field in a TRY, reached through its address,
+   could be lost after the longjmp (p425 under g++ 14 on S390X_LINUX).
+   The address computation, now unread there, is not generated unless
+   something else reads it (ChooseDeferred notes no use, PlanFrees no
+   read).  An access that does not fit wholly inside the local stays
+   indirect. *)
+
+(* The alloca and the byte offset into it that address v is, or NIL if
+   it is not a constant offset into an alloca, or an access of size bytes
+   there would not lie inside it.  The alloca itself is accessed whatever
+   the size, as AllocaVar's users always have. *)
+PROCEDURE AllocaPart (v: MSIR.Value;  size: INTEGER;  VAR off: INTEGER): MSIR.Value =
+  VAR d: MSIR.Insn;  t: MSIR.T;  ix: MSIR.Value;  a, n: INTEGER;  part := FALSE;
+  BEGIN
+    off := 0;
+    LOOP
+      IF v = NIL THEN RETURN NIL END;
+      d := MSIR.ValueDefInsn (v);
+      IF d = NIL THEN RETURN NIL END;
+      CASE MSIR.InsnOp (d) OF
+      | Op.Alloca =>
+          IF part THEN
+            n := Size (MSIR.InsnTargetType (d), a) * MAX (1, MSIR.InsnExtractIdx (d));
+            IF size < 0 OR n < 0 OR off + size > n THEN RETURN NIL END;
+          END;
+          RETURN v;
+      | Op.PtrAdd, Op.FieldAddr =>
+          INC (off, MSIR.InsnExtractIdx (d));
+      | Op.ArrayElemAddr =>
+          ix := MSIR.InsnOperand (d, 1);
+          IF MSIR.GetValueKind (ix) # ValueKind.ConstInt
+             OR NOT MSIR.IntValFits (ix) THEN RETURN NIL END;
+          t := MSIR.ValueType (MSIR.InsnOperand (d, 0));
+          IF IsPtr (t) THEN t := MSIR.EltType (t) END;
+          n := Size (MSIR.FixedArrayElt (t), a);
+          IF n < 0 OR MSIR.GetIntVal (ix) < 0
+             OR MSIR.GetIntVal (ix) > LAST (INTEGER) DIV MAX (n, 1) THEN
+            RETURN NIL;
+          END;
+          INC (off, MSIR.GetIntVal (ix) * n);
+      ELSE RETURN NIL;
+      END;
+      IF off < 0 THEN RETURN NIL END;
+      part := TRUE;
+      v := MSIR.InsnOperand (d, 0);
+    END;
+  END AllocaPart;
+
+(* The operand of load or store i that is its address, if i accesses a
+   part of a local (see above); else -1. *)
+PROCEDURE LocalAddrOperand (i: MSIR.Insn): INTEGER =
+  VAR t: MSIR.T;  k, n, off, a: INTEGER;
+  BEGIN
+    CASE MSIR.InsnOp (i) OF
+    | Op.Load =>
+        IF MSIR.InsnResult (i) = NIL THEN RETURN -1 END;
+        t := MSIR.ValueType (MSIR.InsnResult (i));  k := 0;
+    | Op.Store, Op.GcStore =>
+        t := MSIR.ValueType (MSIR.InsnOperand (i, 0));  k := 1;
+    ELSE RETURN -1;
+    END;
+    IF t = NIL OR IsAgg (t) THEN RETURN -1 END;
+    IF IsOddInt (t) THEN n := OddIntBytes (t)
+    ELSIF IsScalar (t) THEN n := Size (t, a)
+    ELSE n := -1;  (* only the alloca itself *)
+    END;
+    IF AllocaPart (MSIR.InsnOperand (i, k), n, off) = NIL THEN RETURN -1 END;
+    RETURN k;
+  END LocalAddrOperand;
+
+(* The local and offset that load or store i accesses, if i accesses a part
+   of a local (LocalAddrOperand); else NIL. *)
+PROCEDURE LocalPart (i: MSIR.Insn;  VAR off: INTEGER): M3CG.Var =
+  VAR k := LocalAddrOperand (i);
+  BEGIN
+    off := 0;
+    IF k < 0 THEN RETURN NIL END;
+    (* LocalAddrOperand checked the access's size *)
+    VAR var := AllocaVar (AllocaPart (MSIR.InsnOperand (i, k), 0, off));
+    BEGIN
+      <* ASSERT var # NIL *>  (* GenProc declares every alloca's local *)
+      RETURN var;
+    END;
+  END LocalPart;
 
 (* Store the value on the stack as the result of insn i. *)
 PROCEDURE Def (v: MSIR.Value) =
@@ -3050,11 +3154,8 @@ PROCEDURE FirstPushed (u: MSIR.Insn;  raises: BOOLEAN): INTEGER =
                ValueKind.ConstAggArray } THEN RETURN -1 END;
           RETURN 1;
         END;
-        (* into a local (AllocaVar; every alloca has one, but not yet) *)
-        VAR d := MSIR.ValueDefInsn (MSIR.InsnOperand (u, 1));
-        BEGIN
-          IF d # NIL AND MSIR.InsnOp (d) = Op.Alloca THEN RETURN 0 END;
-        END;
+        (* into a local, or a part of one: its address is not pushed *)
+        IF LocalAddrOperand (u) = 1 THEN RETURN 0 END;
         RETURN 1;
     | Op.Ret =>
         (* not after PopRaisesFrame, nor an aggregate's result address *)
@@ -3105,7 +3206,7 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
     uses := NEW (TextRefTbl.Default).init ();
     defBlk := NEW (TextRefTbl.Default).init ();
     raises := exFrame AND MSIR.ProcChecksRaises (p);
-    b: MSIR.Block;  i: MSIR.Insn;  r: REFANY;  u: Use;
+    b: MSIR.Block;  i: MSIR.Insn;  r: REFANY;  u: Use;  local: INTEGER;
 
   PROCEDURE Note (v: MSIR.Value;  j, k: INTEGER) =
     (* a use of v by b's instruction j, operand k (-1: not an operand) *)
@@ -3144,8 +3245,10 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
       b := MSIR.ProcBlock (p, bi);
       FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
         i := MSIR.BlockInsn (b, j);
+        local := LocalAddrOperand (i);
         FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
-          Note (MSIR.InsnOperand (i, k), j, k);
+          (* not the address of an access to a part of a local: unread *)
+          IF k # local THEN Note (MSIR.InsnOperand (i, k), j, k) END;
         END;
         IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr, Op.UnwindTo} THEN
           FOR t := 0 TO ORD (MSIR.InsnOp (i) = Op.CondBr) DO
@@ -3176,10 +3279,11 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
                     OR NARROW (r, Use).n = 0) THEN
               EVAL dead.put (MSIR.ValueName (res), i);
               changed := TRUE;
+              local := LocalAddrOperand (i);
               FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
                 VAR v := MSIR.InsnOperand (i, k);
                 BEGIN
-                  IF v # NIL AND MSIR.ValueName (v) # NIL
+                  IF k # local AND v # NIL AND MSIR.ValueName (v) # NIL
                      AND uses.get (MSIR.ValueName (v), r) THEN
                     u := r;  DEC (u.n);  u.blk := NIL;
                   END;
@@ -3334,7 +3438,7 @@ PROCEDURE PlanFrees (p: MSIR.Proc;  uses: TextRefTbl.T) =
   VAR
     defs := NEW (TextRefTbl.Default).init ();
     b: MSIR.Block;  i: MSIR.Insn;  r: REFANY;  res: MSIR.Value;
-    genAt: REF ARRAY OF INTEGER;
+    genAt: REF ARRAY OF INTEGER;  local: INTEGER;
 
   PROCEDURE Read (v: MSIR.Value;  bi, g: INTEGER) =
     VAR r: REFANY;  d: DefAt;
@@ -3381,8 +3485,9 @@ PROCEDURE PlanFrees (p: MSIR.Proc;  uses: TextRefTbl.T) =
       END;
       FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
         i := MSIR.BlockInsn (b, j);
+        local := LocalAddrOperand (i);
         FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
-          Read (MSIR.InsnOperand (i, k), bi, genAt[j]);
+          IF k # local THEN Read (MSIR.InsnOperand (i, k), bi, genAt[j]) END;
         END;
         IF MSIR.InsnOp (i) IN SET OF Op {Op.Br, Op.CondBr, Op.UnwindTo} THEN
           FOR t := 0 TO ORD (MSIR.InsnOp (i) = Op.CondBr) DO
@@ -5249,13 +5354,13 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
           Push (MSIR.InsnOperand (i, 0));
           CopyAgg (rt);
         ELSIF IsOddInt (rt) THEN
-          LoadOddInt (MSIR.InsnOperand (i, 0), rt);
+          LoadOddInt (i, MSIR.InsnOperand (i, 0), rt);
           Def (res);
         ELSE
-          VAR local := AllocaVar (MSIR.InsnOperand (i, 0));
+          VAR off: INTEGER;  local := LocalPart (i, off);
           BEGIN
             IF local # NIL THEN
-              cg.load (local, 0, MType (rt), ZType (rt));
+              cg.load (local, off, MType (rt), ZType (rt));
             ELSE
               Push (MSIR.InsnOperand (i, 0));
               cg.load_indirect (0, MType (rt), ZType (rt));
@@ -5275,13 +5380,13 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
             WriteBarrier (MSIR.InsnOperand (i, 2));
           END;
           IF IsOddInt (vt) THEN
-            StoreOddInt (val, vt, MSIR.InsnOperand (i, 1));
+            StoreOddInt (i, val, vt, MSIR.InsnOperand (i, 1));
           ELSIF NOT IsAgg (vt) THEN
-            VAR local := AllocaVar (MSIR.InsnOperand (i, 1));
+            VAR off: INTEGER;  local := LocalPart (i, off);
             BEGIN
               IF local # NIL THEN
                 Push (val);
-                cg.store (local, 0, ZType (vt), MType (vt));
+                cg.store (local, off, ZType (vt), MType (vt));
               ELSE
                 Push (MSIR.InsnOperand (i, 1));
                 Push (val);
