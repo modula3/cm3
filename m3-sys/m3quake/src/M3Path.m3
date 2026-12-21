@@ -291,7 +291,7 @@ PROCEDURE RegionMatch (a: TEXT;  start_a: CARDINAL;
       END;
       DEC (len, j);
       INC (start_a, j);
-      INC (start_a, j);
+      INC (start_b, j);
     END;
     RETURN TRUE;
   END RegionMatch;
