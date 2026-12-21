@@ -33,7 +33,8 @@ the rationale in the commit.
 | Verifier                       | Sketched (see A9 / D20)        |
 | `m3-sys/msir` v0 package       | Built; ships; 181/181 LLVM link test checks; 286/288 p0/p1/p2 tests clean in MSIRObj mode (0 genuine abandons, 2 TIMEOUTs); smoke test 124/124 exit 0 |
 | `m3-sys/m3middle` MSIRObj build | **Clean** — 50/50 object files produced, zero crashes, zero llc errors |
-| **CI: master's targets through MSIR (2026-12-20)** | **D25 step 9's CI prerequisite, on branch `msir-ci-targets` (not yet msir).** `msir.yml` calls master's own per-target workflows, as `integration.yml` does, each with the new input `known-failures: msircg` (lists `<TARGET>-msircg`, `-msircg-<backend>`, with master's `-O2` and `-qemu` suffixes; the lists mirror master's, with master's comments) and the Windows ones with `advisory: true`; it keeps the MSIRObj ladder and MSIRToC on ex_frame, and drops the `m3cg` and `m3cg-windows` jobs, whose targets those workflows cover with a larger build (`all`, not `upgrade`).  master's scheduled targets (AMD64_FREEBSD, S390X_LINUX under qemu-user, the AMD64_LINUX tools, the release dry run) and its nightly S390X_LINUX on IBM's runner run only by hand (`workflow_dispatch`, input `jobs`).  **Pass through MSIR:** AMD64_LINUX c, gcc, llvm, c -O2, c -O2 clang; ARM64_LINUX c; AMD64_DARWIN c; ARM64_DARWIN c; I386_LINUX c, gcc; I386_NT c, integrated; AMD64_MINGW c; AMD64_FREEBSD c; the AMD64_LINUX tools (m3gdb, m3pp); the release dry run (its two builds, and every distribution verified by building its bootstrap on its own target, all eight); the ladders and MSIRToC (runs 50622588791 at `5ef9cfb058` and 50620980448).  **Fail:** AMD64_NT c and ARM64_NT c (cm3 overflows the Windows main thread's stack in `Builder.GetLibraries.Recurse` building obliqlib3D: that recursion is as deep as the unit list, and MSIRToM3CG's frame for it is about three times the CG walk's at -O0, 288 bytes to 96 on ARM64_DARWIN, from one local per spilled value and the captured variables passed as parameters); S390X_LINUX, under qemu and natively (big-endian: `InsertBitField`, `ExtractRawBits` and `PackConstBits` lay a packed field's bytes out little-endian, while a whole-byte field at a byte offset is also read and written with a natural load or store, so a `BITS 32 FOR` field that `NEW` initializes byte by byte reads back byte-reversed: m3linker's `Mx.TypeName` in `NEW (Mx.Revelation, lhs := ...)`, and the bootstrap cm3 stops in m3core with "missing opaque object info", TextClass's revelation recorded as `7465f850 62472f7e` for `50f86574 7e2f4762`; the fix in the lowering D27 foresees).  The llvm back end needed MSIRToM3CG and M3CG_LLVM fixes (a type named only once declared; file scope for a type named before any procedure; a placeholder for ReportFault until `set_runtime_proc`; no dummy return after a terminator; a revelation only of a declared type), and its list is master's less p387 (passes: D15) plus p426 and p454 (records by value to C, msir-only, not analysed).  Also fixed: msir's `m3overrides`, `CMakeLists.txt` and root `m3overrides` entry (cross bootstraps and the release build), `check-type-uids.py` calling msir's body procedures as binders, coverage's `basename` under clang++, and ARM64_DARWIN's MSIRObj default overriding concierge's `cm3.cfg` (so its c job had tested MSIRObj, where p005 and p040 crash with LLVM 22). |
+| **Big-endian (2026-12-21)** | **On branch `msir-bigendian` (not yet msir).** MSIRBuilder's packed fields follow the target's byte order as CG's do (D27, *Big-endian*): on a big-endian target a field's most significant bit comes first and a byte's first bit is its top one.  Little-endian output unchanged (13 compiler packages byte-identical on AMD64_LINUX, C and MSIRObj).  New test p455.  LOOPHOLE of a value to a structure is stored at the value's own width (Swap's byte-order check failed on S390X).  S390X_LINUX through MSIR: IBM's s390x runner 610 tests, none failing (run 50675173096), as master's nightly; qemu-user (run 50675169136) master's known failures and p425 (msir's, not big-endian: a field store through a local's address is not volatile in M3C's setjmp procedures, #1638; g++ 14 drops it). |
+| **CI: master's targets through MSIR (2026-12-20)** | **D25 step 9's CI prerequisite, on branch `msir-ci-targets` (not yet msir).** `msir.yml` calls master's own per-target workflows, as `integration.yml` does, each with the new input `known-failures: msircg` (lists `<TARGET>-msircg`, `-msircg-<backend>`, with master's `-O2` and `-qemu` suffixes; the lists mirror master's, with master's comments) and the Windows ones with `advisory: true`; it keeps the MSIRObj ladder and MSIRToC on ex_frame, and drops the `m3cg` and `m3cg-windows` jobs, whose targets those workflows cover with a larger build (`all`, not `upgrade`).  master's scheduled targets (AMD64_FREEBSD, S390X_LINUX under qemu-user, the AMD64_LINUX tools, the release dry run) and its nightly S390X_LINUX on IBM's runner run only by hand (`workflow_dispatch`, input `jobs`).  **Pass through MSIR:** AMD64_LINUX c, gcc, llvm, c -O2, c -O2 clang; ARM64_LINUX c; AMD64_DARWIN c; ARM64_DARWIN c; I386_LINUX c, gcc; I386_NT c, integrated; AMD64_MINGW c; AMD64_FREEBSD c; the AMD64_LINUX tools (m3gdb, m3pp); the release dry run (its two builds, and every distribution verified by building its bootstrap on its own target, all eight); the ladders and MSIRToC (runs 50622588791 at `5ef9cfb058` and 50620980448).  **Fail:** AMD64_NT c and ARM64_NT c (cm3 overflows the Windows main thread's stack in `Builder.GetLibraries.Recurse` building obliqlib3D: that recursion is as deep as the unit list, and MSIRToM3CG's frame for it is about three times the CG walk's at -O0, 288 bytes to 96 on ARM64_DARWIN, from one local per spilled value and the captured variables passed as parameters); S390X_LINUX, under qemu and natively (big-endian: `InsertBitField`, `ExtractRawBits` and `PackConstBits` lay a packed field's bytes out little-endian, while a whole-byte field at a byte offset is also read and written with a natural load or store, so a `BITS 32 FOR` field that `NEW` initializes byte by byte reads back byte-reversed: m3linker's `Mx.TypeName` in `NEW (Mx.Revelation, lhs := ...)`, and the bootstrap cm3 stops in m3core with "missing opaque object info", TextClass's revelation recorded as `7465f850 62472f7e` for `50f86574 7e2f4762`; the fix in the lowering D27 foresees; **fixed on branch `msir-bigendian`**, see the *Big-endian* row).  The llvm back end needed MSIRToM3CG and M3CG_LLVM fixes (a type named only once declared; file scope for a type named before any procedure; a placeholder for ReportFault until `set_runtime_proc`; no dummy return after a terminator; a revelation only of a declared type), and its list is master's less p387 (passes: D15) plus p426 and p454 (records by value to C, msir-only, not analysed).  Also fixed: msir's `m3overrides`, `CMakeLists.txt` and root `m3overrides` entry (cross bootstraps and the release build), `check-type-uids.py` calling msir's body procedures as binders, coverage's `basename` under clang++, and ARM64_DARWIN's MSIRObj default overriding concierge's `cm3.cfg` (so its c job had tested MSIRObj, where p005 and p040 crash with LLVM 22). |
 | **CI (2026-11-29)** | **All green (2026-11-29); supersedes the two rows below.** `.github/workflows/msir.yml` runs `ci-ladder.sh` from a clean d5.12.1 bootstrap on the three `ex_stack` targets (ARM64_DARWIN, AMD64_DARWIN, AMD64_LINUX: m3tests in MSIRObj and the three-stage IR fixpoint), and `ci-m3cg.sh` on I386_LINUX through MSIRToM3CG.  All four judge m3tests against `known-failures/<TARGET>-msir` (or `-msircg`), and all four lists are empty.  Earlier: run 44617989732 (`b13b4b26f9`, 2026-11-20) was the first all-green run, from d5.12.0. |
 | **Clean re-validation (2026-11-19)** | **Superseded by the row above.** Fresh `ci-ladder.sh` runs on ARM64_DARWIN: m3tests under the stage-2 driver **290/292** before the master merge (p165 regression, stale e020 expected output); full three-stage IR fixpoint holds (1416/1416 `.mb`/`.ib` files). See *Merge from master (2026-11)*. |
 | **Latest validation (2026-07-24)** | *Not reproducible from a clean build (see above).* **m3tests 292/292, 0 errors**, both with the C-backend driver and with the MSIR-built stage-2 driver, under live incremental + generational GC. Three-stage bootstrap reaches a fixpoint (see *Validation Ladder* below). Supersedes the 2026-07-14 "26 errors" figures in the rows below. Last run of the `msir` branch HEAD (`b28fd265c3`). |
@@ -41,7 +42,7 @@ the rationale in the commit.
 | **Front end decoupled from M3CG** | **Done (D25 step 6b, 2026-12-09, `07769b65a7`): no C walk and no `CG`; master's driver with MSIR's payload alone (D29).  See O17 and D25.**  Before that, largely done (2026-11-23 to 26): under D29 one driver with two payloads, not a separate MSIR walk: in MSIRObj the per-body C walk is off, the MSIR walk reaches master's entry points (`Type.Compile` and the rest), and the `.m3x` matches C's in every base package.  The step 6 rehearsal (C-only steps skipped) left nothing before step 6 (2026-11-29): MSIR's link information has every record C's does, and its extras are allowed (D37: the version stamps of static method suites, and repeated opaque-type records).  The imports MSIR was missing in nine std packages are examined (2026-11-29 progress entry): none is an MSIR omission, and one exposed a front-end bug on master (magic-offset notes cached across units).  The two link-note gaps it found are closed (rehearsed again 2026-11-29 at `8556e2d929`, in MSIRObj mode, with each C-only step switched off): mscheme's 61 units and http's 17 keep identical `.m3x` records with C's `Scope.InitValues` or `InitTypecell` skipped.  http's `RTHooks.CheckLoadTracedRef` came from C's needless barrier on a constant, which D30 removed.  The sgml crash found there was B33, fixed (rechecked 2026-11-29: every sgml unit compiles through MSIR).  See the 2026-11-26 progress entry. |
 | **Code review and documentation** | **Done for the MSIR modules (2026-11-27); the front end waits for D25.**  Four reviews (MSIRToLLVM, MSIRToM3CG, MSIR, MSIRBuilder/MSIREmit) led to: a bug batch (`4a1fc240e0`: packed one-byte stores unmasked, code after RETURN/RAISE failing verification, helper-procedure context, source lines, unbound runtime hooks, MSIRToM3CG on 32-bit, proc_info symbols, unlowered ops; m3tests p332, p333); the D31 deletions (`aa912bbb1c`, 884 lines); and runtime constants from M3RT, shared helpers (DeclareMethod, FormalParam), stale comments, and an overview at the head of each module's interface with a section map in the large implementations.  MSIRChecks became MSIRRuntime.  Deferred, recorded here: (1) the EH exit logic MSIREH and MSIRToM3CG duplicate (scope queries, selector codes, the Finally exit walk) could be one shared module; (2) MSIRToM3CG recognises block copies and zeroing by the callee's name (memcpy, memmove, memset), a contract with MSIRBuilder a structural op would state; (3) MSIRToLLVM's DWARF type dedup can merge unrelated types by name and field count, and silently caps large types; (4) the RT0 padding walk is written three times in MSIRToLLVM; (5) verifier gaps (IUDiv, IURem, the rotates, Select, CallIndirect, the atomics' operand types, the open-array ops) and printer gaps (invoke targets, alloca counts; the atomic orderings are printed since 2026-12-14); (6) ProcSetNoReturn and ProcSetCallingConvention are set by nothing and lowered by nothing (A7); (7) 64-bit assumptions, left to the 32-bit review below; (8) MSIRBuilder's front-end decisions (D23, done 2026-12-13).  The front end's documentation is part of D25 step 8, after the CG paths are excised and the MSIR names renamed, so it describes the MSIR-only front end. |
 | **32-bit and ex_frame review** | **Done for the 32-bit targets (2026-11-28).**  I386_LINUX through MSIRToM3CG passes 478/478 and is a gating ladder job; I386_NT through MSIRToM3CG fails exactly the tests C mode fails on the same tree, with every unit lowered (787 units, no fallbacks); ex_frame through MSIRToM3CG passes 478/478 on ARM64_DARWIN.  See the 2026-11-28 progress entry.  AMD64_NT and AMD64_MINGW through MSIRToM3CG were run on 2026-11-29: neither fails a test that C mode passes, and every unit is lowered (2026-11-29 progress entry).  **Planned (Tony, 2026-11-27); before D25.**  Development has targeted the three 64-bit `ex_stack` targets only.  The LLVM path needs `ex_stack`, so today 32-bit never reaches MSIR, but D25 makes MSIR the front end's only output: every target master's CI builds (I386_LINUX, I386_NT, AMD64_NT, AMD64_MINGW) would go through `MSIRToM3CG`, with `ex_frame` on the Windows and 32-bit targets.  Steps: (1) decide which targets MSIR must support at D25 (expected: all of master's CI targets through MSIRToM3CG; LLVM only on `ex_stack` targets); (2) audit `m3-sys/msir` and `m3front/src/msir` for 64-bit assumptions (hard-coded `i64`, `Address.size = 64`, 8-byte pointer alignment, 64-bit set indices and debug types; the 2026-11-27 module review found several, and `MSIRToM3CG.Lower` asserts a 64-bit target), making each use `Target`/`M3RT` or be explicitly LLVM-only; (3) add a 32-bit C-mode target (I386_LINUX through `MSIRToM3CG`) to the MSIR ladder, non-gating at first, since running it is what will find the bugs that matter.  32-bit through MSIRToLLVM is not a D25 goal; O21 lists what it would take. |
-| **Merge from master (2026-12-11)** | **Merged** master through #1668 (`9e75175a9f`) into msir-cc (`7c996b1f55`).  CG-walk conflicts took msir's side; master's semantics ported to MSIR: #1655's three diagnostics in one place (`Procedure.CheckExternalValue`, no duplicate warning), atomics (#1624) through MSIRToM3CG and with operands typed by `Rep.T`, and #1633's RAISES check on `ex_stack` as a landing pad around the body (MSIRToM3CG and MSIREH), with a new `CheckRaises` runtime hook.  Found on the way: WIDECHAR was signed in MSIR (now `TW`).  ARM64_DARWIN through MSIRToM3CG and M3C: 585/585; llvm link test 181/181; mixed c/llvm all four pairs pass.  magpie AMD64_LINUX: c 585/585 (msircg and c lists), gcc 585 with p418 known; scoreboard 273/273 SAME.  CI: msir-cc run 48638491116 and merge run 48648991935 green on every gating job; msir fast-forwarded to `c05e3113e9`.  Open: I386_NT integrated through MSIRToM3CG fails p417 (new with #1623; the failing checks are the three folded EXTENDED constants that need correct rounding, `XChain`, `XTinyHalf`, `XTiny3Half`; I386_NT c and I386_LINUX pass; suspect, unverified: the I386_NT compiler, now itself compiled through MSIRToM3CG and M3x86, folds them with x87 excess precision; to check on the Windows VM) and p434/p411 (MSIRToM3CG imports an EXTERNAL record-result procedure with a Void result, so M3x86's #1664 rules do not apply: the call-convention step); #1629's big-endian left-justify of a packed struct copied into a word (Formal.m3, CG code msir deleted) is not yet checked through MSIR on S390X. Earlier: `593cb56d0c`, then `15ab336899` for #1251, #1253, #1254; see *Merge from master (2026-11)* below. |
+| **Merge from master (2026-12-11)** | **Merged** master through #1668 (`9e75175a9f`) into msir-cc (`7c996b1f55`).  CG-walk conflicts took msir's side; master's semantics ported to MSIR: #1655's three diagnostics in one place (`Procedure.CheckExternalValue`, no duplicate warning), atomics (#1624) through MSIRToM3CG and with operands typed by `Rep.T`, and #1633's RAISES check on `ex_stack` as a landing pad around the body (MSIRToM3CG and MSIREH), with a new `CheckRaises` runtime hook.  Found on the way: WIDECHAR was signed in MSIR (now `TW`).  ARM64_DARWIN through MSIRToM3CG and M3C: 585/585; llvm link test 181/181; mixed c/llvm all four pairs pass.  magpie AMD64_LINUX: c 585/585 (msircg and c lists), gcc 585 with p418 known; scoreboard 273/273 SAME.  CI: msir-cc run 48638491116 and merge run 48648991935 green on every gating job; msir fast-forwarded to `c05e3113e9`.  Open: I386_NT integrated through MSIRToM3CG fails p417 (new with #1623; the failing checks are the three folded EXTENDED constants that need correct rounding, `XChain`, `XTinyHalf`, `XTiny3Half`; I386_NT c and I386_LINUX pass; suspect, unverified: the I386_NT compiler, now itself compiled through MSIRToM3CG and M3x86, folds them with x87 excess precision; to check on the Windows VM) and p434/p411 (MSIRToM3CG imports an EXTERNAL record-result procedure with a Void result, so M3x86's #1664 rules do not apply: the call-convention step); #1629's big-endian left-justify of a packed struct copied into a word (Formal.m3, CG code msir deleted) is not yet checked through MSIR on S390X (checked 2026-12-21: `BitsToValue` left-justifies a record or array value on a big-endian target; p280 and p455 pass there, D27 *Big-endian*). Earlier: `593cb56d0c`, then `15ab336899` for #1251, #1253, #1254; see *Merge from master (2026-11)* below. |
 | **Optimised m3tests**           | **Done (2026-11-23).** MSIRObj and MSIRAsm are in `m3tests/src/m3makefile`'s `-O3` clause, as master's llvm backends are (`a03e61e15b`), so the LLVM ladder's m3tests run optimised. The first run failed only p280, which found B32; with B32 fixed all 304 pass. |
 | **EXTENDED on AMD64_LINUX**     | **Passing (2026-11-28).** The ladder's AMD64_LINUX job runs m3tests in MSIRObj mode (p113, p118, p123 and p131 among them) with an empty `known-failures/AMD64_LINUX-msir`, and fails on any fixpoint difference; it has been green since the 2026-11-28 master merge. History: **Failing (2026-11-19).** fp128 comparisons, negation and constants fixed (`544b07b7c9`), but the MSIR-built stage-2 compiler still differs from stage 1 in three files and p113/p118/p123/p131 fail: probably fp128 arithmetic in the compiler's own constant folding. Original note: **Unvalidated.** MSIR lowers EXTENDED to `fp128` there. Peter needed parameter-alignment (`99e4d7c0ca`) and pickle (`cf2fa27f90`) fixes for the 128-bit change, so the first AMD64_LINUX ladder run should include an EXTENDED test. Revisit when #1249 (upgrade across extended128) and #1251 (`_Float128` with older g++, cross-host size) merge. |
 | **Full compiler self-hosting**  | **Achieved 2026-07-14**: m3middle+m3linker+m3front+m3quake+m3objfile+m3back+cm3 all built from 100% LLVM IR objects (MSIRObj mode). Resulting `cm3` binary runs, compiles M3 programs, and passes the same 292-test suite as the C-backend cm3 (26 errors in both — all pre-existing C-backend failures). Zero new regressions. |
@@ -3736,10 +3737,10 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
       at fixed byte offsets, e.g. `UINT32` at 0 for `typecode`, `UINT8` at 2
       for `gray`).  Only big-endian targets differ.  They were out of
       scope when this was written; S390X_LINUX (#1627) has since brought
-      one into scope, so the revert waits until the lowering handles them
-      (a packed field as logical bits of its word-aligned container, read
-      with whole-container loads); the fix belongs there, not in the
-      runtime source (D27).
+      one into scope, so the revert waited until the lowering handled them;
+      the fix belonged there, not in the runtime source (D27).  Done
+      2026-12-21 (D27, *Big-endian*): MSIRBuilder's packed fields follow
+      the target's byte order as CG's do.
     - *Why `M3RT` stays.*  The compiler needs these layouts for every unit,
       including units that never import `RT0` (every unit has a module info
       and typecells; `RTHooks` does not import `RT0`) and while compiling
@@ -3814,8 +3815,13 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
         written to a header in the build directory) would make it one, at
         the cost of a compiler-to-runtime build step that the cmake
         bootstrap and older compilers lack; not done.
-      - *Point 3* (the header as a packed record again) waits for the
-        big-endian lowering above, now that S390X_LINUX is a target.
+      - *Point 3* (the header as a packed record again) waited for the
+        big-endian lowering above; that is done (D27, *Big-endian*,
+        2026-12-21), so point 3 is unblocked, though not done.  On a
+        big-endian target the record's logical bit k is not `Word` bit k
+        of the header word, so the compiler's own word-wise uses of the
+        header (a TEXT literal's header word, TYPECODE's extract) move to
+        the record's fields with `RT0`'s accessors.
 - **D25. MSIR becomes the front end's only lowering; EH stays structured**
   (Tony, 2026-11-20).  The end state is m3front → MSIR only, with M3CG
   kept as the input to the existing backends (C, m3cc, IntLlvm*) and
@@ -4069,7 +4075,8 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
          workflows (see the *CI: master's targets through MSIR* row of the
          status table).  All pass but AMD64_NT and ARM64_NT (cm3's stack
          on Windows, from MSIRToM3CG's frame sizes) and S390X_LINUX (MSIR's
-         little-endian packed-field bytes on a big-endian target); the
+         little-endian packed-field bytes on a big-endian target; fixed on
+         branch `msir-bigendian`, 2026-12-21, D27 *Big-endian*); the
          Windows jobs are still advisory there, as on master.
        - *The merge:* a merge commit, not a squash.  This document cites
          msir commits by hash (the review bug batch `4a1fc240e0`, the D31
@@ -4407,6 +4414,121 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
     MSIR with symbolic, target-neutral layout; today the front end resolves
     sizes before building MSIR, so MSIR is per-target like the C it
     replaces.
+  - **Big-endian: done (2026-12-21, branch `msir-bigendian`).**  msir
+    assembled a packed field's bytes little-endian whatever the target
+    (`ExtractRawBits`, `InsertBitField`, `PackConstBits` and the rest of
+    MSIRBuilder's bit-field code), while a field of whole bytes at a byte
+    offset is read and written with a natural load or store.  On
+    S390X_LINUX the two disagreed: `NEW (Mx.Revelation, lhs := ...)`
+    wrote m3linker's `BITS 32 FOR` `Mx.TypeName` a byte at a time, MxOut
+    read it back with a 32-bit load, the bootstrap's link info had its O,
+    R, r and most Q records byte-reversed, and the bootstrap cm3 stopped
+    in m3core with "missing opaque object info".  The fix is in the
+    lowering, as this note asked, and follows master's CG exactly (`Load`,
+    `Load_indirect`, `Store`, `AdvanceInit` and `Init_int` on
+    `Target.endian`; #1627, #1629):
+    - *The convention.*  The front end's packed offsets are logical bit
+      numbers, the same on every target; logical bit k is in byte k DIV 8.
+      On a little-endian target it is bit k MOD 8 of that byte, counted
+      from the least significant, and a field's least significant bit
+      comes first; on a big-endian target it is bit 7 - k MOD 8, and a
+      field's most significant bit comes first (CG's `extract` at
+      `size - offset - width` in a container of `size` bits).  That is one
+      stream of bits through memory, so a field is the same bits read from
+      the bytes it lies in, as MSIRBuilder reads it, or from a whole word
+      around it, as CG reads it; and a field of whole bytes at a byte
+      offset is what a natural load or store of those bytes gives, on
+      either byte order.  A record or array value in a packed field is its
+      bytes, byte j at the field's bits 8j .. 8j + 7: on a big-endian
+      target it is left-justified in the field, as CG's `Force_byte_align`
+      and #1629's `CompileNCopyStructWInWord` left-justify it in a word.
+    - *Where.*  MSIRBuilder's section "the byte order of packed bits":
+      `ByteShift` (where byte j of n goes in an integer of them, the rule
+      `MSIRLayout.OddIntShift` already used in the lowerings),
+      `FieldShift`/`DynFieldShift` (the shift that brings a field to the
+      low bits), `AggByteShift` and `ByteHead` (a record or array value's
+      bytes), used by `ExtractRawBits`, `InsertBitField`, the 5- to
+      9-byte spans, `ExtractWide`/`InsertWide`, `RhsBits`, `BitsToValue`,
+      the run-time positions (`SpanAt`, `ExtractRawAt`, `InsertBitsAt`,
+      `SpanPart`) and the packed-array elements at a run-time index
+      (`Extract/InsertBitFieldDyn`); `PackConstBits` and a new
+      `PackConstByte` for constants (RecordExpr's floats and set words
+      through it, as integers of their field's width).  Also a wide text
+      literal's characters are now in the target's byte order
+      (`TextExpr.WideBytes`, as `Brand.Image` already was).  Every
+      lowering gets the IR MSIRBuilder builds, so MSIRToM3CG and MSIRToC
+      are right by construction; MSIRToLLVM, which no big-endian target
+      uses and which still assumes a little-endian one in places
+      (`FPHex`), now refuses a big-endian target.  A little-endian
+      target's IR is unchanged: every procedure builds the same
+      instructions in the same order there (verified byte for byte, below).
+      The big-endian shifts were also checked against a model of the bit
+      stream above (static and run-time positions, reads and writes,
+      20,000 random offsets and widths up to 64 bits).
+    - *Why not whole-container loads.*  This note proposed reading a field
+      with a load of its word-aligned container.  With the convention
+      above that is the same bits as reading the bytes it lies in, so the
+      byte-wise lowering stays (and little-endian output with it); what
+      changes is only which byte order it assumes.  Loading the container
+      would be fewer loads for some fields, a separate, measurable change.
+    - *A second big-endian fault, not in a packed field.*  LOOPHOLE of a
+      value to a record or an array (`V_to_S`, and `V_to_A`'s open array)
+      stored the value in a temporary at its computation width, a word,
+      and read the record from the temporary's first bytes: the high half
+      of the word on a big-endian target.  m3core's
+      `Swap.FindByteOrder` (`LOOPHOLE` of an `Int32` to a record of four
+      bytes) then matched neither byte order and raised `Swap.Failure` in
+      Swap's initialization, so every program linking Swap stopped (p282,
+      p292, p308, p446 on IBM's s390x runner).  `LoopholeExpr.SourceValue`
+      fits the value to its type's storage type first (`FitToSlot`), as
+      CG stores it at the source's size (`LoopholeExpr.Prep`).  The same
+      family as B39's word slot read as a BOOLEAN: a value at its
+      computation width in memory where its storage width belongs.
+    - *Test.*  p455 checks the bytes of packed records and arrays against
+      the image these rules give for the target (whole bytes at a byte
+      offset written by `NEW`, as `Mx.Revelation`; fields across two to
+      four bytes, and five to eight on a 64-bit target; a constant, a
+      run-time constructor and assignments; packed arrays at run-time
+      indexes in a byte, in a word and across words; a record value in a
+      field not at a byte, passed by value, the #1629 case; an object's
+      fields by `NEW`; an `Int32` constant and value LOOPHOLE'd to a
+      record of its bytes, as Swap's), and reads every field back.  It
+      passes on S390X_LINUX with master's compiler (CG), so its images are
+      master's layout, and on every little-endian target.
+    - *Results.*  Little-endian: with the packed-field change the 13
+      compiler packages compile to byte-identical C, M3CG, MSIR and LLVM
+      IR on AMD64_LINUX, C and MSIRObj (only cm3's `VersionCreated.c`
+      differs); the LOOPHOLE change alters only `Swap.m3` among them (its
+      temporary `alloca i32`, was `i64`).  ARM64_DARWIN m3tests C 606/610
+      and MSIRObj 609/610, known failures only; LLVM link test 181/181;
+      magpie AMD64_LINUX (msirv) C 606/610 and MSIRObj 609/610, known
+      only, no abandons; the gcc leg (AMD64_LINUX, m3cc) none failing.
+      S390X_LINUX: the bootstrap cm3, which stopped in m3core, builds the
+      compiler (concierge upgrade under qemu-user on magpie); on IBM's
+      s390x runner (msir CI
+      run 50675173096) the full build and m3tests, 610 tests and none
+      failing, as master's nightly; under qemu-user (run 50675169136)
+      the full build, and m3tests failing p005, p006, p007, p442 and p446
+      as master's qemu list does, and p425.  p425 is msir's and not
+      big-endian: MSIRToM3CG reaches a local record's field through its
+      address (`load_address`, `add_offset`, `store_indirect`), which M3C
+      does not access as volatile in a procedure that calls setjmp (#1638,
+      `Var_Volatile`), so the qemu image's g++ 14 drops a store made in a
+      TRY; CG stores to the variable at an offset, which M3C makes
+      volatile.  It is in `S390X_LINUX-msircg-qemu`; the fix is an
+      MSIRToM3CG one (accesses at a constant offset from a local as that
+      local's), or #1638's later step of marking the locals live across a
+      TRY in MSIR.  The msir compiler
+      builds the tree under qemu-user about twice as slowly as master's
+      (the CI job's full build 3 h 13 min, master's 1 h 13 min; m3tests
+      1 h 14 min, master's 35 min), well inside the job's 350 minutes.
+    - *D24's third point* (the object header as a packed record again) is
+      unblocked, not done.  On a big-endian target `RefHeaderBits`'
+      logical bit k is not `Word` bit k of the header word, so when the
+      header becomes a packed record the compiler's own uses of the header
+      as a word (a TEXT literal's header, `Word.Shift (TEXT_typecode,
+      RH_typecode_offset)`; TYPECODE's extract in `Typecode.m3`; `RT0`'s
+      accessors) must move to the record's fields with it.
 
 - **D28. External globals: C variables and interface variables are
   different things** (Tony, 2026-11-22: option B).
