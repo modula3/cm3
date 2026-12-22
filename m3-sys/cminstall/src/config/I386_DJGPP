@@ -2,6 +2,7 @@ readonly TARGET_ENDIAN = "LITTLE"  % { "BIG" OR "LITTLE" }
 readonly TARGET_ARCH = "I386"
 readonly WORD_SIZE = "32BITS"      % { "32BITS" or "64BITS" }
 readonly OS_TYPE = "POSIX" % "WIN32" or "POSIX"
+readonly GNU_PLATFORM = "i586-pc-msdosdjgpp"
 
 % This is MS-DOS but probably worth giving it this more specific name.
 readonly TARGET_OS = "DJGPP"
