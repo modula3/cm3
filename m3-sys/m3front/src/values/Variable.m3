@@ -1122,12 +1122,17 @@ PROCEDURE AllocGlobalVarSpace (t: T) =
   END AllocGlobalVarSpace;
 
 PROCEDURE DeclType (t: T): Type.T =
-(* The type t is declared to the back end with: the type it is represented
-   as, which Check takes its size and memory type from.  For a scalar that
-   is its type less any BITS FOR, unless t is an alias of a packed field
-   or element; a structure is its own type.  (Declared with the packed
-   type, a local BITS 16 FOR [-100 .. 100] was to the C back end a
-   variable of sixteen bits that the code stored and loaded as eight.) *)
+(* The type t is declared to the back end with, and initialized as: the
+   type it is represented as, which Check takes its size and memory type
+   from.  For a scalar that is its type less any BITS FOR, unless t is an
+   alias of a packed field or element; a structure is its own type.
+   (Declared with the packed type, a local BITS 16 FOR [-100 .. 100] was
+   to the C back end a variable of sixteen bits that the code stored and
+   loaded as eight.  Initialized as the packed type, a variable BITS 20
+   FOR [0 .. 16_FFFFF] was stored as twenty bits of its thirty-two and
+   loaded as all of them: on a big-endian target the twenty are the
+   high-order bits, and 54 read 221184; on any target a negative value of
+   a signed type was not extended into the rest.) *)
   BEGIN
     IF t.packed_rep OR Type.IsStructured (t.type) THEN RETURN t.type END;
     RETURN RepTypeOf (t);

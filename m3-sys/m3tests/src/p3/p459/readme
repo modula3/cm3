@@ -1,0 +1,3 @@
+Threads allocate objects of several pages each while others collect, under
+@M3paranoidgc: a thread stopped between taking a large object from the
+allocator's slow path and writing its header leaves the heap parseable.

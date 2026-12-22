@@ -682,6 +682,7 @@ p_test ("p3", "p390", "an ordinal packed into more bits than it needs, outside a
 p_test ("p3", "p399", "a field's default value is part of its record or object type")
 p_test ("p3", "p424", "a RAISES clause is checked where the exception leaves the procedure: FINALLY RETURN, EXIT or RAISE replaces it")
 p_test ("p3", "p396", "locals, value formals, WITH aliases of values and exception arguments of a packed scalar type")
+p_test ("p3", "p458", "variables of a packed scalar type are initialized as represented: VAR t := r.f, defaults, constants, results, referents")
 p_test ("p3", "p382", "stores into an array held at a bit offset in a record")
 p_test ("p3", "p415", "a variable read by its own initializer sees its default value")
 p_test ("p3", "p419", "the U of a Unicode escape is case-insensitive")
@@ -1014,6 +1015,7 @@ p_run_flags_test ("p2", "p216", "runtime arguments: @M3nogc", "@M3nogc")
 p_run_flags_test ("p2", "p215", "runtime arguments: @M3nogenerational", "@M3nogenerational")
 p_run_flags_test ("p2", "p214", "runtime arguments: @M3noincremental", "@M3noincremental")
 p_run_flags_test ("p2", "p213", "runtime arguments: @M3paranoidgc", "@M3paranoidgc")
+p_run_flags_test ("p3", "p459", "large objects allocated in many threads under @M3paranoidgc: the heap parses while a thread is between the allocator's slow path and the object's header", "@M3paranoidgc")
 
 
 % programs that we do not actually run
