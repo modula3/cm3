@@ -11,6 +11,7 @@ UNSAFE MODULE M3CG_LLVM;
 IMPORT FileRd;
 IMPORT IntRefTbl;
 IMPORT IO;                       (* debug this module *)
+IMPORT Long;
 IMPORT MD5;
 IMPORT Pathname;
 IMPORT Process;
@@ -32,7 +33,7 @@ IMPORT Target;
 IMPORT TargetMap;
 IMPORT TFloat;
 IMPORT Compiler;
-IMPORT TInt, TWord;
+IMPORT TInt;
 IMPORT M3CG;
 
 FROM M3CG IMPORT Name, ByteOffset, TypeUID, CallingConvention;
@@ -985,16 +986,19 @@ PROCEDURE LLvmType (t: Type): LLVM.TypeRef =
     END;
   END LLvmType;
 
-PROCEDURE TypeMask (t: Type): Word.T =
+PROCEDURE IntBits (READONLY i: Target.Int; n: [1 .. 8] := 8): LONGINT =
+  (* The low-order n bytes of i's two's-complement representation, zero
+     extended: the bits that an integer or word of n bytes holding i holds.
+     TInt.ToInt cannot give them when i does not fit a host INTEGER, as a
+     word of 2^63 or more does not, and on a 32-bit host neither does any
+     value outside 32 bits. *)
+  VAR l := 0L;
   BEGIN
-    CASE t OF
-    | Type.Int8, Type.Word8 =>   RETURN 16_FF;
-    | Type.Int16, Type.Word16 => RETURN 16_FFFF;
-    | Type.Int32, Type.Word32 => RETURN 16_FFFFFFFF;
-    | Type.Int64, Type.Word64 => RETURN 16_FFFFFFFFFFFFFFFF;
-    ELSE RETURN 0;
+    FOR k := n - 1 TO 0 BY -1 DO
+      l := Long.Or(Long.LeftShift(l, 8), VAL(i[k], LONGINT));
     END;
-  END TypeMask;
+    RETURN l;
+  END IntBits;
 
 PROCEDURE StructType (self: U; size: ByteSize): LLVM.TypeRef =
   (* A uniqued llvm array type of size bytes. *)
@@ -2203,7 +2207,7 @@ PROCEDURE begin_init (self: U; v: Var) =
 PROCEDURE end_init (self: U; v: Var) =
   VAR
     baseObj                                  : BaseVar;
-    int, numGlobs, typeSize, thisOfs, fillLen: INTEGER;
+    numGlobs, typeSize, thisOfs, fillLen     : INTEGER;
     typesArr                                 : TypeArrType;
     typesRef                                 : TypeRefType;
     initsArr                                 : ValueArrType;
@@ -2296,9 +2300,9 @@ PROCEDURE end_init (self: U; v: Var) =
       baseObj := Get(newInits, i);
       TYPECASE baseObj OF
       | IntVar (v) =>
-          EVAL TInt.ToInt(v.value, int);
-          int := Word.And(int, TypeMask(v.type));
-          v.lvVal := LLVM.ConstInt(v.lvTy, VAL(int, LONGINT), FALSE);
+          v.lvVal := LLVM.ConstInt(
+                       v.lvTy, IntBits(v.value, TargetMap.CG_Bytes[v.type]),
+                       FALSE);
       | ProcVar (v) => proc := NARROW(v.value, LvProc); v.lvVal := proc.lvProc;
       | VarVar (v) =>
           var := NARROW(v.value, LvVar);
@@ -3267,28 +3271,11 @@ PROCEDURE load_nil (self: U) =
 PROCEDURE load_integer (self: U; t: IType; READONLY i: Target.Int) =
   (*push; s0.t := i *)
   VAR
-    intTy   : LLVM.TypeRef;
-    lVal    : LLVM.ValueRef;
-    int     : INTEGER;
-    res, neg: BOOLEAN;
-    n_bytes : CARDINAL;
-    l       : LONGINT;
-    bytes   : ARRAY [0 .. 7] OF [0 .. 255];
-    n                                      := i;
+    intTy: LLVM.TypeRef;
+    lVal : LLVM.ValueRef;
   BEGIN
     intTy := LLvmType(t);
-    res := TInt.ToInt(i, int);
-    (* FIXME: ^Cross compile problem here. *)
-    IF res THEN
-      l := VAL(int, LONGINT);
-    ELSE
-      neg := TInt.LT(n, TInt.Zero);
-      IF neg THEN TWord.Subtract(TInt.Zero, i, n); END;
-      n_bytes := TInt.ToUnsignedBytes(n, bytes);
-      l := LOOPHOLE(bytes, LONGINT); <* NOWARN *>
-    END;
-
-    lVal := LLVM.ConstInt(intTy, l, TRUE);
+    lVal := LLVM.ConstInt(intTy, IntBits(i), TRUE);
 
     Push(self.exprStack, NEW(LvExpr, lVal := lVal));
   END load_integer;
@@ -4763,15 +4750,8 @@ PROCEDURE DoCheck
   END DoCheck;
 
 PROCEDURE GetErrVal (i: Target.Int; t: IType): LLVM.ValueRef =
-  VAR
-    intTy: LLVM.TypeRef;
-    int  : INTEGER;
-    res  : BOOLEAN;
   BEGIN
-    intTy := LLvmType(t);
-    res := TInt.ToInt(i, int);
-    <* ASSERT res = TRUE *>
-    RETURN LLVM.ConstInt(intTy, VAL(int, LONGINT), TRUE);
+    RETURN LLVM.ConstInt(LLvmType(t), IntBits(i), TRUE);
   END GetErrVal;
 
 PROCEDURE check_nil (self: U; code: RuntimeError) =
@@ -6218,7 +6198,7 @@ PROCEDURE DebugSubrange (self: U; subrange: SubrangeDebug): MetadataRef =
     MLBase            : BaseDebug;
     baseName, srName  : TEXT;
     card              : BOOLEAN     := FALSE;
-    lower,upper,count : INTEGER;
+    lower, upper      : LONGINT;
     size : uint64_t;
     align : uint32_t;
   BEGIN
@@ -6270,13 +6250,12 @@ PROCEDURE DebugSubrange (self: U; subrange: SubrangeDebug): MetadataRef =
 
     size := VAL(subrange.bitSize, uint64_t);
     align := VAL(subrange.bitSize, uint32_t); (*fixme *)
-    EVAL TInt.ToInt(subrange.min, lower);
-    EVAL TInt.ToInt(subrange.count, count);
-    upper := lower + count - 1;
+    lower := IntBits(subrange.min);
+    upper := lower + IntBits(subrange.count) - 1L;
 
-    val := LLVM.ConstInt(I64Type, VAL(lower, LONGINT), TRUE);
+    val := LLVM.ConstInt(I64Type, lower, TRUE);
     lowerBound := LLVM.ValueAsMetadata(val);
-    val := LLVM.ConstInt(I64Type, VAL(upper, LONGINT), TRUE);
+    val := LLVM.ConstInt(I64Type, upper, TRUE);
     upperBound := LLVM.ValueAsMetadata(val);
 
     result := M3DIB.CreateSubrangeType(
@@ -6335,7 +6314,7 @@ PROCEDURE DebugArray (self: U; a: ArrayDebug): MetadataRef =
     min, num               : TInt.Int;
     elt,index              : BaseDebug;
     val                    : LLVM.ValueRef;
-    lower, upper, count    : INTEGER;
+    lower, upper           : LONGINT;
   BEGIN
     typeName := M3ID.ToText(a.typeName);
     elts := DebugLookupLL(self, a.elt);
@@ -6349,12 +6328,11 @@ PROCEDURE DebugArray (self: U; a: ArrayDebug): MetadataRef =
       (* delete this else part when llvm handles index enumerations *)
       DebugLookupOrdinalBounds(self, a.index, (*OUT*) min, (*OUT*) num);
 
-      EVAL TInt.ToInt(min, lower);
-      EVAL TInt.ToInt(num, count);
-      upper := lower + count - 1;
-      val := LLVM.ConstInt(I64Type, VAL(lower, LONGINT), TRUE);
+      lower := IntBits(min);
+      upper := lower + IntBits(num) - 1L;
+      val := LLVM.ConstInt(I64Type, lower, TRUE);
       lowerBound := LLVM.ValueAsMetadata(val);
-      val := LLVM.ConstInt(I64Type, VAL(upper, LONGINT), TRUE);
+      val := LLVM.ConstInt(I64Type, upper, TRUE);
       upperBound := LLVM.ValueAsMetadata(val);
       srBaseType := DebugLookupLL(self, UID_INTEGER);
       srName := typeName & "_SR";
