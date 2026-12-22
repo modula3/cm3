@@ -212,6 +212,11 @@ PROCEDURE LongAlloc (size, alignment: CARDINAL;
    If the request cannot be satisfied, "NIL" is returned.
    LL >= RTOS.LockHeap. *)
 
+PROCEDURE InCollector (): BOOLEAN;
+(* Whether the calling thread is running the collector.  The collector
+   allocates objects for itself while it runs (its Mover, for one), and
+   the allocator must not call "RTAllocator.callback" for those. *)
+
 (* Objects in the traced heap are allocated from "pools". *)
 TYPE
   AllocPool = RECORD

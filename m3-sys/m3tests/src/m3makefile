@@ -701,6 +701,7 @@ p_test ("p3", "p447", "an exception's argument stays reachable through FINALLY c
 p_test ("p3", "p456", "a reference held only in a callee-saved register while the collector runs keeps its object in place")
 p_test ("p3", "p457", "RT0.RefHeader, a packed record: the runtime's fields and the compiler's header word agree, on either byte order")
 p_test ("p3", "p461", "RTHeapRep.VisitAllRefs in a loop while threads allocate and grow the heap: it does not stop a thread that is changing the heap's pages")
+p_test ("p3", "p463", "allocation-site tracing (RTAllocStats) while the program is collected: the allocator does not call RTAllocator.callback for the collector's own objects")
 p_test ("p3", "p429", "RTStack/libunwind")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
