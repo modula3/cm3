@@ -288,6 +288,38 @@ PROCEDURE HasAggResult (p: MSIR.Proc): BOOLEAN =
     RETURN t # NIL AND IsAgg (t);
   END HasAggResult;
 
+(* Whether a C function's aggregate result is M3CG's Struct, as the CG
+   walk's ProcType.CGResult makes it where the calling convention leaves
+   structures to the back end (standard_structs FALSE: the integrated x86
+   back end).  The caller still passes the hidden result parameter, but
+   the back end knows the call returns a record, of which type
+   (ResultTypeid), and applies C's rules to it: M3x86 returns a record of
+   1, 2, 4 or 8 bytes in registers and stores it through the pointer
+   (#1664).  Elsewhere the result is Void, the front end's hidden
+   parameter is the whole convention, and M3C makes it the C function's
+   own result (ResultParam). *)
+PROCEDURE StructResult (p: MSIR.Proc): BOOLEAN =
+  BEGIN
+    RETURN HasAggResult (p)
+       AND NOT Conv (MSIR.ProcGetCallingConvention (p)).standard_structs;
+  END StructResult;
+
+(* The result type a C function is imported and called with. *)
+PROCEDURE ProcRetType (p: MSIR.Proc): M3CG.Type =
+  BEGIN
+    IF StructResult (p) THEN RETURN M3CG.Type.Struct END;
+    RETURN RetType (MSIR.ProcResultType (p));
+  END ProcRetType;
+
+(* The type UID of a C function's aggregate result, if it is declared (as
+   the hidden result parameter's referent, ResultParam); 0 otherwise. *)
+PROCEDURE ResultTypeid (p: MSIR.Proc): INTEGER =
+  VAR ti := InfoOf (MSIR.ProcResultDbg (p));  a: INTEGER;
+  BEGIN
+    IF ti = NIL OR NOT ti.ok THEN RETURN 0 END;
+    RETURN TypeidFor (ti.d, Size (MSIR.ProcResultType (p), a));
+  END ResultTypeid;
+
 (* Whether a C function's hidden result parameter is declared first,
    before its formals, as CG's DeclareFormals; ResultBeforeArgs says when
    a call passes it first.  A Modula-3 procedure's is MSIR's Result
@@ -1235,10 +1267,19 @@ PROCEDURE ImportProc (sym: TEXT;  p: MSIR.Proc): M3CG.Proc =
     IF Text.Equal (sym, "memcmp") AND MSIR.ProcBlockCount (p) = 0 THEN
       name := "m3_memcmp";
     END;
-    q := cg.import_procedure (ID (name), n + ORD (HasAggResult (p)),
-                              RetType (MSIR.ProcResultType (p)),
-                              Conv (MSIR.ProcGetCallingConvention (p)),
-                              external := MSIR.ProcIsExternal (p));
+    (* a Struct result carries its type, as the CG walk's Declarer gives
+       it (ProcType.CGResult # Void) *)
+    VAR uid := 0;  tn := M3ID.NoID;
+    BEGIN
+      IF StructResult (p) THEN
+        uid := ResultTypeid (p);
+        IF uid # 0 THEN tn := TypenameOf (MSIR.ProcResultDbg (p)) END;
+      END;
+      q := cg.import_procedure (ID (name), n + ORD (HasAggResult (p)),
+                                ProcRetType (p),
+                                Conv (MSIR.ProcGetCallingConvention (p)),
+                                uid, tn, external := MSIR.ProcIsExternal (p));
+    END;
     EVAL DeclareParams (p);
     EVAL procs.put (sym, NEW (ProcRef, p := q));
     RETURN q;
@@ -1297,13 +1338,12 @@ PROCEDURE DeclareParams (p: MSIR.Proc): REF ARRAY OF M3CG.Var =
    indirect type to its record, from which M3C makes the record the C
    function's own result (#1218); "_result" if its type is unknown. *)
 PROCEDURE ResultParam (p: MSIR.Proc): M3CG.Var =
-  VAR ptr := Target.Address.bytes;  ti: TInfo;  a: INTEGER;
+  VAR ptr := Target.Address.bytes;
   BEGIN
     <* ASSERT MSIR.ProcIsExternal (p) *>
-    ti := InfoOf (MSIR.ProcResultDbg (p));
-    IF ti # NIL AND ti.ok
-      AND TypeidFor (ti.d, Size (MSIR.ProcResultType (p), a)) # 0 THEN
-      RETURN cg.declare_param (ID ("_return"), ptr, ptr, Addr, IndirectTo (ti),
+    IF ResultTypeid (p) # 0 THEN
+      RETURN cg.declare_param (ID ("_return"), ptr, ptr, Addr,
+                               IndirectTo (InfoOf (MSIR.ProcResultDbg (p))),
                                FALSE, FALSE, M3CG.Maybe);
     END;
     RETURN cg.declare_param (ID ("_result"), ptr, ptr, Addr, 0, FALSE,
@@ -5719,7 +5759,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
         GenMemCall (i, MemOp (MSIR.InsnCallee (i)));
       ELSE
         VAR callee := MSIR.InsnCallee (i);  q := ProcFor (callee);
-            rtype := RetType (MSIR.ProcResultType (callee));
+            rtype := ProcRetType (callee);
             agg := HasAggResult (callee);
         BEGIN
           cg.start_call_direct (q, 0, rtype);
@@ -5739,7 +5779,9 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
           IF agg AND NOT ResultBeforeArgs () THEN PassResult (res) END;
           CallDirect (q, rtype);
           IF agg THEN
-            (* the result is already in place *)
+            (* the result is already in place; a Struct call leaves the
+               hidden pointer's value, which is res's temp *)
+            IF rtype = M3CG.Type.Struct THEN cg.pop (Addr) END;
           ELSIF res # NIL THEN
             IF IsInt (rt) THEN Canon (rt) END;
             Def (res);
