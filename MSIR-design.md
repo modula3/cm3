@@ -2202,6 +2202,25 @@ unwinders in one process work today but are a known source of subtle bugs;
 when the C++-free personality lands, choose a single unwinder deliberately
 (LLVM's libunwind provides both APIs from one library, as Darwin's does).
 
+**Open question (2026-12-23): does precise-roots work really need `unw_*`?**
+The reason above for keeping libunwind is that `_Unwind_Backtrace` "gives
+the IP and CFA but not the registers".  That may be too strong.  Inside
+its callback, `_Unwind_GetGR (context, reg)` returns a register's value as
+of that frame, recovered from the same CFI the unwinder follows, and both
+libgcc and LLVM's libunwind implement it.  What the callback model lacks
+is a resumable cursor; but a root scan visits every frame in one pass,
+which is what the callback does, and incremental stepping for dumps can be
+had by buffering one pass (#1800).  Stack maps from LLVM statepoints need
+per-frame register values too, which `_Unwind_GetGR` would also supply.
+If that holds, one unwinder (the base ABI's) could serve every POSIX
+target, precise roots included, and AMD64_LINUX could drop libunwind and
+libunwind-dev.  Until it's checked, libunwind stays (#1818 was not taken
+for this reason).  The check, before the precise-roots work starts: on
+AMD64 and AArch64 Linux, with libgcc's and LLVM's unwinders, confirm that
+`_Unwind_GetGR` returns the right callee-saved register values in every
+frame of a deep stack, including frames above a signal frame.  If it
+does, revise this decision and retire the `unw_*` walker on Linux.
+
 **Decided (Tony, 2026-12-04; Peter shares the aim).**  Independence from
 other languages' runtimes is a goal, not just an option.  m3core and the
 LLVM path may depend on the operating system's interface and on the
