@@ -407,8 +407,10 @@ PROCEDURE AllocTraced (dataSize, dataAlignment: CARDINAL;
         RTOS.UnlockHeap();
         INC(thread.inCritical);
       END;
-      (* Back in the critical section: the caller sees zeroed memory, as
-         from the pool.  The header is the caller's to write. *)
+      (* Back in the critical section, so the filler can go.  Its header
+         word is the caller's to overwrite with the real header; its
+         length word is the referent's first word, which must be zero
+         again, as memory from the pool is. *)
       IF res # NIL AND dataSize # 0 THEN
         LOOPHOLE(res, UNTRACED REF INTEGER)^ := 0;
       END;
