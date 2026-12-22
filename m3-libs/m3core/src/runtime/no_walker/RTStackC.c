@@ -27,15 +27,6 @@ INTEGER RTStack_Has_walker (void)
 }
 
 /*---------------------------------------------------------------------------*/
-/* PROCEDURE GetThreadFrame (VAR f: Frame;  start: ADDRESS;  len: INTEGER);
-   Return in "f" the frame of the thread whose machine state is in bytes
-   [start .. start+len).  Returns with f.pc=NIL on failure. */
-void RTStack__GetThreadFrame (RTStack__Frame* f, ADDRESS start, INTEGER len)
-{
-  abort ();
-}
-
-/*---------------------------------------------------------------------------*/
 /* PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame);
    Return in "f" the frame of its caller.  Returns with pc = NIL on failure. */
 

@@ -30,8 +30,7 @@ IMPORT Expr, Error, Scanner, Target, TInt, M3RT, Fmt;
      ProcedureClosure      CL_*, CL_SIZE;  ClosureMarker = CL_marker_value
      ExceptionDesc         ED_*, ED_SIZE
      RaiseActivation       EA_*, EA_SIZE
-     RefHeaderBits         RH_* bit offsets and sizes; RefHeader and
-                           RefHeaderBits are one word each (see below)
+     RefHeader             RH_* bit offsets and sizes; one word
      TypeKind              TypeKind, element by element
      NilTypecode ...       NULL_typecode ... MUTEX_typecode
 
@@ -57,21 +56,13 @@ IMPORT Expr, Error, Scanner, Target, TInt, M3RT, Fmt;
      which MutexRep declares as an object type, not a record.
    - RT0.TypeLink and the brand record behind RT0.BrandPtr: M3RT has no
      constants for them; the compiler lays them out from Target.
-   - The object header's bits as the runtime reads them.  RT0 states the
-     header twice: RefHeader, the word the runtime reads through RT0's
-     accessors, which extract fields at literal bit positions in RT0.m3
-     (code, not a declaration, so not checked here); and RefHeaderBits,
-     the packed record that is its "conceptual definition", whose fields
-     are checked against RH_*.  The front end's offsets in a packed record
-     are logical bit numbers, the same on every target; the lowerings
-     place them in the target's byte order, as CG does (MSIRBuilder, "the
-     byte order of packed bits"), so on a big-endian target a field's
-     logical bit k is not Word bit k of the header word, and RT0's
-     accessors and the packed record agree only on a little-endian one
-     (D24's third point, the header as a packed record again, would make
-     the record the only statement).  M3RT has no RH_SIZE: the compiler
-     takes the header to be one word, Target.Address.size bits, and that
-     is what is checked. *)
+   - RefHeader's weak, marka, markb and spare: the runtime's own, with no
+     RH_* constants.  The record's size is checked instead: M3RT has no
+     RH_SIZE, since the compiler takes the header to be one word,
+     Target.Address.size bits.  The RH_* offsets are logical bit numbers
+     in the packed record; the compiler reads the header as one word, so
+     it places a field in that word with M3RT.RH_shift, by the target's
+     byte order (D24). *)
 
 VAR
   rt0, rtExFrame := M3ID.NoID;
@@ -206,8 +197,8 @@ PROCEDURE CheckRT0 (s: Scope.T) =
       Size ("EA_SIZE", M3RT.EA_SIZE);
     END;
 
-    (* The object header: see "What is not checked" above. *)
-    IF Record (s, U, "RefHeaderBits") THEN
+    (* The object header, one word: see "What is not checked" above. *)
+    IF Record (s, U, "RefHeader") THEN
       F ("forwarded", "RH_forwarded_offset", M3RT.RH_forwarded_offset,
                                               M3RT.RH_forwarded_size);
       F ("typecode",  "RH_typecode_offset",  M3RT.RH_typecode_offset,
@@ -216,9 +207,6 @@ PROCEDURE CheckRT0 (s: Scope.T) =
                                               M3RT.RH_dirty_size);
       F ("gray",      "RH_gray_offset",      M3RT.RH_gray_offset,
                                               M3RT.RH_gray_size);
-      Size ("the header word", Target.Address.size);
-    END;
-    IF Record (s, U, "RefHeader") THEN
       Size ("the header word", Target.Address.size);
     END;
 

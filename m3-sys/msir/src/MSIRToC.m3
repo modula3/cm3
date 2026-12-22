@@ -2082,7 +2082,9 @@ PROCEDURE EmitTextLit (e: Emitter;  it: TextLitItem) =
     Wr.PutText (e.fields, "  " & IntC & " " & e.mem & ";  /* header */\n"
       & "  ADDRESS " & e.mem & "_methods;\n  " & IntC & " " & e.mem & "_cnt;\n"
       & "  UINT8 " & e.mem & "_chars[" & Fmt.Int (n) & "];\n");
-    Wr.PutText (e.inits, Lit64 (Word.Shift (M3RT.TEXT_typecode, M3RT.RH_typecode_offset))
+    Wr.PutText (e.inits, Lit64 (Word.Shift (M3RT.TEXT_typecode,
+                                                M3RT.RH_shift (M3RT.RH_typecode_offset,
+                                                               M3RT.RH_typecode_size)))
       & ", " & PtrInit (lay.cseg, it.methods) & ", " & Lit64 (cnt) & ", ");
     IF cnt >= 0 AND Printable (chars) AND Text.Length (chars) + 1 = n THEN
       Wr.PutText (e.inits, CString (chars));
@@ -3837,7 +3839,8 @@ PROCEDURE HookSym (h: MSIR.RtHook): TEXT =
     RETURN DeclareProc (MSIR.ModuleRtHook (mod, h));
   END HookSym;
 
-(* The RefHeader word of the heap object at e. *)
+(* The RefHeader word of the heap object at e: its fields are at
+   M3RT.RH_shift in it (D24). *)
 PROCEDURE Header (e: TEXT): TEXT =
   BEGIN
     RETURN "m3_ld_" & IntC & "((ADDRESS)((size_t)" & e & " - "
@@ -3848,7 +3851,8 @@ PROCEDURE Header (e: TEXT): TEXT =
 PROCEDURE ReadBarrier (r: TEXT) =
   BEGIN
     Put ("if (" & r & " != 0 && ((size_t)" & r & " & 1) == 0 && ("
-         & Header (r) & " & " & Lit64 (Word.Shift (1, M3RT.RH_gray_offset))
+         & Header (r) & " & " & Lit64 (Word.Shift (1, M3RT.RH_shift (M3RT.RH_gray_offset,
+                                                        M3RT.RH_gray_size)))
          & ") != 0) " & HookSym (MSIR.RtHook.CheckLoadTracedRef) & "("
          & r & ");");
   END ReadBarrier;
@@ -3858,7 +3862,8 @@ PROCEDURE WriteBarrier (c: MSIR.Value) =
   VAR e := Val (c);
   BEGIN
     Put ("if ((" & Header (e) & " & "
-         & Lit64 (Word.Shift (1, M3RT.RH_dirty_offset))
+         & Lit64 (Word.Shift (1, M3RT.RH_shift (M3RT.RH_dirty_offset,
+                                                M3RT.RH_dirty_size)))
          & ") == 0) " & HookSym (MSIR.RtHook.CheckStoreTraced) & "(" & e & ");");
   END WriteBarrier;
 

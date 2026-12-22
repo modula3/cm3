@@ -108,13 +108,15 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
           MSIR.BuildBr (taggedBlk, mergeBlk, ARRAY OF MSIR.Value {});
           normalBlk := hdrBlk;
         END;
-        (* The ref header is one word before the data pointer.
-           RH layout: bits [RH_typecode_offset .. +RH_typecode_size) = bits [1..20]. *)
+        (* The ref header is one word before the data pointer; its
+           typecode field is at M3RT.RH_shift in that word (D24). *)
         hdrPtr  := MSIRBuilder.BuildPtrByteOff (normalBlk, "", refVal,
                                                 -(Target.Address.size DIV 8));
         hdrWord := MSIR.BuildLoad (normalBlk, "", intT, hdrPtr);
         shifted := MSIR.BuildILShr (normalBlk, "", hdrWord,
-                                    MSIR.ConstInt (intT, M3RT.RH_typecode_offset));
+                                    MSIR.ConstInt (intT,
+                                      M3RT.RH_shift (M3RT.RH_typecode_offset,
+                                                     M3RT.RH_typecode_size)));
         masked  := MSIR.BuildIAnd (normalBlk, "", shifted,
                                    MSIR.ConstInt (intT,
                                      Word.LeftShift (1, M3RT.RH_typecode_size) - 1));

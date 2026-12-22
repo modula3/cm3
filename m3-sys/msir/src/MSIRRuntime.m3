@@ -362,13 +362,16 @@ PROCEDURE TypeTest (m: MSIR.Module;  p: MSIR.Proc;  like: MSIR.Block;
                       MSIR.ConstInt (intT, M3RT.REFANY_typecode), tc),
       yes, NoArgs, no, NoArgs);
 
-    (* the typecode in the header, one word before the referent *)
+    (* the typecode in the header, one word before the referent, at
+       M3RT.RH_shift in that word (D24) *)
     hdr := MSIR.BuildLoad (untagged, "", intT,
              MSIR.BuildPtrAdd (untagged, "", v,
                                -(Target.Address.size DIV Target.Byte)));
     rtc := MSIR.BuildIAnd (untagged, "",
              MSIR.BuildILShr (untagged, "", hdr,
-                              MSIR.ConstInt (intT, M3RT.RH_typecode_offset)),
+                              MSIR.ConstInt (intT,
+                                M3RT.RH_shift (M3RT.RH_typecode_offset,
+                                               M3RT.RH_typecode_size))),
              MSIR.ConstInt (intT, Word.LeftShift (1, M3RT.RH_typecode_size) - 1));
     IF MSIR.InsnTypeTest (i) = MSIR.TypeTest.Subtype THEN
       other := NewBlk (p, like, "tt.subtype");

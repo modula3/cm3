@@ -71,11 +71,6 @@ TYPE
    unwind_walker/RTStackC.c.  It used to be RTMachine.FrameInfo, from a
    time when it differed between targets; it no longer does. *)
 
-<*EXTERNAL "RTStack__GetThreadFrame" *>
-PROCEDURE GetThreadFrame (VAR(*OUT*) f: Frame;  start: ADDRESS;  len: INTEGER);
-(* Return in "f" the frame of the thread whose machine state is in bytes
-   [start .. start+len).  Returns with f.pc=NIL on failure. *)
-
 <*EXTERNAL "RTStack__CurFrame" *>
 PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame);
 (* Return in "f" the frame of its caller.  Returns with f.pc=NIL on failure.*)

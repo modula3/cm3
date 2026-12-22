@@ -177,7 +177,7 @@ VAR (* offsets and size of an RT0.ProcInfo record *)
 
 (*----------------------------------------------------------- ref headers ---*)
 
-CONST (* bit offsets and sizes of the fields within a REF's header word *)
+CONST (* bit offsets and sizes of the fields of RT0.RefHeader *)
   RH_forwarded_offset = 0;
   RH_forwarded_size   = 1;
   RH_typecode_offset  = RH_forwarded_offset + RH_forwarded_size;
@@ -186,6 +186,14 @@ CONST (* bit offsets and sizes of the fields within a REF's header word *)
   RH_dirty_size       = 1;
   RH_gray_offset      = RH_dirty_offset + RH_dirty_size;
   RH_gray_size        = 1;
+
+PROCEDURE RH_shift (offset, size: CARDINAL): CARDINAL;
+(* The position, counted from the least significant bit, of the header
+   field at 'offset' of 'size' bits within the header read as one word.
+   RT0.RefHeader is a packed record one word wide.  Its fields are laid out
+   from the word's least significant bit on a little-endian target, and
+   from its most significant bit on a big-endian one, so this is 'offset'
+   or 'word size - offset - size'. *)
 
 CONST (* builtin, constant typecodes *)
   NULL_typecode          = 0;

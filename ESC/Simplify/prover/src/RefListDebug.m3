@@ -24,6 +24,8 @@ TYPE
     apply := Apply;
   END (* OBJECT *);
 
+CONST LastGen = 63; (* the largest value RT0.RefHeader.spare holds *)
+
 VAR gen := 0;
 
 PROCEDURE Init(t: T): T =
@@ -31,7 +33,7 @@ PROCEDURE Init(t: T): T =
     t.tcSizes := NEW(IntIntTbl.Default).init();
     t.n := 0;
     t.todo := NEW(RefSeq.T).init();
-    INC(gen); IF gen = 255 THEN gen := 1 END; t.gen := gen;
+    IF gen >= LastGen THEN gen := 1 ELSE INC(gen) END; t.gen := gen;
     RETURN t
   END Init;
 
@@ -71,10 +73,10 @@ PROCEDURE Apply(v: T; a: ADDRESS) =
             END (* BEGIN *)
           END (* BEGIN *)
         ELSE
-          IF RT0.Spare(hra) = v.gen THEN
+          IF hra.spare = v.gen THEN
             RETURN
           ELSE
-            RT0.SetSpare(hra, gen);
+            hra.spare := v.gen;
             v.todo.addhi(ra)
           END (* IF *)
         END (* IF *)
@@ -91,10 +93,10 @@ PROCEDURE RefListSize(ra: REFANY; gen: INTEGER): INTEGER =
         VAR h: RTHeapMap.ObjectPtr :=
             LOOPHOLE(rl, ADDRESS)-BYTESIZE(RT0.RefHeader);
         BEGIN
-          IF RT0.Spare(h) = gen THEN
+          IF h.spare = gen THEN
             RETURN 0
           ELSE
-            RT0.SetSpare(h, gen);
+            h.spare := gen;
             RETURN RefListSize(rl.head, gen) + RefListSize(rl.tail, gen) + 1
           END (* IF *);
         END (* BEGIN *)

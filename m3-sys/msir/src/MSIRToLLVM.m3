@@ -18,11 +18,12 @@ IMPORT Target, TFloat, TInt, TWord, M3RT, Process, MSIREH, MSIRRuntime, MSIRPrin
 IMPORT MSIRCAbi, MSIRLayout;
 <*FATAL Thread.Alerted, Wr.Failure*>
 
-(* RT0.RefHeaderBits bit-field offsets come from M3RT (D24). *)
-CONST
-  RH_typecode_offset = M3RT.RH_typecode_offset;
-  RH_dirty_offset    = M3RT.RH_dirty_offset;
-  RH_gray_offset     = M3RT.RH_gray_offset;
+(* RT0.RefHeader's fields, read and written in the header word: at their
+   M3RT offsets, placed in the word by M3RT.RH_shift (D24). *)
+PROCEDURE RH_mask (offset, size: INTEGER): INTEGER =
+  BEGIN
+    RETURN Word.Shift (1, M3RT.RH_shift (offset, size));
+  END RH_mask;
 
 (* TEXT is always typecode 1: it is the first type registered at runtime. *)
 CONST TEXT_typecode = M3RT.TEXT_typecode;
@@ -949,7 +950,7 @@ PROCEDURE LLTypedVal(wr: Wr.T;  v: MSIR.Value) =
      slow path:        call RTHooks__CheckLoadTracedRef(ref)
 
    Header layout (RT0.RefHeader = Target.Address.bytes before object ptr):
-     bit RH_gray_offset = gray bit (mask = 1 << RH_gray_offset) *)
+     gray bit: RH_mask (M3RT.RH_gray_offset, M3RT.RH_gray_size) *)
 PROCEDURE EmitGcReadBarrier(wr: Wr.T;  refName: TEXT;  locIdx: INTEGER := -1) =
   VAR
     n   : TEXT;
@@ -979,7 +980,7 @@ PROCEDURE EmitGcReadBarrier(wr: Wr.T;  refName: TEXT;  locIdx: INTEGER := -1) =
                    & " = load " & ap & ", ptr %__gc_hptr." & n & "\n");
     Wr.PutText(wr, "  %__gc_gb."   & n
                    & " = and " & ap & " %__gc_hdr." & n
-                   & ", " & Fmt.Int(Word.Shift(1, RH_gray_offset)) & "\n");
+                   & ", " & Fmt.Int(RH_mask(M3RT.RH_gray_offset, M3RT.RH_gray_size)) & "\n");
     Wr.PutText(wr, "  %__gc_gr."   & n
                    & " = icmp ne " & ap & " %__gc_gb." & n & ", 0\n");
     Wr.PutText(wr, "  br i1 %__gc_gr." & n
@@ -1004,15 +1005,12 @@ PROCEDURE EmitGcReadBarrier(wr: Wr.T;  refName: TEXT;  locIdx: INTEGER := -1) =
    GC will re-scan the object's reference fields in the next sweep.
 
    Fast path: read the header word (Target.Address.bytes before the object
-   pointer); if the dirty bit (bit RH_dirty_offset, 1<<RH_dirty_offset)
+   pointer); if the dirty bit (RH_mask (RH_dirty_offset, RH_dirty_size))
    is already set, skip the slow-path call.
    Otherwise call RTHooks__CheckStoreTraced.
 
-   Header layout matches RT0.RefHeaderBits:
-     bit 0:                forwarded  (RH_forwarded_offset)
-     bits 1-20:            typecode   (RH_typecode_offset, RH_typecode_size)
-     bit RH_dirty_offset:  dirty
-     bit RH_gray_offset:   gray *)
+   Header layout: RT0.RefHeader, a packed record one word wide, its
+   fields at M3RT's RH_* offsets, placed in the word by M3RT.RH_shift. *)
 PROCEDURE EmitGcWriteBarrier(wr: Wr.T;  containerName: TEXT;  locIdx: INTEGER := -1) =
   VAR
     n   : TEXT;
@@ -1030,7 +1028,7 @@ PROCEDURE EmitGcWriteBarrier(wr: Wr.T;  containerName: TEXT;  locIdx: INTEGER :=
                    & " = load " & ap & ", ptr %__gc_whptr." & n & "\n");
     Wr.PutText(wr, "  %__gc_wdb."   & n
                    & " = and " & ap & " %__gc_whdr." & n
-                   & ", " & Fmt.Int(Word.Shift(1, RH_dirty_offset)) & "\n");
+                   & ", " & Fmt.Int(RH_mask(M3RT.RH_dirty_offset, M3RT.RH_dirty_size)) & "\n");
     Wr.PutText(wr, "  %__gc_wdirty." & n
                    & " = icmp ne " & ap & " %__gc_wdb." & n & ", 0\n");
     Wr.PutText(wr, "  br i1 %__gc_wdirty." & n
@@ -4554,7 +4552,9 @@ PROCEDURE EmitTextLiterals(wr: Wr.T;  m: MSIR.Module) =
      ModuleTextLit procedures), which the front end fills as it compiles
      each literal. *)
   VAR
-    GcHeader := Word.Shift(TEXT_typecode, RH_typecode_offset);
+    GcHeader := Word.Shift(TEXT_typecode,
+                           M3RT.RH_shift(M3RT.RH_typecode_offset,
+                                         M3RT.RH_typecode_size));
     ip       := "i" & Fmt.Int(Target.Integer.size);
     ap       := "i" & Fmt.Int(Target.Address.size);
   VAR n := MSIR.ModuleTextLitCount(m);

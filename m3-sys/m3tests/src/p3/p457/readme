@@ -1,0 +1,4 @@
+RT0.RefHeader is a packed record one word wide.  The runtime reads it as a
+record; the compiler reads typecode, gray and dirty from the header word,
+and writes a TEXT literal's whole header word, at the positions the record
+has on the target's byte order.  The two views agree.

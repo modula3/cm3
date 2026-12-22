@@ -59,7 +59,6 @@ cd $SOURCE
 # (cd m3-sys/m3gdb             ; xm3 && xship )
 # (cd m3-sys/m3cgcat           ; xm3 )
 # (cd m3-sys/m3elf21           ; xm3 )
-# (cd m3-sys/m3loader          ; xm3 )
 # (cd m3-sys/m3staloneback     ; xm3 )
 # (cd m3-sys/mklib             ; xm3 )
 

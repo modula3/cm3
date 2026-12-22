@@ -2616,7 +2616,9 @@ PROCEDURE ByteShift (j, n: INTEGER): INTEGER =
 
 (* The right shift that brings the w bits at logical bit r of an integer of
    nBits bits, made of nBits DIV 8 bytes as ByteShift puts them, to its
-   low-order bits. *)
+   low-order bits.  M3RT.RH_shift is the same rule for the object header's
+   fields, with nBits one word; the lowerings use it to read and write the
+   header word (D24). *)
 PROCEDURE FieldShift (r, w, nBits: INTEGER): INTEGER =
   BEGIN
     IF BigEndian () THEN RETURN nBits - r - w END;

@@ -12,6 +12,7 @@
 #define WIN32_LEAN_AND_MEAN 1
 #endif
 #define _NO_CRT_STDIO_INLINE 1 /* Do not accidentally export printf. */
+#undef _CRT_SECURE_NO_DEPRECATE
 #define _CRT_SECURE_NO_DEPRECATE 1
 #define _CRT_NONSTDC_NO_DEPRECATE 1
 #define _WINSOCK_DEPRECATED_NO_WARNINGS 1
@@ -407,7 +408,15 @@ typedef ptrdiff_t ssize_t;
 #include <ucontext.h>
 #endif /* Apple */
 #endif /* OpenBSD, Cygwin, VMS */
+
+#ifdef __CYGWIN__
+#ifndef ZeroMemory
 #define ZeroMemory(a, b) (memset((a), 0, (b)))
+#endif
+#else
+#define ZeroMemory(a, b) (memset((a), 0, (b)))
+#endif
+
 // Posix says include <arpa/inet.h>, but FreeBSD 4 inet.h
 // requires netinet/in.h
 #include <netinet/in.h>
@@ -1168,9 +1177,10 @@ STRUCT_TYPEDEF(RT0__TypeLink)
 STRUCT_TYPEDEF(RT0__Proc)
 
 typedef unsigned char    RT0__Fingerprint[8]; // 64 bits, no alignment (but actually 2pointer aligned)
-/* This is correct but there are type hash collisions.
-*typedef RT0__Module* (__cdecl*RT0__Binder)(INTEGER mode);*/
-#define RT0__Binder RT0__Binder /* inhibit m3c type */
+
+// This is correct but there are type hash collisions:
+//   typedef RT0__Module* (__cdecl*RT0__Binder)(INTEGER mode);*/
+//
 // A binder's C type is ADDRESS (__cdecl*)(INTEGER mode): m3c defines every
 // procedure whose result type is RT0.ModulePtr as returning ADDRESS, the
 // type it calls a Binder value through (ReturnTypeText in M3C.m3).

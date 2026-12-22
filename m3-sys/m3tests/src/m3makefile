@@ -720,6 +720,7 @@ p_test ("p3", "p453", "an exception no handler takes is RuntimeError.E at the RA
 p_test ("p3", "p454", "records holding floats in arrays passed to and returned from C by value through EXTERNAL procedures")
 p_test ("p3", "p455", "packed fields in the target's byte order: a field reads the same however it was written (big-endian)")
 p_test ("p3", "p456", "a reference held only in a callee-saved register while the collector runs keeps its object in place")
+p_test ("p3", "p457", "RT0.RefHeader, a packed record: the runtime's fields and the compiler's header word agree, on either byte order")
 p_test ("p3", "p429", "RTStack/libunwind")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")

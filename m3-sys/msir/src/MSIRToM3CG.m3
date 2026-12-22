@@ -1104,7 +1104,9 @@ PROCEDURE EmitTextLit (v: MSIRLayout.Visitor;  it: TextLitItem) =
       chars := MSIR.ModuleTextLitChars (mod, it.uid);
       cnt := MSIR.ModuleTextLitCnt (mod, it.uid);
   BEGIN
-    InitInt (it.off, Word.Shift (TEXT_typecode, M3RT.RH_typecode_offset), Int);
+    InitInt (it.off, Word.Shift (TEXT_typecode,
+                                 M3RT.RH_shift (M3RT.RH_typecode_offset,
+                                                M3RT.RH_typecode_size)), Int);
     InitPtr (it.off + ptr, lay.cseg, it.methods);
     InitInt (it.off + 2 * ptr, cnt, Int);
     EmitChars (v, NEW (CharsItem, off := it.off + 3 * ptr, chars := chars));
@@ -4832,7 +4834,8 @@ PROCEDURE IfNonZero (t: M3CG.IType;  l: M3CG.Label;  f: M3CG.Frequency) =
     cg.if_compare (t, M3CG.CompareOp.NE, l, f);
   END IfNonZero;
 
-(* Push the RefHeader word of the heap object v. *)
+(* Push the RefHeader word of the heap object v: its fields are at
+   M3RT.RH_shift in it (D24). *)
 PROCEDURE PushHeader (v: MSIR.Value) =
   BEGIN
     Push (v);
@@ -4844,7 +4847,8 @@ PROCEDURE WriteBarrier (container: MSIR.Value) =
   VAR skip := cg.next_label ();
   BEGIN
     PushHeader (container);
-    PushInt (Word.Shift (1, M3RT.RH_dirty_offset));
+    PushInt (Word.Shift (1, M3RT.RH_shift (M3RT.RH_dirty_offset,
+                                         M3RT.RH_dirty_size)));
     cg.and (Int);
     IfNonZero (Int, skip, M3CG.Likely);
     HookCall (MSIR.RtHook.CheckStoreTraced, container);
@@ -4881,7 +4885,8 @@ PROCEDURE ReadBarrier (v: MSIR.Value) =
     cg.and (Int);
     IfNonZero (Int, skip, M3CG.Never);
     PushHeader (v);
-    PushInt (Word.Shift (1, M3RT.RH_gray_offset));
+    PushInt (Word.Shift (1, M3RT.RH_shift (M3RT.RH_gray_offset,
+                                         M3RT.RH_gray_size)));
     cg.and (Int);
     IfZero (Int, skip, M3CG.Likely);
     HookCall (MSIR.RtHook.CheckLoadTracedRef, v);

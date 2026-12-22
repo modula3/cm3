@@ -81,8 +81,8 @@ PROCEDURE ToText (m: Machine;  READONLY t: T): TEXT
 PROCEDURE ToID (m: Machine;  READONLY t: T): ID
   RAISES {Error} =
   BEGIN
-    IF (t.kind = QK.String)
-      THEN RETURN t.int;
+    IF (t.kind = QK.String) AND (t.int # Quake.NoID)
+      THEN RETURN t.int;  (* a long string has no ID yet: see MakeText *)
       ELSE RETURN m.map.txt2id (ToText (m, t));
     END;
   END ToID;
