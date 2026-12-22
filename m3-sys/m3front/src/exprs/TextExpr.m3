@@ -9,7 +9,7 @@
 MODULE TextExpr;
 
 IMPORT M3, CG, Expr, ExprRep, M3String, Textt, Type, M3Buf;
-IMPORT Target, Module, M3RT, M3WString, RunTyme, Procedure, Word;
+IMPORT Target, TInt, TWord, Module, M3RT, M3WString, RunTyme, Procedure;
 
 TYPE
   P = Expr.T OBJECT
@@ -109,6 +109,8 @@ PROCEDURE SetUID (p: P): INTEGER =
     x       : INTEGER;
     width   : INTEGER;
     cnt     : INTEGER;
+    hdr     : Target.Int;
+    b       : BOOLEAN;
   BEGIN
     (* assign this value a unique ID *)
     IF p.value8 # NIL THEN
@@ -147,16 +149,12 @@ PROCEDURE SetUID (p: P): INTEGER =
                            Target.Address.align, TRUE, "*TEXT literal*");
     literals[uid] := x;
 
-    (* initialize the variable *)
-    (*
-     * CG.Init_intt (x+Header_offset + M3RT.RH_typecode_offset,
-     *               M3RT.RH_typecode_size, M3RT.TEXT_typecode, is_const := TRUE);
-     * Write an entire word instead for endian neutrality
-     *)
-    CG.Init_intt (x+Header_offset,
-                  Target.Integer.pack,
-                  Word.Shift (M3RT.TEXT_typecode, M3RT.RH_typecode_offset),
-                  is_const := TRUE);
+    (* initialize the variable: the header is the whole word, its typecode
+       field TEXT_typecode and its other fields zero *)
+    b := TInt.FromInt (M3RT.TEXT_typecode, hdr);  <*ASSERT b*>
+    TWord.LeftShift (hdr, M3RT.RH_shift (M3RT.RH_typecode_offset,
+                                         M3RT.RH_typecode_size), hdr);
+    CG.Init_int (x+Header_offset, Target.Integer.pack, hdr, is_const := TRUE);
     CG.Init_var
       (x+Method_offset, globalConstsCGVar, methodListOffset, is_const := TRUE);
     CG.Init_intt (x+Length_offset, Target.Integer.size, cnt, is_const := TRUE);

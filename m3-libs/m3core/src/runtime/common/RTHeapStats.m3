@@ -222,7 +222,7 @@ PROCEDURE InnerVisit (<*UNUSED*> self: RTHeapMap.Visitor;  loc: ADDRESS) =
     IF (heap_min <= ref) AND (ref < heap_max)
       AND (Word.And (LOOPHOLE(ref, INTEGER), Mask) = 0)
       AND InHeap (header) THEN
-      typecode := RT0.GetTypecode (header);
+      typecode := header.typecode;
       IF (0 < typecode) AND (typecode < n_types) AND
          (typecode # RT0.TextLitTypecode) THEN
         cell := (ref - heap_min) DIV MapGrain;
@@ -254,7 +254,7 @@ PROCEDURE TypeName (ref: ADDRESS): TEXT =
     header := ref - ADRSIZE (RT0.RefHeader);
     IF (Word.And (LOOPHOLE (header, INTEGER), Mask) = 0) (* => aligned *)
       AND (heap_min <= ref) AND (ref < heap_max) AND InHeap (header) THEN
-      typecode := RT0.GetTypecode (header);
+      typecode := header.typecode;
       IF (0 < typecode) AND (typecode <= n_types) THEN
         RETURN RTTypeSRC.TypecodeName (typecode);
       END;

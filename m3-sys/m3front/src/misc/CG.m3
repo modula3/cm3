@@ -3949,14 +3949,10 @@ PROCEDURE Ref_to_object_hdr () =
   END Ref_to_object_hdr;
 
 PROCEDURE Hdr_to_info (offset, size: INTEGER) =
-  VAR base: INTEGER;
   BEGIN
     ForceStacked ();
-    IF TRUE (* endian neutrality Target.endian = Target.Endian.Little *)
-      THEN base := offset;
-      ELSE base := Target.Integer.size - offset - size;
-    END;
-    cg.extract_mn (Target.Integer.cg_type, FALSE, base, size);
+    cg.extract_mn (Target.Integer.cg_type, FALSE, M3RT.RH_shift (offset, size),
+                   size);
     (* REVIEW: No updates to CG stack, whose properties have changed? *) 
   END Hdr_to_info;
 

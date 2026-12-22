@@ -1,0 +1,20 @@
+ok   header is one word
+ok   REF typecode after NEW
+ok   object typecode after NEW
+ok   open array typecode after NEW
+ok   REF typecode after a collection
+ok   object typecode after a collection
+ok   open array typecode after a collection
+ok   TEXT literal header typecode
+ok   TEXT literal TYPECODE
+ok   TEXT literal ISTYPE
+ok   TEXT literal NARROW
+ok   TEXT literal TYPECASE
+ok   TEXT literal header word
+ok   header word image of a record
+ok   dirty after a store into a surviving object
+ok   no weak before WeakRef.FromRef
+ok   weak after WeakRef.FromRef
+ok   WeakRef.ToRef
+ok   typecode beside weak
+OK

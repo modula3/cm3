@@ -698,6 +698,7 @@ p_test ("p3", "p443", "CompareSwap's write-back dirties a heap object that holds
 p_test ("p3", "p446", "Thread.AlertJoin raising Alerted as the thread ends: joining again returns the result")
 p_test ("p3", "p447", "an exception's argument stays reachable through FINALLY clauses that collect, raise and handle (#1745)")
 p_test ("p3", "p456", "a reference held only in a callee-saved register while the collector runs keeps its object in place")
+p_test ("p3", "p457", "RT0.RefHeader, a packed record: the runtime's fields and the compiler's header word agree, on either byte order")
 p_test ("p3", "p429", "RTStack/libunwind")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")

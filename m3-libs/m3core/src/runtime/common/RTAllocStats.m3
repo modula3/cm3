@@ -12,7 +12,7 @@ IMPORT RTStack, RTProcedure, RTProcedureSRC, Text, Convert;
 FROM RT0 IMPORT Typecode;
 
 CONST
-  MaxSiteID = 255; (* == LAST (RT0.RefHeader.spare) *)
+  MaxSiteID = 63; (* == LAST (RT0.RefHeader.spare) *)
   MaxDepth  = 6;
 
 TYPE
@@ -114,7 +114,7 @@ PROCEDURE InsertSiteNum (ref: REFANY;  sitetag: INTEGER) =
     addr := LOOPHOLE (ref, ADDRESS);
     hdr  := LOOPHOLE (addr - BYTESIZE(RT0.RefHeader), RTHeapRep.RefHeader);
   BEGIN
-    RT0.SetSpare (hdr, sitetag);
+    hdr^.spare := sitetag;
   END InsertSiteNum;
 
 PROCEDURE GetSite (VAR(*OUT*) site: Site;  skip: CARDINAL) =
