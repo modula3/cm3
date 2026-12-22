@@ -2230,6 +2230,22 @@ isn't, the single-unwinder choice is LLVM's libunwind for both APIs, as
 Darwin has in libSystem, which means linking it in place of libgcc_s's
 unwinder: a larger change, and one to make deliberately.
 
+The LLVM path doesn't decide this by itself.  MSIRToLLVM emits
+`invoke`/`landingpad`, a personality and DWARF CFI against the base ABI;
+which library supplies `_Unwind_*` is fixed at link time: libgcc_s by
+default on Linux (gcc and Ubuntu's clang alike), libSystem's LLVM
+libunwind on Darwin, and SEH on Windows, where LLVM uses Windows' own
+model.  But the LLVM path is where choosing LLVM's libunwind is natural:
+once the Modula-3 personality replaces the C++ one, nothing in the
+process needs libstdc++ or libgcc_s's unwinder, and LLVM's libunwind
+gives both `_Unwind_*` and `unw_*` (a resumable cursor with registers)
+from one library, as on Darwin, with no `_Unwind_GetGR` question.  The
+cost is a dependency on Linux (LLVM's `libunwind-<ver>-dev`, not nongnu's
+`libunwind-dev`, despite the name).  So: on the LLVM path, LLVM's
+libunwind chosen at link time is the likely single unwinder; on the C
+path (M3C, MSIRToC), the `_Unwind_GetGR` question still decides between
+libgcc's unwinder alone and linking LLVM's libunwind there too.
+
 **Decided (Tony, 2026-12-04; Peter shares the aim).**  Independence from
 other languages' runtimes is a goal, not just an option.  m3core and the
 LLVM path may depend on the operating system's interface and on the
