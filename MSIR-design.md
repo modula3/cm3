@@ -2202,49 +2202,50 @@ unwinders in one process work today but are a known source of subtle bugs;
 when the C++-free personality lands, choose a single unwinder deliberately
 (LLVM's libunwind provides both APIs from one library, as Darwin's does).
 
-**Open question (2026-12-23): does precise-roots work really need `unw_*`?**
-The reason above for keeping libunwind is that `_Unwind_Backtrace` "gives
-the IP and CFA but not the registers".  That may be too strong.  Inside
-its callback, `_Unwind_GetGR (context, reg)` returns a register's value as
-of that frame, recovered from the same CFI the unwinder follows, and both
-libgcc and LLVM's libunwind implement it.  What the callback model lacks
-is a resumable cursor; but a root scan visits every frame in one pass,
-which is what the callback does, and incremental stepping for dumps can be
-had by buffering one pass (#1800).  Stack maps from LLVM statepoints need
-per-frame register values too, which `_Unwind_GetGR` would also supply.
-If that holds, one unwinder (the base ABI's) could serve every POSIX
-target, precise roots included, and AMD64_LINUX could drop libunwind and
-libunwind-dev.  Until it's checked, libunwind stays (#1818 was not taken
-for this reason).  The check, before the precise-roots work starts: on
-AMD64 and AArch64 Linux, with libgcc's and LLVM's unwinders, confirm that
-`_Unwind_GetGR` returns the right callee-saved register values in every
-frame of a deep stack, including frames above a signal frame.  If it
-does, revise this decision and retire the `unw_*` walker on Linux.
+**Revised (2026-12-23): precise roots don't need `unw_*`.**  The reason
+above ("`_Unwind_Backtrace` gives the IP and CFA but not the registers")
+was wrong.  Inside `_Unwind_Backtrace`'s callback, `_Unwind_GetGR (ctx, r)`
+is the value `r` has in that frame at its call site, `_Unwind_GetCFA (ctx)`
+is that frame's SP at the call, and `_Unwind_SetGR` writes through to the
+frame's save slot.  Tested against ground truth recorded at every call
+site (scratch `getgr.c`, 2026-12-23), with every callee-saved register live
+across 50 frames, in direct walks, inside signal handlers, and at about
+66,000 asynchronous stopping points: libgcc's unwinder on AMD64 Linux
+(gcc 13, libgcc_s 14) and AArch64 Linux (gcc 11, libgcc_s 12) returned
+every value, x19-x29 and d8-d15 included, with no mismatch in about 49M
+register checks, two to three times faster than nongnu libunwind's
+`unw_*`.  Findings:
+- `_Unwind_Backtrace` walks only the calling thread, so **each thread scans
+  its own stack**; the collector can't walk another thread with it.
+- **Cooperative suspension is the intended model:** threads stop only at
+  safepoints (calls, allocation, polls the compiler inserts at procedure
+  entry and loop back-edges) and scan themselves there, with stack-marking
+  so a scan stops at frames already scanned and unchanged.  Then unwind
+  tables need only be exact at call sites, which every compiler's
+  ordinary tables are (exceptions need them), and the scan runs in normal
+  code, not a signal handler.  Threads blocked in C or system calls count
+  as at a safepoint, having saved their state on leaving Modula-3 code.
+  Only preemptive, signal-based suspension would need tables exact at
+  every instruction (gcc's default; LLVM only with `uwtable(async)`) and a
+  lock-free table lookup in the handler (libgcc >= 12 with glibc >= 2.35,
+  via `_dl_find_object`).
+- Read SP with `_Unwind_GetCFA`: libgcc's `_Unwind_GetGR` on the SP
+  register crashes (the column has no saved location).
+- LLVM's libunwind is the weaker single unwinder, not the better: versions
+  14 and 18 mis-unwind a frame interrupted by a signal (they look up the
+  CFI for pc-1 even there), and their `_Unwind_SetGR`/`unw_set_reg` change
+  only the cursor's copy.  nongnu libunwind 1.3.2 on AArch64 was
+  unreliable too.
 
-The answer also settles the two-unwinders caution above.  Since #1755,
-AMD64_LINUX loads both: libgcc_s first, so that its `_Unwind_*` unwinds
-every exception, and nongnu libunwind only for the walker's `unw_*`.  If
-`_Unwind_GetGR` is enough, libunwind goes and one unwinder (libgcc's)
-serves exceptions, dumps and roots, as on every other Linux target.  If it
-isn't, the single-unwinder choice is LLVM's libunwind for both APIs, as
-Darwin has in libSystem, which means linking it in place of libgcc_s's
-unwinder: a larger change, and one to make deliberately.
-
-The LLVM path doesn't decide this by itself.  MSIRToLLVM emits
-`invoke`/`landingpad`, a personality and DWARF CFI against the base ABI;
-which library supplies `_Unwind_*` is fixed at link time: libgcc_s by
-default on Linux (gcc and Ubuntu's clang alike), libSystem's LLVM
-libunwind on Darwin, and SEH on Windows, where LLVM uses Windows' own
-model.  But the LLVM path is where choosing LLVM's libunwind is natural:
-once the Modula-3 personality replaces the C++ one, nothing in the
-process needs libstdc++ or libgcc_s's unwinder, and LLVM's libunwind
-gives both `_Unwind_*` and `unw_*` (a resumable cursor with registers)
-from one library, as on Darwin, with no `_Unwind_GetGR` question.  The
-cost is a dependency on Linux (LLVM's `libunwind-<ver>-dev`, not nongnu's
-`libunwind-dev`, despite the name).  So: on the LLVM path, LLVM's
-libunwind chosen at link time is the likely single unwinder; on the C
-path (M3C, MSIRToC), the `_Unwind_GetGR` question still decides between
-libgcc's unwinder alone and linking LLVM's libunwind there too.
+So the single unwinder on Linux is the base ABI's (libgcc's), for
+exceptions, dumps and roots alike; AMD64_LINUX can drop libunwind and
+libunwind-dev once the `_Unwind_Backtrace` walker is fixed (#1820: dump
+loop, `CurrentFrame`, names) and steps linearly (#1800), as Jay's #1818
+proposes.  On the LLVM path the same holds: the Modula-3 personality and
+the root scan both run on whatever supplies `_Unwind_*`, libgcc_s on
+Linux and libSystem on Darwin, with no reason to link LLVM's libunwind.
+This supersedes "keep libunwind and build the precise-roots work on
+`unw_*`" above.
 
 **Decided (Tony, 2026-12-04; Peter shares the aim).**  Independence from
 other languages' runtimes is a goal, not just an option.  m3core and the
