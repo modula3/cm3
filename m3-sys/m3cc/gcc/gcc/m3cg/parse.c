@@ -5868,7 +5868,10 @@ M3CG_HANDLER (SET_MEMBER)
   tree bit_in_word;
   tree word_ref = m3cg_set_member_ref (type, &bit_in_word);
   tree t = m3_build2 (BIT_AND_EXPR, t_word, word_ref, bit_in_word);
-  t = m3_build2 (NE_EXPR, boolean_type_node, t, m3_cast (t_word, v_zero));
+  /* The result has the M3CG type, not boolean_type_node: a call passes an
+     argument as built, so a one-byte boolean passed as an INTEGER would
+     leave the parameter's upper bits as the register or slot had them. */
+  t = m3_build2 (NE_EXPR, type, t, m3_cast (t_word, v_zero));
   EXPR_PUSH (t);
 }
 
@@ -5894,7 +5897,8 @@ m3cg_set_compare_eq_or_ne (UINT64 n, tree type, enum tree_code code)
   EXPR_PUSH (size_int (n));
   m3_pop_param (t_word);
   m3_call_direct (memcmp_proc, TREE_TYPE (TREE_TYPE (memcmp_proc)));
-  EXPR_REF (-1) = m3_build2 (code, boolean_type_node, EXPR_REF (-1), m3_cast (t_int_32, v_zero));
+  /* The M3CG type, as for set_member. */
+  EXPR_REF (-1) = m3_build2 (code, type, EXPR_REF (-1), m3_cast (t_int_32, v_zero));
 }
 
 M3CG_HANDLER (SET_EQ)
