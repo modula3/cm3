@@ -256,7 +256,7 @@ PROCEDURE OpenArraySizes (ta: Type.T;  dims, addrAlign: INTEGER;
 PROCEDURE DescribeTypecell (t: Type.T;  VAR d: Typecell.T) =
   VAR
     p          := Reduce (t);
-    targetInfo : Type.Info;
+    targetInfo, repInfo : Type.Info;
     ta         : Type.T;
     targetSize : INTEGER;
     elemSize   : INTEGER := 0;
@@ -267,7 +267,15 @@ PROCEDURE DescribeTypecell (t: Type.T;  VAR d: Typecell.T) =
     d.nDims := OpenArrayType.OpenDepth (ta);
     IF (d.nDims = 0) THEN (* Not an open array. *)
       d.kind := M3RT.TypeKind.Ref;
-      targetSize := targetInfo.size;
+      (* Room for the referent as its type and as it is represented, the
+         type less any BITS FOR (as GenInitProc initializes it and a
+         dereference loads it), in whole bytes: BITS 20 FOR [0 .. 16_FFFFF]
+         had 20 DIV 8 = 2 bytes for its representation's 4.  (#1804 does
+         the same on master.) *)
+      EVAL Type.CheckInfo (Type.StripPacked (p.target), repInfo);
+      targetSize := MAX (targetInfo.size, repInfo.size);
+      targetSize := (targetSize + Target.Byte - 1) DIV Target.Byte
+                      * Target.Byte;
     ELSE (* target is an open array.  targetSize := dope size. *)
       d.kind := M3RT.TypeKind.Array;
       OpenArraySizes (ta, d.nDims, p.info.addr_align, targetSize, elemSize);
