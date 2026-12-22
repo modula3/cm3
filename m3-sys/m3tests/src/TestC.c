@@ -107,7 +107,7 @@ void Test__CheckFloatsAndTypes(const T* t2, size_t size)
 
 INT8 NegativeInt8(void)
 {
-#ifdef _M_IX86
+#if defined (_M_IX86) && defined (_MSC_VER)
     __asm mov al, -1
 #else
     return -1;
@@ -116,7 +116,7 @@ INT8 NegativeInt8(void)
 
 UINT8 NegativeUInt8(void)
 {
-#ifdef _M_IX86
+#if defined (_M_IX86) && defined (_MSC_VER)
     __asm mov al, -2
 #else
     return -2;
@@ -125,7 +125,7 @@ UINT8 NegativeUInt8(void)
 
 INT16 NegativeInt16(void)
 {
-#ifdef _M_IX86
+#if defined (_M_IX86) && defined (_MSC_VER)
     __asm mov ax, -3
 #else
     return -3;
@@ -134,7 +134,7 @@ INT16 NegativeInt16(void)
 
 UINT16 NegativeUInt16(void)
 {
-#ifdef _M_IX86
+#if defined (_M_IX86) && defined (_MSC_VER)
     __asm mov ax, -4
 #else
     return -4;
@@ -163,7 +163,7 @@ UINT64 NegativeUInt64(void)
 
 INT8 PositiveInt8(void)
 {
-#ifdef _M_IX86
+#if defined (_M_IX86) && defined (_MSC_VER)
     __asm mov al, 1
 #else
     return 1;
@@ -172,7 +172,7 @@ INT8 PositiveInt8(void)
 
 UINT8 PositiveUInt8(void)
 {
-#ifdef _M_IX86
+#if defined (_M_IX86) && defined (_MSC_VER)
     __asm mov al, 2
 #else
     return 2;
@@ -181,7 +181,7 @@ UINT8 PositiveUInt8(void)
 
 INT16 PositiveInt16(void)
 {
-#ifdef _M_IX86
+#if defined (_M_IX86) && defined (_MSC_VER)
     __asm mov ax, 3
 #else
     return 3;
@@ -190,7 +190,7 @@ INT16 PositiveInt16(void)
 
 UINT16 PositiveUInt16(void)
 {
-#ifdef _M_IX86
+#if defined (_M_IX86) && defined (_MSC_VER)
     __asm mov ax, 4
 #else
     return 4;
