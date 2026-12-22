@@ -30,9 +30,10 @@ TYPE
   M20 = BITS 20 FOR [5 .. 16_FFFFF];        (* its default is 5, not 0 *)
   W16 = BITS 16 FOR [0 .. 255];              (* wider than a byte *)
   E16 = BITS 16 FOR [0 .. 999];
-  R = RECORD a: Flag;  b: T20;  c: BITS 43 FOR [0 .. 1] END;
+  R = RECORD a: Flag;  b: T20;  c: BITS 11 FOR [0 .. 1] END;
   RW = RECORD a: BITS 8 FOR [0 .. 255];  w: W16;  z: BITS 8 FOR [0 .. 255] END;
-  A = ARRAY [0 .. 2] OF T20;
+  T10 = BITS 10 FOR [0 .. 999];
+  A = ARRAY [0 .. 2] OF T10;
 
 EXCEPTION E (T20);
 
