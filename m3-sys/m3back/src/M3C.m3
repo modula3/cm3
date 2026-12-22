@@ -3461,12 +3461,23 @@ BEGIN
         print(self, Prefix[i] & "\n");
     END;
     IF Target.Extended.size = 128 THEN
-      (* g++ < 13 and clang++ have no _Float128 in C++; __float128 is the
-         same IEEE binary128 type on x86-64, and libquadmath's own type. *)
+      (* EXTENDED is the C compiler's long double where that is binary128
+         (a 113-bit significand), with the C library's truncl, floorl and
+         ceill; otherwise _Float128, with libquadmath's truncq, floorq and
+         ceilq.  The choice is the C compiler's, not the target's name.
+         M3_EXTENDED_MATH(trunc) names the one or the other.  g++ < 13 and
+         clang++ have no _Float128 in C++; __float128 is the same IEEE
+         binary128 type on x86-64, and libquadmath's own type. *)
+      print(self, "#if defined(__LDBL_MANT_DIG__) && __LDBL_MANT_DIG__ == 113\n" &
+                  "typedef long double EXTENDED;\n" &
+                  "#define M3_EXTENDED_MATH(f) f##l\n" &
+                  "#else\n");
       print(self, "#if defined(__cplusplus)\n" &
                   "#define _Float128 __float128\n" &
                   "#endif\n");
-      print(self, "typedef _Float128 EXTENDED;\n");
+      print(self, "typedef _Float128 EXTENDED;\n" &
+                  "#define M3_EXTENDED_MATH(f) f##q\n" &
+                  "#endif\n");
     ELSE
       print(self,"typedef double EXTENDED;\n");
     END;
@@ -5181,31 +5192,31 @@ BEGIN
     IF Target.Extended.size = 128 THEN
       text[ConvertOp.Round] :=
         "#ifndef m3_round\n#define m3_round m3_round\n" &
-        "_Float128 truncq(_Float128);\n" &
+        "EXTENDED M3_EXTENDED_MATH(trunc)(EXTENDED);\n" &
         "static INT64 __stdcall m3_round(EXTENDED f) {\n" &
-        " EXTENDED t = truncq(f), d = f - t;\n" &
-        " int odd = t != 2 * truncq(t / 2);\n" &
+        " EXTENDED t = M3_EXTENDED_MATH(trunc)(f), d = f - t;\n" &
+        " int odd = t != 2 * M3_EXTENDED_MATH(trunc)(t / 2);\n" &
         " if (d > 0.5 || (d == 0.5 && odd)) t += 1;\n" &
         " else if (d < -0.5 || (d == -0.5 && odd)) t -= 1;\n" &
         " return (INT64)t; }\n" &
         "#endif";
       text[ConvertOp.Trunc] :=
         "#ifndef m3_trunc\n#define m3_trunc m3_trunc\n" &
-        "_Float128 truncq(_Float128);\n" &
+        "EXTENDED M3_EXTENDED_MATH(trunc)(EXTENDED);\n" &
         "static INT64 __stdcall m3_trunc(EXTENDED f) {\n" &
-        " return (INT64)truncq(f); }\n" &
+        " return (INT64)M3_EXTENDED_MATH(trunc)(f); }\n" &
         "#endif";
       text[ConvertOp.Floor] :=
         "#ifndef m3_floor\n#define m3_floor m3_floor\n" &
-        "_Float128 floorq(_Float128);\n" &
+        "EXTENDED M3_EXTENDED_MATH(floor)(EXTENDED);\n" &
         "static INT64 __stdcall m3_floor(EXTENDED f) {\n" &
-        " return (INT64)floorq(f); }\n" &
+        " return (INT64)M3_EXTENDED_MATH(floor)(f); }\n" &
         "#endif";
       text[ConvertOp.Ceiling] :=
         "#ifndef m3_ceil\n#define m3_ceil m3_ceil\n" &
-        "_Float128 ceilq(_Float128);\n" &
+        "EXTENDED M3_EXTENDED_MATH(ceil)(EXTENDED);\n" &
         "static INT64 __stdcall m3_ceil(EXTENDED f) {\n" &
-        " return (INT64)ceilq(f); }\n" &
+        " return (INT64)M3_EXTENDED_MATH(ceil)(f); }\n" &
         "#endif";
     ELSE
       text[ConvertOp.Round] :=
@@ -6699,7 +6710,9 @@ VAR suffix := '\000';
 BEGIN
 (* 1.2e3 => 1.2e3F float/REAL
    1.2d3 => 1.2e3  double/LONGREAL
-   1.2x3 => 1.2e3Q _Float128/EXTENDED
+   1.2x3 => 1.2e3Q _Float128/EXTENDED, or long double/EXTENDED where
+            that is binary128: gcc and clang read the Q suffix there as
+            long double's or as a type of the same format
 *)
     FOR i := 0 TO len - 1 DO
         ch := modulaBuf[i];

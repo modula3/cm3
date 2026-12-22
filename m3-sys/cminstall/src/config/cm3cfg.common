@@ -20,6 +20,11 @@ if not defined("SL") SL = "/" end
 % compiler lays out EXTENDED from it, M3C declares it to C from it, and
 % m3core picks its ExtendedFloat from it (#1665).
 if not defined("EXTENDED_FORMAT") EXTENDED_FORMAT = "binary64" end
+% EXTENDED's alignment in bits, EXTENDED_ALIGN, is optional: a binary64
+% EXTENDED is aligned as LONGREAL, a binary128 one to 128 bits, unless the
+% target's configuration sets it, to the alignment its C compiler gives the
+% type (for instance 64 where a binary128 long double is 8-byte aligned).
+% A power of two from 8 to EXTENDED's size.
 %-------------------------------------------------------------------
 
 if not defined("USE_C_BACKEND_VIA_M3CGCAT")
