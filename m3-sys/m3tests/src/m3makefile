@@ -997,6 +997,7 @@ p_run_flags_test ("p2", "p216", "runtime arguments: @M3nogc", "@M3nogc")
 p_run_flags_test ("p2", "p215", "runtime arguments: @M3nogenerational", "@M3nogenerational")
 p_run_flags_test ("p2", "p214", "runtime arguments: @M3noincremental", "@M3noincremental")
 p_run_flags_test ("p2", "p213", "runtime arguments: @M3paranoidgc", "@M3paranoidgc")
+p_run_flags_test ("p3", "p459", "large objects allocated in many threads under @M3paranoidgc: the heap parses while a thread is between the allocator's slow path and the object's header", "@M3paranoidgc")
 
 
 % programs that we do not actually run

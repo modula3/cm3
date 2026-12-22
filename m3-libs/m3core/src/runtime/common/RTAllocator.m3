@@ -392,11 +392,29 @@ PROCEDURE AllocTraced (dataSize, dataAlignment: CARDINAL;
         RTOS.LockHeap();
         (* make sure the collector gets a chance to keep up with NEW... *)
         CollectEnough();
-        RETURN LongAlloc (dataSize, dataAlignment, thread.pool);
+        res := LongAlloc (dataSize, dataAlignment, thread.pool);
+        (* Between RTOS.UnlockHeap and INC(thread.inCritical) below, this
+           thread can be stopped for a collection before its caller has
+           written the new object's header.  The object's memory is zero,
+           which parses as one-word fillers; for a large object they stop
+           at the end of the first page of its run, and nothing on that
+           page reaches into the next, so the run no longer parses.  So
+           until then the object is a filler of its own size. *)
+        IF res # NIL THEN
+          InsertFiller(res - ADRSIZE(Header), ADRSIZE(Header) + dataSize);
+        END;
       FINALLY
         RTOS.UnlockHeap();
         INC(thread.inCritical);
       END;
+      (* Back in the critical section, so the filler can go.  Its header
+         word is the caller's to overwrite with the real header; its
+         length word is the referent's first word, which must be zero
+         again, as memory from the pool is. *)
+      IF res # NIL AND dataSize # 0 THEN
+        LOOPHOLE(res, UNTRACED REF INTEGER)^ := 0;
+      END;
+      RETURN res;
     END;
 
     (* Align the referent *)
