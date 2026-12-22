@@ -3820,9 +3820,11 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
       info, revelations, closures, exception descriptors, and the object
       header.  Runtime code reads them as fields.  The open-array dope
       (`OA_`) has no runtime declaration and stays the compiler's.
-    - *The object header becomes a packed record again.*  From 2001 to
-      2022 `RT0.RefHeader` was a record of `BITS` fields (forwarded,
-      typecode, dirty, gray, weak, marka, markb, spare).  #992 replaced it
+    - *The object header becomes a packed record again.*  From SRC
+      Modula-3 to February 2022 `RT0.RefHeader` was a record of `BITS`
+      fields: SRC's forwarded, typecode, weak, marka, markb and spare, with
+      dirty and gray added in 2005 by the incremental and generational
+      collector (`943ac04eea`, Tony).  #992 replaced it
       with a plain word and out-of-line accessors using literal bit
       positions (`Word.Extract (h.word, 1, 20)`), keeping the packed record
       only as an unused `RefHeaderBits`, so that one C bootstrap would serve
@@ -3869,8 +3871,9 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
       `RT0` declaration.
     - *Cost.*  Reverting the header part of #992 in m3core, and the check
       in the front end (one procedure, run when `RT0` is compiled or loaded).
-    - *Status (2026-12-20).*  The authority (1) holds; the check (2) is
-      done; the header as a packed record (3) is deferred.
+    - *Status (2026-12-22).*  Done: the authority (1) holds, the check (2)
+      is in, and the header is a packed record again (3: master's #1802,
+      carried into msir by the sync `fd6326b207`).
       - *The check* is m3front's `M3RTCheck`, called from
         `Module.TypeCheck` once the unit's declarations check without
         error, so it runs when `RT0` is compiled and whenever it is loaded
@@ -3879,7 +3882,7 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
         ModuleInfo, ImportInfo, ProcInfo, Revelation, Typecell (and its
         alignment, `TC_ALIGN`), ObjectTypecell, ArrayTypecell,
         ProcedureClosure, ExceptionDesc, RaiseActivation and
-        RefHeaderBits against `MI_`, `II_`, `PI_`, `RV_`, `TC_`, `OTC_`,
+        RefHeader against `MI_`, `II_`, `PI_`, `RV_`, `TC_`, `OTC_`,
         `ATC_`, `CL_`, `ED_`, `EA_` and `RH_`, each field's offset and size
         and each record's size; `TypeKind` and the builtin typecodes and
         `ClosureMarker` against M3RT's; and, when an `ex_frame` target
@@ -3894,12 +3897,12 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
         no runtime declaration and no user, was deleted 2026-12-21);
         `MUTEX_acquire`/`MUTEX_release` (methods of an object type in
         `MutexRep`, not a record); `TypeLink` and the brand record
-        (no `M3RT` constants); the header bits as the runtime reads them,
-        at literal positions in `RT0.m3`'s accessors (code, which point 3
-        removes).  `RefHeaderBits`' offsets are the front end's logical
-        bit numbers, the same on every target, so the check says nothing
-        about where a big-endian lowering puts them; M3RT has no
-        `RH_SIZE`, and both header records are checked to be one word.
+        (no `M3RT` constants); `RefHeader`'s weak, marka, markb and spare
+        (the runtime's own, with no `RH_` constants).  M3RT has no
+        `RH_SIZE`; the header record is checked to be one word.  The `RH_`
+        offsets are the front end's logical bit numbers, the same on every
+        target; where a field lies in the header word is `M3RT.RH_shift`'s
+        (point 3).
       - *Drift it found:* `M3RT.EF2_info`, a FinallyProc frame's third
         field, which `RTExFrame.PF2` does not declare and nothing reads or
         writes (msir builds no FinallyProc frames; master's Marker uses
@@ -3917,13 +3920,47 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
         written to a header in the build directory) would make it one, at
         the cost of a compiler-to-runtime build step that the cmake
         bootstrap and older compilers lack; not done.
-      - *Point 3* (the header as a packed record again) waited for the
-        big-endian lowering above; that is done (D27, *Big-endian*,
-        2026-12-21), so point 3 is unblocked, though not done.  On a
-        big-endian target the record's logical bit k is not `Word` bit k
-        of the header word, so the compiler's own word-wise uses of the
-        header (a TEXT literal's header word, TYPECODE's extract) move to
-        the record's fields with `RT0`'s accessors.
+      - *Point 3* (the header as a packed record again) is **done**
+        (2026-12-22).  Master's #1802 (`61eb2b80cb`) reverted #992:
+        `RT0.RefHeader` is the packed record, `RefHeaderBits` and `RT0`'s
+        accessors are gone, and `M3RT.RH_shift (offset, size)` gives a
+        field's position in the header word (its offset on a
+        little-endian target, `W - offset - size` on a big-endian one).
+        msir took it in the sync `fd6326b207`, which moved every msir site
+        that reads or writes the header as a word to that rule:
+        `Typecode.m3`'s MSIR path, `MSIRRuntime.TypeTest` (ISTYPE, NARROW,
+        TYPECASE), MSIRToM3CG's and MSIRToC's `EmitTextLit`,
+        `WriteBarrier` and `ReadBarrier`, and MSIRToLLVM's barriers and
+        TEXT literal header (it refuses big-endian, but uses the one rule).
+        It is `MSIRBuilder.FieldShift`'s rule with a one-word container.
+        `M3RTCheck` checks `RefHeader` itself (above); `m3core.h` declares
+        nothing for it, since no C reads the header.  On little-endian
+        targets the compiler's output does not change.  msirv on
+        AMD64_LINUX, msir `61cd397378` against the sync (`53489c5de2`),
+        each built by its own compiler, C and MSIRObj: libm3 identical
+        (760 and 466 files); m3core differs in the 9 units whose source
+        #1802 and #1785 changed (RT0, RTAllocator, RTAllocStats,
+        RTCollector, RTHeapMap, RTHeapRep, RTHeapStats, RTutils, RTStack),
+        the 3 that see `RTHeapRep`'s new layout (RTHeapDebug, RTType,
+        ThreadPThread) and its `.m3x` (40 of 761 C files, 25 of 473
+        MSIRObj); m3front in the 4 units whose source changed (M3RTCheck,
+        RefType, Typecode, and MSIRBuilder in line numbers only) and its
+        `.m3x`.  The whole tree, C and gcc back ends: only the link
+        information (`.m3x`, `.M3WEB`) of m3core, m3middle, m3front and
+        msir, and cm3's `VersionCreated.c`.  S390X_LINUX on IBM's runner
+        (msir CI run 50967012203): 611 tests, none failing, p457 among
+        them.
+        - *Trade-off accepted (Tony, on #1802).*  With the record, M3C
+          reaches the header through both 32- and 64-bit containers, so a
+          little-endian bootstrap's m3core is no longer consistent on a
+          big-endian machine, which #992 had allowed.  No target is built
+          that way: S390X is cross-bootstrapped per target from the commit
+          under test, and #1301's portable bootstrap is 64-bit
+          little-endian only (D27 point 3).
+        - *Upgrading.*  An msir compiler from before `fd6326b207` cannot
+          compile the new `RT0`: its `M3RTCheck` asks for `RefHeaderBits`.
+          Start from a release (as CI and msirv do), or build the compiler
+          packages before m3core.
 - **D25. MSIR becomes the front end's only lowering; EH stays structured**
   (Tony, 2026-11-20).  The end state is m3front → MSIR only, with M3CG
   kept as the input to the existing backends (C, m3cc, IntLlvm*) and
@@ -4481,11 +4518,11 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
       MSIR's LLVM path uses `__gxx_personality_v0`.  A backend that cannot
       emit C++ `try` (the integrated x86 backend) cannot use `ex_stack`.
     - Runtime source bends to C's limits: object-header bitfields became
-      `Word` operations behind out-of-line `RT0` procedures (#992), so every
-      header test in the collector's loops is a cross-unit call the C
-      backend cannot inline; interfaces avoid data (for `dllimport`);
-      platform constants become calls, so they cannot be CASE labels or be
-      folded.
+      `Word` operations behind out-of-line `RT0` procedures (#992; undone by
+      #1802, 2026-12-22), so every header test in the collector's loops was
+      a cross-unit call the C backend cannot inline; interfaces avoid data
+      (for `dllimport`); platform constants become calls, so they cannot be
+      CASE labels or be folded.
     - Proposals for one portable C bootstrap would make the generated C
       the canonical form, so every feature would be judged by whether it
       survives as portable C.
@@ -4627,12 +4664,11 @@ main findings spot-checked.  Decisions (Tony, 2026-11-19):
       (the CI job's full build 3 h 13 min, master's 1 h 13 min; m3tests
       1 h 14 min, master's 35 min), well inside the job's 350 minutes.
     - *D24's third point* (the object header as a packed record again) is
-      unblocked, not done.  On a big-endian target `RefHeaderBits`'
-      logical bit k is not `Word` bit k of the header word, so when the
-      header becomes a packed record the compiler's own uses of the header
-      as a word (a TEXT literal's header, `Word.Shift (TEXT_typecode,
-      RH_typecode_offset)`; TYPECODE's extract in `Typecode.m3`; `RT0`'s
-      accessors) must move to the record's fields with it.
+      done (2026-12-22, #1802 on master, carried into msir in
+      `fd6326b207`).  On a big-endian target the record's logical bit k is
+      not `Word` bit k of the header word, so the compiler's own uses of
+      the header as a word (a TEXT literal's header, TYPECODE's extract,
+      the GC barriers) place each field with `M3RT.RH_shift`; see D24.
 
 - **D28. External globals: C variables and interface variables are
   different things** (Tony, 2026-11-22: option B).
