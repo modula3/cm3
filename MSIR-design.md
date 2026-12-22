@@ -2221,6 +2221,15 @@ AMD64 and AArch64 Linux, with libgcc's and LLVM's unwinders, confirm that
 frame of a deep stack, including frames above a signal frame.  If it
 does, revise this decision and retire the `unw_*` walker on Linux.
 
+The answer also settles the two-unwinders caution above.  Since #1755,
+AMD64_LINUX loads both: libgcc_s first, so that its `_Unwind_*` unwinds
+every exception, and nongnu libunwind only for the walker's `unw_*`.  If
+`_Unwind_GetGR` is enough, libunwind goes and one unwinder (libgcc's)
+serves exceptions, dumps and roots, as on every other Linux target.  If it
+isn't, the single-unwinder choice is LLVM's libunwind for both APIs, as
+Darwin has in libSystem, which means linking it in place of libgcc_s's
+unwinder: a larger change, and one to make deliberately.
+
 **Decided (Tony, 2026-12-04; Peter shares the aim).**  Independence from
 other languages' runtimes is a goal, not just an option.  m3core and the
 LLVM path may depend on the operating system's interface and on the
