@@ -2,9 +2,8 @@
 % See file COPYRIGHT-CMASS for details.
 %
 
-readonly TARGET = "PPC_DARWIN"
+readonly TARGET = "PPC_DARWIN" % Disambiguate PPC_ vs. PPC32_.
 readonly GNU_PLATFORM = "powerpc-darwin6" % "cpu-os" string for GNU
-DarwinArch = "ppc"
 
 include("PPC.common")
 include("Darwin.common")

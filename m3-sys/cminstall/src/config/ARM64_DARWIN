@@ -2,9 +2,6 @@
 % See file COPYRIGHT-CMASS for details.
 %
 
-readonly TARGET = "ARM64_DARWIN"
-readonly DarwinArch = "arm64"
-
 % ARM64 Darwin has no native CM3 code generator; the C backend is required.
 % Darwin.common would default to "3" (native x86 assembler backend), so we
 % must set this before including it.
