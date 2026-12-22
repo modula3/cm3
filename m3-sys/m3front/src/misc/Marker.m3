@@ -492,6 +492,7 @@ PROCEDURE EmitReturn (expr: Expr.T;  fromFinally: BOOLEAN) =
   VAR
     i: INTEGER;
     ret_info: Type.Info;
+    ret_type: Type.T;
     simple, is_large: BOOLEAN;
   BEGIN
     (* mark every frame out to the procedure boundary as 'returnSeen' *)
@@ -539,10 +540,22 @@ PROCEDURE EmitReturn (expr: Expr.T;  fromFinally: BOOLEAN) =
             AssignStmt.PrepForEmit (z.type, expr, initializing := TRUE);
             CG.Load_addr_of (z.tmp_result, 0, ret_info.alignment);
             AssignStmt.DoEmit (z.type, expr, initializing := TRUE);
-          ELSIF is_large OR NOT simple THEN
+          ELSIF is_large THEN
             AssignStmt.PrepForEmit (z.type, expr, initializing := FALSE);
             Variable.LoadLValue (z.variable);
             AssignStmt.DoEmit (z.type, expr, initializing := FALSE);
+          ELSIF NOT simple THEN
+            (* The result variable is represented as its type less any
+               BITS FOR (Variable.RepTypeOf), and is stored so, as an
+               assignment to it would be.  Stored at the packed size
+               (a result BITS 20 FOR [0 .. 16_FFFFF], returned from
+               inside TRY-FINALLY), only those bits of it were written:
+               on a big-endian target the high-order ones, and a negative
+               value was not extended into the rest. *)
+            ret_type := Type.StripPacked (z.type);
+            AssignStmt.PrepForEmit (ret_type, expr, initializing := FALSE);
+            Variable.LoadLValue (z.variable);
+            AssignStmt.DoEmit (ret_type, expr, initializing := FALSE);
           ELSE
             Expr.Prep (expr);
           END;

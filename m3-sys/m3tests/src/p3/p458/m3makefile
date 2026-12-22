@@ -1,0 +1,11 @@
+interface ("Check")
+implementation ("Check")
+interface ("Wide")
+% Packed types of 33 to 63 bits need a 64-bit INTEGER.
+if equal (WORD_SIZE, "64BITS")
+  implementation ("Wide")
+else
+  implementation ("Wide32")
+end
+implementation ("Main")
+include ("../../Test.common")

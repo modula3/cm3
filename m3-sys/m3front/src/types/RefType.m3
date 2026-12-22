@@ -228,14 +228,20 @@ PROCEDURE InitTypecell (t: Type.T;  offset, prev: INTEGER) =
     fp          := TypeFP.FromType (p);
     globals     := Module.GlobalData (is_const := FALSE);
     consts      := Module.GlobalData (is_const := TRUE);
-    targetInfo  : Type.Info;
+    targetInfo, repInfo : Type.Info;
   BEGIN
     EVAL Type.CheckInfo (p.target, targetInfo);
+    EVAL Type.CheckInfo (Referent (p), repInfo);
     ta := Type.Base (p.target);
 
     dims := OpenArrayType.OpenDepth (ta);
     IF (dims = 0) THEN (* Not an open array. *)
-      targetSize := targetInfo.size;
+      (* Room for the referent as it is represented (Referent) and as its
+         type, which may be wider (BITS 32 FOR [1 .. 2], for a C enum), in
+         whole bytes: BITS 20 FOR [0 .. 16_FFFFF] had two bytes for its
+         representation's four. *)
+      targetSize := MAX (targetInfo.size, repInfo.size);
+      targetSize := (targetSize + Target.Byte - 1) DIV Target.Byte * Target.Byte;
       elemSize := 8 (*Dead*);
     ELSE (* target is an open array.  targetSize := dope size. *)
       targetSize := Target.Address.size (* Size of elements pointer. *);
@@ -331,10 +337,20 @@ PROCEDURE GenTypeDesc (p: P): INTEGER =
     RETURN TipeDesc.Finish ("type description for ", Type.Name (p));
   END GenTypeDesc;
 
-PROCEDURE GenInitProc (p: P): CG.Proc =
-  VAR name: TEXT;  proc: CG.Proc;  ref: CG.Var;
+PROCEDURE Referent (p: P): Type.T =
+(* The type the referent is represented as: a scalar is its type less any
+   BITS FOR, as DerefExpr loads and stores it.  (Its initial value, stored
+   as BITS 20 FOR [0 .. 16_FFFFF], was twenty bits of the thirty-two
+   loaded: on a big-endian target the high-order ones.) *)
   BEGIN
-    IF Type.InitCost (p.target, TRUE) <= 0 THEN RETURN NIL END;
+    IF Type.IsStructured (p.target) THEN RETURN p.target END;
+    RETURN Type.StripPacked (p.target);
+  END Referent;
+
+PROCEDURE GenInitProc (p: P): CG.Proc =
+  VAR name: TEXT;  proc: CG.Proc;  ref: CG.Var;  referent := Referent (p);
+  BEGIN
+    IF Type.InitCost (referent, TRUE) <= 0 THEN RETURN NIL END;
 
     (* generate the procedure body *)
 
@@ -356,7 +372,7 @@ PROCEDURE GenInitProc (p: P): CG.Proc =
 
     (* initialize the referent *)
     CG.Load_addr (ref, 0, p.info.addr_align);
-    Type.InitValue (p.target, TRUE);
+    Type.InitValue (referent, TRUE);
 
     CG.Exit_proc (CG.Type.Void);
     CG.End_procedure (proc);

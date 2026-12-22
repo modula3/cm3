@@ -629,12 +629,17 @@ PROCEDURE AllocGlobalVarSpace (t: T) =
   END AllocGlobalVarSpace;
 
 PROCEDURE DeclType (t: T): Type.T =
-(* The type t is declared to the back end with: the type it is represented
-   as, which Check takes its size and memory type from.  For a scalar that
-   is its type less any BITS FOR, unless t is an alias of a packed field
-   or element; a structure is its own type.  (Declared with the packed
-   type, a local BITS 16 FOR [-100 .. 100] was to the C back end a
-   variable of sixteen bits that the code stored and loaded as eight.) *)
+(* The type t is declared to the back end with, and initialized as: the
+   type it is represented as, which Check takes its size and memory type
+   from.  For a scalar that is its type less any BITS FOR, unless t is an
+   alias of a packed field or element; a structure is its own type.
+   (Declared with the packed type, a local BITS 16 FOR [-100 .. 100] was
+   to the C back end a variable of sixteen bits that the code stored and
+   loaded as eight.  Initialized as the packed type, a variable BITS 20
+   FOR [0 .. 16_FFFFF] was stored as twenty bits of its thirty-two and
+   loaded as all of them: on a big-endian target the twenty are the
+   high-order bits, and 54 read 221184; on any target a negative value of
+   a signed type was not extended into the rest.) *)
   BEGIN
     IF t.packed_rep OR Type.IsStructured (t.type) THEN RETURN t.type END;
     RETURN RepTypeOf (t);
@@ -855,8 +860,8 @@ PROCEDURE ConstInit (t: T) =
             ("Variable's initial value contains runtime assignability "
              & "failure(s).");
         END;
-        Expr.PrepLiteral (constInitExpr, t.type, FALSE);
-        Expr.GenLiteral (constInitExpr, t.offset, t.type, FALSE);
+        Expr.PrepLiteral (constInitExpr, DeclType (t), FALSE);
+        Expr.GenLiteral (constInitExpr, t.offset, DeclType (t), FALSE);
         t.initDone := TRUE;
       END;
     END;
@@ -920,7 +925,7 @@ PROCEDURE LangInit (t: T) =
       IF Type.InitCost (t.type, FALSE) > 0 THEN
         CG.Gen_location (t.origin);
         LoadLValue (t);
-        Type.InitValue (t.type, FALSE);
+        Type.InitValue (DeclType (t), FALSE);
       END;
       IF (t.trace # NIL) AND (NOT t.imported) THEN
         IF (t.initExpr = NIL) OR (t.initDone) THEN
@@ -943,7 +948,7 @@ PROCEDURE ForceInit (t: T) =
     t.initPending := FALSE;
     CG.Gen_location (t.origin);
     LoadLValue (t);
-    Type.InitValue (t.type, FALSE);
+    Type.InitValue (DeclType (t), FALSE);
   END ForceInit;
 
 (* EXPORTED *)
@@ -1026,7 +1031,7 @@ PROCEDURE UserInit (t: T) =
       IF (t.initZero) THEN
         t.initPending := FALSE;
         LoadLValue (t);
-        Type.Zero (t.type);
+        Type.Zero (DeclType (t));
       ELSIF t.initAllocated THEN
         t.initPending := FALSE;
         IF Expr.CheckUseFailure (t.initExpr) THEN
@@ -1057,9 +1062,10 @@ PROCEDURE UserInit (t: T) =
         END;
         t.initPending := FALSE;
         ArrayExpr.NoteUseTargetVar (t.initExpr);
-        AssignStmt.PrepForEmit (t.type, t.initExpr, initializing := TRUE);
+        AssignStmt.PrepForEmit (DeclType (t), t.initExpr, initializing := TRUE);
         LoadLValue (t);
-        AssignStmt.DoEmit (t.type, t.initExpr, t.cg_align, initializing := TRUE);
+        AssignStmt.DoEmit
+          (DeclType (t), t.initExpr, t.cg_align, initializing := TRUE);
       END;
       t.initDone := TRUE;
       Tracer.Schedule (t.trace);
@@ -1115,7 +1121,7 @@ PROCEDURE InitGlobal (t: T) =
   BEGIN
     IF (NOT t.initDone) AND (NOT t.external) THEN
       LoadLValue (t);
-      Type.InitValue (t.type, TRUE);
+      Type.InitValue (DeclType (t), TRUE);
     END;
   END InitGlobal;
 
