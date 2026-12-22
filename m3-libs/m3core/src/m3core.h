@@ -523,6 +523,16 @@ typedef INTEGER Word__T;
 #define WORD_T  WORD_T  /* Support concatenation with m3c output. */
 #define Word__T Word__T /* Support concatenation with m3c output. */
 
+/* The C type m3c gives Modula-3's UINT32 (Cstdint.uint32_t), so that C
+   declarations agree with m3c's: INTEGER where INTEGER is 32 bits, because
+   uint32_t is then Word.T, and otherwise UINT32. */
+#if __INITIAL_POINTER_SIZE != 64 && PTRDIFF_MAX == 0x7FFFFFFF
+typedef INTEGER m3_uint32_t;
+#else
+typedef UINT32 m3_uint32_t;
+#endif
+typedef char m3_uint32_t_is_32_bits[sizeof(m3_uint32_t) == 4 ? 1 : -1];
+
 /* LONGINT is always signed and exactly 64 bits. */
 typedef INT64 LONGINT;
 
@@ -597,8 +607,8 @@ typedef int           Ctypes__int;
 typedef int*          Ctypes__int_star;
 typedef long          Ctypes__long;
 typedef unsigned char* Ctypes__unsigned_char_star;
-typedef unsigned      Ctypes__unsigned;
-typedef unsigned      Ctypes__unsigned_int;
+typedef m3_uint32_t   Ctypes__unsigned;
+typedef m3_uint32_t   Ctypes__unsigned_int;
 typedef unsigned long Ctypes__unsigned_long;
 typedef unsigned long Ctypes__unsigned_long_int;
 typedef void*         Ctypes__void_star;
@@ -612,7 +622,7 @@ typedef m3_pthread_t  ThreadPThread__pthread_t;
 typedef m3_off_t      Utypes__off_t;
 typedef size_t        Utypes__size_t;             // redundant
 typedef m3_uid_t      Utypes__uid_t;
-typedef UINT32        WinBaseTypes__const_UINT32;
+typedef m3_uint32_t   WinBaseTypes__const_UINT32;
 
 #define Csignal__Handler Csignal__Handler            /* inhibit m3c type */
 typedef void (__cdecl*   Csignal__Handler)(int s);
@@ -1338,10 +1348,10 @@ typedef struct _OVERLAPPED*                     WinBase__POVERLAPPED;
 typedef int                                     WinBaseTypes__BOOL;
 typedef char*                                   WinBaseTypes__PSTR;
 typedef const char*                             WinBaseTypes__PCSTR;
-typedef unsigned long*                          WinBaseTypes__PUINT32; // even on 64bit Windows
-typedef unsigned long                           WinBaseTypes__UINT32;  // even on 64bit Windows
+typedef m3_uint32_t*                            WinBaseTypes__PUINT32;
+typedef m3_uint32_t                             WinBaseTypes__UINT32;
 typedef void*                                   WinNT__PSECURITY_DESCRIPTOR;
-typedef unsigned long                           WinNT__SECURITY_INFORMATION;
+typedef m3_uint32_t                             WinNT__SECURITY_INFORMATION;
 
 typedef union m3core_trace_t
 {

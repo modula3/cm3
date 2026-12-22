@@ -374,28 +374,10 @@ void ThreadWin32__ProcessLive(char *bottom, void (*p)(char *start, char *limit))
 
 /* implementing variables in C greatly increase debuggability (symbols work) */
 
-/* threadIndex and the constants below are Modula-3 variables of type
-   WinNT.UINT32 (ThreadWin32.i3), which is Cstdint.uint32_t, so they are
-   defined with the C type m3c declares that as, not DWORD: the two
-   declarations of each variable must agree.  With a 32-bit word,
-   uint32_t is Word.T and m3c declares it INTEGER, which is int.  With a
-   64-bit word it is [0..16_FFFFFFFF] and m3c declares it UINT32, which
-   is unsigned int.  DWORD, unsigned long, is neither: MSVC's link-time
-   code generation has reported the 32-bit difference as C4744 (#961,
-   #1703), and cl reports both as C4142 where the two meet.  The values
-   keep their 32 bits: INFINITE and TLS_OUT_OF_INDEXES are 0xFFFFFFFF,
-   which Modula-3 already read as -1 with a 32-bit word, and passes to
-   Windows as the same DWORD. */
-#if defined(_WIN64) || defined(__LP64__)
-typedef UINT32 ThreadWin32_uint32_t;
-#else
-typedef INTEGER ThreadWin32_uint32_t;
-#endif
-M3_STATIC_ASSERT (sizeof (ThreadWin32_uint32_t) == sizeof (DWORD));
-
+/* m3_uint32_t, not DWORD: ThreadWin32.i3 declares these UINT32. */
 #define threadIndex ThreadWin32__threadIndex
 
-ThreadWin32_uint32_t threadIndex = (ThreadWin32_uint32_t)TLS_OUT_OF_INDEXES;
+m3_uint32_t threadIndex = (m3_uint32_t)TLS_OUT_OF_INDEXES;
 CRITICAL_SECTION ThreadWin32__activeLock;   /* global lock for list of active threads */
 CRITICAL_SECTION ThreadWin32__slotLock;     /* global lock for thread slots table which maps untraced to traced */
 CRITICAL_SECTION ThreadWin32__heapLock;
@@ -403,12 +385,12 @@ CRITICAL_SECTION ThreadWin32__perfLock;
 CRITICAL_SECTION ThreadWin32__initLock;
 CRITICAL_SECTION ThreadWin32__joinLock;     /* the lock of every T's join Condition */
 
-EXTERN_CONST ThreadWin32_uint32_t ThreadWin32__TLS_OUT_OF_INDEXES = (ThreadWin32_uint32_t)TLS_OUT_OF_INDEXES;
-EXTERN_CONST ThreadWin32_uint32_t ThreadWin32__WAIT_OBJECT_0 = (ThreadWin32_uint32_t)WAIT_OBJECT_0;
-EXTERN_CONST ThreadWin32_uint32_t ThreadWin32__WAIT_TIMEOUT = (ThreadWin32_uint32_t)WAIT_TIMEOUT;
-EXTERN_CONST ThreadWin32_uint32_t ThreadWin32__CREATE_SUSPENDED = (ThreadWin32_uint32_t)CREATE_SUSPENDED;
-EXTERN_CONST ThreadWin32_uint32_t ThreadWin32__DUPLICATE_SAME_ACCESS = (ThreadWin32_uint32_t)DUPLICATE_SAME_ACCESS;
-EXTERN_CONST ThreadWin32_uint32_t ThreadWin32__INFINITE = (ThreadWin32_uint32_t)INFINITE;
+EXTERN_CONST m3_uint32_t ThreadWin32__TLS_OUT_OF_INDEXES = (m3_uint32_t)TLS_OUT_OF_INDEXES;
+EXTERN_CONST m3_uint32_t ThreadWin32__WAIT_OBJECT_0 = (m3_uint32_t)WAIT_OBJECT_0;
+EXTERN_CONST m3_uint32_t ThreadWin32__WAIT_TIMEOUT = (m3_uint32_t)WAIT_TIMEOUT;
+EXTERN_CONST m3_uint32_t ThreadWin32__CREATE_SUSPENDED = (m3_uint32_t)CREATE_SUSPENDED;
+EXTERN_CONST m3_uint32_t ThreadWin32__DUPLICATE_SAME_ACCESS = (m3_uint32_t)DUPLICATE_SAME_ACCESS;
+EXTERN_CONST m3_uint32_t ThreadWin32__INFINITE = (m3_uint32_t)INFINITE;
 
 #if 1
 
