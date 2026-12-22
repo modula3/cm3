@@ -1,0 +1,3 @@
+One thread calls RTHeapRep.VisitAllRefs in a loop while eight others allocate
+objects of up to five pages, growing the heap.  VisitAllRefs must not stop a
+thread in the middle of changing the heap (it holds the heap lock).
