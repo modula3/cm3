@@ -1,12 +1,12 @@
 # I386_NT, integrated x86 backend, through MSIRToM3CG (GitHub runner,
 # 2026-12-03, with master through #1551 merged).  p137, p283 and p331,
 # failures of the CG walk here, pass (B61's M3x86 fixes); so now do the
-# .M3SHIP tests, p227-p229, p329 and p407.
+# .M3SHIP tests, p227-p229, p329 and p407.  p411 and p434 (records from C,
+# #1664) pass since MSIRToM3CG imports a C function's record result as
+# Struct with its typeid, as the CG walk does (2026-12-22).
 #
 # p172 p185: a limitation of this backend, kept rather than fixed.  It does
 # REAL and LONGREAL arithmetic on the x87, whose registers hold 80 bits, so
 # an intermediate result is not rounded to the operands' precision; the C
 # and gcc backends use SSE2 on I386 (#1537) and pass them.
 p172 p185
-p411  # records to and from C by value (EXTERNAL): the CG walk passes it since #1664; through MSIRToM3CG, as p434
-p434  # records from C (#1664): MSIRToM3CG imports an EXTERNAL procedure with a record result with a Void result and no result typeid, so M3x86 counts the hidden pointer in __stdcall's "@n" (_XP_mkp4s@12, C's @8); the call-convention step
