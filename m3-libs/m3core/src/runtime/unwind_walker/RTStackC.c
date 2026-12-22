@@ -13,10 +13,10 @@
    steps a frame at a time with no call to end a walk.  So each step walks
    again from here and takes the first frame whose stack pointer is above
    the one it was given: with the stack growing down, that is its caller.
-   Frame 0, RTStack__CurFrame's own (as the libunwind walker gives), has
-   returned by then, but its stack pointer still places it.  No state is
-   kept outside the frame record and nothing is allocated; a step costs a
-   walk to that depth, which suits stack dumps and allocation-site
+   The first frame, RTStack__CurFrame's caller's (as RTStack.i3 says and the
+   libunwind walker gives), is the one after RTStack__CurFrame's own.  No
+   state is kept outside the frame record and nothing is allocated; a step
+   costs a walk to that depth, which suits stack dumps and allocation-site
    traces.
 
    The m3makefile builds this on every POSIX target without the libunwind
@@ -75,6 +75,7 @@ INTEGER RTStack_Has_walker (void)
 
 typedef struct {
   WORD_T above;  /* take the first frame whose stack pointer is above this */
+  int skip;      /* and pass over this many of those first */
   Frame *out;
 } Walk;
 
@@ -85,6 +86,7 @@ static _Unwind_Reason_Code Step (struct _Unwind_Context *c, void *arg)
   WORD_T sp = (WORD_T) _Unwind_GetCFA (c);
 
   if (sp <= w->above) return _URC_NO_REASON;  /* not out that far yet */
+  if (w->skip > 0) { w->skip--; return _URC_NO_REASON; }
   if (pc == 0) return _URC_END_OF_STACK;
   w->out->pc = pc;
   w->out->sp = sp;
@@ -93,8 +95,9 @@ static _Unwind_Reason_Code Step (struct _Unwind_Context *c, void *arg)
 
 /*---------------------------------------------------------------------------*/
 /* PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame)
-   The frame of RTStack__CurFrame itself, as the libunwind walker gives:
-   the first the unwinder reports, since this calls it directly. */
+   The frame of RTStack__CurFrame's caller, as the libunwind walker gives:
+   the second the unwinder reports, since this calls it directly and the
+   first is this one's own. */
 
 void RTStack__CurFrame (Frame *f)
 {
@@ -103,6 +106,7 @@ void RTStack__CurFrame (Frame *f)
   ZERO_MEMORY (*f);
   f->lock = FrameLock;
   w.above = 0;
+  w.skip = 1;  /* our own frame */
   w.out = f;
   _Unwind_Backtrace (Step, &w);
   if (f->lock != FrameLock) abort ();  /* and not a tail call */
@@ -117,15 +121,21 @@ void RTStack__PrevFrame (Frame *callee, Frame *caller)
 {
   Walk w;
   WORD_T self = (WORD_T) __builtin_frame_address (0);
+  WORD_T callee_sp;
 
   if (callee->lock != FrameLock) abort ();
+  if (callee->pc == 0) { *caller = *callee; return; }
+  /* Read before writing *caller, which may be *callee: RTExStack.PrintStack
+     steps with PreviousFrame (f, f). */
+  callee_sp = callee->sp;
   *caller = *callee;
-  if (callee->pc == 0) return;
   caller->pc = 0;
   caller->sp = 0;
-  /* Above this frame too: when the callee is frame 0, which has returned,
-     this frame may lie above where it was. */
-  w.above = (callee->sp > self) ? callee->sp : self;
+  /* Above this frame too: when the callee has returned (a procedure that
+     called CurrentFrame and passed the frame back), this frame may lie above
+     where it was. */
+  w.above = (callee_sp > self) ? callee_sp : self;
+  w.skip = 0;
   w.out = caller;
   _Unwind_Backtrace (Step, &w);
   if (caller->lock != FrameLock) abort ();  /* and not a tail call */

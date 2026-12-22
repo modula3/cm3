@@ -14,7 +14,9 @@ PROCEDURE Check (ok: BOOLEAN;  what: TEXT) =
   END Check;
 
 PROCEDURE Walk () =
-  VAR f, g: RTStack.Frame;  n := 0;  found: ARRAY [0 .. Depth] OF BOOLEAN;
+  VAR
+    f, g: RTStack.Frame;  n, m := 0;  found: ARRAY [0 .. Depth] OF BOOLEAN;
+    mine := 0;  (* a local of this frame *)
   BEGIN
     IF NOT RTStack.Has_walker () THEN RETURN END;
     FOR i := FIRST (found) TO LAST (found) DO found[i] := FALSE END;
@@ -57,6 +59,23 @@ PROCEDURE Walk () =
     FOR i := FIRST (found) TO LAST (found) DO
       Check (found[i], "each local lies in a frame");
     END;
+
+    (* CurrentFrame gives the frame of its caller, not its own: the first
+       frame holds this procedure's locals (or, if this procedure was
+       inlined, its caller's, which hold them then). *)
+    RTStack.CurrentFrame (f);
+    RTStack.PreviousFrame (f, g);
+    Check (f.pc # NIL AND g.pc # NIL
+           AND f.sp <= ADR (mine) AND ADR (mine) < g.sp,
+           "CurrentFrame gives its caller's frame");
+
+    (* Stepping in place, as RTException's stack dump does, ends after as
+       many frames as stepping into another variable. *)
+    RTStack.CurrentFrame (f);
+    WHILE f.pc # NIL AND m < 1000 DO
+      RTStack.PreviousFrame (f, f);  INC (m);
+    END;
+    Check (m = n, "PreviousFrame (f, f) steps as PreviousFrame (f, g) does");
   END Walk;
 
 PROCEDURE Rec (VAR n: INTEGER) =
