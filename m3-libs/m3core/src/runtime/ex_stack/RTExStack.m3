@@ -186,7 +186,7 @@ PROCEDURE PutProcName (pc: ADDRESS) =
       cp := file;
       WHILE LOOPHOLE (cp, UNTRACED REF CHAR)^ # '\000' DO
         WITH c = LOOPHOLE (cp, UNTRACED REF CHAR)^ DO
-          IF (c = '/') OR (c = '\134') THEN file := cp + 1 END;
+          IF (c = '/') OR (c = '\\') THEN file := cp + 1 END;
         END;
         INC (cp);
       END;
