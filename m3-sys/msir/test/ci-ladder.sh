@@ -16,7 +16,8 @@
 #            rebuilds them once more (ir-3).
 #   Fixpoint ir-1, ir-2 and ir-3 must be identical.
 #
-# Environment: CM3_TARGET (ARM64_DARWIN | AMD64_DARWIN | AMD64_LINUX),
+# Environment: CM3_TARGET (ARM64_DARWIN | AMD64_DARWIN | AMD64_LINUX |
+#              ARM64_LINUX; any target whose configuration sets LLVM_TRIPLE),
 #              CM3_INSTALL, optional WORK (scratch dir, default ../msir-ladder),
 #              optional M3TESTS_TIMEOUT (seconds, default 5400).
 # Exit status is non-zero if any m3test errors, the smoke test fails, or

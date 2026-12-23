@@ -1,7 +1,8 @@
 ---
 name: msir
 # The msir branch's CI.  The MSIR validation ladder on the three ex_stack
-# targets: bootstrap from the release, build with the C backend, then the
+# targets, and on ARM64_LINUX as an advisory job (MSIR-design O19):
+# bootstrap from the release, build with the C backend, then the
 # three-stage MSIR bootstrap, full m3tests under the MSIR-built compiler,
 # and an IR fixpoint check (m3-sys/msir/test/ci-ladder.sh).  MSIRToC on
 # ex_frame.  And every target and back end master's CI tests
@@ -44,10 +45,12 @@ permissions:
 
 jobs:
   ladder:
-    name: ${{ matrix.target }} (MSIRObj ladder)
+    name: ${{ matrix.target }} (MSIRObj ladder${{ matrix.advisory && ', advisory' || '' }})
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
+    # An advisory target's failure does not fail the run.
+    continue-on-error: ${{ matrix.advisory || false }}
 
     strategy:
       fail-fast: false
@@ -59,6 +62,11 @@ jobs:
             os: macos-15-intel
           - target: AMD64_LINUX
             os: ubuntu-latest
+          # The triple from the configuration (MSIR-design O19); advisory
+          # until it has been green for a while.
+          - target: ARM64_LINUX
+            os: ubuntu-24.04-arm
+            advisory: true
 
     env:
       CM3_TARGET: ${{ matrix.target }}
@@ -89,13 +97,28 @@ jobs:
         echo "$(brew --prefix llvm)/bin" >> $GITHUB_PATH
 
     - name: Install prerequisites (Linux)
-      if: runner.os == 'Linux'
+      if: matrix.target == 'AMD64_LINUX'
       run: |
         sudo apt-get update --quiet
         sudo apt-get install --quiet --assume-yes ninja-build binutils-gold libunwind-dev llvm-22
         sudo ln -sf /usr/bin/llc-22 /usr/local/bin/llc
         sudo ln -sf /usr/bin/opt-22 /usr/local/bin/opt
         sudo ln -sf /usr/bin/llvm-config-22 /usr/local/bin/llvm-config
+
+    # LLVM's own release of the version the x86_64 job takes from apt
+    # (llc and opt only), so as not to depend on the arm64 image's apt
+    # sources.
+    - name: Install prerequisites (ARM64 Linux)
+      if: matrix.target == 'ARM64_LINUX'
+      env:
+        LLVM_URL: https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-Linux-ARM64.tar.xz
+      run: |
+        sudo apt-get update --quiet
+        sudo apt-get install --quiet --assume-yes ninja-build
+        mkdir -p "$RUNNER_TEMP/llvm"
+        curl --location --silent --fail "$LLVM_URL" |
+          tar Jxf - --directory="$RUNNER_TEMP/llvm" --strip-components=1 --wildcards '*/bin/llc' '*/bin/opt'
+        echo "$RUNNER_TEMP/llvm/bin" >> $GITHUB_PATH
 
     - name: Show toolchain
       run: |
@@ -118,6 +141,10 @@ jobs:
 
     - name: Fetch sources
       uses: actions/checkout@v4
+
+    # The configuration's LLVM_TRIPLE and LLVM_DATALAYOUT against this LLVM.
+    - name: Check the configuration's LLVM target
+      run: m3-sys/msir/test/check-llvm-target.sh "$CM3_TARGET"
 
     - name: Run the MSIR ladder
       run: m3-sys/msir/test/ci-ladder.sh
