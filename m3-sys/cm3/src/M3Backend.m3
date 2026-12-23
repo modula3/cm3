@@ -202,13 +202,6 @@ PROCEDURE LoadMap (): BOOLEAN =
     RETURN Host.verbose OR Host.load_map;
   END LoadMap;
 
-(* The unit m, as @M3msircverbose and @M3nomsirc name it. *)
-PROCEDURE UnitName (m: MSIR.Module): TEXT =
-  CONST Ext = ARRAY BOOLEAN OF TEXT {".m3", ".i3"};
-  BEGIN
-    RETURN MSIR.ModuleName (m) & Ext[MSIR.ModuleIsInterface (m)];
-  END UnitName;
-
 (* Is MSIRToC selected for m: @M3msirc or @M3msircstrict, and m not one
    @M3nomsirc sends to M3C? *)
 PROCEDURE MSIRToCFor (m: MSIR.Module): BOOLEAN =
@@ -219,7 +212,7 @@ PROCEDURE MSIRToCFor (m: MSIR.Module): BOOLEAN =
     END;
     IF m = NIL OR NOT RTParams.IsPresent ("nomsirc") THEN RETURN TRUE END;
     list := RTParams.Value ("nomsirc");
-    unit := UnitName (m);
+    unit := MSIRToC.UnitName (m);
     IF list # NIL AND NOT Text.Equal (list, "") THEN
       (* only the units named, comma-separated *)
       i := 0;  n := Text.Length (list);
@@ -262,7 +255,7 @@ PROCEDURE LowerC (m: MSIR.Module): BOOLEAN =
         EVAL MSIRToC.Lowerable (m, Stdio.stderr);  (* say why *)
       END;
       Msg.FatalError (NIL, "MSIR -> C: unit not lowered (@M3msircstrict): ",
-                      UnitName (m));
+                      MSIRToC.UnitName (m));
     END;
     IF ok THEN
       MSIRToC.allVolatile := RTParams.IsPresent ("msircallvolatile");
