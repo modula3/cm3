@@ -2600,17 +2600,72 @@ I386_NT stays out.
   ARM64_NT, MSIRToLLVM units and MSIRToC's SEH in C can share one model,
   one raise and one exception code, and link together.
 - *Cost* (ns, x64, same VM): TRY entry free; a raise caught one frame up
-  about 1,700 (SEH in C 1,292, `ex_frame` 1,241); through ten cleanups about
-  14,500 (2,619 and 13,678): each cleanup costs two `RtlUnwindEx` calls,
-  about 1.2 µs, so FINALLY costs about what it does under `ex_frame`.  Only
-  outlined cleanups (funclets) would make it cheaper.
-- *Open:* foreign exceptions and unwinds (an access violation, a C++ throw,
-  x64 `longjmp`, itself an unwind) skip Modula-3 cleanups, as in libgcc and
-  libunwind; running them, or turning faults into `RuntimeError.E` in the
-  search phase, is a design item.  RAISES (a boundary handler or negative
-  filters) is still to design.  `/guard:ehcont` images would need an LLVM
-  change: LLVM 22 marks only catchpad blocks as EH-continuation targets,
-  not landing pads.  ARM64_NT has not run.
+  about 1,700-2,200 (SEH in C 1,292, `ex_frame` 1,241); through ten
+  cleanups about 14,500-16,700 (2,619 and 13,678): each cleanup costs two
+  `RtlUnwindEx` calls, about 1.2 µs, so FINALLY costs about what it does
+  under `ex_frame`.  Only outlined cleanups (funclets) would make it
+  cheaper.
+- *Foreign exceptions and unwinds* (decided, Tony, 2026-12-24, after a
+  second round on the VM, 41 tests, each pattern 10^5 times, `llc` 22 and
+  23).  Modula-3's FINALLY should run for them, and runs for all but C++.
+  A pad is inline code, so reaching it means a collided `RtlUnwindEx`,
+  which abandons the foreign unwind; `_Unwind_Resume` then restarts it:
+  - *Hardware faults* (access violation, divide by zero, overflow,
+    misalignment, in-page error, illegal instruction, floating point; never
+    stack overflow) are claimed lazily in the search phase: only a call site
+    whose clauses name `RuntimeError.E`, or have ELSE, allocates
+    `RuntimeError.E (code)` and starts our own unwind.  Every other frame,
+    a C `__except` on the fault's code included, still sees the fault, and
+    an unhandled fault reaches the backstop with its own code and context
+    and no cleanup run.  (Rewriting the record in place at the first
+    Modula-3 frame also works but hides the fault from C handlers.)  No
+    foreign exception matches ELSE.
+  - *Other SEH exceptions*: restarted by raising a saved copy of the record.
+    The foreign handler runs once and sees the record intact; its filter
+    runs once more per pad crossed, each restart is a new first-chance
+    exception, and parameters that point into the raiser's stack would
+    dangle.
+  - *x64 `longjmp`* (`STATUS_LONGJUMP`, the `jmp_buf` in the record):
+    restarted by calling `longjmp` again with that buffer and the value
+    `RtlUnwindEx` returns (in the dispatcher context's `Rax`, observed, not
+    documented); control arrives once and each `__finally` on the way runs
+    once.
+  - *C++ throws are skipped:* Modula-3 cleanups do not run for them, as in
+    libgcc and libunwind.  They reach us as `STATUS_UNWIND_CONSOLIDATE`, the
+    thrown object on the stack the pad overwrites; copying it to the heap
+    first works, but catch by value then leaks a copy per cleanup crossed,
+    and it depends on vcruntime's consolidation record and `ThrowInfo`
+    layouts.  Outlined cleanups would be the real fix, which is why SEH in
+    C's `__finally` runs for every unwind.
+  - *Restarting directly* is not possible in general: `DISPATCHER_CONTEXT`
+    has the unwind's `TargetIp`, but handlers are not given its target
+    frame.
+  - *The call-site lookup* uses `ControlPc` itself in the frame that
+    faulted (`ControlPc = ExceptionAddress`; on ARM64, not
+    `ControlPcIsUnwound`), and `ControlPc - 1` elsewhere: with `- 1`, a
+    fault on the instruction at an invoke's return address was caught by
+    the TRY that had already finished.  LLVM sees faults only at invokes,
+    so a fault in a TRY's own frame, not in a callee, is not seen by that
+    frame's TRY or FINALLY, as on POSIX, unless MSIR makes the checks calls.
+- *Collided unwind or libgcc's re-raise into a pad:* the collided form.
+  libgcc's (`STATUS_GCC_UNWIND`) ends in the same collision after an extra
+  raise, about 1.2 µs more per cleanup; both passed every test, nested
+  collisions included (a `__finally` raising while an unwind is in progress,
+  its own unwind crossing LLVM cleanups).  Microsoft's x64 documentation
+  lets a language handler start an unwind itself, its own handlers handle
+  the collided state, and llvm-mingw ships LLVM libunwind's collided form.
+- *`/guard:ehcont`:* nothing to do while cm3's configurations pass neither
+  it nor `/CETCOMPAT`, but enforcement needs no CET hardware.  On the VM
+  (no shadow stacks): `llc`'s objects do not link with `/guard:ehcont`
+  (LNK2047); with LLVM's `ehcontguard` module flag they link and the image
+  fails fast in `RtlUnwindEx` (0xC0000409) at its first raise, because
+  LLVM marks only catchpad targets, not landing pads; with the landing pads
+  listed by hand in `.gehcont$y` every test passes.  So opting in needs
+  LLVM to mark landing pads as EH continuation targets (a small change);
+  MSIRToLLVM cannot list them from IR.
+- *Open:* RAISES (a boundary handler or negative filters); exceptions with
+  an `ExceptionRecord` chain; a C++ rethrow through Modula-3 frames.
+  ARM64_NT has not run.
 
 ### O23. MSIRToLLVM as the preferred backend.
 **Recorded (Tony, 2026-11-29).**  What making MSIRToLLVM the default on a
