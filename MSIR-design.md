@@ -2439,28 +2439,31 @@ C is the universal baseline and the personality an upgrade per target;
 (msir CI's `msirc-exframe` job).
 
 *Zero-cost exceptions in MSIRToC on Windows: SEH in C* (2026-12-24; for
-discussion, not adopted).  Plain C has no zero-cost form (above), and the
-Unix compilers' extensions give only half of one: with `-fexceptions`,
+discussion, not adopted; measured the same day, below, and put to Jay on
+#1757).  Plain C has no zero-cost form (above), and the Unix compilers'
+extensions give only half of one: with `-fexceptions`,
 `__attribute__((cleanup))` runs a cleanup as the unwinder passes the frame,
 which is a zero-cost FINALLY, but a C function's personality
 (`__gcc_personality_v0`) only runs cleanups and cannot stop the unwind, so
 EXCEPT would still need a resume point saved at TRY entry
 (`__builtin_setjmp`, three words): a cheaper `ex_frame`, not zero-cost.
-Windows differs.  MSVC and clang targeting MSVC accept structured exception
-handling in plain C (`__try`/`__except`/`__finally`), and on AMD64 and ARM64
-it is table-based (`.pdata`/`.xdata`), so a TRY costs nothing until
-something raises.  It needs no C++ runtime: the language-specific handler
-is the C runtime's `__C_specific_handler` (also exported by ntdll), and
-`VCRUNTIME140.dll`, which `ex_frame` needs anyway (#1757), provides it;
-`VCRUNTIME140_1.dll` (C++'s `__CxxFrameHandler4`) is not needed.  So it is
-within the 2026-12-04 decision (the OS's unwinder, SEH) and would give the
-NT targets zero-cost exceptions with the C compiler doing the table work,
-in place of the funclet lowering that makes them "yes, with work" for
-MSIRToLLVM (the table above; O23).
+Windows differs.  MSVC (and clang targeting MSVC) accepts structured
+exception handling in plain C (`__try`/`__except`/`__finally`), and on
+AMD64 and ARM64 it is table-based (`.pdata`/`.xdata`), so a TRY costs
+nothing until something raises.  It needs no C++ runtime: the
+language-specific handler is `__C_specific_handler` (x86:
+`_except_handler4_common`) from `VCRUNTIME140.dll`, which `ex_frame`
+imports anyway; `VCRUNTIME140_1.dll` (C++'s `__CxxFrameHandler4`) appears
+only when C++ EH is linked in.  So it is within the 2026-12-04 decision
+(the OS's unwinder, SEH) and would give AMD64_NT and ARM64_NT zero-cost
+exceptions with the C compiler doing the table work, in place of the
+funclet lowering that makes them "yes, with work" for MSIRToLLVM (the table
+above; O23).
 - *Raise.*  `RaiseException (M3_EXCEPTION_CODE, EXCEPTION_NONCONTINUABLE,
-  1, &act)`, the activation as its one argument.  Dispatch is in user mode
-  on AMD64 and ARM64 (`RtlDispatchException`): slower than `longjmp`, as a
-  C++ throw is, and rare.
+  1, &act)`, the activation as its one argument.  The activation on the
+  raiser's stack is valid only while filters run (and in MSVC's C++ catch
+  funclets), so the filter copies it into the handler's frame, or the
+  runtime allocates it as `ex_stack`'s does.
 - *EXCEPT.*  `__except (M3Filter (GetExceptionInformation (), clauses))`:
   the filter returns `EXCEPTION_EXECUTE_HANDLER` if the code is Modula-3's
   and the activation's uid is one the clauses name (any Modula-3 exception
@@ -2470,38 +2473,82 @@ MSIRToLLVM (the table above; O23).
   an exception nothing handles reaches the unhandled-exception filter with
   the raise's stack intact, as the language wants.  A RAISES clause is a
   filter at the procedure boundary that claims an exception not listed.
+  Unlike `setjmp`'s rule (C11 7.13.2.1), locals changed in the `__try` need
+  no `volatile` to be read in the handler.
 - *FINALLY and LOCK.*  `__finally`, a termination handler: it runs on
   normal exit and in the unwind phase, and is never a handler, so p452's
   and #1637's cases conform.
-- *The corner.*  A FINALLY whose body RETURNs or EXITs: leaving a
-  `__finally` during an unwind is undefined (MSVC's C4532).  Those FINALLYs
-  (known at compile time) would be lowered as a handler, `__except` on any
-  Modula-3 exception that runs S2 and re-raises unless it left, which is
-  #1637's deviation confined to them.  This is the same corner as the
-  per-exception C++ types above.  Whether a raise from a `__finally` during
-  an unwind (a collided unwind) gives the language's result, S2's outcome
-  superseding S1's, is to be checked.
+- *The corner.*  A FINALLY whose body RETURNs or EXITs.  Leaving a
+  `__finally` during an unwind is documented as undefined (MSVC warns,
+  C4532, for `goto` and `break`, though not for `return`); in practice MSVC
+  gave the language's result for all three, in every configuration and in
+  10^6 unwinds under stress.  Being undefined, those FINALLYs (known at
+  compile time) are lowered as a handler instead, `__except` on any
+  Modula-3 exception that runs S2 and re-raises unless it left, which also
+  gives the language's result; it is #1637's deviation confined to them, the
+  same corner as the per-exception C++ types above.
+- *Collided unwinds.*  A raise from a `__finally` during an unwind: on x64
+  S2's exception supersedes S1's, each `__finally` running once, wherever
+  its handler is (10^5 iterations under stress).  On x86 it fails when the
+  new exception's handler is a TRY in the same procedure as that FINALLY,
+  inside the region being unwound: `STATUS_INVALID_UNWIND_TARGET`
+  (0xC0000029), and the process dies.  32-bit SEH has one registration per
+  function, which the first unwind is already working on.
 - *I386_NT.*  32-bit SEH is frame-based: a function with a `__try`
-  registers a record through `fs:[0]`, and each TRY updates a state index.
-  That is not zero-cost, but a store or two per TRY, cheaper than `setjmp`.
-- *Hardware faults.*  An access violation is already an SEH exception, so
-  a filter could hand it to Modula-3 handlers as `RuntimeError.E` without
-  the conversion `RuntimeFilter` once did.  Optional; not needed for the
-  rest.
+  registers a record through `fs:[0]`, and each TRY updates a state index,
+  cheaper than `setjmp` at entry.  But a raise costs about 150 times
+  `ex_frame`'s, and the collided unwind above fails, so I386_NT stays
+  `ex_frame`.
+- *Hardware faults.*  An access violation or integer divide by zero is
+  already an SEH exception, so a filter can hand it to Modula-3 handlers as
+  `RuntimeError.E` (tested), without the conversion `RuntimeFilter` once
+  did.  Optional.
+- *C++ in between.*  A C++ frame compiled `/EHs` or `/EHsc` (cm3 passes
+  `-EHs`) runs no destructors and has no `catch (...)` for an exception from
+  `RaiseException`, whereas `ex_frame`'s `longjmp` does run destructors
+  under `/EHs`.  `/EHa` restores both, but a `catch (...)` that does not
+  rethrow then swallows a Modula-3 exception.  So C++ that Modula-3 calls
+  back into would want `/EHa`.  Compiled as C++ (cm3 names generated files
+  `.cpp` today) the C behaves the same, but a function with `__try` cannot
+  also have a local with a destructor (C2712) or a C++ `try` (C2713).
+- *Debugging.*  A raise is a first-chance exception with Modula-3's code,
+  as a throw is with C++'s: `sxe` on the code breaks at the raise with its
+  stack, `sxi` silences it.  Under a debugger the unhandled-exception
+  filter is not called; the debugger's second-chance break replaces the
+  backstop's report.
 - *What it costs.*  A third EH model for C (`ex_seh`, say): an m3core
   runtime beside `ex_frame/` and `ex_stack/`, link-incompatible with both;
   MSIRToC's output is no longer portable C on those targets (a Microsoft
   extension, still not C++), which O24's decision 1 (plain C everywhere)
-  would have to allow for the NT targets; and a target with two C
-  lowerings to keep tested.  MinGW's gcc does not accept `__try`; clang for
-  `*-windows-gnu` may (to verify), so AMD64_MINGW would stay `ex_frame` or
-  depend on clang.
-- *To check on the VM before anyone relies on it:* the corner and collided
-  unwinds above; `cl` and `clang-cl` compiling MSIRToC's C with `__try` at
-  -O2; the cost of TRY entry and of a raise against `ex_frame`; what the
-  debugger shows (a first-chance exception with Modula-3's code, as for a
-  C++ throw: Jay's debugger question on #1757); and how a C++ caller built
-  with `/EHa` or `/EHsc` sees a Modula-3 exception passing through it.
+  would have to allow for AMD64_NT and ARM64_NT; and those targets with two
+  C lowerings to keep tested.  MinGW's gcc rejects `__try`, so AMD64_MINGW
+  stays `ex_frame` (clang for `*-windows-gnu` untried).
+
+*Measured* (2026-12-24, the Windows VM, MSVC 19.44, x64 and x86, /Od and
+/O2, as C and as C++; hand-written C in the shape MSIRToC would write;
+sources and logs kept with the session's scratch).  Everything above holds
+in all eight configurations unless it says otherwise.  Cost in ns per call
+at /O2 (medians; `ex_frame` emulated faithfully: RTExFrame's raise and
+resume, ThreadWin32's frame push through `TlsGetValue`, MSIRToC's
+`LinkFrame`, re-raising from each FINALLY):
+
+| | x64 | x86 |
+|---|---|---|
+| Empty call | 2.7 | 2.6 |
+| TRY, SEH | 3.3 | 6.3 |
+| TRY, `ex_frame` | 13.0 | 16.6 |
+| Raise, caught one frame up: SEH / `ex_frame` | 1,292 / 1,241 | 7,933 / 51 |
+| Raise through ten FINALLYs: SEH / `ex_frame` | 2,619 / 13,678 | 9,485 / 432 |
+
+On x64 a raise costs about what `ex_frame`'s does, because MSVC's x64
+`longjmp` is itself an `RtlUnwindEx` (it runs a `__finally` it jumps over),
+and SEH is about five times cheaper through FINALLYs, where `ex_frame`
+longjmps once per FINALLY.  Not yet tried: ARM64_NT (the VM is x64) and
+clang-cl (not installed, by decision).  Open, and asked of Jay on #1757: a
+way around x86's collided unwind; how much the `/EHs` interop matters; a
+better shape for the corner; and whether anything C SEH does not expose
+(more dispositions, the dispatcher context) would be needed, which would
+mean a language-specific handler of our own over the same tables.
 
 ### O23. MSIRToLLVM as the preferred backend.
 **Recorded (Tony, 2026-11-29).**  What making MSIRToLLVM the default on a
