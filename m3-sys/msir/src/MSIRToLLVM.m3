@@ -272,6 +272,13 @@ PROCEDURE PutTbaa(wr: Wr.T;  addr: MSIR.Value;  accessT: MSIR.T) =
     IF tag >= 0 THEN tbaaUsed := TRUE;  Wr.PutText(wr, ", !tbaa !" & Fmt.Int(tag)) END;
   END PutTbaa;
 
+PROCEDURE TbaaText(addr: MSIR.Value;  accessT: MSIR.T): TEXT =
+  VAR tw := TextWr.New();
+  BEGIN
+    PutTbaa(tw, addr, accessT);
+    RETURN TextWr.ToText(tw);
+  END TbaaText;
+
 PROCEDURE EmitTbaaMetadata(wr: Wr.T) =
   VAR n: TbaaNode;  name: TEXT;  no: INTEGER;
   BEGIN
@@ -458,8 +465,10 @@ PROCEDURE LLMemType(wr: Wr.T;  t: MSIR.T) =
   END LLMemType;
 
 (* "[k x iW] [iW w0, ...]": the wide constant v of type t in its memory
-   form, least significant word first; v is a ConstInt or its words (a
-   ConstAggArray). *)
+   form; v is a ConstInt or its words (a ConstAggArray).  A set's words
+   come in Modula-3's order, element 0 in word 0, on either byte order; an
+   odd-width integer's bytes in the target's (MSIRLayout.OddIntShift), as
+   a load of its iN reads them. *)
 PROCEDURE LLWideMem(wr: Wr.T;  t: MSIR.T;  v: MSIR.Value) =
   VAR n := WideWords(t);  ws := WideUnit(t);
       it := "i" & Fmt.Int(ws);  w: Target.Int;  x: INTEGER;
@@ -475,6 +484,9 @@ PROCEDURE LLWideMem(wr: Wr.T;  t: MSIR.T;  v: MSIR.Value) =
         ELSE
           w := TInt.Zero;
         END;
+      ELSIF ws < Target.Integer.size THEN
+        EVAL TWord.Extract(MSIR.GetTIntVal(v), MSIRLayout.OddIntShift(k, n),
+                           ws, w);
       ELSE
         EVAL TWord.Extract(MSIR.GetTIntVal(v), k * ws, ws, w);
       END;
@@ -626,6 +638,64 @@ PROCEDURE LLAlign(wr: Wr.T;  t: MSIR.T) =
       END;
     END;
   END LLAlign;
+
+(* A set wider than a word is an iN value whose bit i is element i (the
+   set ops lower to iN arithmetic), but in memory it is its words, element
+   0 in word 0 at the lowest address: so the runtime, C code and CG lay it
+   out, and so LLWideMem writes its constants.  On a little-endian target
+   an iN in memory is exactly that, and a plain load or store of the iN is
+   the conversion.  On a big-endian target an iN's most significant word
+   is at the lowest address, so its words are loaded and stored as a
+   vector <k x iW> (element j at word j's address), reversed, and cast to
+   and from the iN. *)
+PROCEDURE WideSetReversed(t: MSIR.T): BOOLEAN =
+  BEGIN
+    RETURN MSIRLayout.IsWideSet(t) AND Target.endian = Target.Endian.Big;
+  END WideSetReversed;
+
+(* "<k x iW>" for the wide set type t, and the shufflevector mask that
+   reverses its words. *)
+PROCEDURE WideSetVec(t: MSIR.T;  VAR mask: TEXT): TEXT =
+  VAR k := WideWords(t);  ks := Fmt.Int(k);
+  BEGIN
+    <* ASSERT k * WideUnit(t) = MSIR.BitWidth(t) *>
+    mask := "<" & ks & " x i32> <";
+    FOR j := k - 1 TO 0 BY -1 DO
+      mask := mask & "i32 " & Fmt.Int(j);
+      IF j > 0 THEN mask := mask & ", " END;
+    END;
+    mask := mask & ">";
+    RETURN "<" & ks & " x i" & Fmt.Int(WideUnit(t)) & ">";
+  END WideSetVec;
+
+(* res := load of the wide set of type t at addr (WideSetReversed).
+   tbaa is the access's !tbaa suffix, or "". *)
+PROCEDURE EmitWideSetLoad(wr: Wr.T;  res: TEXT;  t: MSIR.T;
+                          addr, tbaa: TEXT) =
+  VAR mask: TEXT;  vt := WideSetVec(t, mask);  w := NewAux();  r := NewAux();
+  BEGIN
+    Wr.PutText(wr, "  " & w & " = load " & vt & ", ptr " & addr);
+    LLAlign(wr, t);
+    Wr.PutText(wr, tbaa & "\n");
+    Wr.PutText(wr, "  " & r & " = shufflevector " & vt & " " & w & ", "
+                   & vt & " poison, " & mask & "\n");
+    Wr.PutText(wr, "  " & res & " = bitcast " & vt & " " & r & " to "
+                   & LLTypeText(t) & "\n");
+  END EmitWideSetLoad;
+
+(* Store val, the wide set of type t, at addr (WideSetReversed). *)
+PROCEDURE EmitWideSetStore(wr: Wr.T;  val: TEXT;  t: MSIR.T;
+                           addr, tbaa: TEXT) =
+  VAR mask: TEXT;  vt := WideSetVec(t, mask);  w := NewAux();  r := NewAux();
+  BEGIN
+    Wr.PutText(wr, "  " & w & " = bitcast " & LLTypeText(t) & " " & val
+                   & " to " & vt & "\n");
+    Wr.PutText(wr, "  " & r & " = shufflevector " & vt & " " & w & ", "
+                   & vt & " poison, " & mask & "\n");
+    Wr.PutText(wr, "  store " & vt & " " & r & ", ptr " & addr);
+    LLAlign(wr, t);
+    Wr.PutText(wr, tbaa & "\n");
+  END EmitWideSetStore;
 
 PROCEDURE EmitFloatHex(wr: Wr.T;  v: MSIR.Value) =
   VAR
@@ -1396,6 +1466,11 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         Wr.PutText(wr, "\n");
 
     | MSIR.Op.Load =>
+      IF WideSetReversed(MSIR.ValueType(res)) THEN
+        EmitWideSetLoad(wr, MSIR.ValueName(res), MSIR.ValueType(res),
+                        LLOpValStr(MSIR.InsnOperand(i, 0)),
+                        TbaaText(MSIR.InsnOperand(i, 0), MSIR.ValueType(res)));
+      ELSE
         Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = load ");
         LLType(wr, MSIR.ValueType(res));
         Wr.PutText(wr, ", ptr ");
@@ -1403,6 +1478,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         LLAlign(wr, MSIR.ValueType(res));
         PutTbaa(wr, MSIR.InsnOperand(i, 0), MSIR.ValueType(res));
         Wr.PutText(wr, "\n");
+      END;
 
     | MSIR.Op.GcLoad =>
         (* Load the traced reference from the slot, then apply the CM3
@@ -1417,6 +1493,13 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         EmitGcReadBarrier(wr, MSIR.ValueName(res), locIdx);
 
     | MSIR.Op.Store =>
+      IF WideSetReversed(MSIR.ValueType(MSIR.InsnOperand(i, 0))) THEN
+        EmitWideSetStore(wr, LLOpValStr(MSIR.InsnOperand(i, 0)),
+                         MSIR.ValueType(MSIR.InsnOperand(i, 0)),
+                         LLOpValStr(MSIR.InsnOperand(i, 1)),
+                         TbaaText(MSIR.InsnOperand(i, 1),
+                                  MSIR.ValueType(MSIR.InsnOperand(i, 0))));
+      ELSE
         Wr.PutText(wr, "  store ");
         LLTypedVal(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, ", ptr ");
@@ -1424,6 +1507,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         LLAlign(wr, MSIR.ValueType(MSIR.InsnOperand(i, 0)));
         PutTbaa(wr, MSIR.InsnOperand(i, 1), MSIR.ValueType(MSIR.InsnOperand(i, 0)));
         Wr.PutText(wr, "\n");
+      END;
 
     | MSIR.Op.GcDirty =>
         (* ops[0]=container: write barrier ONLY — mark the heap object dirty
@@ -4738,9 +4822,6 @@ CONST TLKinds = ARRAY [0 .. TL_nFields - 1] OF FieldKind {
   FieldKind.IP    (* typecode *)
 };
 
-(* Render the 64-bit fingerprint from a TypeDesc as an unsigned hex LLVM i64.
-   Bytes are stored little-endian (byte[0]=LSB); emit byte[7..0] MSB-first.
-   Uses the LLVM IR u0x prefix for unsigned hex integer constants. *)
 PROCEDURE EmitMapBytes(wr: Wr.T;  name: TEXT;  gm: MSIR.GcMapBytes): TEXT =
   (* Emit `gm` as an internal [N x i8] constant named `name` and return
      "@name"; return "null" (emitting nothing) when gm is NIL or empty. *)
@@ -4781,11 +4862,21 @@ PROCEDURE EmitBrand(wr: Wr.T;  name: TEXT;  d: MSIR.TypeDesc): TEXT =
     RETURN "@" & name;
   END EmitBrand;
 
+(* A typecell's fingerprint (RT0.Typecell.fp, a Fingerprint.T) is eight
+   bytes, the TypeDesc's in order, as MSIRToM3CG and MSIRToC write them.
+   TCKinds makes the field an i64, so its constant is the i64 those bytes
+   are in the target's byte order: byte k at bit MSIRLayout.OddIntShift (k,
+   8), the least significant on a little-endian target and the most
+   significant on a big-endian one.  Written in hex with LLVM's u0x
+   prefix for an unsigned integer. *)
 PROCEDURE FPHex(d: MSIR.TypeDesc): TEXT =
-  VAR s := "u0x";
+  VAR s := "u0x";  b: ARRAY [0..7] OF INTEGER;
   BEGIN
-    FOR i := 7 TO 0 BY -1 DO
-      s := s & Fmt.Pad(Fmt.Int(MSIR.TypeDescFPByte(d, i), 16), 2, '0');
+    FOR k := 0 TO 7 DO
+      b[MSIRLayout.OddIntShift(k, 8) DIV 8] := MSIR.TypeDescFPByte(d, k);
+    END;
+    FOR j := 7 TO 0 BY -1 DO
+      s := s & Fmt.Pad(Fmt.Int(b[j], 16), 2, '0');
     END;
     RETURN s;
   END FPHex;
@@ -6043,14 +6134,19 @@ PROCEDURE EmitGlobalInitCtor(wr: Wr.T;  m: MSIR.Module) =
     FOR i := 0 TO n - 1 DO
       VAR off := MSIR.ModuleGlobalInitOffset(m, i);
           val := MSIR.ModuleGlobalInitValue(m, i);
+          addr := "getelementptr inbounds (i8, ptr @"
+                    & MSIR.ModuleInfoName(m) & ", " & ap_t & " "
+                    & Fmt.Int(off) & ")";
       BEGIN
-        Wr.PutText(wr, "  store ");
-        LLTypedVal(wr, val);
-        Wr.PutText(wr, ", ptr getelementptr inbounds (i8, ptr @"
-                       & MSIR.ModuleInfoName(m) & ", " & ap_t & " "
-                       & Fmt.Int(off) & ")");
-        LLAlign(wr, MSIR.ValueType(val));
-        Wr.PutText(wr, "\n");
+        IF WideSetReversed(MSIR.ValueType(val)) THEN
+          EmitWideSetStore(wr, LLOpValStr(val), MSIR.ValueType(val), addr, "");
+        ELSE
+          Wr.PutText(wr, "  store ");
+          LLTypedVal(wr, val);
+          Wr.PutText(wr, ", ptr " & addr);
+          LLAlign(wr, MSIR.ValueType(val));
+          Wr.PutText(wr, "\n");
+        END;
       END;
     END;
     Wr.PutText(wr, "  ret void\n}\n");
@@ -6137,11 +6233,13 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
   BEGIN
     IF Target.endian # Target.Endian.Little THEN
       (* What MSIRBuilder builds follows the target's byte order (packed
-         fields, wide text literals), but this lowering has not been
-         checked on a big-endian one, and parts of it assume a
-         little-endian one: FPHex gives a typecell's fingerprint as an i64
-         whose least significant byte is the first.  No big-endian target
-         uses it (S390X_LINUX's back end is C, through MSIRToM3CG). *)
+         fields, wide text literals), and so does this lowering's memory
+         (FPHex, EmitWideSetLoad and EmitWideSetStore, LLWideMem), but no
+         big-endian target is ready for it: S390X_LINUX is ex_frame, while
+         this lowering's exceptions are ex_stack's, and MSIRCAbi has no
+         s390x convention for records passed by value to and from C
+         (MSIR-design O23).  S390X_LINUX's back end is C, through
+         MSIRToM3CG. *)
       Process.Crash ("MSIRToLLVM: big-endian targets are not supported");
     END;
     IF NOT rtLayoutChecked THEN CheckRTLayouts (); rtLayoutChecked := TRUE END;
