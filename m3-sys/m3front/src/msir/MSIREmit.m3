@@ -156,7 +156,8 @@ PROCEDURE EndUnit() =
               OR RTParams.IsPresent("m3front-msir")
               OR RTParams.IsPresent("msirdump");
       (* The type table: where the MSIR is dumped, and for MSIRToC. *)
-      table := dump OR RTParams.IsPresent("msirc");
+      table := dump OR RTParams.IsPresent("msirc")
+               OR RTParams.IsPresent("msircstrict");
   BEGIN
     IF curModule = NIL THEN RETURN END;
     (* Register hook procs now — RTHooks is available after full compilation
@@ -176,9 +177,9 @@ PROCEDURE EndUnit() =
 
     (* The type table (O24): the record, object and array types the
        unit's MSIR names, now that its code is built; where the unit's
-       MSIR is dumped, and for MSIRToC (@M3msirc), its readers.  Not by
-       default, where MSIR only feeds M3CG: describing and checking it
-       cost the front end some 5%. *)
+       MSIR is dumped, and for MSIRToC (@M3msirc, @M3msircstrict), its
+       readers.  Not by default, where MSIR only feeds M3CG: describing
+       and checking it cost the front end some 5%. *)
     IF table THEN MSIRType.DescribeTypes() END;
 
     IF dump THEN

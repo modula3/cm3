@@ -43,6 +43,14 @@ VAR
   (* @M3msirc, during MSIRToC's development (MSIR-design O24, decision 4):
      in the C backend mode, a unit MSIRToC can take is written as C by
      MSIRToC, and any other falls back, whole, to MSIRToM3CG and M3C.
+     @M3msircstrict selects MSIRToC too, but with no fallback: a unit
+     MSIRToC cannot take is a fatal error, with its reasons (O24 step 7a).
+     MSIRToC lowers exception handling only for ex_frame (O24 decision 1),
+     so @M3msircstrict is refused in an ex_stack configuration.
+     @M3nomsirc is the way back to M3C wherever MSIRToC is selected: the
+     units it names (@M3nomsirc=Text.m3,RT0.i3, or Foo for both Foo.i3
+     and Foo.m3), or every unit if it names none, go through MSIRToM3CG and
+     M3C, as if MSIRToC were not selected, also under @M3msircstrict.
      @M3msircverbose reports each unit's outcome and the reasons for a
      fallback on stderr; @M3msircverbose=FILE appends them to FILE.
      @M3msircallvolatile makes every local of a procedure that calls
@@ -80,6 +88,12 @@ PROCEDURE Open (library (* or program *): TEXT;
     typedC := FALSE;
     IF backend_mode = Target.M3BackendMode_t.C THEN
       (* C backend: *)
+      IF fromFront AND Target.Has_stack_walker
+         AND RTParams.IsPresent ("msircstrict") THEN
+        Msg.FatalError (NIL, "@M3msircstrict: MSIRToC lowers exception ",
+          "handling only under ex_frame, and this configuration is ex_stack;"
+          & " build everything ex_frame (M3_EX_FRAME), or use @M3msirc");
+      END;
       cg := M3C.New (library, source_base_name, target_wr, target_name);
       c_wr := target_wr;
       (* cg.comment would not appear at the top because
@@ -188,8 +202,52 @@ PROCEDURE LoadMap (): BOOLEAN =
     RETURN Host.verbose OR Host.load_map;
   END LoadMap;
 
-(* @M3msirc: write m as C with MSIRToC if it can take m; FALSE if not, and
-   m is then as MSIRToM3CG expects it (MSIRToC.Lowerable). *)
+(* The unit m, as @M3msircverbose and @M3nomsirc name it. *)
+PROCEDURE UnitName (m: MSIR.Module): TEXT =
+  CONST Ext = ARRAY BOOLEAN OF TEXT {".m3", ".i3"};
+  BEGIN
+    RETURN MSIR.ModuleName (m) & Ext[MSIR.ModuleIsInterface (m)];
+  END UnitName;
+
+(* Is MSIRToC selected for m: @M3msirc or @M3msircstrict, and m not one
+   @M3nomsirc sends to M3C? *)
+PROCEDURE MSIRToCFor (m: MSIR.Module): BOOLEAN =
+  VAR list: TEXT;  unit, name: TEXT;  i, j, n: INTEGER;  wr: Wr.T;
+  BEGIN
+    IF NOT (RTParams.IsPresent ("msirc") OR RTParams.IsPresent ("msircstrict")) THEN
+      RETURN FALSE;
+    END;
+    IF m = NIL OR NOT RTParams.IsPresent ("nomsirc") THEN RETURN TRUE END;
+    list := RTParams.Value ("nomsirc");
+    unit := UnitName (m);
+    IF list # NIL AND NOT Text.Equal (list, "") THEN
+      (* only the units named, comma-separated *)
+      i := 0;  n := Text.Length (list);
+      LOOP
+        IF i > n THEN RETURN TRUE END;
+        j := Text.FindChar (list, ',', i);
+        IF j < 0 THEN j := n END;
+        name := Text.Sub (list, i, j - i);
+        IF Text.Equal (name, unit) OR Text.Equal (name, MSIR.ModuleName (m)) THEN
+          EXIT;
+        END;
+        i := j + 1;
+      END;
+    END;
+    wr := VerboseWr ("msircverbose");
+    IF wr # NIL THEN
+      TRY
+        Wr.PutText (wr, "msir-c: " & unit & " M3C: @M3nomsirc\n");
+        IF wr = Stdio.stderr THEN Wr.Flush (wr) ELSE Wr.Close (wr) END;
+      EXCEPT Wr.Failure, Thread.Alerted =>
+      END;
+    END;
+    RETURN FALSE;
+  END MSIRToCFor;
+
+(* @M3msirc, @M3msircstrict: write m as C with MSIRToC if it can take m.
+   FALSE if not, under @M3msirc, and m is then untouched, for MSIRToM3CG
+   (MSIRToC.Lowerable); a fatal error under @M3msircstrict. *)
 PROCEDURE LowerC (m: MSIR.Module): BOOLEAN =
   VAR why: Wr.T;  ok: BOOLEAN;
   BEGIN
@@ -198,6 +256,13 @@ PROCEDURE LowerC (m: MSIR.Module): BOOLEAN =
     ok := MSIRToC.Lowerable (m, why);
     IF why # NIL AND why # Stdio.stderr THEN
       TRY Wr.Close (why) EXCEPT Wr.Failure, Thread.Alerted => END;
+    END;
+    IF NOT ok AND RTParams.IsPresent ("msircstrict") THEN
+      IF why # Stdio.stderr THEN
+        EVAL MSIRToC.Lowerable (m, Stdio.stderr);  (* say why *)
+      END;
+      Msg.FatalError (NIL, "MSIR -> C: unit not lowered (@M3msircstrict): ",
+                      UnitName (m));
     END;
     IF ok THEN
       MSIRToC.allVolatile := RTParams.IsPresent ("msircallvolatile");
@@ -218,7 +283,7 @@ PROCEDURE Close (<*UNUSED*> cg: M3CG.T;  ok := TRUE) =
       msir_c := NIL;
     ELSIF msir_on THEN
       m := MSIREmit.LastModule ();
-      IF c_wr # NIL AND RTParams.IsPresent ("msirc") AND LowerC (m) THEN
+      IF c_wr # NIL AND MSIRToCFor (m) AND LowerC (m) THEN
         (* MSIRToC wrote the unit; M3C, given nothing, writes nothing *)
         typedC := TRUE;
       ELSE

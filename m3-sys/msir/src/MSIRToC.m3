@@ -8,9 +8,9 @@
 
 MODULE MSIRToC;
 
-IMPORT MSIR, MSIRPrinter, MSIRRuntime, MSIRLayout, MSIRToM3CG, MSIREHPlan, CTarget,
+IMPORT MSIR, MSIRPrinter, MSIRRuntime, MSIRLayout, MSIREHPlan, CTarget,
        M3CG, M3ID, M3RT, Target, TInt, TWord, TextRefTbl, Text, Fmt, Wr,
-       TextWr, Thread, Word;
+       TextWr, Thread, Word, Stdio;
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
 FROM MSIRLayout IMPORT Seg, Item, Loc, CharsItem, BytesItem, ProcInfoItem,
      ModuleInfoItem, GlobalsItem, SpaceItem, ImportsItem, TypecellItem,
@@ -265,7 +265,7 @@ CONST
     Op.ZExt, Op.SExt, Op.INarrow,
     Op.PtrAdd, Op.FieldAddr, Op.PtrAddDyn, Op.ArrayElemAddr,
     Op.OpenArraySize, Op.OpenArrayElemAddr,
-    Op.NilCheck, Op.SubscriptCheck, Op.RangeCheck,  (* kept: MSIRToM3CG.Expand *)
+    Op.NilCheck, Op.SubscriptCheck, Op.RangeCheck,  (* kept: KeepCheck *)
     Op.UnwindTo, Op.RetThroughEnvelope, Op.EndFinally,
     Op.HandlerActivation,  (* ex_frame only (Lowerable) *)
     Op.SetUnion, Op.SetIntersect, Op.SetDifference, Op.SetSymDifference,
@@ -447,11 +447,15 @@ PROCEDURE CheckValue (w: Why;  v: MSIR.Value;  aggOk: BOOLEAN) =
     END;
   END CheckValue;
 
-PROCEDURE CheckInsn (w: Why;  i: MSIR.Insn) =
+PROCEDURE CheckInsn (w: Why;  i: MSIR.Insn;  expanded: BOOLEAN) =
   VAR op := MSIR.InsnOp (i);  res := MSIR.InsnResult (i);  t: MSIR.T;
       a: INTEGER;
   BEGIN
-    IF NOT op IN Supported THEN
+    IF op IN Supported THEN
+      (* lowered as it is *)
+    ELSIF NOT expanded AND MSIRRuntime.Expands (op) THEN
+      CheckExpands (w, i);
+    ELSE
       Fail (w, "op " & MSIRPrinter.OpText (op));
       RETURN;
     END;
@@ -549,6 +553,42 @@ PROCEDURE CheckInsn (w: Why;  i: MSIR.Insn) =
     END;
   END CheckInsn;
 
+(* What the code MSIRRuntime.Expand writes for i, a runtime op not yet
+   expanded, needs beyond i's operands and result, which CheckInsn checks
+   as for any op: its runtime procedures declared, and a raise's
+   exception and argument word.  The rest of that code is compares,
+   branches, loads, stores and address arithmetic on INTEGER, addresses
+   and i1, and conversions between addresses (MSIRRuntime). *)
+PROCEDURE CheckExpands (w: Why;  i: MSIR.Insn) =
+  VAR hooks := MSIRRuntime.ExpandHooks (i, KeepCheck);  a: INTEGER;
+  BEGIN
+    FOR h := FIRST (MSIR.RtHook) TO LAST (MSIR.RtHook) DO
+      IF h IN hooks THEN CheckProcSig (w, MSIR.ModuleRtHook (mod, h)) END;
+    END;
+    IF MSIR.InsnOp (i) = Op.Raise THEN
+      VAR exc := MSIR.InsnExcDesc (i);  t: MSIR.T;
+      BEGIN
+        CheckValue (w, MSIR.ExcDescValue (exc), FALSE);
+        IF MSIR.InsnOperandCount (i) = 0 THEN
+          (* NIL for the argument *)
+        ELSIF MSIR.ExcDescArgByRef (exc) THEN
+          (* the argument loaded, and stored in a new heap box *)
+          t := MSIR.ExcDescArgType (exc);
+          IF CType (t) = NIL AND NOT (IsAgg (t) AND Size (t, a) >= 0) THEN
+            Fail (w, "raise argument " & TypeText (t));
+          END;
+          CheckValue (w, MSIR.ExcDescBoxCell (exc), FALSE);
+        ELSE
+          (* the argument converted to an address *)
+          t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
+          IF NOT ConvertKnown (t, MSIR.TPtr (MSIR.TVoid ())) THEN
+            Fail (w, "convert " & TypeText (t) & " to ptr");
+          END;
+        END;
+      END;
+    END;
+  END CheckExpands;
+
 (* The conversions Convert lowers. *)
 PROCEDURE ConvertKnown (s, d: MSIR.T): BOOLEAN =
   BEGIN
@@ -609,19 +649,49 @@ PROCEDURE CheckData (w: Why) =
     END;
   END CheckData;
 
-PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN =
+(* The checks MSIRToC writes as C tests itself (GenInsn): every nil_check,
+   subscript_check and range_check, of any width, signed or unsigned, with
+   constant or variable bounds; MSIRRuntime.Expand expands the rest
+   (shape_check, fault, narrow, the overflow checks) into a compare, a
+   branch and a ReportFault call.  MSIRToM3CG keeps fewer (its KeepCheck:
+   the checks M3CG has ops for), which is the only difference between the
+   two expansions (O24 step 5, decision 3; step 7a). *)
+PROCEDURE KeepCheck (i: MSIR.Insn): BOOLEAN =
+  BEGIN
+    RETURN MSIR.InsnOp (i) IN SET OF Op {Op.NilCheck, Op.SubscriptCheck,
+                                         Op.RangeCheck};
+  END KeepCheck;
+
+PROCEDURE NewWhy (m: MSIR.Module;  wr: Wr.T): Why =
   CONST Ext = ARRAY BOOLEAN OF TEXT {".m3", ".i3"};
-  VAR w := NEW (Why, wr := why,
+  BEGIN
+    RETURN NEW (Why, wr := wr,
                 mod := MSIR.ModuleName (m) & Ext[MSIR.ModuleIsInterface (m)]);
-      p: MSIR.Proc;  b: MSIR.Block;  a: INTEGER;
+  END NewWhy;
+
+PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN =
+  VAR w := NewWhy (m, why);
   BEGIN
     VAR u := MSIRRuntime.Unbound (m);
     BEGIN
       IF u # NIL THEN Fail (w, "runtime hook not bound: " & u);  RETURN FALSE END;
     END;
-    (* as MSIRToM3CG expands it, so that a unit declined here is the one
-       MSIRToM3CG would have lowered *)
-    MSIRToM3CG.Expand (m);
+    (* m as the front end built it, its runtime ops not yet expanded, so
+       that a unit declined here is untouched and falls back to MSIRToM3CG
+       as if MSIRToC had not seen it; Lower expands it *)
+    Check (m, w, expanded := FALSE);
+    IF w.ok AND w.wr # NIL THEN
+      Wr.PutText (w.wr, "msir-c: " & w.mod & " lowered\n");
+    END;
+    RETURN w.ok;
+  END Lowerable;
+
+(* Can Lower take every part of m?  Before m's runtime ops are expanded
+   (NOT expanded), each op Expand replaces is judged by what its expansion
+   needs (CheckExpands); after, the ops are those Lower lowers. *)
+PROCEDURE Check (m: MSIR.Module;  w: Why;  expanded: BOOLEAN) =
+  VAR p: MSIR.Proc;  b: MSIR.Block;  a: INTEGER;
+  BEGIN
     Setup (m);
     IF NOT Target.Address.size IN SET OF [0..64] {32, 64}
        OR Target.Integer.size # Target.Address.size THEN
@@ -651,17 +721,13 @@ PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN =
                            AND Size (MSIR.ValueType (MSIR.BlockParamValue (b, k)), a) >= 0);
           END;
           FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
-            CheckInsn (w, MSIR.BlockInsn (b, ii));
+            CheckInsn (w, MSIR.BlockInsn (b, ii), expanded);
           END;
         END;
       END;
     END;
-    IF w.ok AND w.wr # NIL THEN
-      Wr.PutText (w.wr, "msir-c: " & w.mod & " lowered\n");
-    END;
     mod := NIL;
-    RETURN w.ok;
-  END Lowerable;
+  END Check;
 
 PROCEDURE Setup (m: MSIR.Module) =
   BEGIN
@@ -682,7 +748,16 @@ PROCEDURE Setup (m: MSIR.Module) =
 PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
   VAR p: MSIR.Proc;
   BEGIN
-    MSIRToM3CG.Expand (m);  (* idempotent after Lowerable *)
+    (* D31-D36: the runtime ops become code, but for the checks MSIRToC
+       writes itself; idempotent *)
+    MSIRRuntime.Expand (m, KeepCheck);
+    (* Lowerable judged m before the expansion; its result must be what it
+       judged.  If not, Lowerable is wrong: say why, and stop. *)
+    VAR w := NewWhy (m, Stdio.stderr);
+    BEGIN
+      Check (m, w, expanded := TRUE);
+      <* ASSERT w.ok *>
+    END;
     Setup (m);
     srcFile := CString (MSIRLayout.SourceFile (m));
     protoWr := TextWr.New ();

@@ -7,7 +7,12 @@
    correct under C's own rules, typed from MSIR's types.  During
    development the driver selects it with @M3msirc in the C backend mode
    (O24 decision 4): a unit Lowerable takes is written by Lower, and any
-   other unit falls back, whole, to MSIRToM3CG and M3C.
+   other unit falls back, whole, to MSIRToM3CG and M3C.  With
+   @M3msircstrict a unit Lowerable declines is a fatal error instead
+   (O24 step 7a).  Lowerable judges a unit before its runtime ops are
+   expanded and leaves it as it was, so a unit that falls back is the one
+   MSIRToM3CG would have had; Lower expands it, keeping the checks MSIRToC
+   writes as C tests (all nil, subscript and range checks).
 
    Step 2 of O24 (the skeleton) lowers procedures, their SSA values, blocks
    and calls, typed and untyped loads and stores, and the unit data every
@@ -58,15 +63,19 @@ IMPORT MSIR, Wr;
 
 PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN;
 (* TRUE if Lower can take every part of m.  The caller must have bound
-   every hook in MSIRRuntime.Hooks (m).  Lowerable expands m's runtime ops
-   as MSIRToM3CG does (MSIRToM3CG.Expand), so that a unit it declines is
-   the unit MSIRToM3CG would have lowered.  If why # NIL, the outcome is
-   written there: "msir-c: <unit> lowered", or one line
-   "msir-c: <unit> fallback: <reason>" per distinct reason, where <unit>
-   is the unit's name and ".i3" or ".m3". *)
+   every hook in MSIRRuntime.Hooks (m).  Lowerable does not change m: it
+   judges each runtime op MSIRRuntime.Expand would replace by what its
+   expansion needs, so a unit it declines is the unit MSIRToM3CG would
+   have lowered.  If why # NIL, the outcome is written there:
+   "msir-c: <unit> lowered", or one line "msir-c: <unit> fallback:
+   <reason>" per distinct reason, where <unit> is the unit's name and
+   ".i3" or ".m3". *)
 
 PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T);
-(* Write the unit m as C to wr.  Requires Lowerable (m). *)
+(* Write the unit m as C to wr.  Requires Lowerable (m).  Lower first
+   expands m's runtime ops (MSIRRuntime.Expand), keeping every nil_check,
+   subscript_check and range_check, which it writes as C tests; the
+   expanded unit must pass what Lowerable checked (an assertion). *)
 
 VAR allVolatile := FALSE;
 (* If TRUE, Lower makes every local of a procedure that calls setjmp

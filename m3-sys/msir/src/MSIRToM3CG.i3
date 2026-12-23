@@ -47,12 +47,6 @@ IMPORT MSIR, M3CG, Wr;
    fallback).  If why # NIL, the reasons are written there. *)
 PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN;
 
-(* MSIRRuntime.Expand (m), keeping the checks M3CG has ops for (B57), as
-   Lowerable and Lower expand m.  For MSIRToC under @M3msirc, which may
-   decline m for this lowering: m is then the module this lowering would
-   have had. *)
-PROCEDURE Expand (m: MSIR.Module);
-
 (* Emit the whole unit m into cg, from begin_unit to end_unit.
    Requires Lowerable(m).  If loadMap, a comment just before end_unit gives
    the unit's load map: where its data and constant segments put each

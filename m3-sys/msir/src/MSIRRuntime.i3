@@ -17,6 +17,11 @@ PROCEDURE IsCheck (op: MSIR.Op): BOOLEAN;
 (* Is op a check op (one that may fault)?  Expand replaces these and
    istype. *)
 
+PROCEDURE Expands (op: MSIR.Op): BOOLEAN;
+(* Does Expand replace op (a check op it is not asked to keep, istype,
+   new, openarray.new, raise, method, or a coverage op)?  For a lowering
+   that judges a unit before expanding it (MSIRToC.Lowerable). *)
+
 PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook;
 (* Every runtime procedure m's lowering calls: those Expand calls for its
    ops, and those the lowerings call for the GC barriers, TYPECASE, EH and
@@ -32,6 +37,10 @@ PROCEDURE Unbound (m: MSIR.Module): TEXT;
    Expand: a module with an unbound hook cannot be lowered. *)
 
 TYPE Keep = PROCEDURE (i: MSIR.Insn): BOOLEAN;
+
+PROCEDURE ExpandHooks (i: MSIR.Insn;  keep: Keep := NIL): SET OF MSIR.RtHook;
+(* The runtime procedures the code Expand (m, keep) writes for i calls;
+   empty if Expand leaves i as it is. *)
 
 PROCEDURE Expand (m: MSIR.Module;  keep: Keep := NIL);
 (* keep, if not NIL, names the check ops (nil_check, subscript_check,
