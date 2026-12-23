@@ -4,7 +4,7 @@
 /* ARM64 stackwalk can be fast via frame pointer or slow via RtlVirtualUnwind+RtlLookupFunctionEntry.
  * Fast requires Visual C++ -Oy- to keep ABI-mandated frame pointers in extra register,
  * or gcc/clang similar. */
-#ifndef _WIN32
+#if !(defined (_WIN32) || defined (__CYGWIN__))
 #include <libunwind.h>
 #else
 #include <stddef.h>

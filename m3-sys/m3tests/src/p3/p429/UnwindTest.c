@@ -27,7 +27,7 @@
 * and to fast frame pointer unwind on ARM64. */
 #include <stdio.h>
 #include "m3core.h"
-#if !defined(_WIN32) || defined(__GNUC__) /* TODO: *_MINGW. */
+#if !(defined (_WIN32) || defined (__CYGWIN__))
 #ifdef __cplusplus
 extern "C" {
 #endif

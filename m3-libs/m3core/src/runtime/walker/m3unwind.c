@@ -10,7 +10,7 @@
 #ifndef M3UNWIND_TEST
 #define M3UNWIND_TEST 0
 #endif
-#ifdef _WIN32
+#if defined (_WIN32) || defined (__CYGWIN__)
 /* GetCurrentThreadStackLimits is Windows 8 (0x0602). The Windows
  * targets require Windows 10: Visual C++ headers default to it, and
  * MinGW builds set _WIN32_WINNT=0x0A00 (scripts/bootstrap.cmake and
@@ -22,6 +22,13 @@
 #endif
 #include <stdio.h>
 #include <string.h>
+
+/* Declare GetCurrentThreadStackLimits in case it is not declared, e.g. _WIN32_WINNT < 0x0602 (Windows 8). */
+WINBASEAPI void WINAPI GetCurrentThreadStackLimits (PULONG_PTR LowLimit, PULONG_PTR HighLimit);
+
+/* Declare RtlCaptureStackBackTrace in case it is not declared, e.g. _WIN32_WINNT < 0x0502 (Windows 2003). */
+NTSYSAPI WORD NTAPI RtlCaptureStackBackTrace (DWORD FramesToSkip, DWORD FramesToCapture, PVOID *BackTrace, PDWORD BackTraceHash);
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -136,7 +143,11 @@ int unw_getcontext_internal(unw_context_t* uc)
     /* Get a minimal context for unwinding, i.e. program counter and frame pointer.
     * Just enough to recover return addresses, not enough to dispatch an exception.
     * i.e. not stack pointer or any other nonvolatile registers. */
+#if defined (__GNUC__)
+    uc->fast.Fp = (size_t)__builtin_frame_address (0);
+#else
     uc->fast.Fp = (-4 + (size_t)_AddressOfReturnAddress());
+#endif
     unw_step_fast(uc);
 #elif ARM || ARM64
     /* Capture global and then do not use it again for this context or its cursors. */
@@ -147,7 +158,11 @@ int unw_getcontext_internal(unw_context_t* uc)
         /* Get a minimal context for unwinding, i.e. program counter and frame pointer.
         * Just enough to recover return addresses, not enough to dispatch an exception.
         * i.e. not stack pointer or any other nonvolatile registers. */
+#if defined (__GNUC__)
+        uc->fast.Fp = (size_t)__builtin_frame_address (0);
+#else
         uc->fast.Fp = (-sizeof(size_t) + (size_t)_AddressOfReturnAddress());
+#endif
         unw_step_fast(uc);
     }
 #endif
