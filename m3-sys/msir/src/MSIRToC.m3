@@ -662,11 +662,15 @@ PROCEDURE KeepCheck (i: MSIR.Insn): BOOLEAN =
                                          Op.RangeCheck};
   END KeepCheck;
 
-PROCEDURE NewWhy (m: MSIR.Module;  wr: Wr.T): Why =
+PROCEDURE UnitName (m: MSIR.Module): TEXT =
   CONST Ext = ARRAY BOOLEAN OF TEXT {".m3", ".i3"};
   BEGIN
-    RETURN NEW (Why, wr := wr,
-                mod := MSIR.ModuleName (m) & Ext[MSIR.ModuleIsInterface (m)]);
+    RETURN MSIR.ModuleName (m) & Ext[MSIR.ModuleIsInterface (m)];
+  END UnitName;
+
+PROCEDURE NewWhy (m: MSIR.Module;  wr: Wr.T): Why =
+  BEGIN
+    RETURN NEW (Why, wr := wr, mod := UnitName (m));
   END NewWhy;
 
 PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN =

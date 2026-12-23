@@ -71,6 +71,9 @@ PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN;
    <reason>" per distinct reason, where <unit> is the unit's name and
    ".i3" or ".m3". *)
 
+PROCEDURE UnitName (m: MSIR.Module): TEXT;
+(* The unit m as Lowerable names it: "Foo.m3" or "Foo.i3". *)
+
 PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T);
 (* Write the unit m as C to wr.  Requires Lowerable (m).  Lower first
    expands m's runtime ops (MSIRRuntime.Expand), keeping every nil_check,
