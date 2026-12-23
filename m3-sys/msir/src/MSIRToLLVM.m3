@@ -2851,7 +2851,11 @@ PROCEDURE EmitCCall(wr: Wr.T;  i: MSIR.Insn;  res: MSIR.Value;
       ELSE
         t := MSIR.ValueType(MSIR.ProcParam(callee, k));
         buf := pre & Fmt.Int(k);
-        Wr.PutText(wr, "  store " & TypedValText(v) & ", ptr " & buf & "\n");
+        IF WideSetReversed(MSIR.ValueType(v)) THEN
+          EmitWideSetStore(wr, LLOpValStr(v), MSIR.ValueType(v), buf, "");
+        ELSE
+          Wr.PutText(wr, "  store " & TypedValText(v) & ", ptr " & buf & "\n");
+        END;
         WITH info = sig.pinfo[k] DO
           CASE info.how OF
           | MSIRCAbi.How.Direct =>
@@ -2911,7 +2915,9 @@ PROCEDURE EmitCCall(wr: Wr.T;  i: MSIR.Insn;  res: MSIR.Value;
         Wr.PutText(wr, "  store " & CResultText(sig) & " " & rv & ", ptr "
                          & rbuf & "\n");
       END;
-      IF res # NIL THEN
+      IF res # NIL AND WideSetReversed(rt) THEN
+        EmitWideSetLoad(wr, MSIR.ValueName(res), rt, rbuf, "");
+      ELSIF res # NIL THEN
         Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = load " & TypeText(rt)
                          & ", ptr " & rbuf & "\n");
       END;
