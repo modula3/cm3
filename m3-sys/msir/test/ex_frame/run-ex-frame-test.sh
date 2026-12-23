@@ -8,11 +8,13 @@
 # built at -O (the C compiler's -O2) three times, through M3C, with
 # @M3msirc, and with @M3msirc @M3msircallvolatile (every local of a
 # procedure that calls setjmp volatile), and every program must pass.
+# MSIRC=@M3msircstrict selects MSIRToC with no fallback instead of @M3msirc.
 #
 # MSIRToC lowers exception handling for ex_frame only: run it with
 # M3CONFIG naming an ex_frame C configuration (M3_USE_STACK_WALKER not
 # set) whose m3core was built ex_frame.  On an ex_stack target the
-# @M3msirc build falls back to M3C, which the script reports and accepts.
+# @M3msirc build falls back to M3C, which the script reports and accepts
+# (and @M3msircstrict is refused).
 # CM3ARGS passes more options to cm3 (for example -DSYSTEM_CC=... to
 # choose the C compiler).  TARGET defaults to ARM64_DARWIN.
 
@@ -27,8 +29,8 @@ for how in m3c msirc allvolatile; do
   rm -rf "$WORK/src" "${WORK:?}/$TARGET"
   cp -R "$SCRIPT_DIR/src" "$WORK/"
   opt=""
-  [ $how = msirc ] && opt="@M3msirc @M3msircverbose"
-  [ $how = allvolatile ] && opt="@M3msirc @M3msircallvolatile @M3msircverbose"
+  [ $how = msirc ] && opt="${MSIRC:-@M3msirc} @M3msircverbose"
+  [ $how = allvolatile ] && opt="${MSIRC:-@M3msirc} @M3msircallvolatile @M3msircverbose"
   # shellcheck disable=SC2086
   (cd "$WORK/src" && cm3 -build -O $opt $CM3ARGS) > "$WORK/build-$how.log" 2>&1 \
     || { cat "$WORK/build-$how.log"; exit 1; }

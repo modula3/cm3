@@ -175,7 +175,9 @@ jobs:
           ${{ runner.temp }}/msir-ladder/smoke/
 
   # MSIRToC's exception handling (O24 step 4): an ex_frame C install
-  # (M3_EX_FRAME), the EH test at -O2, and m3tests with @M3msirc
+  # (M3_EX_FRAME), the EH test at -O2, and m3tests through MSIRToC with
+  # @M3msircstrict, so that no unit may fall back to M3C (step 7a), and the
+  # escape to M3C (@M3nomsirc) checked against a plain C build
   # (m3-sys/msir/test/ci-msirc-exframe.sh); on a 64-bit and a 32-bit
   # target (I386_LINUX, cross-compiled on the x86_64 host as i386_linux.yml).
   msirc-exframe:
@@ -230,7 +232,7 @@ jobs:
         cmake --install ../build
         echo "${CM3_INSTALL}/bin" >> $GITHUB_PATH
 
-    - name: Build ex_frame, EH test, m3tests with @M3msirc
+    - name: Build ex_frame, EH test, m3tests with @M3msircstrict
       run: m3-sys/msir/test/ci-msirc-exframe.sh
       env:
         WORK: ${{ runner.temp }}/msirc-exframe

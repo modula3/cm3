@@ -20,7 +20,6 @@ PROCEDURE IsCheck (op: Op): BOOLEAN =
                             Op.IAddOvf, Op.ISubOvf, Op.IMulOvf};
   END IsCheck;
 
-(* Does Expand replace op? *)
 PROCEDURE Expands (op: Op): BOOLEAN =
   BEGIN
     RETURN IsCheck (op)
@@ -57,23 +56,11 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
           i := MSIR.BlockInsn (b, j);
           op := MSIR.InsnOp (i);
           IF IsCheck (op) OR op IN SET OF Op {Op.Unreachable, Op.Raise} THEN
-            (* a raise expands to RaiseEx and unreachable (Raise) *)
+            (* a raise expands to RaiseEx and unreachable (Raise); a kept
+               check faults through ReportFault too *)
             s := s + SET OF MSIR.RtHook {MSIR.RtHook.ReportFault};
           END;
-          IF op IN SET OF Op {Op.Istype, Op.Narrow}
-             AND MSIR.InsnTypeTest (i) = MSIR.TypeTest.Subtype THEN
-            s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckIsType};
-          ELSIF op IN SET OF Op {Op.New, Op.OpenArrayNew} THEN
-            s := s + SET OF MSIR.RtHook {AllocHook [MSIR.InsnAllocKind (i)]};
-          ELSIF op = Op.CovRegister THEN
-            s := s + SET OF MSIR.RtHook {MSIR.RtHook.RegisterCoverage};
-          ELSIF op = Op.Raise THEN
-            s := s + SET OF MSIR.RtHook {MSIR.RtHook.RaiseEx};
-            IF MSIR.InsnOperandCount (i) = 1
-               AND MSIR.ExcDescArgByRef (MSIR.InsnExcDesc (i)) THEN
-              s := s + SET OF MSIR.RtHook {MSIR.RtHook.NewTracedRef};
-            END;
-          END;
+          s := s + ExpandHooks (i);
           (* the ops the lowerings expand themselves *)
           CASE op OF
           | Op.GcLoad =>
@@ -127,6 +114,33 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
     END;
     RETURN s;
   END Hooks;
+
+PROCEDURE ExpandHooks (i: MSIR.Insn;  keep: Keep := NIL): SET OF MSIR.RtHook =
+  VAR op := MSIR.InsnOp (i);  s := SET OF MSIR.RtHook {};
+  BEGIN
+    IF NOT Expands (op) OR IsCheck (op) AND keep # NIL AND keep (i) THEN
+      RETURN s;
+    END;
+    IF IsCheck (op) THEN
+      (* its fault block (CallHook) *)
+      s := s + SET OF MSIR.RtHook {MSIR.RtHook.ReportFault};
+    END;
+    IF op IN SET OF Op {Op.Istype, Op.Narrow}
+       AND MSIR.InsnTypeTest (i) = MSIR.TypeTest.Subtype THEN
+      s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckIsType};
+    ELSIF op IN SET OF Op {Op.New, Op.OpenArrayNew} THEN
+      s := s + SET OF MSIR.RtHook {AllocHook [MSIR.InsnAllocKind (i)]};
+    ELSIF op = Op.CovRegister THEN
+      s := s + SET OF MSIR.RtHook {MSIR.RtHook.RegisterCoverage};
+    ELSIF op = Op.Raise THEN
+      s := s + SET OF MSIR.RtHook {MSIR.RtHook.RaiseEx};
+      IF MSIR.InsnOperandCount (i) = 1
+         AND MSIR.ExcDescArgByRef (MSIR.InsnExcDesc (i)) THEN
+        s := s + SET OF MSIR.RtHook {MSIR.RtHook.NewTracedRef};
+      END;
+    END;
+    RETURN s;
+  END ExpandHooks;
 
 CONST HookName = ARRAY MSIR.RtHook OF TEXT {
   "ReportFault", "CheckIsType", "RaiseEx",
