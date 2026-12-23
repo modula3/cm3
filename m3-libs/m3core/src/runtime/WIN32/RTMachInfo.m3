@@ -57,7 +57,7 @@ PROCEDURE DumpStack (pc, xfp: ADDRESS) =
 
       pc := fp.saved_pc;
       IF WinBase.IsBadReadPtr (fp.saved_fp, BYTESIZE (fp^)) # 0 THEN EXIT; END;
-      IF (fp.saved_fp <= fp) OR (fp + 8000 < fp.saved_fp) THEN EXIT; END;
+      IF (fp.saved_fp <= fp) THEN EXIT; END;
       fp := fp.saved_fp;
       INC (n_found);
 
