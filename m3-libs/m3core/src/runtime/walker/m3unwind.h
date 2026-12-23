@@ -85,12 +85,12 @@ typedef struct _unw_context_fast_t {
 /* This is allocated with an allocator that does not honor 16byte alignment,
  * therefore, it is oversized and dynamically aligned. */
 typedef struct _unw_context_t {
+  unw_context_fast_t fast;
 #if M3_UNWIND_HAS_FUNCTION_ENTRY
   UINT8 contextBytes[sizeof(CONTEXT) + 16];
   CONTEXT* pcontext; /* Points into contextBytes, for debugging convenience. */
-#endif
-  unw_context_fast_t fast;
   BOOL is_fast;
+#endif
 } unw_context_t;
 
 /* Cursor is conceptually just context, but it
@@ -104,8 +104,8 @@ typedef struct _unw_cursor_t {
 #if M3_UNWIND_HAS_FUNCTION_ENTRY
   PRUNTIME_FUNCTION FunctionEntry;
   SIZE_T ImageBase;
-#endif
   BOOL is_fast;
+#endif
 } unw_cursor_t;
 
 /* unw_getcontext must be a tailcall OR it must unwind its context.
@@ -114,9 +114,13 @@ typedef struct _unw_cursor_t {
  *  void unw_getcontext(unw_context_t* context);
  * RtlCaptureContext does not set LR. This is OK but impacts attempts to do fast
  * walk. */
+#if M3_UNWIND_HAS_FUNCTION_ENTRY
 int unw_getcontext_internal(unw_context_t* context);
 PCONTEXT m3_unwind_wincontext(unw_context_t* uc);
 #define unw_getcontext(c) (unw_getcontext_internal(c) ? RtlCaptureContext(m3_unwind_wincontext(c)) : ((void)0))
+#else
+void unw_getcontext(unw_context_t* context);
+#endif
 
 void unw_get_reg(unw_cursor_t*, unsigned short, size_t*);
 #define UNW_REG_IP 1

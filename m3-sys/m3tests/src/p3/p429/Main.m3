@@ -97,6 +97,7 @@ BEGIN
   debug := RTParams.IsPresent ("unwind-debug") OR RTParams.IsPresent ("debug");
 
   UnwindTest.Init();
+  UnwindTest.StackBounds (debug);
 
   (* Test fast and full. *)
 
