@@ -74,6 +74,8 @@ EXCEPTION OutOfMemory;
 
 VAR callback: PROCEDURE (ref: REFANY) := NIL;
 (* If non-NIL, the allocator calls "callback(r)" just before returning
-   a new traced reference "r".  See "RTAllocStats" for an example client. *)
+   a new traced reference "r" to the program.  It does not call it for
+   the objects that the collector allocates for itself while it runs.
+   See "RTAllocStats" for an example client. *)
 
 END RTAllocator.

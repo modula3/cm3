@@ -98,7 +98,9 @@ PROCEDURE Clone (ref: REFANY): REFANY
         ELSE BumpCnt (def.typecode);
       END;
     END;
-    IF (callback # NIL) THEN callback (LOOPHOLE(res, REFANY)) END;
+    IF (callback # NIL) AND NOT InCollector () THEN
+      callback (LOOPHOLE(res, REFANY));
+    END;
     RETURN LOOPHOLE(res, REFANY);
   END Clone;
 
@@ -228,7 +230,9 @@ PROCEDURE GetTracedRef (def: RT0.TypeDefn): REFANY =
     DEC(thread.inCritical);
 
     IF countsOn THEN BumpCnt(def.typecode) END;
-    IF (callback # NIL) THEN callback (LOOPHOLE(res, REFANY)) END;
+    IF (callback # NIL) AND NOT InCollector () THEN
+      callback (LOOPHOLE(res, REFANY));
+    END;
     RETURN LOOPHOLE(res, REFANY);
   END GetTracedRef;
 
@@ -250,7 +254,9 @@ PROCEDURE GetTracedObj (def: RT0.TypeDefn): ROOT =
     DEC(thread.inCritical);
 
     IF countsOn THEN BumpCnt(def.typecode) END;
-    IF (callback # NIL) THEN callback (LOOPHOLE(res, REFANY)) END;
+    IF (callback # NIL) AND NOT InCollector () THEN
+      callback (LOOPHOLE(res, REFANY));
+    END;
     RETURN LOOPHOLE(res, REFANY);
   END GetTracedObj;
 
@@ -324,7 +330,9 @@ PROCEDURE GetOpenArray (def: RT0.TypeDefn; READONLY s: Shape): REFANY =
     DEC(thread.inCritical);
 
     IF countsOn THEN BumpSize (def.typecode, dataSize) END;
-    IF (callback # NIL) THEN callback (LOOPHOLE(res, REFANY)) END;
+    IF (callback # NIL) AND NOT InCollector () THEN
+      callback (LOOPHOLE(res, REFANY));
+    END;
     RETURN LOOPHOLE(res, REFANY);
   END GetOpenArray;
 
