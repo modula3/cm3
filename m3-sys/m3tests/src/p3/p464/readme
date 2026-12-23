@@ -1,0 +1,8 @@
+RTStack walks of deep stacks: from Rec nested 1 to 2000 deep, on the main
+thread and on threads walking at once, while another thread allocates with
+allocation-site tracing (RTAllocStats) on.  Each walk must reach every frame
+of Rec, with "sp" growing toward the caller; stepping in place with
+PreviousFrame (f, f) must give the same frames as stepping into another
+variable; and two walks interleaved on one thread must give the same frames
+as one.  The walker over _Unwind_Backtrace (unwind_walker/) caches each walk's
+frames (#1800); the depths straddle its slots' sizes.

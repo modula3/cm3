@@ -704,6 +704,7 @@ p_test ("p3", "p457", "RT0.RefHeader, a packed record: the runtime's fields and 
 p_test ("p3", "p460", "statically initialized words with the top bit set: sets, packed records and arrays, Word.T and LONGINT values of 2^63 or more")
 p_test ("p3", "p461", "RTHeapRep.VisitAllRefs in a loop while threads allocate and grow the heap: it does not stop a thread that is changing the heap's pages")
 p_test ("p3", "p463", "allocation-site tracing (RTAllocStats) while the program is collected: the allocator does not call RTAllocator.callback for the collector's own objects")
+p_test ("p3", "p464", "RTStack walks of stacks 1 to 2000 frames deep, on several threads at once and with allocation-site tracing on: every frame, the same in place and interleaved")
 p_test ("p3", "p429", "RTStack/libunwind")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
