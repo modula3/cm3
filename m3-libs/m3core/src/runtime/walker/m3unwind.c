@@ -1,3 +1,5 @@
+pending delete
+
 /* TODO: Use RtlCaptureStackBackTrace instead.
  * It is meant for backtraces.
  * It returns an array of return addresses, not iteratively full context.

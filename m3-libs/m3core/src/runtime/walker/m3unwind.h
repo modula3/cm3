@@ -1,3 +1,5 @@
+pending delete
+
 /* libunwind Windows implementation to satisfy Modula-3 RTStackC.c.
  * TODO: CaptureStackBackTrace instead. */
 #pragma once

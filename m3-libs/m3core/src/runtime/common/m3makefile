@@ -66,6 +66,56 @@ Interface ("RTStack")
 Interface ("RTTypeSRC")
 interface ("RTOS")
 
-proc FileExists(a) is
-    return not stale (a, a)
+%
+% Targets to import libunwind.
+%
+readonly HAS_LIBUNWIND = {
+  "AMD64_LINUX"   : TRUE,
+}
+
+%
+% Targets to use libunwind, possibly without import.
+%
+readonly HAS_STACK_WALKER = {
+ "AMD64_LINUX",
+ "AMD64_DARWIN",
+ "ARM64_DARWIN",
+}
+
+M3CORE_EX_STACK = FALSE
+
+if defined ("M3_EH_MODEL")
+  M3CORE_EX_STACK = equal (M3_EH_MODEL, "ex_stack")
+else
+  if defined ("M3_USE_STACK_WALKER")
+    if M3_USE_STACK_WALKER and defined ("M3_BACKEND_MODE")
+      if equal (M3_BACKEND_MODE, "C")
+        M3CORE_EX_STACK = TRUE
+      end
+    end
+  end
+end
+
+M3CORE_TARGET_WALKER = M3CORE_EX_STACK and HAS_STACK_WALKER contains TARGET
+
+if defined ("M3_BOOTSTRAP")
+  h_source ("m3unwind")
+  c_source ("m3unwind")
+  c_source ("RTStackC_Libunwind")
+  c_source ("RTStackC_Unwind")
+else
+  if equal (TARGET_OS, "NT")
+    h_source ("m3unwind")
+    c_source ("m3unwind")
+    c_source ("RTStackC_Libunwind")
+  else
+    if M3CORE_TARGET_WALKER
+      if HAS_LIBUNWIND contains TARGET
+        import_sys_lib ("UNWIND")
+      end
+      c_source ("RTStackC_Libunwind")
+    else
+      c_source ("RTStackC_Unwind")
+    end
+  end
 end
