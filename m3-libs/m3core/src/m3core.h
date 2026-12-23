@@ -571,13 +571,10 @@ typedef INTEGER m3_uid_t;
 #define Ctypes__const_void_star     Ctypes__const_void_star     /* inhibit m3c type */
 #define Ctypes__int                 Ctypes__int                 /* inhibit m3c type */
 #define Ctypes__int_star            Ctypes__int_star            /* inhibit m3c type */
-#define Ctypes__long                Ctypes__long                /* inhibit m3c type */
 #define Ctypes__size_t              Ctypes__size_t              /* inhibit m3c type */
 #define Ctypes__unsigned_char_star  Ctypes__unsigned_char_star  /* inhibit m3c type */
 #define Ctypes__unsigned            Ctypes__unsigned            /* inhibit m3c type */
 #define Ctypes__unsigned_int        Ctypes__unsigned_int        /* inhibit m3c type */
-#define Ctypes__unsigned_long       Ctypes__unsigned_long       /* inhibit m3c type */
-#define Ctypes__unsigned_long_int   Ctypes__unsigned_long_int   /* inhibit m3c type */
 #define Ctypes__void_star           Ctypes__void_star           /* inhibit m3c type */
 #define OSConfigPosix__const_char_star OSConfigPosix__const_char_star /* inhibit m3c type */
 #define ThreadPThread__pthread_t    ThreadPThread__pthread_t    /* inhibit m3c type */
@@ -605,12 +602,9 @@ typedef const int     Ctypes__const_int;
 typedef const void*   Ctypes__const_void_star;
 typedef int           Ctypes__int;
 typedef int*          Ctypes__int_star;
-typedef long          Ctypes__long;
 typedef unsigned char* Ctypes__unsigned_char_star;
 typedef m3_uint32_t   Ctypes__unsigned;
 typedef m3_uint32_t   Ctypes__unsigned_int;
-typedef unsigned long Ctypes__unsigned_long;
-typedef unsigned long Ctypes__unsigned_long_int;
 typedef void*         Ctypes__void_star;
 typedef m3_dev_t      Utypes__dev_t;
 typedef m3_gid_t      Utypes__gid_t;
