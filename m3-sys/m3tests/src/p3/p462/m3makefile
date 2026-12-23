@@ -1,0 +1,4 @@
+interface ("Check")
+implementation ("Check")
+implementation ("Main")
+include ("../../Test.common")

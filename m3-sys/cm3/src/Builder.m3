@@ -367,6 +367,14 @@ PROCEDURE CompileUnits (main     : TEXT;
         Msg.FatalError (NIL, "EXTENDED_FORMAT must be \"binary64\" or \"binary128\", not ", format);
       END;
     END;
+    IF GetDefn (s, "EXTENDED_ALIGN") # NIL THEN
+      WITH align = GetConfigInt (s, "EXTENDED_ALIGN") DO
+        IF NOT Target.SetExtendedAlign (align) THEN
+          Msg.FatalError (NIL, "EXTENDED_ALIGN must be a power of two from 8 to EXTENDED's size, ",
+                          Fmt.Int (Target.Extended.size), " bits, not ", Fmt.Int (align));
+        END;
+      END;
+    END;
     (* SetupEHModel decided the model from the same setting. *)
     <*ASSERT (Mx.EHModel = NIL)
           OR (Target.Has_stack_walker = Text.Equal (Mx.EHModel,

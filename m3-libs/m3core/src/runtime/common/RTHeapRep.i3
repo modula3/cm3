@@ -316,9 +316,10 @@ PROCEDURE VisitAllRefs (proc: RefVisitor);
 (* Visit all the traced references in the heap, and call proc.visit for
    each one of them.  Garbage collection is disabled during that visit and
    you should refrain from allocating memory in proc.  The other threads
-   are suspended during the visit, so proc must not call malloc or free
-   (no untraced NEW or DISPOSE) or acquire a mutex another thread could
-   hold: the suspended thread may be holding it. *)
+   are suspended during the visit, with the heap lock held so that none of
+   them is stopped while it is changing the heap.  So proc must not call
+   malloc or free (no untraced NEW or DISPOSE) or acquire a mutex another
+   thread could hold: the suspended thread may be holding it. *)
 
 (****** INITIALIZATION ******)
 

@@ -5,7 +5,7 @@
 UNSAFE MODULE RTExStack EXPORTS RTException;
 
 IMPORT RT0, RTOS, RTIO, RTStack, RTParams, RTThread;
-IMPORT RTProcedureSRC;
+IMPORT RTProcedure, RTProcedureSRC;
 FROM RT0 IMPORT RaiseActivation;
 (*
 IMPORT Cstring;
@@ -160,6 +160,9 @@ PROCEDURE PrintStack (uid : INTEGER) =
            an artifact of an old architecture/os *)
         (* AND Cstring.memcmp (name, ADR(NoName), NUMBER(NoName)) # 0 *) THEN
         RTIO.PutString (name);
+      ELSE
+        (* The walker has no name for it (unwind_walker/ never does). *)
+        PutProcName (f.pc);
       END;
       RTIO.PutText ("]\n");
 
@@ -172,6 +175,39 @@ PROCEDURE PrintStack (uid : INTEGER) =
 
     RTOS.UnlockHeap (); (* re-enable thread switching *)
   END PrintStack;
+
+PROCEDURE PutProcName (pc: ADDRESS) =
+  (* Print the Modula-3 procedure "pc" lies in, from the runtime's procedure
+     tables, as RTAllocStats and RTHeapStats name theirs; nothing if it lies
+     in none.  "pc" is a return address, so look a byte before it: a call
+     that does not return may be its procedure's last instruction.  FromPC
+     gives the nearest procedure below "pc", however far, so a pc further
+     than MaxProcSize beyond it (RTProcedure's own bound), such as one in a
+     C library, gets no name.  C code just after a Modula-3 procedure may
+     still get its name; the offset shows how far. *)
+  CONST MaxProcSize = 20000;
+  VAR proc: RTProcedure.Proc;  file, name, cp: RTProcedureSRC.Name;
+  BEGIN
+    RTProcedureSRC.FromPC (pc - 1, proc, file, name);
+    IF (proc = NIL) OR (name = NIL) OR (pc - proc > MaxProcSize) THEN
+      RETURN;
+    END;
+    RTIO.PutString (name);
+    RTIO.PutText (" + ");
+    RTIO.PutHex (pc - proc);
+    IF (file # NIL) THEN
+      (* only the file's name, without its directories *)
+      cp := file;
+      WHILE LOOPHOLE (cp, UNTRACED REF CHAR)^ # '\000' DO
+        WITH c = LOOPHOLE (cp, UNTRACED REF CHAR)^ DO
+          IF (c = '/') OR (c = '\\') THEN file := cp + 1 END;
+        END;
+        INC (cp);
+      END;
+      RTIO.PutText (" in ");
+      RTIO.PutString (file);
+    END;
+  END PutProcName;
 
 PROCEDURE PutExcept (tag: TEXT;  READONLY a: RaiseActivation) =
   BEGIN

@@ -165,7 +165,17 @@ PROCEDURE SetExtended (format: TEXT): BOOLEAN;
    FALSE, changing nothing, for any other format.  A binary64 EXTENDED is
    aligned as LONGREAL is.  Init's own choice, binary128 on AMD64_LINUX
    and binary64 elsewhere, stands where the configuration does not say,
-   as an older installed one does not (#1665). *)
+   as an older installed one does not (#1665).  A binary128 EXTENDED is
+   16-byte aligned unless the configuration says otherwise
+   (SetExtendedAlign). *)
+
+PROCEDURE SetExtendedAlign (align: INTEGER): BOOLEAN;
+(* Set EXTENDED's alignment, in bits, as the target's configuration
+   states it (EXTENDED_ALIGN), where its C compiler aligns EXTENDED's C
+   type otherwise than SetExtended does, as one whose binary128 long double
+   is 8-byte aligned.  Call after SetExtended.  Returns FALSE,
+   changing nothing, unless "align" is a power of two from 8 to EXTENDED's
+   size. *)
 
 VAR (*CONST*)
   System_name: TEXT := NIL; (* initialized by "Init" *)

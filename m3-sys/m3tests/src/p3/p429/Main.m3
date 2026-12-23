@@ -1,5 +1,5 @@
 UNSAFE MODULE Main;
-IMPORT IO, RTIO, RTParams, RTStack, UnwindTest;
+IMPORT IO, RTIO, RTParams, RTProcedureSRC, RTStack, UnwindTest;
 
 CONST Depth = 4;
 VAR
@@ -14,7 +14,10 @@ PROCEDURE Check (ok: BOOLEAN;  what: TEXT) =
   END Check;
 
 PROCEDURE Walk () =
-  VAR f, g: RTStack.Frame;  n := 0;  found: ARRAY [0 .. Depth] OF BOOLEAN;
+  VAR
+    f, g: RTStack.Frame;  n, m := 0;  found: ARRAY [0 .. Depth] OF BOOLEAN;
+    mine := 0;  (* a local of this frame *)
+    proc: ADDRESS;  file, name: RTProcedureSRC.Name;
   BEGIN
     IF NOT RTStack.Has_walker () THEN RETURN END;
     FOR i := FIRST (found) TO LAST (found) DO found[i] := FALSE END;
@@ -57,6 +60,29 @@ PROCEDURE Walk () =
     FOR i := FIRST (found) TO LAST (found) DO
       Check (found[i], "each local lies in a frame");
     END;
+
+    (* CurrentFrame gives the frame of its caller, not its own: its pc lies
+       in this procedure (or in Rec, if this one was inlined there), and the
+       frame after it lies above this procedure's locals.  Only that upper
+       bound is checked: "sp" may be a frame pointer (I386_NT, and ARM64_NT
+       in UnwindTest's fast mode), with the frame's locals on either side
+       of it. *)
+    RTStack.CurrentFrame (f);
+    RTStack.PreviousFrame (f, g);
+    proc := NIL;
+    IF f.pc # NIL THEN RTProcedureSRC.FromPC (f.pc - 1, proc, file, name) END;
+    Check (proc = LOOPHOLE (Walk, ADDRESS) OR proc = LOOPHOLE (Rec, ADDRESS),
+           "CurrentFrame gives its caller's frame (pc)");
+    Check (f.pc # NIL AND g.pc # NIL AND ADR (mine) < g.sp,
+           "CurrentFrame gives its caller's frame (sp)");
+
+    (* Stepping in place, as RTException's stack dump does, ends after as
+       many frames as stepping into another variable. *)
+    RTStack.CurrentFrame (f);
+    WHILE f.pc # NIL AND m < 1000 DO
+      RTStack.PreviousFrame (f, f);  INC (m);
+    END;
+    Check (m = n, "PreviousFrame (f, f) steps as PreviousFrame (f, g) does");
   END Walk;
 
 PROCEDURE Rec (VAR n: INTEGER) =

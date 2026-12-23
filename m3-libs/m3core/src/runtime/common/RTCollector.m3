@@ -1829,8 +1829,14 @@ PROCEDURE VisitAllRefs (v: RefVisitor) =
     h, he: RefHeader;
     size: INTEGER;
   BEGIN
+    (* Stop the others while holding the heap lock, as the collector does.
+       A thread holding it may be in the middle of changing the heap's pages
+       (GrowHeap replacing the page table, a block being split for
+       allocation), and while it holds it, it is not in its critical
+       section, so it can be stopped there. *)
+    Disable();
     TRY
-      Disable();
+      RTOS.LockHeap();
       RTThread.SuspendOthers();
       FOR p := p0 TO p1 - 1 DO
         IF desc[p - p0] = 0 THEN
@@ -1855,6 +1861,7 @@ PROCEDURE VisitAllRefs (v: RefVisitor) =
       END;
     FINALLY
       RTThread.ResumeOthers();
+      RTOS.UnlockHeap();
       Enable();
     END;
   END VisitAllRefs;

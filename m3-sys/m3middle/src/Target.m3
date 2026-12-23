@@ -333,6 +333,17 @@ PROCEDURE SetExtended (format: TEXT): BOOLEAN =
     RETURN TRUE;
   END SetExtended;
 
+PROCEDURE SetExtendedAlign (align: INTEGER): BOOLEAN =
+  VAR a := Byte;
+  BEGIN
+    IF align < Byte OR align > Extended.size THEN RETURN FALSE END;
+    WHILE a < align DO a := a + a END;
+    IF a # align THEN RETURN FALSE END;
+    Extended.align := align;
+    TargetMap.Init ();  (* and its alignment *)
+    RETURN TRUE;
+  END SetExtendedAlign;
+
 PROCEDURE InitCallingConventions(backend_mode: M3BackendMode_t;
                                  target_has_calling_conventions: BOOLEAN) =
   VAR integrated := backend_mode IN BackendIntegratedSet;
