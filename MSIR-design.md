@@ -3327,7 +3327,8 @@ discipline; nothing below is duplicated between back ends):
    3. *MSIRToC keeps MSIRToM3CG.Expand* until `@M3msirc` becomes a
       backend mode that never falls back; then it can choose the checks
       it keeps (`MSIRRuntime.Expand (m, keep)`), which is all the
-      expansion it would do differently.
+      expansion it would do differently.  *Done in step 7a* (2026-12-24),
+      in every MSIRToC mode: `Lowerable` judges the unexpanded unit.
 
    Verified after these (2026-12-20; m3tests now 609 with p454): ARM64_DARWIN
    C mode 605/609 and MSIRObj 608/609 (the known failures); `@M3msirc`
@@ -3502,6 +3503,138 @@ discipline; nothing below is duplicated between back ends):
 7. *Bootstrap:* `make-bootstrap` from MSIRToC; then M3C retires once no
    target and no unit needs it (the MSVC targets checked on the Windows
    VM).
+7a. *A strict mode, MSIRToC's own expansion, and an escape to M3C* (the
+   step 7 plan's first step, 2026-12-21, section 8; no default changes).
+   *Done (2026-12-24, branch `msirc-strict`, for review):*
+   - *Strict: `@M3msircstrict`.*  It selects MSIRToC as `@M3msirc` does
+     (it needs no `@M3msirc` beside it), but a unit `Lowerable` declines
+     is a fatal error, "MSIR -> C: unit not lowered (@M3msircstrict):
+     Foo.m3", after the reasons on stderr, not a fallback to MSIRToM3CG
+     and M3C.  `@M3msircverbose` and `@M3msircallvolatile` work with it
+     as with `@M3msirc`; the type table is built for it (`MSIREmit`).  In
+     an `ex_stack` configuration it is refused up front, at the first unit
+     (`M3Backend.Open`), with a message naming `M3_EX_FRAME`.
+   - *Its own expansion* (step 5's decision 3).  MSIRToC no longer calls
+     `MSIRToM3CG.Expand`, which is gone; `Lower` runs
+     `MSIRRuntime.Expand (m, MSIRToC.KeepCheck)`, keeping every
+     nil_check, subscript_check and range_check, of any width, signed or
+     unsigned, with constant or variable bounds, which it writes as C
+     tests (`if (...) m3_fault (line*32+code);`).  MSIRToM3CG's KeepCheck
+     keeps only what M3CG has ops for: a range check with constant bounds,
+     no wider than a word, and unsigned only at a word's width; a
+     subscript check no wider than a word.  Shape checks, NARROW, `fault`
+     and the overflow checks are still expanded, for both.  So that a
+     unit falling back under `@M3msirc` is still the one MSIRToM3CG would
+     have had, `Lowerable` now judges the unit before the expansion and
+     leaves it as it was: an op Expand replaces (`MSIRRuntime.Expands`,
+     newly exported) is judged by what its expansion needs, its operands
+     and result as any op's, the runtime procedures its code calls
+     declared (`MSIRRuntime.ExpandHooks`, newly exported and used by
+     `Hooks`), and a raise's exception and argument word.  `Lower` then
+     expands and asserts that the result passes the same checks.
+   - *What it changes in the C* (MSIRToC's units only; nothing else
+     reads the new keep): a newly kept check is one C test where the
+     expansion wrote a compare into a `UINT8` temporary, a branch to a
+     fault block at the end of the procedure (`RTHooks__ReportFault
+     (&M_Mod.info_0, line*32+code)` then `m3_fault (UnhandledException)`
+     for the unreachable) and a continuation label; and the expansion's
+     later `chk_fault_N`/`chk_cont_N` labels and `_tN` temporaries are
+     renumbered.  (Every such unit already had the `m3_fault` helper, for
+     the unreachable.)  On 64-bit targets the checks newly kept are range
+     checks with a variable bound (on AMD64_LINUX 285 of 295 in m3core,
+     libm3 and m3tests, all signed 64-bit) and unsigned range checks
+     narrower than a word (10, all in tests); on 32-bit targets also
+     range checks on LONGINT values, wider than a word (on I386_LINUX 30
+     of 325, the other 295 as on AMD64_LINUX).  The fault reported, code
+     and line, is the same.
+   - *Escape to M3C: `@M3nomsirc[=UNITS]`.*  Wherever MSIRToC is
+     selected, also under `@M3msircstrict`, the units named go through
+     MSIRToM3CG and M3C as if MSIRToC were not selected, or every unit if
+     none is named: `@M3nomsirc=Text.m3,RT0.i3`, a bare name (`Foo`)
+     naming both `Foo.i3` and `Foo.m3`.  `@M3msircverbose` reports each
+     such unit ("msir-c: Text.m3 M3C: @M3nomsirc").  Its units keep
+     #1669's flags, as fallen-back ones do (`typedC`).
+   - *CI.*  msir CI's `msirc-exframe` legs (AMD64_LINUX, I386_LINUX) run
+     strict (`ci-msirc-exframe.sh`, `MSIRC=@M3msircstrict` unless set;
+     the EH test takes `MSIRC` too), so they fail on any fallback, and
+     build m3core twice more, plain and with `@M3msircstrict @M3nomsirc`,
+     failing unless the C is byte-identical.
+
+   Verified (2026-12-24):
+   - *The default build is unchanged* (ARM64_DARWIN; the new cm3 against
+     607c5f9f92's, the same install and sources): C and MSIRObj output of
+     m3core, libm3 and m3front byte-identical (288, 294 and 597 files in
+     each mode); m3tests C 612/616 (p452, p453, r014, r015) and MSIRObj
+     615/616 (p453), known only; the LLVM link test 181/181.
+   - *`@M3msirc` under `ex_stack`* (ARM64_DARWIN): the same units lowered
+     and fallen back, with the same reasons (m3core 17 and libm3 44, EH);
+     every fallen-back unit's C byte-identical; the C of 9 of m3core's
+     lowered units and 13 of libm3's differs, by kept checks only.
+   - *Strict under `ex_frame`* (`M3_EX_FRAME=1`), on AMD64_LINUX and
+     I386_LINUX (magpie, the CI images, as `msirc-exframe` builds them:
+     the d5.12.2 and d5.12.3 bootstraps, `concierge upgrade`, tcp; m3core
+     and libm3 shipped strict; the EH test at -O2 through M3C, strict and
+     with `@M3msircallvolatile`: all pass; m3tests with `@M3msircstrict`
+     on every cm3): AMD64_LINUX and I386_LINUX 616/616 each, no unit
+     fallen back.  On ARM64_DARWIN (m3core, libm3 and tcp shipped
+     strict): the EH test passes, m3tests 616/616, no unit fallen back.
+   - *A unit MSIRToC declines under `ex_frame`* (ARM64_DARWIN; a Main
+     calling two `<*EXTERNAL*>` procedures of one C name and different
+     types, "two declarations of s7a_foo"): with `@M3msircstrict` the
+     compilation stops at Main.m3 with that reason; with `@M3msirc` Main
+     falls back; with `@M3msircstrict @M3nomsirc=Main` it goes to M3C
+     and the interfaces through MSIRToC.  Under `ex_stack`,
+     `@M3msircstrict` stops at the first unit with the refusal.
+   - *The C of every unit*, strict against 607c5f9f92's `@M3msirc`, both
+     `ex_frame`: identical but for the kept checks.  AMD64_LINUX: of
+     m3core's 288 files 14 differ, of libm3's 294 30, of the tests' 1,381
+     26; I386_LINUX: of 290, 294 and 1,378, 16, 33 and 30.  Every
+     difference is a newly kept check
+     replacing an expanded one (in each differing file the fault blocks
+     removed equal the checks newly kept), and the new code with
+     MSIRToM3CG's KeepCheck in MSIRToC (a verification build, not
+     committed) writes C byte-identical to 607c5f9f92's for every unit of
+     m3core, libm3 and the tests on both targets, and on ARM64_DARWIN for
+     m3core and libm3 under `ex_stack` and m3core under `ex_frame`.
+   - *The escape* (AMD64_LINUX, I386_LINUX and ARM64_DARWIN, `ex_frame`):
+     m3core with `@M3msircstrict @M3nomsirc` byte-identical to a plain C
+     build (288 files); with `@M3nomsirc=Text.m3,RTHooks.i3,RTAllocator,
+     ThreadPThread.m3` the five units named byte-identical to the plain
+     build's and the other 283 to the strict build's.
+   - *msir CI* (run 51451968835, on `msirc-strict` at 5321da8aa2, whose
+     code differs from this entry's only in where `UnitName` lives):
+     every Linux and Windows job green, 17 of them, the two
+     `msirc-exframe` legs strict and their escape checks passing (m3core's
+     288 and 290 C files identical with `@M3nomsirc`); the four macOS jobs
+     waited in the runner queue, and ran in the next run.
+
+   *Choices made (for Tony):*
+   - *Names* in the `@M3msirc` family: `@M3msircstrict`, a switch of its
+     own that implies `@M3msirc`, not a modifier of it; `@M3nomsirc`, after
+     the `@M3nomsir*` switches that turn a lowering's feature off
+     (`@M3nomsirchecks`, `@M3nomsirtrees`), rather than the plan's
+     `@M3m3c`.
+   - *Strict is refused under `ex_stack`*, not reported per unit: by
+     decision 1 MSIRToC is the C back end only of an `ex_frame` target, so
+     a strict run there is a mistake, and per unit it would fail at
+     m3core's first unit with a TRY anyway.  It is refused even with
+     `@M3nomsirc`.
+   - *Lowerable judges the unexpanded unit*, rather than MSIRToC keeping
+     `MSIRToM3CG.Expand` under `@M3msirc` and its own expansion only under
+     `@M3msircstrict` (decision 3 read literally): one expansion in both
+     modes, so a lowered unit's C does not depend on the mode, and a unit
+     that falls back is untouched.  The cost is that `Lowerable` judges
+     the expandable ops by what their expansion needs, which `Lower`'s
+     assertion keeps honest (it re-runs the checks on the expanded unit,
+     a second linear walk per lowered unit).
+   - *MSIRToC keeps the nil, subscript and range checks*, the ones it
+     already wrote; shape checks (a single compare) could join them.
+   - *The escape is an `@M3` parameter*, per compilation with an optional
+     unit list; a per-package or per-configuration way back (a quake
+     variable, the plan's alternative) waits for the default switch (7j).
+   - *The generated main program* (`M3Backend.Open (fromFront := FALSE)`)
+     still goes straight to M3C, in every mode, strict included: it is not
+     built from MSIR.  Retiring M3C (7n) needs it written another way.
 
 **Decisions (Tony, 2026-12-12):**
 1. *EH on the C path: `ex_frame` only.*  MSIRToC emits plain C
