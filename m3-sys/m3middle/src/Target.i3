@@ -561,4 +561,18 @@ PROCEDURE WideCharSize (): INTEGER;
 PROCEDURE WideCharMax (): INTEGER;
 PROCEDURE WideCharNumber (): INTEGER; (* WideCharMax() + 1 *)
 
+(*------------------------------------------------------------- LLVM ---*)
+
+PROCEDURE SetLLVMTarget (triple, datalayout: TEXT);
+(* Set the LLVM target triple and data layout, as the target's
+   configuration states them (LLVM_TRIPLE, LLVM_DATALAYOUT), for the back
+   ends that write LLVM IR (MSIRObj, MSIRAsm), so that no target table is
+   needed in the compiler (MSIR-design O19).  NIL or empty for either
+   means the configuration does not say: then that line is left out of the
+   IR, and for the data layout LLVM takes its own for the triple. *)
+
+VAR (*CONST*)
+  LLVM_Triple: TEXT := NIL; (* set by "SetLLVMTarget" *)
+  LLVM_DataLayout: TEXT := NIL; (* set by "SetLLVMTarget" *)
+
 END Target.

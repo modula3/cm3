@@ -66,7 +66,7 @@ PROCEDURE TypedMemory(unit: TEXT): BOOLEAN =
   END TypedMemory;
 
 PROCEDURE BeginUnit(name: M3ID.T;  isInterface: BOOLEAN := FALSE) =
-  VAR txt, triple, datalayout: TEXT;
+  VAR txt: TEXT;
   BEGIN
     IF NOT IsEnabled() THEN RETURN END;
     txt := M3ID.ToText(name);
@@ -78,20 +78,13 @@ PROCEDURE BeginUnit(name: M3ID.T;  isInterface: BOOLEAN := FALSE) =
     (* RT0.ModuleInfo.gc_flags, as Module.m3 sets it for the C payload. *)
     MSIR.SetModuleGcFlags(curModule,
       ORD(Host.doGenGC) * 1 + ORD(Host.doIncGC) * 2);
-    triple := NIL;  datalayout := NIL;
-    IF Target.System_name # NIL THEN
-      IF Text.Equal(Target.System_name, "ARM64_DARWIN") THEN
-        triple     := "arm64-apple-macosx11.0";
-        datalayout := "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32";
-      ELSIF Text.Equal(Target.System_name, "AMD64_DARWIN") THEN
-        triple     := "x86_64-apple-macosx10.15";
-        datalayout := "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
-      ELSIF Text.Equal(Target.System_name, "AMD64_LINUX") THEN
-        triple     := "x86_64-unknown-linux-gnu";
-        datalayout := "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
-      END;
+    (* The target as LLVM names it, from the configuration (LLVM_TRIPLE,
+       LLVM_DATALAYOUT; MSIR-design O19).  The Builder has made sure of a
+       triple where MSIRToLLVM writes the object. *)
+    IF Target.LLVM_Triple # NIL THEN
+      MSIR.SetModuleTarget(curModule, Target.LLVM_Triple,
+                           Target.LLVM_DataLayout);
     END;
-    IF triple # NIL THEN MSIR.SetModuleTarget(curModule, triple, datalayout) END;
     MSIRBuilder.BeginModule();
   END BeginUnit;
 

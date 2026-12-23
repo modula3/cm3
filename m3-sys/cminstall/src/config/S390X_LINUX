@@ -1,6 +1,11 @@
 readonly TARGET = "S390X_LINUX" % code generation target
 readonly GNU_PLATFORM = "s390x-linux" % "cpu-os" string for GNU
 
+% The target as LLVM names it, for MSIR's LLVM lowering (MSIRObj, MSIRAsm;
+% see cm3cfg.common).
+LLVM_TRIPLE = "s390x-unknown-linux-gnu"
+LLVM_DATALAYOUT = "E-m:e-i1:8:16-i8:8:16-i64:64-f128:64-v128:64-a:8:16-n32:64"
+
 % IBM Z, 64-bit big-endian.  C backend with setjmp exceptions (ex_frame);
 % EXTENDED is 64-bit (double) for now, as on Darwin and Windows.
 SYSTEM_CC = "gcc -m64 -fPIC" % C compiler

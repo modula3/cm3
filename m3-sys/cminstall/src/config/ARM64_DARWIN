@@ -5,6 +5,11 @@
 readonly TARGET = "ARM64_DARWIN"
 readonly DarwinArch = "arm64"
 
+% The target as LLVM names it, for MSIR's LLVM lowering (MSIRObj, MSIRAsm;
+% see cm3cfg.common).
+LLVM_TRIPLE = "arm64-apple-macosx11.0"
+LLVM_DATALAYOUT = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+
 % ARM64 Darwin has no native CM3 code generator; the C backend is required.
 % Darwin.common would default to "3" (native x86 assembler backend), so we
 % must set this before including it.

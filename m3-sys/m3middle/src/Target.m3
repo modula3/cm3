@@ -344,6 +344,14 @@ PROCEDURE SetExtendedAlign (align: INTEGER): BOOLEAN =
     RETURN TRUE;
   END SetExtendedAlign;
 
+PROCEDURE SetLLVMTarget (triple, datalayout: TEXT) =
+  BEGIN
+    IF triple # NIL AND Text.Empty (triple) THEN triple := NIL END;
+    IF datalayout # NIL AND Text.Empty (datalayout) THEN datalayout := NIL END;
+    LLVM_Triple := triple;
+    LLVM_DataLayout := datalayout;
+  END SetLLVMTarget;
+
 PROCEDURE InitCallingConventions(backend_mode: M3BackendMode_t;
                                  target_has_calling_conventions: BOOLEAN) =
   VAR integrated := backend_mode IN BackendIntegratedSet;

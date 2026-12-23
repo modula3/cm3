@@ -25,6 +25,14 @@ if not defined("EXTENDED_FORMAT") EXTENDED_FORMAT = "binary64" end
 % target's configuration sets it, to the alignment its C compiler gives the
 % type (for instance 64 where a binary128 long double is 8-byte aligned).
 % A power of two from 8 to EXTENDED's size.
+% LLVM_TRIPLE and LLVM_DATALAYOUT name the target as LLVM does, for MSIR's
+% LLVM lowering, which writes them at the head of each unit's IR (MSIR-design
+% O19).  M3_BACKEND_MODE "MSIRObj" or "MSIRAsm" needs LLVM_TRIPLE; other modes
+% ignore both.  LLVM_DATALAYOUT is optional: without it LLVM takes its own
+% layout for the triple.  Where it is set it must be the installed LLVM's for
+% the triple (llc uses its own anyway, but opt keeps the IR's), which
+% m3-sys/msir/test/check-llvm-target.sh checks: the string can change between
+% LLVM versions.  Only 64-bit targets: MSIR's LLVM lowering is not 32-bit yet.
 %-------------------------------------------------------------------
 
 if not defined("USE_C_BACKEND_VIA_M3CGCAT")

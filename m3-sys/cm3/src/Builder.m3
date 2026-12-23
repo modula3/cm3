@@ -380,10 +380,21 @@ PROCEDURE CompileUnits (main     : TEXT;
           OR (Target.Has_stack_walker = Text.Equal (Mx.EHModel,
                                                     Mx.EHModelStack)) *>
 
+    (* The target as LLVM names it, for MSIR's LLVM lowering: the
+       configuration is its one source (MSIR-design O19). *)
+    Target.SetLLVMTarget (GetConfigText (s, "LLVM_TRIPLE"),
+                          GetConfigText (s, "LLVM_DATALAYOUT"));
+
     IF s.m3backend_mode IN Target.BackendMSIRSet THEN
       IF NOT Target.Has_stack_walker THEN
         ConfigErr (s, "M3_BACKEND_MODE",
           "MSIRObj/MSIRAsm requires M3_USE_STACK_WALKER = TRUE");
+      END;
+      IF Target.LLVM_Triple = NIL THEN
+        Msg.FatalError (NIL, "LLVM_TRIPLE is not defined in configuration file \"",
+                        s.config_file, "\": M3_BACKEND_MODE " &
+                        Target.BackendModeStrings [s.m3backend_mode],
+                        " needs the target's LLVM triple");
       END;
     END;
 
