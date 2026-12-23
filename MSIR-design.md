@@ -2203,9 +2203,10 @@ I386_LINUX, through MSIRToLLVM takes these steps, in order:
    C++ typeinfo for `_M3Exc` on i386 (Itanium ABI, as on AMD64); or
    (b) a setjmp-based (`ex_frame`) lowering in MSIREH for LLVM, like
    MSIRToM3CG's.  (a) is the natural route on Linux: it also gives the C
-   backend zero-cost EH there.  Windows (I386_NT, and AMD64_NT too) needs
-   MSVC-style EH (`__CxxFrameHandler3` and funclets), a different
-   lowering from MSIREH's, and is a separate project.
+   backend zero-cost EH there.  I386_NT is a separate project: LLVM emits
+   no EH tables for `i686-pc-windows-msvc` from MSIREH's landing pads
+   (2026-12-24).  AMD64_NT needs no new lowering (O22, "MSIRToLLVM on the
+   MSVC triple").
 5. **Calling convention and ABI.**  Struct arguments and results
    (`sret`, byval) as the C backend passes them on i386 Linux, so
    LLVM-built and C-built units link together; LONGINT and LONGREAL
@@ -2307,7 +2308,8 @@ libraries:
 - *Exceptions:* the end state is `__m3_personality_v0` over
   `_Unwind_RaiseException`, with the LSDA tables LLVM already emits, so
   that an LLVM-built program links no C++ library.  On MSVC targets, an
-  M3 handler on SEH, not C++'s funclet personality (O23's design item).
+  M3 handler on SEH, not C++'s funclet personality (shown feasible
+  without funclets, 2026-12-24: "MSIRToLLVM on the MSVC triple" below).
 - *Stack walking:* `unw_*` where libunwind is linked, and the walker of
   record for precise roots (above).  Elsewhere, stack dumps use
   `_Unwind_Backtrace` with `_Unwind_GetIP` and `_Unwind_GetCFA`, which
@@ -2415,7 +2417,7 @@ SEH), and, until O21, a 64-bit target.  For the targets CI builds:
 |---|---|---|
 | AMD64_LINUX, ARM64_LINUX, AMD64_FREEBSD, S390X_LINUX | yes | the base ABI (`_Unwind_RaiseException`, DWARF tables), as above |
 | ARM64_DARWIN, AMD64_DARWIN | yes | the same, through compact unwind with DWARF fallback |
-| AMD64_NT, ARM64_NT | yes, with work | an SEH language-specific handler, and LLVM's funclet form (`catchswitch`, `catchpad`, `cleanuppad`) in place of `landingpad`: a second EH lowering in MSIRToLLVM |
+| AMD64_NT, ARM64_NT | yes | an SEH language-specific handler of our own over the Itanium-style tables LLVM already emits for the MSVC triple, with no funclets and no second EH lowering (measured 2026-12-24, below; ARM64_NT emission checked, not run) |
 | AMD64_MINGW | yes, with some work | Itanium-style tables over SEH: the personality behind an SEH wrapper, as LLVM's `__gxx_personality_seh0` |
 | I386_LINUX | after O21 | DWARF unwinding, once MSIRToLLVM does 32-bit |
 | I386_NT | not realistically | 32-bit Windows SEH is frame-based (registration records through `fs:[0]`), not table-based: O21 and x86 SEH state tables |
@@ -2456,9 +2458,8 @@ language-specific handler is `__C_specific_handler` (x86:
 imports anyway; `VCRUNTIME140_1.dll` (C++'s `__CxxFrameHandler4`) appears
 only when C++ EH is linked in.  So it is within the 2026-12-04 decision
 (the OS's unwinder, SEH) and would give AMD64_NT and ARM64_NT zero-cost
-exceptions with the C compiler doing the table work, in place of the
-funclet lowering that makes them "yes, with work" for MSIRToLLVM (the table
-above; O23).
+exceptions with the C compiler doing the table work.  (MSIRToLLVM can get
+there too, without funclets: the next entry.)
 - *Raise.*  `RaiseException (M3_EXCEPTION_CODE, EXCEPTION_NONCONTINUABLE,
   1, &act)`, the activation as its one argument.  The activation on the
   raiser's stack is valid only while filters run (and in MSVC's C++ catch
@@ -2550,6 +2551,67 @@ better shape for the corner; and whether anything C SEH does not expose
 (more dispositions, the dispatcher context) would be needed, which would
 mean a language-specific handler of our own over the same tables.
 
+*MSIRToLLVM on the MSVC triple: Itanium-style EH under our own SEH
+handler* (measured 2026-12-24).  The table above assumed MSVC targets
+need LLVM's funclet form, a second EH lowering.  They do not.  For
+`x86_64-pc-windows-msvc` (LLVM 22.1.8 and 23.1.7, no options),
+`invoke`/`landingpad`/`resume` with a personality LLVM does not know
+(`@__m3_personality_seh0`) give SEH unwind info naming it as the
+language-specific handler (`.seh_handler __m3_personality_seh0, @unwind,
+@except`) with a GCC-style LSDA straight after it in `.xdata`, so
+`DispatcherContext->HandlerData` is the LSDA: byte-identical to what
+`x86_64-w64-windows-gnu` emits, the form MinGW's C++ uses behind
+`_GCC_specific_handler`.  It is a supported path, not an accident: both
+COFF flavours' MCAsmInfo use WinEH with Itanium encoding; for WinEH,
+`TargetPassConfig` runs `WinEHPrepare` (only for the scoped personalities
+`__C_specific_handler`, `__CxxFrameHandler3`, `_except_handler3/4`,
+`ProcessCLRException`) and `DwarfEHPrepare` (which turns `resume` into
+`_Unwind_Resume`); and `WinException::endFunction` emits an Itanium LSDA for
+any personality it does not recognise.  So the personality must avoid the
+recognised names, and, since `isNoOpWithoutInvoke` is false for an unknown
+one, be attached only to functions with invokes.
+`aarch64-pc-windows-msvc` emits the same (pointer and selector in x0 and
+x1); `i686-pc-windows-msvc` accepts the IR but emits no tables at all, so
+I386_NT stays out.
+- *The handler* (a C prototype, ~150 lines, modelled on libgcc's
+  `unwind-seh.c` and LLVM libunwind's `Unwind-seh.cpp`; it could be
+  Modula-3).  Search phase: find the call site for `ControlPc - 1` in the
+  LSDA, walk its actions, and if a catch clause's descriptor matches (by
+  address, or by uid across images) `RtlUnwindEx` to the landing pad, the
+  exception pointer as the return value (RAX) and the selector set in the
+  `EXCEPTION_TARGET_UNWIND` call (RDX; X1 on ARM64).  Unwind phase: a cleanup
+  pad is reached by a collided `RtlUnwindEx` to it (selector 0);
+  `_Unwind_Resume` continues our own unwind to its recorded target, or, for
+  an unwind someone else started (a C `__except`), raises the exception
+  again, which runs the C filter a second time, harmless for Modula-3's
+  pure filters.  The raise is the same as SEH in C's (above):
+  `RaiseException (0xE04D3300, ...)`, with the activation heap-allocated,
+  since landing pads outlive the raiser's frame.
+- *Verified* on the Windows VM (x64, objects from `llc` on the Mac, linked
+  with MSVC's `link.exe`; the program imports only `KERNEL32.dll`):
+  catches with the right pointer and selector; a frame's FINALLY before its
+  EXCEPT; cleanups passing the exception on, ten deep; a raise from a
+  cleanup pad (no collision handling needed: the pad runs as ordinary code
+  after the first unwind is abandoned); an unhandled exception reaching the
+  backstop with no cleanup run; and LLVM frames mixed with SEH in C both
+  ways (an LLVM cleanup under a C `__except`, a C `__finally` between the
+  raise and an LLVM catch).  23 of 23 checks with `llc` 22 at -O2 and -O0
+  and `llc` 23 at -O2, each pattern also 10^5 times.  So on AMD64_NT and
+  ARM64_NT, MSIRToLLVM units and MSIRToC's SEH in C can share one model,
+  one raise and one exception code, and link together.
+- *Cost* (ns, x64, same VM): TRY entry free; a raise caught one frame up
+  about 1,700 (SEH in C 1,292, `ex_frame` 1,241); through ten cleanups about
+  14,500 (2,619 and 13,678): each cleanup costs two `RtlUnwindEx` calls,
+  about 1.2 µs, so FINALLY costs about what it does under `ex_frame`.  Only
+  outlined cleanups (funclets) would make it cheaper.
+- *Open:* foreign exceptions and unwinds (an access violation, a C++ throw,
+  x64 `longjmp`, itself an unwind) skip Modula-3 cleanups, as in libgcc and
+  libunwind; running them, or turning faults into `RuntimeError.E` in the
+  search phase, is a design item.  RAISES (a boundary handler or negative
+  filters) is still to design.  `/guard:ehcont` images would need an LLVM
+  change: LLVM 22 marks only catchpad blocks as EH-continuation targets,
+  not landing pads.  ARM64_NT has not run.
+
 ### O23. MSIRToLLVM as the preferred backend.
 **Recorded (Tony, 2026-11-29).**  What making MSIRToLLVM the default on a
 target needs.  C stays available everywhere, as the fallback and for the
@@ -2576,16 +2638,17 @@ bootstrap.
   | ARM64_DARWIN, AMD64_DARWIN, AMD64_LINUX | Small | Already `ex_stack`, green in the ladder and at the fixpoint.  Make the LLVM job gate master for a period, with C still tested, then change the config's default. |
   | I386_LINUX | Medium | O21's steps: 32-bit MSIRToLLVM lowering and `ex_stack` on I386 (it uses `ex_frame`). |
   | AMD64_MINGW | Medium | Itanium-style EH through libgcc, close to Linux; a COFF triple; it runs no m3tests in CI yet. |
-  | AMD64_NT, I386_NT (MSVC) | Large | The LLVM path uses the Itanium C++ personality; MSVC needs a design of its own: funclet EH (`catchswitch`/`catchpad`), CodeView debug info and MSVC linking.  I386_NT is 32-bit too. |
+  | AMD64_NT, ARM64_NT (MSVC) | Medium | No funclets: MSIREH's landing pads under a personality of our own give SEH tables for the MSVC triple, and run under a ~150-line handler (O22, "MSIRToLLVM on the MSVC triple", 2026-12-24).  Left: that handler in m3core, `_Unwind_Resume` or a resume of our own, the raise through `RaiseException`, CodeView debug info, the Win64 ABI in MSIRCAbi, the triple (O19), linking with `link.exe` (llc's objects link), RAISES, and foreign exceptions.  ARM64_NT has not run. |
+  | I386_NT (MSVC) | Not realistically | 32-bit (O21), and LLVM emits no EH tables for `i686-pc-windows-msvc` from landing pads. |
   | ARM64_LINUX | Small | The triple from the configuration (3, O19, 2026-12-23).  The ladder passes natively (ermine, LLVM 22: m3tests in MSIRObj with only p453 failing, as on the other targets); an advisory ladder job in `msir.yml`.  Make it gate after a period green. |
   | AMD64_FREEBSD, the other BSDs | Small once tested | The triple set for AMD64_FREEBSD (O19): m3core cross-compiles through MSIRObj and `opt`/`llc` take it.  No native run yet (master's FreeBSD job runs in a VM, by hand on msir); the other BSDs need `LLVM_TRIPLE` and `M3_USE_STACK_WALKER` in their configurations. |
   | S390X_LINUX | Medium | The triple is set (O19), but MSIRToLLVM refuses a big-endian target, rightly: with the guard bypassed (scratch, 2026-12-23) m3core's IR goes through `llc` and `opt -O2`, and has two byte-order faults.  (a) A typecell's fingerprint (`FPHex`) is an `i64` built so that its least significant byte is the fingerprint's first, which on a big-endian target is stored last: every fingerprint byte-reversed.  (b) A set of more than a word is an `iN` (`i128`, `i256`) loaded and stored whole, but its constants are written in Modula-3's order, word by word with element 0 in word 0 (`LLWideMem`); on a big-endian target an `iN`'s most significant word is at the lowest address, so a set loaded from a constant, from C-built code, or through a LOOPHOLE or SUBARRAY has its words reversed (TextConv's `SET OF CHAR` separators, for one).  The likely fix: load and store a set as its words (`[k x i64]`), as its constants are written.  Also: MSIRCAbi has no s390x convention (records by value to C), and S390X_LINUX is `ex_frame`, while MSIRToLLVM needs `ex_stack` there. |
 - *When:*  LLVM becomes a target's default once it has gated CI there for
   a period, holds the fixpoint, builds the std packages, has usable debug
   info, and shows no performance regression.  Order: the three 64-bit
-  `ex_stack` targets soon after D25; I386_LINUX and MinGW on demand; MSVC
-  Windows last, as its own design item, or not at all if C remains the
-  better fit there.  O22 (a Modula-3 personality instead of C++'s) is not
+  `ex_stack` targets soon after D25; I386_LINUX and MinGW on demand;
+  AMD64_NT and ARM64_NT after them (no longer a design of their own, O22),
+  or not at all if C remains the better fit there.  O22 (a Modula-3 personality instead of C++'s) is not
   required for the switch, but it is a goal (decided 2026-12-04): it
   makes the LLVM path independent of C++ on Unix-like targets.
 - *Version:* 6.0.0 is tied to this point, with the one-ABI contract
