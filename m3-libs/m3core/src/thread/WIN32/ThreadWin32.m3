@@ -789,17 +789,24 @@ PROCEDURE XPause(self: Activation; n: LONGREAL; alertable: BOOLEAN) RAISES {Aler
 
     IF perfOn THEN PerfChanged(State.pausing) END;
 
-    (* Loop to handle waiting more than 4 billion milliseconds. *)
+    (* Loop to handle waiting more than 4 billion milliseconds.
+
+       Windows waits in whole milliseconds.  Round up, so that at least
+       n seconds elapse (Thread.i3).  Rounded to the nearest, a pause of
+       less than half a millisecond was a wait of 0, which returns at
+       once: a thread that paused briefly between calls of VisitAllRefs
+       (p461) then held the heap lock almost all the time, and a thread
+       waiting for the lock to allocate could wait for minutes. *)
 
     WHILE (NOT alerted) AND (amount > 0.0D0) DO
       thisTime := MIN (Limit, amount);
       amount := amount - thisTime;
       IF alertable THEN
-        wait := WaitForSingleObject(self.alertEvent, ROUND(thisTime*1000.0D0));
+        wait := WaitForSingleObject(self.alertEvent, CEILING(thisTime*1000.0D0));
         <* ASSERT wait = WAIT_TIMEOUT OR wait = WAIT_OBJECT_0 *>
         alerted := (wait = WAIT_OBJECT_0);
       ELSE
-        Sleep(ROUND(thisTime*1000.0D0));
+        Sleep(CEILING(thisTime*1000.0D0));
       END;
     END;
     IF perfOn THEN PerfRunning() END;
