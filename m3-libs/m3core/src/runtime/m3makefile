@@ -75,8 +75,8 @@ readonly HAS_LIBUNWIND = {
   "AMD64_LINUX"   : TRUE,
 }
 
-% Targets with a libunwind stack walker (walker/RTStackC.c), used under
-% ex_stack.  Elsewhere see M3CORE_UNWIND_WALKER below.
+% Targets with a libunwind stack walker (walker/RTStackC.c).
+% Elsewhere see M3CORE_UNWIND_WALKER below.
 readonly HAS_STACK_WALKER = {
 % "ALPHA_OSF"  : TRUE,
 % "DS3100"     : TRUE,
@@ -91,7 +91,7 @@ readonly HAS_STACK_WALKER = {
  "NT386"         : TRUE,
 % TODO: *_MINGW
 }
-M3CORE_TARGET_WALKER = M3CORE_EX_STACK and HAS_STACK_WALKER contains TARGET
+M3CORE_TARGET_WALKER = HAS_STACK_WALKER contains TARGET
 
 % Elsewhere on POSIX, the walker over the base ABI's _Unwind_Backtrace
 % (unwind_walker/), which the C compiler's runtime provides (libgcc_s with
