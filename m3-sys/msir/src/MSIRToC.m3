@@ -3418,7 +3418,10 @@ PROCEDURE Val (v: MSIR.Value): TEXT =
     END;
   END Val;
 
-(* An integer constant of type t. *)
+(* An integer constant of type t.  One of 2^63 or more (a Word.T or
+   LONGINT with its top bit set) is written unsigned, UINT64_, as M3C
+   writes it: in C a decimal constant too large for long long is
+   unsigned anyway, and gcc warns that it is. *)
 PROCEDURE IntLit (READONLY v: Target.Int;  t: MSIR.T): TEXT =
   VAR txt := TInt.ToText (v);  lit: TEXT;  x: INTEGER;
   BEGIN
@@ -3426,6 +3429,8 @@ PROCEDURE IntLit (READONLY v: Target.Int;  t: MSIR.T): TEXT =
       lit := "(-INT64_(9223372036854775807) - 1)";
     ELSIF TInt.ToInt (v, x) AND -16_7FFFFFFF < x AND x < 16_7FFFFFFF THEN
       lit := txt;
+    ELSIF TInt.LT (TInt.Max64, v) THEN
+      lit := "UINT64_(" & txt & ")";
     ELSE
       lit := "INT64_(" & txt & ")";
     END;
