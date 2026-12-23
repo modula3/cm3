@@ -63,18 +63,6 @@ else
   end
 end
 
-%
-% Targets requiring libunwind, for use only to dump stacks.
-% No target uses libunwind directly for exception handling (see above).
-%
-% TODO: Windows locally can provide libunwind over RtlVirtualUnwind,
-% or rather CaptureStackBackTrace for this narrow use.
-% ARM64|ARM64_DARWIN provides libunwind "builtin" (libSystem).
-%
-readonly HAS_LIBUNWIND = {
-  "AMD64_LINUX"   : TRUE,
-}
-
 % Targets with a libunwind stack walker (walker/RTStackC.c), used under
 % ex_stack. Target OS used with libunwind no matter EH model.
 % Elsewhere see M3CORE_UNWIND_WALKER below.
@@ -133,9 +121,7 @@ else
   include_dir ("ex_frame")
 end
 if M3CORE_TARGET_WALKER
-  if HAS_LIBUNWIND contains TARGET
-    import_sys_lib ("UNWIND")
-  end
+  import_sys_lib ("UNWIND")
   include_dir ("walker")
 else
   if M3CORE_UNWIND_WALKER
