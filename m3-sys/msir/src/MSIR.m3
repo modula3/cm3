@@ -1509,7 +1509,7 @@ REVEAL TypeDesc = BRANDED "MSIR.TypeDesc" REF RECORD
   userName      : TEXT := NIL;  (* user-visible name for TC_name *)
   initProcName  : TEXT := NIL;  (* OBJ: field-default init proc LLVM symbol *)
   uid           : INTEGER;
-  fp            : ARRAY [0..7] OF [0..255];  (* Fingerprint2.T bytes, little-endian *)
+  fp            : ARRAY [0..7] OF [0..255];  (* Fingerprint.T bytes, in memory order *)
   isTraced      : BOOLEAN;
   kind          : INTEGER;  (* ORD(RT0.TypeKind) *)
   dataSize      : INTEGER;  (* bytes *)
