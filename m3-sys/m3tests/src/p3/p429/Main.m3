@@ -14,75 +14,91 @@ PROCEDURE Check (ok: BOOLEAN;  what: TEXT) =
   END Check;
 
 PROCEDURE Walk () =
-  VAR
-    f, g: RTStack.Frame;  n, m := 0;  found: ARRAY [0 .. Depth] OF BOOLEAN;
-    mine := 0;  (* a local of this frame *)
-    proc: ADDRESS;  file, name: RTProcedureSRC.Name;
+
+  PROCEDURE WalkInternal1 (f: RTStack.Frame) =
+
+    VAR
+      n := 0;  found: ARRAY [0 .. Depth] OF BOOLEAN;
+      pc, sp: ADDRESS;
+
+    BEGIN
+      FOR i := FIRST (found) TO LAST (found) DO found[i] := FALSE END;
+
+      IF debug THEN
+        RTIO.PutText("\nlocal[0]:"); RTIO.PutAddr(local[0]);
+        RTIO.PutText("\nlocal[1]:"); RTIO.PutAddr(local[1]);
+        RTIO.PutText("\nlocal[2]:"); RTIO.PutAddr(local[2]);
+        RTIO.PutText("\nlocal[3]:"); RTIO.PutAddr(local[3]);
+        RTIO.PutText("\nlocal[4]:"); RTIO.PutAddr(local[4]);
+        RTIO.PutText("\n");
+      END;
+
+      WHILE RTStack.pc (f) # NIL AND n < 100 DO
+
+        IF debug THEN
+          RTIO.PutText("pc:"); RTIO.PutAddr(RTStack.pc (f));
+          RTIO.PutText(" sp:"); RTIO.PutAddr(RTStack.sp (f));
+          RTIO.PutText(" startIP:"); RTIO.PutAddr(RTStack.startIP (f));
+          RTIO.PutText(" endIP:"); RTIO.PutAddr(RTStack.endIP (f));
+          RTIO.PutText("\n");
+          RTIO.Flush();
+        END;
+
+        IF RTStack.startIP (f) # NIL THEN
+          Check (RTStack.startIP (f) <= RTStack.pc (f) - 1 AND RTStack.pc (f) - 1 < RTStack.endIP (f),
+                 "pc in its procedure");
+        END;
+        pc := RTStack.pc (f);
+        sp := RTStack.sp (f);
+        RTStack.PreviousFrame (f);
+        IF RTStack.pc (f) # NIL THEN
+          Check (sp < RTStack.sp (f), "sp grows towards the caller");
+          FOR i := FIRST (local) TO LAST (local) DO
+            IF sp <= local[i] AND local[i] < RTStack.sp (f) THEN found[i] := TRUE END;
+          END;
+        END;
+        INC (n);
+      END;
+      Check (n > Depth, "at least Depth frames");
+      FOR i := FIRST (found) TO LAST (found) DO
+        Check (found[i], "each local lies in a frame");
+      END;
+    END WalkInternal1;
+
+  PROCEDURE WalkInternal2 (f: RTStack.Frame) =
+    VAR
+      pc, sp: ADDRESS;
+      mine := 0;  (* a local of this frame *)
+      proc: ADDRESS;  file, name: RTProcedureSRC.Name;
+    BEGIN
+      (* CurrentFrame gives the frame of its caller, not its own: its pc lies
+         in Walk (or in Rec, if this one was inlined there), and the
+         frame after it lies above this procedure's locals.  Only that upper
+         bound is checked: "sp" may be a frame pointer (I386_NT, and ARM64_NT
+         in UnwindTest's fast mode), with the frame's locals on either side
+         of it. *)
+      pc := RTStack.pc (f);
+      sp := RTStack.sp (f);
+      RTStack.PreviousFrame (f);
+      proc := NIL;
+      IF pc # NIL THEN RTProcedureSRC.FromPC (pc - 1, proc, file, name) END;
+      Check (proc = LOOPHOLE (Walk, ADDRESS) OR proc = LOOPHOLE (Rec, ADDRESS),
+             "CurrentFrame gives its caller's frame (pc)");
+      Check (pc # NIL AND RTStack.pc (f) # NIL AND ADR (mine) < sp,
+             "CurrentFrame gives its caller's frame (sp)");
+
+    END WalkInternal2;
+
+  PROCEDURE WalkInternal3 (f: RTStack.Frame) =
+    BEGIN
+      RTStack.PreviousFrame (f);
+    END WalkInternal3;
+
   BEGIN
     IF NOT RTStack.Has_walker () THEN RETURN END;
-    FOR i := FIRST (found) TO LAST (found) DO found[i] := FALSE END;
-    RTStack.CurrentFrame (f);
-
-    IF debug THEN
-      RTIO.PutText("\nlocal[0]:"); RTIO.PutAddr(local[0]);
-      RTIO.PutText("\nlocal[1]:"); RTIO.PutAddr(local[1]);
-      RTIO.PutText("\nlocal[2]:"); RTIO.PutAddr(local[2]);
-      RTIO.PutText("\nlocal[3]:"); RTIO.PutAddr(local[3]);
-      RTIO.PutText("\nlocal[4]:"); RTIO.PutAddr(local[4]);
-      RTIO.PutText("\n");
-    END;
-
-    WHILE f.pc # NIL AND n < 100 DO
-
-    IF debug THEN
-      RTIO.PutText("pc:"); RTIO.PutAddr(f.pc);
-      RTIO.PutText(" sp:"); RTIO.PutAddr(f.sp);
-      RTIO.PutText(" startIP:"); RTIO.PutAddr(f.startIP);
-      RTIO.PutText(" endIP:"); RTIO.PutAddr(f.endIP);
-      RTIO.PutText("\n");
-      RTIO.Flush();
-    END;
-
-      IF f.startIP # NIL THEN
-        Check (f.startIP <= f.pc - 1 AND f.pc - 1 < f.endIP,
-               "pc in its procedure");
-      END;
-      RTStack.PreviousFrame (f, g);
-      IF g.pc # NIL THEN
-        Check (f.sp < g.sp, "sp grows towards the caller");
-        FOR i := FIRST (local) TO LAST (local) DO
-          IF f.sp <= local[i] AND local[i] < g.sp THEN found[i] := TRUE END;
-        END;
-      END;
-      f := g;  INC (n);
-    END;
-    Check (n > Depth, "at least Depth frames");
-    FOR i := FIRST (found) TO LAST (found) DO
-      Check (found[i], "each local lies in a frame");
-    END;
-
-    (* CurrentFrame gives the frame of its caller, not its own: its pc lies
-       in this procedure (or in Rec, if this one was inlined there), and the
-       frame after it lies above this procedure's locals.  Only that upper
-       bound is checked: "sp" may be a frame pointer (I386_NT, and ARM64_NT
-       in UnwindTest's fast mode), with the frame's locals on either side
-       of it. *)
-    RTStack.CurrentFrame (f);
-    RTStack.PreviousFrame (f, g);
-    proc := NIL;
-    IF f.pc # NIL THEN RTProcedureSRC.FromPC (f.pc - 1, proc, file, name) END;
-    Check (proc = LOOPHOLE (Walk, ADDRESS) OR proc = LOOPHOLE (Rec, ADDRESS),
-           "CurrentFrame gives its caller's frame (pc)");
-    Check (f.pc # NIL AND g.pc # NIL AND ADR (mine) < g.sp,
-           "CurrentFrame gives its caller's frame (sp)");
-
-    (* Stepping in place, as RTException's stack dump does, ends after as
-       many frames as stepping into another variable. *)
-    RTStack.CurrentFrame (f);
-    WHILE f.pc # NIL AND m < 1000 DO
-      RTStack.PreviousFrame (f, f);  INC (m);
-    END;
-    Check (m = n, "PreviousFrame (f, f) steps as PreviousFrame (f, g) does");
+    RTStack.CallWithCurrentFrame (WalkInternal1);
+    RTStack.CallWithCurrentFrame (WalkInternal2);
+    RTStack.CallWithCurrentFrame (WalkInternal3); (* avoid tail call on previous line *)
   END Walk;
 
 PROCEDURE Rec (VAR n: INTEGER) =

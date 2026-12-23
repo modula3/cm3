@@ -118,26 +118,29 @@ PROCEDURE InsertSiteNum (ref: REFANY;  sitetag: INTEGER) =
   END InsertSiteNum;
 
 PROCEDURE GetSite (VAR(*OUT*) site: Site;  skip: CARDINAL) =
-  VAR cur, prev: RTStack.Frame;
-  BEGIN
-    RTStack.CurrentFrame (cur);
 
+PROCEDURE GetSiteInternal (cur: RTStack.Frame) =
+
+  BEGIN
     FOR i := 0 TO skip-1 DO
-      RTStack.PreviousFrame (cur, prev);
-      cur := prev;
+      RTStack.PreviousFrame (cur);
     END;
 
     site.hash := 0;
     FOR i := 0 TO LAST (site.pcs) DO
-      IF (cur.pc # NIL) AND (i < siteDepth) THEN
-        RTStack.PreviousFrame (cur, prev);  cur := prev;
-        site.hash   := Word.Xor (site.hash, LOOPHOLE(cur.pc, Word.T));
-        site.pcs[i] := cur.pc;
+      IF (RTStack.pc (cur) # NIL) AND (i < siteDepth) THEN
+        RTStack.PreviousFrame (cur);
+        site.hash   := Word.Xor (site.hash, LOOPHOLE (RTStack.pc (cur), Word.T));
+        site.pcs[i] := RTStack.pc (cur);
       ELSE
         site.pcs[i] := NIL;
       END;
     END;
-  END GetSite;
+  END GetSiteInternal;
+
+BEGIN
+  RTStack.CallWithCurrentFrame (GetSiteInternal);
+END GetSite;
 
 PROCEDURE PcToText (pc: ADDRESS): TEXT =
   <*FATAL Convert.Failed*>

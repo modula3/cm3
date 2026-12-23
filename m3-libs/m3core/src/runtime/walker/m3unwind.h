@@ -82,13 +82,10 @@ typedef struct _unw_context_fast_t {
   size_t Pc; /* Lr, Eip */
 } unw_context_fast_t;
 
-/* This is allocated with an allocator that does not honor 16byte alignment,
- * therefore, it is oversized and dynamically aligned. */
 typedef struct _unw_context_t {
   unw_context_fast_t fast;
 #if M3_UNWIND_HAS_FUNCTION_ENTRY
-  UINT8 contextBytes[sizeof(CONTEXT) + 16];
-  CONTEXT* pcontext; /* Points into contextBytes, for debugging convenience. */
+  CONTEXT context;
   BOOL is_fast;
 #endif
 } unw_context_t;
@@ -121,7 +118,6 @@ PCONTEXT m3_unwind_wincontext(unw_context_t* uc);
 #else
 void unw_getcontext(unw_context_t* context);
 #endif
-
 void unw_get_reg(unw_cursor_t*, unsigned short, size_t*);
 #define UNW_REG_IP 1
 #define UNW_REG_SP 2

@@ -83,20 +83,11 @@ static const size_t m3_pc_aligned = M3_FIXED_SIZE_INSTRUCTIONS - !!M3_FIXED_SIZE
 * Exception dispatch is fast, but non-exceptional paths pay a cost.
 * Stack walk is fast, but at the cost of one of 8 scarce registers, often optimized away.
 */
-static size_t RoundUp(size_t p, size_t n)
-/* Round up 'p' to the next multiple of 'n', if it is not already round. */
-{
-  size_t mod = (p % n);
-  if (mod) p += (n - mod);
-  return p;
-}
 
 PCONTEXT m3_unwind_wincontext(unw_context_t* uc)
-/* Workaround Modula-3 allocator not knowing about alignment.
-* Dynamically located Windows context in overallocated storage. */
 {
 #if M3_UNWIND_HAS_FUNCTION_ENTRY
-  return uc->pcontext = (PCONTEXT)RoundUp((size_t)uc->contextBytes, 16);
+  return &uc->context;
 #else
   return 0;
 #endif
@@ -144,9 +135,16 @@ int unw_getcontext_internal(unw_context_t* uc)
 #if M3UNWIND_I386
 #error x86 should not get here
 #elif ARM || ARM64
+#if M3_UNWIND_SOMETIMES_FAST
     /* Capture global and then do not use it again for this context or its cursors. */
 #if M3UNWIND_TEST
     uc->is_fast = m3_unwind_arm64_fast;
+#else
+    uc->is_fast = TRUE;
+#endif
+#endif
+
+#if M3_UNWIND_SOMETIMES_FAST || M3_UNWIND_ALWAYS_FAST
     if (IS_FAST (uc))
     {
         /* Get a minimal context for unwinding, i.e. program counter and frame pointer.
@@ -163,8 +161,7 @@ int unw_getcontext_internal(unw_context_t* uc)
 #elif !AMD64
 #error unknown target
 #endif
-    /* Indicate to calling macro to proceed to RtlCaptureContext or not. */
-    return !IS_FAST (uc);
+    return !IS_FAST (uc); /* Indicate to calling macro to call RtlCaptureContext or not. */
 }
 
 #else
