@@ -839,9 +839,9 @@ int Unix__creat(const char* path, m3_mode_t mode);
 int Unix__dup(int oldd);
 
 // TODO widen to INTEGER
-UINT32 Uin__ntohl(UINT32 x);
+m3_uint32_t Uin__ntohl(m3_uint32_t x);
 UINT16 Uin__ntohs(UINT16 x);
-UINT32 Uin__htonl(UINT32 x);
+m3_uint32_t Uin__htonl(m3_uint32_t x);
 UINT16 Uin__htons(UINT16 x);
 
 // TODO C should not use TEXT, i.e. for precise compacting GC.
