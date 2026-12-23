@@ -98,6 +98,7 @@ char* RTStack__ProcName (Frame *f)
 /* PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame)
  * Returns the frame that corresponds to the caller of this function. */
 
+M3_NO_INLINE
 void RTStack__CurFrame (Frame *f)
 {
   unw_context_t *uc = 0;
