@@ -5,10 +5,11 @@
 (*| Last modified on Fri May  5 10:13:33 PDT 1995 by kalsow  *)
 (*|      modified on Wed Mar  8 14:21:02 PST 1995 by detlefs *)
 
-UNSAFE MODULE RTAllocStats;
+UNSAFE MODULE RTAllocStats EXPORTS RTAllocStats, RTAllocStatsInternal;
 
+IMPORT RTIO;
 IMPORT RT0, RTType, Word, RTHeapRep, RTAllocator;
-IMPORT RTStack, RTProcedure, RTProcedureSRC, Text, Convert;
+IMPORT RTParams, RTStack, RTProcedure, RTProcedureSRC, RTUnwind, Text, Convert;
 FROM RT0 IMPORT Typecode;
 
 CONST
@@ -32,10 +33,11 @@ TYPE
 
 VAR
   info : InfoList := NIL;
+  debug := FALSE;
 
 PROCEDURE EnableTrace (tc: Typecode) =
   BEGIN
-    IF NOT RTStack.Has_walker () THEN RETURN END;
+    IF NOT (RTStack.Has_walker () OR RTUnwind.Present ()) THEN RETURN; END;
     IF NOT RTType.IsTraced (tc) THEN
       <*NOWARN*> EVAL VAL (-1, CARDINAL); (* force a range fault *)
     END;
@@ -117,25 +119,72 @@ PROCEDURE InsertSiteNum (ref: REFANY;  sitetag: INTEGER) =
     hdr^.spare := sitetag;
   END InsertSiteNum;
 
+(* This is replacable for testing RTUnwind vs. RTStack. *)
+
+PROCEDURE GetSiteFrameNoOp (<*UNUSED*>index, pc, sp: INTEGER) =
+BEGIN
+END GetSiteFrameNoOp;
+
 PROCEDURE GetSite (VAR(*OUT*) site: Site;  skip: CARDINAL) =
   VAR cur, prev: RTStack.Frame;
-  BEGIN
-    RTStack.CurrentFrame (cur);
+      skipped := 0;
+      i := 0;
+      (* Use RTStack or RTUnwind? *)
+      config := RTStack.ResolveConfig (StackWalkConfig);
 
-    FOR i := 0 TO skip-1 DO
-      RTStack.PreviousFrame (cur, prev);
-      cur := prev;
+  PROCEDURE VisitUnwind (context:RTUnwind.Context):RTUnwind.ReasonCode=
+  BEGIN
+    RETURN PrintPcSp (RTUnwind.IP(context), RTUnwind.CFA(context));
+  END VisitUnwind;
+
+  PROCEDURE PrintStackInner (pc, sp: ADDRESS):RTUnwind.ReasonCode=
+  BEGIN
+    IF skipped <= skip THEN
+      INC (skipped);
+      RETURN RTUnwind.NoReason;
     END;
 
+    IF (pc # NIL) AND (i < siteDepth) THEN
+      site.hash   := Word.Xor (site.hash, LOOPHOLE(cur.pc, Word.T));
+      site.pcs[i] := pc;
+
+      (* Low level callback to compare RTStack and RTUnwind. *)
+      GetSiteFrame (i, LOOPHOLE (pc, INTEGER), LOOPHOLE (sp, INTEGER));
+    END;
+
+    INC (i);
+    IF i <= LAST (site.pcs) AND i < siteDepth THEN;
+      RETURN RTUnwind.NoReason;
+    END;
+    RETURN RTUnwind.NormalStop;
+  END Visit;
+
+  BEGIN
     site.hash := 0;
     FOR i := 0 TO LAST (site.pcs) DO
-      IF (cur.pc # NIL) AND (i < siteDepth) THEN
-        RTStack.PreviousFrame (cur, prev);  cur := prev;
-        site.hash   := Word.Xor (site.hash, LOOPHOLE(cur.pc, Word.T));
-        site.pcs[i] := cur.pc;
-      ELSE
-        site.pcs[i] := NIL;
+      site.pcs[i] := NIL;
+    END;
+
+    IF config = RTStack.ConfigType.Stack THEN
+      RTStack.CurrentFrame (cur);
+
+      FOR i := 0 TO skip-1 DO
+        RTStack.PreviousFrame (cur, prev);
+        cur := prev;
       END;
+
+      FOR i := 0 TO LAST (site.pcs) DO
+        IF (cur.pc # NIL) AND (i < siteDepth) THEN
+          RTStack.PreviousFrame (cur, prev);  cur := prev;
+          site.hash   := Word.Xor (site.hash, LOOPHOLE(cur.pc, Word.T));
+          site.pcs[i] := cur.pc;
+
+          (* Low level callback to compare RTStack and RTUnwind. *)
+          GetSiteFrame (i, LOOPHOLE (cur.pc, INTEGER), LOOPHOLE (cur.sp, INTEGER));
+        END;
+      END;
+    ELSIF config = RTStack.ConfigType.Unwind THEN
+      RTUnwind.Backtrace (Visit);
     END;
   END GetSite;
 
@@ -194,5 +243,6 @@ PROCEDURE PcToText (pc: ADDRESS): TEXT =
   END PcToText;
 
 BEGIN
+  debug := RTParams.IsPresent ("debug");
 END RTAllocStats.
 
