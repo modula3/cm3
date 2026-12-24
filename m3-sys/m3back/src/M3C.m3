@@ -9030,15 +9030,16 @@ PROCEDURE end_try (self : T) =
       self.try_pad_stack := NEW(RefSeq.T).init();
     END;
     IF Target.Has_SEH THEN
-      (* ex_seh: the filter takes every Modula-3 exception (and a hardware
-         fault, as RuntimeError.E), as ex_stack's catch does, copying its
-         activation into this TRY's buffer; the handler code tests it and
-         re-raises one it does not handle.  The handler label comes from
-         the landing pad, as for ex_stack. *)
+      (* ex_seh: the filter takes every Modula-3 exception, as ex_stack's
+         catch does, copying its activation into this TRY's buffer; the
+         handler code tests it and re-raises one it does not handle.
+         (RTExSeh.M3CAny, 1: any Modula-3 exception, and a hardware fault
+         as RuntimeError.E only under @M3sehfaults.)  The handler label
+         comes from the landing pad, as for ex_stack. *)
       WITH i = NARROW(self.try_index_stack.remhi(), REF INTEGER)^,
            act = "_m3_act" & Fmt.Int(i) DO
         catch := "} __except (RTExSeh__Except ((ADDRESS)_exception_info (), "
-                 & "(ADDRESS)0, (ADDRESS)" & act & ")) { _m3_caught = "
+                 & "(ADDRESS)1, (ADDRESS)" & act & ")) { _m3_caught = "
                  & act & "; goto ";
       END;
     END;

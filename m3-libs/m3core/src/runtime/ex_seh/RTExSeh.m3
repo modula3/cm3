@@ -16,6 +16,7 @@ TYPE
 VAR
   DEBUG := FALSE;
   dump_enabled := FALSE;
+  m3c_faults := FALSE;  (* @M3sehfaults: M3C's filters take hardware faults *)
 
 (*----------------------------------------------------------------- raise ---*)
 
@@ -73,8 +74,12 @@ PROCEDURE Except (info, handles, act: ADDRESS): INTEGER =
     r  := xp.ExceptionRecord;
     a  := M3Act (r);
     ex := LOOPHOLE (handles, ExceptionList);
+    faults := TRUE;
     err: RT0.ExceptionPtr;
   BEGIN
+    IF (handles = LOOPHOLE (M3CAny, ADDRESS)) THEN
+      ex := NIL;  faults := m3c_faults;
+    END;
     IF (r.ExceptionFlags MOD 16_8 >= 16_2) THEN
       (* EXCEPTION_UNWINDING, EXCEPTION_EXIT_UNWIND: not a search *)
       RETURN ContinueSearch;
@@ -87,6 +92,7 @@ PROCEDURE Except (info, handles, act: ADDRESS): INTEGER =
       END;
       RETURN ContinueSearch;
     END;
+    IF NOT faults THEN RETURN ContinueSearch END;
     (* a hardware fault, taken only by RuntimeError.E or ELSE *)
     FOR i := FIRST (RTWinExc.SysErrs) TO LAST (RTWinExc.SysErrs) - 1 DO
       IF (RTWinExc.SysErrs[i].err = r.ExceptionCode) THEN
@@ -217,4 +223,5 @@ BEGIN
   <*ASSERT BYTESIZE (RT0.RaiseActivation) = ActWords * BYTESIZE (ADDRESS) *>
   DEBUG := RTParams.IsPresent ("debugex");
   dump_enabled := RTParams.IsPresent ("stackdump");
+  m3c_faults := RTParams.IsPresent ("sehfaults");
 END RTExSeh.

@@ -9,10 +9,17 @@
 
    The C back end (M3C) keeps the front end's ex_stack lowering: each TRY
    EXCEPT, TRY FINALLY, LOCK and RAISES check is a __try whose __except
-   filter is Except (info, NIL, act), which takes every Modula-3 exception
-   (and the hardware faults below); the handler code then tests the
-   exception and re-raises one it does not handle, as under ex_stack.
-   "act" is a buffer of ActWords words in the handler's frame.
+   filter is Except (info, M3CAny, act), which takes every Modula-3
+   exception; the handler code then tests the exception and re-raises one
+   it does not handle, as under ex_stack.  "act" is a buffer of ActWords
+   words in the handler's frame.  M3C's filters cannot tell which
+   exceptions their TRY handles (a TRY with ELSE gives its landing pad the
+   enclosing TRYs' exceptions), so they cannot take a hardware fault
+   lazily, only where a handler wants it: by default they take none, and
+   a fault is reported where it happens, as under ex_stack and on every
+   other target; with @M3sehfaults they take every one, as RuntimeError.E,
+   so that a fault in any protected region (TRY, FINALLY, LOCK, a RAISES
+   check) becomes a Modula-3 exception there.
 
    Raises and Blocked serve a lowering that keeps FINALLY and LOCK as
    __finally and checks a RAISES clause in the filter (MSIRToC's, on the
@@ -27,6 +34,10 @@ CONST
   ExecuteHandler = 1;   (* EXCEPTION_EXECUTE_HANDLER *)
 
 CONST
+  M3CAny = 1;
+  (* As Except's "handles": M3C's filter, any Modula-3 exception, and a
+     hardware fault only under @M3sehfaults. *)
+
   ActWords = 9;
   (* The size, in words, of the activation buffer M3C declares for each
      __except (M3C.RaiseActivationWords): BYTESIZE (RT0.RaiseActivation),
@@ -38,8 +49,8 @@ CONST
 PROCEDURE Except (info, handles, act: ADDRESS): INTEGER;
 (* The filter of a TRY EXCEPT, "info" GetExceptionInformation()'s
    EXCEPTION_POINTERS.  "handles" is the TRY's exceptions, a list of uids
-   ended by 0, or NIL for any (M3C's every filter; a TRY with ELSE or a
-   FINALLY lowered as a handler).  ExecuteHandler, with the activation copied to "act" (an
+   ended by 0, or NIL for any (a TRY with ELSE or a FINALLY lowered as a
+   handler), or M3CAny (above).  ExecuteHandler, with the activation copied to "act" (an
    RT0.RaiseActivation), if the exception is
    - a Modula-3 exception "handles" names or, with NIL, any;
    - a hardware fault RTWinExc.SysErrs lists, if "handles" names
