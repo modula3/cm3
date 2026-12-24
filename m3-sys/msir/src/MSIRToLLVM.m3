@@ -6320,17 +6320,6 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
     needsEH    : BOOLEAN;
     needsGC    : BOOLEAN;
   BEGIN
-    IF Target.endian # Target.Endian.Little THEN
-      (* What MSIRBuilder builds follows the target's byte order (packed
-         fields, wide text literals), and so does this lowering's memory
-         (FPHex, EmitWideSetLoad and EmitWideSetStore, LLWideMem), but no
-         big-endian target is ready for it: S390X_LINUX is ex_frame, while
-         this lowering's exceptions are ex_stack's, and MSIRCAbi has no
-         s390x convention for records passed by value to and from C
-         (MSIR-design O23).  S390X_LINUX's back end is C, through
-         MSIRToM3CG. *)
-      Process.Crash ("MSIRToLLVM: big-endian targets are not supported");
-    END;
     IF NOT rtLayoutChecked THEN CheckRTLayouts (); rtLayoutChecked := TRUE END;
     cAbi := MSIRCAbi.ForTarget ();
     (* The runtime ops (D31-D36) to ordinary code and runtime calls, then
