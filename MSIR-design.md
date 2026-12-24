@@ -2494,7 +2494,10 @@ there too, without funclets: the next entry.)
   compile time) are lowered as a handler instead, `__except` on any
   Modula-3 exception that runs S2 and re-raises unless it left, which also
   gives the language's result; it is #1637's deviation confined to them, the
-  same corner as the per-exception C++ types above.
+  same corner as the per-exception C++ types above.  (Step 7o, built: such
+  FINALLYs stay `__finally`s after all, the handler lowering failing r014;
+  only FINALLY code that reads the activation is a handler.  O24 step 7o's
+  choices.)
 - *Collided unwinds.*  A raise from a `__finally` during an unwind: on x64
   S2's exception supersedes S1's, each `__finally` running once, wherever
   its handler is (10^5 iterations under stress).  On x86 it fails when the
@@ -2557,6 +2560,15 @@ way around x86's collided unwind; how much the `/EHs` interop matters; a
 better shape for the corner; and whether anything C SEH does not expose
 (more dispositions, the dispatcher context) would be needed, which would
 mean a language-specific handler of our own over the same tables.
+
+*Measured on the implementation* (O24 step 7o, 2026-12-24, x64 /O2, the
+real runtimes rather than emulations): a TRY EXCEPT's entry 2.7 ns against
+`ex_frame`'s 18.1 (the 2 ns is MSVC not inlining into a `__try`), a raise
+caught one frame up 1,718 against 1,406, through ten FINALLYs 3,437 against
+2,812, and `ex_stack` 4,375 and 46,560.  M3C's real `ex_frame` through
+FINALLYs is far cheaper than the emulation above (2,812 against 13,678), so
+SEH's five-fold advantage there did not hold; why is unexamined.  The rest held: hardware faults, interop with C
+`__except` and `__finally`, `/EHsc` C++ frames, cdb.
 
 *MSIRToLLVM on the MSVC triple: Itanium-style EH under our own SEH
 handler* (measured 2026-12-24).  The table above assumed MSVC targets
@@ -3651,6 +3663,193 @@ discipline; nothing below is duplicated between back ends):
    - *The generated main program* (`M3Backend.Open (fromFront := FALSE)`)
      still goes straight to M3C, in every mode, strict included: it is not
      built from MSIR.  Retiring M3C (7n) needs it written another way.
+
+7o. *SEH in C on AMD64_NT* (decision 1 as amended 2026-12-24; the step 7
+   plan's step 7o).  *Done (2026-12-24, branch `msirc-seh`, for review;
+   not the default):*
+   - *Selection: `M3_EX_SEH`.*  AMD64_NT (and ARM64_NT, not yet run)
+     take `-DM3_EX_SEH`, or `M3_EX_SEH` set in the environment, before
+     their includes, in place of ex_stack's `M3_USE_STACK_WALKER`; it
+     needs `M3_BACKEND_MODE = "C"`.  `Builder.SetupEHModel` makes it the
+     third model, `Mx.EHModel` "ex_seh" (`M3_EH_MODEL`, so link files
+     record it and m3linker rejects a mix, #1681), an error beside the
+     stack walker or another back end.  The front end and MSIR see
+     `Target.Has_SEH`; `Has_stack_walker` stays FALSE, so the front end
+     compiles as for ex_frame and nothing is C++.  Under ex_seh every
+     front-end unit goes through MSIRToC, strictly (a unit it declines
+     fails the compilation, "unit not lowered (ex_seh)"), `@M3nomsirc` is
+     refused, and the C is named `.c` and compiled as C11 (`-std:c11`)
+     without `-EHs` (NT.common, keyed on `M3_EH_MODEL`, so that a cm3
+     from before ex_seh, which writes ex_frame C++, keeps `-EHs`).  The
+     generated main program is still M3C's `_m3main.cpp` (7a's last
+     choice), C++ without exception handling.
+   - *Transition* (an existing AMD64_NT install, ex_stack): with
+     `M3_EX_SEH=1` in the environment, `concierge upgrade --backend c`.
+     Its first pass is the old cm3's, which does not know `M3_EX_SEH`
+     and so builds ex_frame (M3C, setjmp; the config no longer asks for
+     the stack walker); its second pass is the new cm3's, ex_seh
+     throughout.  No config edit between the passes, unlike the
+     ex_frame-to-ex_stack transition.  Then everything else rebuilt
+     (link files record the model).  On the VM from #1772's install
+     (master, ex_stack): the upgrade 2.5 minutes, and the ex_seh cm3
+     rebuilds the front end from realclean (a third pass).
+   - *MSIRToC* ("ex_seh EH" section, `SetupSEH` to `SehAssemble`).  C's
+     `__try` is lexical where D26's scopes are a flat CFG, so the blocks
+     are emitted by scope (`SehPlanOrder`): each protected scope's blocks,
+     and its children's, inside its `__try`; a handler's in its parent's
+     region; a FINALLY's code inside its `__finally`.  A branch into a
+     protected scope goes to a label before its `__try`.  TRY EXCEPT is
+     `__try {} __except (RTExSeh__Except (info, handles, &act)) {}`, the
+     handler chosen by the copied activation's uid; TRY FINALLY and LOCK
+     are `__try {} __finally {}`: an exit (unwind_to, ret_through_envelope)
+     records its outcome in the selector and goes to the end of the
+     `__try` body, so the FINALLY runs on the normal path (no local
+     unwind), and after the `__finally` the outcome is continued.  FINALLY
+     code that leaves it (RETURN, EXIT) is a `return` or `goto` out of the
+     `__finally` (below, choices).  Only FINALLY code that reads the
+     activation, which a `__finally` cannot see, is lowered as a handler:
+     `__except (RTExSeh__Except (info, NIL, &act))`, the FINALLY code,
+     then `ResumeRaiseEx`.  A
+     RAISES check is a `__try`/`__except` around the procedure's body,
+     filter `RTExSeh__Raises`, handler `RTExSeh__Blocked`.  No setjmp, no
+     `volatile`, no frame pushed.  The unit declares `_exception_info`
+     (the intrinsic behind `GetExceptionInformation`) rather than
+     including `<excpt.h>`, which in C defines `try`, `except`, `finally`
+     and `leave` as macros.
+   - *m3core: `ex_seh/RTExSeh.m3`* (`EXPORTS RTException, RTExSeh`).  A
+     raise is `RaiseException (16_E04D3300, 0, 1, &act)`; the filters
+     copy the activation in the search phase.  `Except` takes a Modula-3
+     exception its list names (any, for NIL) and a hardware fault only if
+     the list names `RuntimeError.E` or is NIL, filling the activation
+     with the fault's `RuntimeError.T` and pc (O22's lazy rule; never a
+     stack overflow, a breakpoint or a C++ exception).  The fault table
+     and the code have one definition, `WIN32/RTWinExc.i3`, which RTSignal
+     now uses too.  An exception nothing takes: the raise is continuable,
+     so RTSignal's unhandled-exception filter continues it, RaiseException
+     returns, and `Raise` invokes the backstop at the RAISE with the stack
+     intact and nothing run, as RTExFrame does.  The stack dump
+     (`@M3stackdump`) is the `walker/` RtlVirtualUnwind walker AMD64_NT
+     already had.  Imports: KERNEL32 and VCRUNTIME140
+     (`__C_specific_handler`), no VCRUNTIME140_1 or C++ library.
+   - *A fix MSIRToC needed on MSVC under any model*: a formal named
+     `errno` (OSErrorWin32.Raise0's) became a function pointer, Microsoft's
+     `<stddef.h>` (included for `offsetof`) defining `errno` as
+     `(*_errno())`; `VarName` now renames `errno` and `NULL`.
+   - *CI*: msir.yml's advisory `AMD64_NT-seh` job (amd64_nt.yml with
+     `seh: true`: `M3_EX_SEH=1` from the bootstrap on, the model-mix check
+     skipped), against `known-failures/AMD64_NT-seh`.
+
+   Verified (2026-12-24, the Windows VM, MSVC 19.44, x64):
+   - *Build*: from #1772's AMD64_NT install, `M3_EX_SEH=1 concierge
+     upgrade --backend c` (both passes), the ex_seh cm3 rebuilding the
+     front end from realclean, tcp.  m3core, libm3 and cm3 import
+     `__C_specific_handler` from VCRUNTIME140 and nothing from
+     VCRUNTIME140_1 (ex_stack's m3core imports `__CxxFrameHandler4`).
+   - *m3tests: 616/616*, p452, p453, r014 and r015 passing (they are
+     AMD64_NT-c's known failures, #1637); every unit through MSIRToC.
+   - *The EH test* (msir/test/ex_frame) passes, built plain and at /O2
+     (per-file compiles; see the bulk-compile note below), with no
+     `volatile` anywhere.
+   - *Interoperation and faults* (14 checks, all pass): a C `__except`
+     claiming a Modula-3 raise, a Modula-3 FINALLY between them running; a
+     C `__except` declining it for a Modula-3 handler beyond; a C
+     `__finally` between a raise and its handler running; an access
+     violation, a C integer divide by zero and a NIL dereference taken as
+     `RuntimeError.E` with the right `RuntimeError.T`, by ELSE, and past an
+     `EXCEPT E` and through a FINALLY to `RuntimeError.E`; FINALLY code
+     RETURNing or EXITing during an exception (the exception discarded),
+     on the normal path, and not leaving (re-raised, faults too).  A C++
+     frame compiled `/EHsc` between a raise and its handler: the handler
+     gets it, the C++ destructor does not run and `catch (...)` does not
+     take it (O22's prediction).
+   - *Unhandled*: reported at the RAISE ("Unhandled exception: Main.F",
+     its file and line) with the FINALLY it would have passed not run;
+     an unhandled access violation reported by RTSignal as before.
+     Under cdb, `sxe e04d3300` breaks at the raise with its stack
+     (`RaiseException`, `RTException__Raise`, `RTHooks__Raise`, the
+     raiser), and an unhandled raise is a second-chance break at the
+     same place (the unhandled-exception filter is not called under a
+     debugger).
+   - *Costs* (ns, /O2, one pinned CPU; ex_frame and ex_stack are master's
+     cm3 and M3C on the same VM):
+
+     | | ex_seh | ex_frame | ex_stack |
+     |---|---|---|---|
+     | Loop of calls, no TRY | 0.8 | 1.1 | 1.6 |
+     | TRY EXCEPT entry (the same loop) | 2.7 | 18.1 | 1.6 |
+     | TRY FINALLY entry | 2.5 | 13.8 | 1.4 |
+     | Call of a procedure with a RAISES check | 0.6 | 1.6 | 1.7 |
+     | Raise, caught one frame up | 1,718 | 1,406 | 4,375 |
+     | Raise through ten FINALLYs | 3,437 | 2,812 | 46,560 |
+
+     ex_seh's TRY entry costs nothing at run time; the 2 ns is MSVC not
+     inlining a call inside a `__try` (the callee was inlined without
+     it).  A raise costs a little more than ex_frame's (two filter calls
+     and an activation copy per handler frame), ten FINALLYs a little
+     more again, and both are far below ex_stack's.  (M3C's real ex_frame
+     through ten FINALLYs, 2,812, is far cheaper than O22's emulation of
+     it, 13,678; the difference is unexamined.)
+   - *ARM64_NT* is configured (`M3_EX_SEH`) but not built or run; nothing in RTExSeh or
+     MSIRToC's lowering is x64-specific (no `DISPATCHER_CONTEXT`, no
+     `ControlPcIsUnwound`: C SEH and `__C_specific_handler` do that work).
+   - *The default build is unchanged* (ARM64_DARWIN, the new cm3 against
+     5d780b7dc8's, the same install and sources): C and MSIRObj output of
+     m3core, libm3 and m3front byte-identical (305, 417 and 843 generated
+     files in C; 489, 588 and 1,145 in MSIRObj; objects' code identical);
+     m3tests C 612/616 (p452, p453, r014, r015) and MSIRObj 615/616
+     (p453); the LLVM link test 181/181.  Strict MSIRToC under ex_frame
+     (magpie, as `msirc-exframe`): AMD64_LINUX and I386_LINUX 616/616
+     each, 1,585 and 1,591 units lowered, none fallen back; the EH test
+     passes.
+   - *A note on NT.common's bulk C compile* (all models, not ex_seh's):
+     the one `cl` call takes the optimisation flag of the last file
+     compiled, so a program's units built with `-O` were compiled
+     without it (the generated main program is compiled last, not
+     optimised).  The costs above set `M3_COMPILE_C_BULK = FALSE`.
+
+   *Choices made (for Tony):*
+   - *Names*: `M3_EX_SEH` (config or environment, as `M3_EX_FRAME` is on
+     the Linux configs), the model "ex_seh", `Target.Has_SEH`, m3core's
+     `ex_seh/RTExSeh` and `WIN32/RTWinExc` (the code, 16_E04D3300, once).
+   - *A continuable raise*, not O22's `EXCEPTION_NONCONTINUABLE`: an
+     exception nothing takes comes back from RaiseException (RTSignal's
+     unhandled-exception filter continues Modula-3's code), and the
+     backstop runs at the RAISE with the stack intact, as under ex_frame.
+     A foreign filter that continued it would do the same.
+   - *The RAISES check is a handler at the procedure's boundary*, not a
+     negative filter: the error is reported only if the exception leaves
+     the procedure, after its FINALLYs, and a FINALLY that returns, exits
+     or raises replaces it, RTExFrame's semantics.  Its cost is the
+     `__try` around the body (inlining inside it, above).
+   - *FINALLY code that leaves it stays a `__finally`*, its RETURN or
+     EXIT a `return` or `goto` out (MSVC warns C4532): undefined during
+     an unwind by Microsoft's documentation, but MSVC ends the unwind and
+     continues at the target, and O22 found that in every configuration
+     and under stress.  It conforms (r014), where the handler lowering
+     O22 proposed ran the FINALLY for an exception nothing handled and
+     hid it (r014 failed with it, the first run).  The handler lowering
+     remains for FINALLY code that reads the activation.  If Tony wants
+     only documented behaviour, the handler lowering is a one-line change
+     in `IsCorner`, at r014's price.
+   - *Hardware faults are taken lazily*, by clauses naming
+     `RuntimeError.E` and by ELSE (and by a FINALLY lowered as a handler);
+     never stack overflow, breakpoints or foreign codes.
+   - *Units are `.c`, compiled as C11*; `/std:c11` implies MSVC's
+     conforming preprocessor, which the bulk compile applies to a
+     package's hand-written C too (m3core's included, without trouble).
+   - *The type table is built for every unit under ex_seh* (MSIREmit),
+     as `@M3msirc` builds it, for records passed to C by value.
+   - *`errno` and `NULL` are renamed in all MSIRToC output*, not only
+     on Windows: it changes only units with such a name.
+   - *Still C++ in the program*: M3C's `_m3main.cpp` (7a's last choice),
+     compiled without exception handling.
+
+   *What remains of 7o*: a CI run with the advisory `AMD64_NT-seh` job
+   green; the standard packages (being built on the VM); ARM64_NT built
+   and tested (no ARM64 Windows machine here); the RAISES `__try`'s
+   effect on inlining, if it matters, by a RAISES check only where the
+   front end cannot prove the clause; and the C4532 warnings, which
+   MSIRToC could silence with a `#pragma` around the unit.
 
 **Decisions (Tony, 2026-12-12):**
 1. *EH on the C path: `ex_frame` only.*  MSIRToC emits plain C
