@@ -1,6 +1,6 @@
 # AMD64_LINUX through MSIRToM3CG and the llvm backend (M3CG_LLVM,
 # StAloneLlvmObj); as AMD64_LINUX-llvm, but for p387, which passes this way
-# (nested procedures are lifted in MSIR: D15), and p426 and p454, msir's own
+# (nested procedures are lifted in MSIR: D15), and p426, p454 and p471, msir's own
 # tests (not on master), which fail here as p411 does on master: M3CG_LLVM
 # ignores import_procedure's external and passes records by address.
 p411  # records to and from C by value (EXTERNAL): this backend still passes them by address (#1539)
@@ -11,3 +11,4 @@ p377  # ADDRESS arithmetic that wraps: this backend takes hi + 32 < hi to be FAL
 p425  # a VALUE parameter changed in a TRY is stale in the handler at -O2 (ex_frame; #1638): only exception-barrier blocks' loads and stores are volatile
 p426  # records to and from C by value (EXTERNAL): this backend still passes records by address (#1539)
 p454  # records of floats in arrays to and from C by value (EXTERNAL): this backend still passes records by address (#1539)
+p471  # records of the s390x convention's classes to and from C by value (EXTERNAL): this backend still passes records by address (#1539)

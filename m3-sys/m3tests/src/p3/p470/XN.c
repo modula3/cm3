@@ -5,23 +5,23 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-long XN_sc(signed char x) { return x; }
-long XN_uc(unsigned char x) { return x; }
-long XN_ss(short x) { return x; }
-long XN_us(unsigned short x) { return x; }
-long XN_si(int x) { return x; }
-long XN_ui(unsigned x) { return x; }
-long XN_bo(unsigned char x) { return x; }
-long XN_ch(unsigned char x) { return x; }
-long XN_csc(signed char (*f)(void)) { return f(); }
-long XN_cuc(unsigned char (*f)(void)) { return f(); }
-long XN_css(short (*f)(void)) { return f(); }
-long XN_cus(unsigned short (*f)(void)) { return f(); }
-long XN_csi(int (*f)(void)) { return f(); }
-long XN_cui(unsigned (*f)(void)) { return f(); }
-long XN_cbo(unsigned char (*f)(void)) { return f(); }
-long XN_cch(unsigned char (*f)(void)) { return f(); }
-long XN_args(long (*f)(signed char, unsigned char, short, unsigned short,
+long long XN_sc(signed char x) { return x; }
+long long XN_uc(unsigned char x) { return x; }
+long long XN_ss(short x) { return x; }
+long long XN_us(unsigned short x) { return x; }
+long long XN_si(int x) { return x; }
+long long XN_ui(unsigned x) { return x; }
+long long XN_bo(unsigned char x) { return x; }
+long long XN_ch(unsigned char x) { return x; }
+long long XN_csc(signed char (*f)(void)) { return f(); }
+long long XN_cuc(unsigned char (*f)(void)) { return f(); }
+long long XN_css(short (*f)(void)) { return f(); }
+long long XN_cus(unsigned short (*f)(void)) { return f(); }
+long long XN_csi(int (*f)(void)) { return f(); }
+long long XN_cui(unsigned (*f)(void)) { return f(); }
+long long XN_cbo(unsigned char (*f)(void)) { return f(); }
+long long XN_cch(unsigned char (*f)(void)) { return f(); }
+long long XN_args(long (*f)(signed char, unsigned char, short, unsigned short,
                        int, unsigned, unsigned char, unsigned char))
 {
   return f(-4, 252, -400, 65000, -70000, 4000000000u, 1, 'q');
