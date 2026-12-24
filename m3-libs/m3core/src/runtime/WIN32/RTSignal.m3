@@ -3,7 +3,7 @@
 
 UNSAFE MODULE RTSignal;
 
-IMPORT RTIO, RTMachInfo, RTError, RTProcess, RuntimeError, RTSignalC;
+IMPORT RTIO, RTMachInfo, RTError, RTProcess, RuntimeError, RTSignalC, RTWinExc;
 IMPORT WinBase, WinBaseTypes, WinCon, WinDef, WinNT, ThreadContext, Thread, RTThread;
 
 TYPE
@@ -12,7 +12,7 @@ TYPE
 VAR
   old_filter: WinBase.PTOP_LEVEL_EXCEPTION_FILTER := NIL;
 
-CONST CxxException = 16_E06D7363;  (* Visual C++'s code for a throw *)
+CONST CxxException = RTWinExc.CxxCode;
 
 (* Stack the exception filter and the runtime error report it makes can use
    after a thread's stack overflows (ReserveOverflowStack). *)
@@ -59,6 +59,14 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
       END;
     END;
 
+    IF (err = RTWinExc.M3Code) THEN
+      (* A Modula-3 exception that nothing handled, under ex_seh: RTExSeh
+         raises continuably, so continuing returns from its RaiseException,
+         and RTExSeh.Raise invokes the backstop at the RAISE, with the stack
+         intact and no FINALLY run, as RTExFrame.Raise does. *)
+      RETURN -1; (* == EXCEPTION_CONTINUE_EXECUTION in EXCPT.H *)
+    END;
+
     IF (err = CxxException) THEN
       (* A C++ exception: with C++ exception handling (ex_stack) a
          Modula-3 exception that nothing handled.  It is no system error
@@ -82,9 +90,9 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
 
     (* look for a known error and report it *)
 
-    FOR i := FIRST (SysErrs) TO LAST (SysErrs) DO
-      IF NOT reported AND SysErrs[i].err = err THEN
-        RTError.ReportPC (pc, SysErrs[i].msg);
+    FOR i := FIRST (RTWinExc.SysErrs) TO LAST (RTWinExc.SysErrs) DO
+      IF NOT reported AND RTWinExc.SysErrs[i].err = err THEN
+        RTError.ReportPC (pc, RTWinExc.SysErrs[i].msg);
         reported := TRUE;
       END;
     END;
@@ -179,35 +187,7 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
 *
 *)
 
-TYPE XX = RECORD err: INTEGER;  msg: TEXT;  rte: RTE;  END;
-CONST SysErrs = ARRAY OF XX {
-  XX{WinBase.EXCEPTION_ACCESS_VIOLATION,
-     "Illegal memory access",                 RTE.BadMemoryReference},
-  XX{WinBase.EXCEPTION_ARRAY_BOUNDS_EXCEEDED,
-     "Array bounds violation",                RTE.SubscriptOutOfRange },
-  XX{WinBase.EXCEPTION_FLT_DENORMAL_OPERAND,
-     "Denormalized floating-point operand",   RTE.FloatInvalid},
-  XX{WinBase.EXCEPTION_FLT_DIVIDE_BY_ZERO,
-     "Floating-point divide by zero",         RTE.FloatDivideByZero},
-  XX{WinBase.EXCEPTION_FLT_INEXACT_RESULT,
-     "Inexact floating-point result",         RTE.FloatInexact},
-  XX{WinBase.EXCEPTION_FLT_INVALID_OPERATION,
-     "Invalid floating-point operation",      RTE.SystemError},
-  XX{WinBase.EXCEPTION_FLT_OVERFLOW,
-     "Floating-point overflow",               RTE.FloatOverflow},
-  XX{WinBase.EXCEPTION_FLT_STACK_CHECK,
-     "Floating-point stack check",            RTE.SystemError},
-  XX{WinBase.EXCEPTION_FLT_UNDERFLOW,
-     "Floating-point underflow",              RTE.FloatUnderflow},
-  XX{WinBase.EXCEPTION_INT_DIVIDE_BY_ZERO,
-     "Integer divide by zero",                RTE.IntegerDivideByZero},
-  XX{WinBase.EXCEPTION_INT_OVERFLOW,
-     "Integer overflow",                      RTE.IntegerOverflow},
-  XX{WinBase.EXCEPTION_PRIV_INSTRUCTION,
-     "Privileged instruction attempted",      RTE.PrivilegedInstruction},
-  XX{WinBase.CONTROL_C_EXIT,
-     "Control-C interrupt",                   RTE.SystemError }
-  };
+(* The faults it reports: RTWinExc.SysErrs. *)
 
 (*----------------------------------------------- Control C handling ---*)
 

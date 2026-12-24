@@ -1,0 +1,8 @@
+% Copyright (C) 2026, the Critical Mass Modula-3 contributors.
+% See the file COPYRIGHT for a full description.
+%
+% ex_seh: Modula-3 exceptions as Windows structured exceptions, in C
+% (MSIR-design O24).  See RTExSeh.i3.
+
+interface ("RTExSeh")
+implementation ("RTExSeh")
