@@ -1837,14 +1837,15 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           END;
           Wr.PutText(wr, "  ");
           IF res # NIL THEN Wr.PutText(wr, MSIR.ValueName(res) & " = ") END;
-          Wr.PutText(wr, "call ");
+          Wr.PutText(wr, "call " & ResultExt(MSIR.ProcResultType(callee)));
           LLType(wr, MSIR.ProcResultType(callee));
           Wr.PutText(wr, " @");
           Wr.PutText(wr, LLSymbol(callee));
           Wr.PutText(wr, "(");
           FOR k := 0 TO nOps - 1 DO
             IF k > 0 THEN Wr.PutText(wr, ", ") END;
-            LLArg(wr, MSIR.InsnOperand(i, k), CalleeMode(callee, k));
+            LLArg(wr, MSIR.InsnOperand(i, k), CalleeMode(callee, k),
+                  CalleeType(callee, k));
           END;
           IF locIdx >= 0
             THEN Wr.PutText(wr, "), !dbg !" & Fmt.Int(locIdx) & "\n");
@@ -1865,14 +1866,15 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           END;
           Wr.PutText(wr, "  ");
           IF res # NIL THEN Wr.PutText(wr, MSIR.ValueName(res) & " = ") END;
-          Wr.PutText(wr, "invoke ");
+          Wr.PutText(wr, "invoke " & ResultExt(MSIR.ProcResultType(callee)));
           LLType(wr, MSIR.ProcResultType(callee));
           Wr.PutText(wr, " @");
           Wr.PutText(wr, LLSymbol(callee));
           Wr.PutText(wr, "(");
           FOR k := 0 TO nOps - 1 DO
             IF k > 0 THEN Wr.PutText(wr, ", ") END;
-            LLArg(wr, MSIR.InsnOperand(i, k), CalleeMode(callee, k));
+            LLArg(wr, MSIR.InsnOperand(i, k), CalleeMode(callee, k),
+                  CalleeType(callee, k));
           END;
           Wr.PutText(wr, ")\n");
           Wr.PutText(wr, "          to label %");
@@ -1919,7 +1921,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         BEGIN
           Wr.PutText(wr, "  ");
           IF res # NIL THEN Wr.PutText(wr, MSIR.ValueName(res) & " = ") END;
-          Wr.PutText(wr, "call ");
+          Wr.PutText(wr, "call " & ResultExt(rtype));
           IF rtype # NIL THEN LLType(wr, rtype) ELSE Wr.PutText(wr, "void") END;
           Wr.PutText(wr, " ");
           LLOpVal(wr, fnV);
@@ -1943,7 +1945,7 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         BEGIN
           Wr.PutText(wr, "  ");
           IF res # NIL THEN Wr.PutText(wr, MSIR.ValueName(res) & " = ") END;
-          Wr.PutText(wr, "invoke ");
+          Wr.PutText(wr, "invoke " & ResultExt(rtype));
           IF rtype # NIL THEN LLType(wr, rtype) ELSE Wr.PutText(wr, "void") END;
           Wr.PutText(wr, " ");
           LLOpVal(wr, fnV);
@@ -2515,9 +2517,44 @@ PROCEDURE FieldAlign(t: MSIR.T): INTEGER =
    be the actual of a VAR formal too, so it is not noalias.  Neither
    pointer outlives the call.  The alignment is the one Modula-3 lays the
    type out at, which a designator has. *)
+(* The target's C convention (MSIRCAbi), for the module being lowered. *)
+VAR cAbi := MSIRCAbi.ABI.None;
+
+PROCEDURE ExtAttr(e: MSIRCAbi.Ext): TEXT =
+  BEGIN
+    CASE e OF
+    | MSIRCAbi.Ext.None  => RETURN "";
+    | MSIRCAbi.Ext.Sign  => RETURN " signext";
+    | MSIRCAbi.Ext.Zero  => RETURN " zeroext";
+    | MSIRCAbi.Ext.NoExt => RETURN " noext";
+    END;
+  END ExtAttr;
+
+(* A narrow integer argument or result is extended as the target's C
+   convention says (MSIRCAbi.Extension), at every procedure, call and
+   declaration, from the signedness MSIR's type gives it: C calls a
+   Modula-3 procedure passed to it, and Modula-3 calls a C function
+   through a procedure value, by the one convention.  ParamExt follows a
+   parameter's type; ResultExt precedes a result's type. *)
+PROCEDURE ParamExt(t: MSIR.T): TEXT =
+  BEGIN
+    RETURN ExtAttr(MSIRCAbi.Extension(cAbi, t));
+  END ParamExt;
+
+PROCEDURE ResultExt(t: MSIR.T): TEXT =
+  VAR e := ExtAttr(MSIRCAbi.Extension(cAbi, t));
+  BEGIN
+    IF Text.Empty(e) THEN RETURN "" END;
+    RETURN Text.Sub(e, 1) & " ";
+  END ResultExt;
+
 PROCEDURE LLParamAttrs(wr: Wr.T;  mode: MSIR.ParamMode;  t: MSIR.T) =
   VAR elt: MSIR.T;  a: INTEGER;
   BEGIN
+    IF mode = MSIR.ParamMode.ByValue THEN
+      Wr.PutText(wr, ParamExt(t));
+      RETURN;
+    END;
     IF mode # MSIR.ParamMode.Result AND mode # MSIR.ParamMode.Copied THEN
       RETURN;
     END;
@@ -2567,18 +2604,40 @@ PROCEDURE EmitParamTypeList(wr: Wr.T;  p: MSIR.Proc) =
     Wr.PutText(wr, ")");
   END EmitParamTypeList;
 
-(* Argument v of a call, passed as a parameter of mode mode. *)
-PROCEDURE LLArg(wr: Wr.T;  v: MSIR.Value;  mode: MSIR.ParamMode) =
+(* Argument v of a call, passed as a parameter of mode mode whose type
+   is formal (v's own type if NIL: a call through a procedure value, or an
+   argument past a procedure's parameters). *)
+PROCEDURE LLArg(wr: Wr.T;  v: MSIR.Value;  mode: MSIR.ParamMode;
+                formal: MSIR.T := NIL) =
   BEGIN
     IF mode = MSIR.ParamMode.Result OR mode = MSIR.ParamMode.Copied THEN
       LLType(wr, MSIR.ValueType(v));
       LLParamAttrs(wr, mode, MSIR.ValueType(v));
       Wr.PutText(wr, " ");
       LLOpVal(wr, v);
+    ELSIF mode = MSIR.ParamMode.ByValue THEN
+      IF formal = NIL THEN formal := MSIR.ValueType(v) END;
+      Wr.PutText(wr, ArgText(v, formal));
     ELSE
       LLTypedVal(wr, v);
     END;
   END LLArg;
+
+(* A by-value argument v to a parameter of type formal, with the
+   extension the target's convention gives it. *)
+PROCEDURE ArgText(v: MSIR.Value;  formal: MSIR.T): TEXT =
+  VAR tw := TextWr.New();
+  BEGIN
+    IF v # NIL AND MSIR.GetValueKind(v) IN SET OF MSIR.ValueKind {
+         MSIR.ValueKind.ConstStruct, MSIR.ValueKind.ConstAggArray } THEN
+      LLConstType(tw, v);
+    ELSE
+      LLType(tw, MSIR.ValueType(v));
+    END;
+    Wr.PutText(tw, ParamExt(formal) & " ");
+    LLOpVal(tw, v);
+    RETURN TextWr.ToText(tw);
+  END ArgText;
 
 (* The mode of argument k of a direct call of callee. *)
 PROCEDURE CalleeMode(callee: MSIR.Proc;  k: INTEGER): MSIR.ParamMode =
@@ -2586,6 +2645,15 @@ PROCEDURE CalleeMode(callee: MSIR.Proc;  k: INTEGER): MSIR.ParamMode =
     IF k < MSIR.ProcParamCount(callee) THEN RETURN MSIR.ProcParamMode(callee, k) END;
     RETURN MSIR.ParamMode.ByValue;
   END CalleeMode;
+
+(* The type of parameter k of callee; NIL past its last. *)
+PROCEDURE CalleeType(callee: MSIR.Proc;  k: INTEGER): MSIR.T =
+  BEGIN
+    IF k < MSIR.ProcParamCount(callee) THEN
+      RETURN MSIR.ValueType(MSIR.ProcParam(callee, k));
+    END;
+    RETURN NIL;
+  END CalleeType;
 
 (*------------------------------------- EXTERNAL procedures: C's convention *)
 
@@ -2708,7 +2776,10 @@ PROCEDURE CAlignText(t: MSIR.T;  byval: BOOLEAN): TEXT =
 
 PROCEDURE CResultText(sig: CSig): TEXT =
   BEGIN
-    IF NOT sig.rLarge THEN RETURN TypeText(MSIR.ProcResultType(sig.proc)) END;
+    IF NOT sig.rLarge THEN
+      RETURN ResultExt(MSIR.ProcResultType(sig.proc))
+               & TypeText(MSIR.ProcResultType(sig.proc));
+    END;
     IF sig.rinfo.how = MSIRCAbi.How.Indirect THEN RETURN "void" END;
     RETURN PartsText(sig.rinfo);
   END CResultText;
@@ -2731,7 +2802,7 @@ PROCEDURE EmitCDeclare(wr: Wr.T;  p: MSIR.Proc;  sig: CSig) =
     FOR i := 0 TO MSIR.ProcParamCount(p) - 1 DO
       t := MSIR.ValueType(MSIR.ProcParam(p, i));
       IF NOT sig.large[i] THEN
-        Sep();  LLType(wr, t);
+        Sep();  LLType(wr, t);  LLParamAttrs(wr, MSIR.ProcParamMode(p, i), t);
       ELSE
         WITH info = sig.pinfo[i] DO
           CASE info.how OF
@@ -2740,7 +2811,9 @@ PROCEDURE EmitCDeclare(wr: Wr.T;  p: MSIR.Proc;  sig: CSig) =
                 Sep();  Wr.PutText(wr, PartsText(info));
               ELSE
                 FOR j := 0 TO info.nParts - 1 DO
-                  Sep();  Wr.PutText(wr, PartText(info.parts[j]));
+                  Sep();
+                  Wr.PutText(wr, PartText(info.parts[j])
+                                   & ExtAttr(info.parts[j].ext));
                 END;
               END;
           | MSIRCAbi.How.ByVal =>
@@ -2846,8 +2919,14 @@ PROCEDURE EmitCCall(wr: Wr.T;  i: MSIR.Insn;  res: MSIR.Value;
     END;
     FOR k := 0 TO MSIR.InsnOperandCount(i) - 1 DO
       v := MSIR.InsnOperand(i, k);
-      IF k > LAST(sig.large^) OR NOT sig.large[k] THEN
-        Arg(TypedValText(v));
+      IF k > LAST(sig.large^) THEN
+        Arg(ArgText(v, MSIR.ValueType(v)));
+      ELSIF NOT sig.large[k] THEN
+        IF MSIR.ProcParamMode(callee, k) = MSIR.ParamMode.ByValue THEN
+          Arg(ArgText(v, MSIR.ValueType(MSIR.ProcParam(callee, k))));
+        ELSE
+          Arg(TypedValText(v));
+        END;
       ELSE
         t := MSIR.ValueType(MSIR.ProcParam(callee, k));
         buf := pre & Fmt.Int(k);
@@ -2877,7 +2956,8 @@ PROCEDURE EmitCCall(wr: Wr.T;  i: MSIR.Insn;  res: MSIR.Value;
                   END;
                   Wr.PutText(wr, "  " & nm & " = load " & PartText(info.parts[j])
                                    & ", ptr " & addr & "\n");
-                  Arg(PartText(info.parts[j]) & " " & nm);
+                  Arg(PartText(info.parts[j]) & ExtAttr(info.parts[j].ext)
+                        & " " & nm);
                 END;
               END;
           | MSIRCAbi.How.ByVal =>
@@ -4467,6 +4547,7 @@ PROCEDURE EmitProc(wr: Wr.T;  p: MSIR.Proc) =
       END;
       Wr.PutText(wr, "declare ");
       IF ReturnsFresh(p) THEN Wr.PutText(wr, "noalias ") END;
+      Wr.PutText(wr, ResultExt(rtype));
       LLType(wr, rtype);
       Wr.PutText(wr, " @");
       Wr.PutText(wr, LLSymbol(p));
@@ -4479,6 +4560,7 @@ PROCEDURE EmitProc(wr: Wr.T;  p: MSIR.Proc) =
     IF MSIR.ProcGetLinkage(p) = MSIR.Linkage.Internal THEN
       Wr.PutText(wr, "internal ");
     END;
+    Wr.PutText(wr, ResultExt(rtype));
     LLType(wr, rtype);
     Wr.PutText(wr, " @");
     Wr.PutText(wr, LLSymbol(p));
@@ -4625,6 +4707,7 @@ PROCEDURE EmitDeclare(wr: Wr.T;  p: MSIR.Proc) =
     IF sig # NIL THEN EmitCDeclare(wr, p, sig);  RETURN END;
     Wr.PutText(wr, "declare ");
     IF ReturnsFresh(p) THEN Wr.PutText(wr, "noalias ") END;
+    Wr.PutText(wr, ResultExt(rtype));
     LLType(wr, rtype);
     Wr.PutText(wr, " @");
     Wr.PutText(wr, LLSymbol(p));
@@ -6249,6 +6332,7 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
       Process.Crash ("MSIRToLLVM: big-endian targets are not supported");
     END;
     IF NOT rtLayoutChecked THEN CheckRTLayouts (); rtLayoutChecked := TRUE END;
+    cAbi := MSIRCAbi.ForTarget ();
     (* The runtime ops (D31-D36) to ordinary code and runtime calls, then
        EH scopes (D26) to the invoke / landing-pad form emitted below. *)
     (* every runtime procedure the module needs must be bound; checked

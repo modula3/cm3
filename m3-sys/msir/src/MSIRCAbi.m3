@@ -31,6 +31,7 @@ PROCEDURE ForTarget (): ABI =
       RETURN ABI.Apple64;
     END;
     IF Prefix (s, "ARM64_") THEN RETURN ABI.AAPCS64 END;
+    IF Prefix (s, "S390X_") THEN RETURN ABI.S390X END;
     RETURN ABI.None;
   END ForTarget;
 
@@ -375,6 +376,103 @@ PROCEDURE ClassifyAAPCS (READONLY params: ARRAY OF MSIR.T;  result: MSIR.T;
     RETURN NIL;
   END ClassifyAAPCS;
 
+(*---------------------------------------- the s390x ELF ABI supplement *)
+
+(* Whether t, a record, has a float or a double as its only member, at any
+   depth of nested records: the s390x ABI passes such a record in a
+   floating-point register.  An array, even of one element, is not looked
+   through (clang's GetSingleElementType). *)
+PROCEDURE SingleFloat (t: MSIR.T): MSIR.T =
+  VAR only: MSIR.T := NIL;  n := 0;
+  BEGIN
+    IF t = NIL THEN RETURN NIL END;
+    CASE MSIR.Kind (t) OF
+    | TK.F32, TK.F64 => RETURN t;
+    | TK.Struct =>
+        FOR i := 0 TO MSIR.StructFieldCount (t) - 1 DO
+          VAR f := MSIR.StructField (t, i);
+          BEGIN
+            (* the front end's padding has no name (MSIRType) *)
+            IF f.name # NIL AND NOT Text.Equal (f.name, "") THEN
+              INC (n);  only := f.type;
+            END;
+          END;
+        END;
+        IF n # 1 THEN RETURN NIL END;
+        RETURN SingleFloat (only);
+    ELSE RETURN NIL;
+    END;
+  END SingleFloat;
+
+PROCEDURE S390X (t: MSIR.T;  isResult: BOOLEAN;  VAR info: Info): TEXT =
+  VAR size := Size (t);  f: MSIR.T;
+  BEGIN
+    info := Info {};
+    IF size = 0 THEN RETURN "an empty record" END;
+    IF isResult THEN
+      info.how := How.Indirect;  (* every aggregate, through %r2 *)
+    ELSIF size = 1 OR size = 2 OR size = 4 OR size = 8 THEN
+      f := SingleFloat (t);
+      IF f # NIL AND Size (f) = size THEN
+        IF MSIR.Kind (f) = TK.F32
+          THEN SetPart (info, PartKind.F32, 0, 4);
+          ELSE SetPart (info, PartKind.F64, 0, 8);
+        END;
+      ELSE
+        (* an integer of the record's size, its bytes in memory order:
+           the register holds them right-justified, as a load would *)
+        SetPart (info, PartKind.Int, 0, size);
+        IF size < 8 THEN info.parts[0].ext := Ext.NoExt END;
+      END;
+    ELSE
+      info.how := How.Indirect;  (* a copy's address *)
+    END;
+    RETURN NIL;
+  END S390X;
+
+PROCEDURE ClassifyS390X (READONLY params: ARRAY OF MSIR.T;  result: MSIR.T;
+                         VAR pinfo: ARRAY OF Info;  VAR rinfo: Info): TEXT =
+  (* LLVM's SystemZ lowering allocates the registers. *)
+  VAR err: TEXT;
+  BEGIN
+    IF MSIR.IsLarge (result) THEN
+      err := S390X (result, TRUE, rinfo);
+      IF err # NIL THEN RETURN err END;
+    END;
+    FOR i := 0 TO LAST (params) DO
+      IF MSIR.IsLarge (params[i]) THEN
+        err := S390X (params[i], FALSE, pinfo[i]);
+        IF err # NIL THEN RETURN err END;
+      END;
+    END;
+    RETURN NIL;
+  END ClassifyS390X;
+
+(*----------------------------------------------------- integer extension *)
+
+PROCEDURE Extension (abi: ABI;  t: MSIR.T): Ext =
+  VAR k: TK;  bits: INTEGER;
+  BEGIN
+    IF t = NIL THEN RETURN Ext.None END;
+    CASE abi OF
+    | ABI.SysV64, ABI.Apple64 => bits := 32;
+    | ABI.S390X => bits := 64;
+    | ABI.AAPCS64, ABI.None => RETURN Ext.None;
+    END;
+    k := MSIR.Kind (t);
+    CASE k OF
+    | TK.I1 => RETURN Ext.Zero;
+    | TK.I8, TK.W8 => IF bits <= 8 THEN RETURN Ext.None END;
+    | TK.I16, TK.W16 => IF bits <= 16 THEN RETURN Ext.None END;
+    | TK.I32, TK.W32 => IF bits <= 32 THEN RETURN Ext.None END;
+    ELSE RETURN Ext.None;
+    END;
+    IF k IN SET OF TK {TK.I8, TK.I16, TK.I32}
+      THEN RETURN Ext.Sign;
+      ELSE RETURN Ext.Zero;
+    END;
+  END Extension;
+
 (*---------------------------------------------------------------- Classify *)
 
 PROCEDURE Classify (abi: ABI;
@@ -390,6 +488,7 @@ PROCEDURE Classify (abi: ABI;
     | ABI.SysV64 => RETURN ClassifySysV (params, result, pinfo, rinfo);
     | ABI.AAPCS64, ABI.Apple64 =>
         RETURN ClassifyAAPCS (params, result, pinfo, rinfo);
+    | ABI.S390X => RETURN ClassifyS390X (params, result, pinfo, rinfo);
     | ABI.None =>
         RETURN "the C convention for records by value is not implemented"
                  & " for this target";

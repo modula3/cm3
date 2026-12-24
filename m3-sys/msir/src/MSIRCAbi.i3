@@ -21,26 +21,51 @@
      floating-point aggregates of one to four members in floating-point
      registers, others of up to 16 bytes in one or two general registers,
      larger ones by a pointer to a copy the caller makes.
+   - S390X, the s390x ELF ABI supplement (IBM Z Linux): an aggregate of
+     1, 2, 4 or 8 bytes goes in a general register as an integer of that
+     size, unextended, unless its only member (at any depth of nested
+     records, not through an array) is a float or a double, when it goes
+     in a floating-point register as that; any other aggregate goes by
+     reference to a copy the caller makes, and every aggregate result is
+     returned through a hidden pointer.
    - None: any other target.  Classify says so; a lowering reports it.
 
    The classification reads the record's layout from its MSIR type: a
    struct's fields at their offsets (Field.offset), with the front end's
    unnamed padding fields as padding; a field's arrays element by
    element, and a wide set field as words.  That layout is the natural one, the one C gives the same
-   record, as MSIRType makes it. *)
+   record, as MSIRType makes it.
+
+   Extension says how C widens an integer argument or result narrower
+   than a register: whether the caller (for an argument) or the callee
+   (for a result) must sign- or zero-extend it, as the C compiler does for
+   the same prototype (clang's signext and zeroext).  That is a property
+   of every call, not only of one with a record, so a lowering asks it for
+   every scalar a procedure takes or returns. *)
 
 INTERFACE MSIRCAbi;
 
 IMPORT MSIR;
 
 TYPE
-  ABI = {None, SysV64, AAPCS64, Apple64};
+  ABI = {None, SysV64, AAPCS64, Apple64, S390X};
 
   (* A piece of the value as it goes in a register: an integer of
      `bytes` bytes, a float, a double, or two floats in one SSE register
      (<2 x float>), read from the value's bytes at `offset`. *)
   PartKind = {Int, F32, F64, F32x2};
-  Part = RECORD kind := PartKind.Int;  bytes, offset: INTEGER := 0 END;
+  Part = RECORD
+    kind := PartKind.Int;  bytes, offset: INTEGER := 0;
+    ext  := Ext.None;   (* an Int part's register beyond its bytes *)
+  END;
+
+  (* How a value narrower than its register fills the rest of it:
+     - None: the convention says nothing; the upper bits are unspecified.
+     - Sign, Zero: sign- or zero-extended (LLVM's signext, zeroext).
+     - NoExt: unspecified, and the convention says so explicitly (LLVM's
+       noext, which the s390x lowering asks of a narrow integer that
+       carries a record's bytes). *)
+  Ext = {None, Sign, Zero, NoExt};
 
   (* How the value goes:
      - Direct: in registers, as its parts.  If `homogeneous`, the parts are
@@ -75,6 +100,19 @@ PROCEDURE Classify (abi: ABI;
    success, otherwise why the value cannot be placed (the target's
    convention is not implemented, or the record has a member the
    classifier does not place). *)
+
+PROCEDURE Extension (abi: ABI;  t: MSIR.T): Ext;
+(* How abi widens an argument or result of scalar type t: Sign or Zero
+   for an integer narrower than the convention's extension width, by the
+   signedness of t's kind (I8, I16, I32 are signed; I1, W8, W16, W32
+   unsigned); None otherwise.  The widths, as clang's:
+   - SysV64 and Apple64: integers of fewer than 32 bits (I1, I8, I16, W8,
+     W16).  The x86-64 psABI leaves the upper bits unspecified, but gcc
+     and clang extend to 32 bits and clang relies on it; Apple's arm64
+     convention requires it of the caller.
+   - S390X: integers of fewer than 64 bits, I32 and W32 included.
+   - AAPCS64, None: none (AAPCS64 leaves the upper bits unspecified, and
+     the callee extends). *)
 
 PROCEDURE Size (t: MSIR.T): INTEGER;
 PROCEDURE Align (t: MSIR.T): INTEGER;
