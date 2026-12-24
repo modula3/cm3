@@ -94,7 +94,9 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
          ResumeRaiseEx only in a procedure that may re-raise; ex_frame
          targets need the frame hooks for any EH scope or RAISES check;
          ex_stack targets check a RAISES clause in a landing pad around the
-         body, with CheckRaises, and resume the exception it lets through. *)
+         body, with CheckRaises, and resume the exception it lets through.
+         ex_seh (Target.Has_SEH) needs neither: MSIRToC's filters and the
+         RAISES check are m3core's RTExSeh, not RTHooks. *)
       IF MSIR.ProcMayReraise (p) THEN
         s := s + SET OF MSIR.RtHook {MSIR.RtHook.ResumeRaiseEx};
       END;
@@ -103,7 +105,7 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
                                      MSIR.RtHook.ResumeRaiseEx};
       END;
       IF (MSIR.ProcScopeCount (p) > 1 OR MSIR.ProcChecksRaises (p))
-         AND NOT Target.Has_stack_walker THEN
+         AND NOT Target.Has_stack_walker AND NOT Target.Has_SEH THEN
         s := s + SET OF MSIR.RtHook {MSIR.RtHook.PushEFrame,
                                      MSIR.RtHook.PopEFrame};
       END;

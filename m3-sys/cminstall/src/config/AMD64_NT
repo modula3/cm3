@@ -4,13 +4,31 @@ readonly WORD_SIZE = "64BITS"       % { "32BITS" or "64BITS" }
 
 M3_BACKEND_MODE = "C"
 
-%
-% RTExStackImpl.h must be compiled as C++, to throw, for ex_stack.
-% We cannot use -TP in config, as long as config is used by
-% bootstrap compiler that emits invalid C++ (alloca is not declared extern "C")
-%
-if defined ("cpp_source") and equal (M3_BACKEND_MODE, "C") and not defined ("M3_USE_STACK_WALKER")
-  M3_USE_STACK_WALKER = TRUE
+% -DM3_EX_SEH, or M3_EX_SEH set non-empty in the environment, selects
+% structured exception handling in C (ex_seh; MSIR-design O24, decision 1
+% as amended 2026-12-24) instead of C++ exception handling (ex_stack):
+% MSIRToC writes every unit, as plain C with Microsoft's __try, __except
+% and __finally, named .c and compiled as C11 without C++ exception
+% handling (NT.common), and m3core builds its ex_seh runtime (RTExSeh).
+% m3core and every library a program links must be built with it too
+% (#1681).  A cm3 from before ex_seh does not read M3_EX_SEH and builds
+% ex_frame instead (M3C, setjmp/longjmp): the first pass of an upgrade to
+% ex_seh, whose second pass the new cm3 makes ex_seh.  Set before the
+% includes.
+if defined ("M3_EX_SEH") or not equal ($M3_EX_SEH, "")
+  if not equal (M3_BACKEND_MODE, "C")
+    error ("M3_EX_SEH (ex_seh) needs M3_BACKEND_MODE = \"C\"")
+  end
+  M3_EX_SEH = TRUE
+else
+  %
+  % RTExStackImpl.h must be compiled as C++, to throw, for ex_stack.
+  % We cannot use -TP in config, as long as config is used by
+  % bootstrap compiler that emits invalid C++ (alloca is not declared extern "C")
+  %
+  if defined ("cpp_source") and equal (M3_BACKEND_MODE, "C") and not defined ("M3_USE_STACK_WALKER")
+    M3_USE_STACK_WALKER = TRUE
+  end
 end
 
 include("NT.common")

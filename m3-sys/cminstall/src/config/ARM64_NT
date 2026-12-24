@@ -3,6 +3,14 @@ readonly TARGET_ARCH = "ARM64"
 readonly WORD_SIZE = "64BITS"       % { "32BITS" or "64BITS" }
 
 M3_BACKEND_MODE = "C"
-M3_USE_STACK_WALKER = TRUE
+
+% -DM3_EX_SEH, or M3_EX_SEH set non-empty in the environment, selects
+% structured exception handling in C (ex_seh) instead of C++ exception
+% handling (ex_stack), as on AMD64_NT, which see.  Not yet run on ARM64.
+if defined ("M3_EX_SEH") or not equal ($M3_EX_SEH, "")
+  M3_EX_SEH = TRUE
+else
+  M3_USE_STACK_WALKER = TRUE
+end
 
 include("NT.common")
