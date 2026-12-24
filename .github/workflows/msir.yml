@@ -184,7 +184,9 @@ jobs:
   s390x-qemu:
     name: S390X_LINUX (MSIRObj, qemu-user, advisory)
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'
-    runs-on: ubuntu-24.04
+    # ubuntu-latest, as the AMD64_LINUX ladder, for apt's llvm-22 (24.04's
+    # archive has none).
+    runs-on: ubuntu-latest
     timeout-minutes: 240
     continue-on-error: true
 
