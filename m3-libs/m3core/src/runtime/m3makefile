@@ -38,8 +38,17 @@
 %   ("stack" means whatever the C++ implementation does: 32-bit Windows C++
 %   EH, for one, is itself frame-based, with a per-thread list.)
 %
+% ex_seh: Windows structured exception handling in C (AMD64_NT and
+%   ARM64_NT with M3_EX_SEH; MSIR-design O24).  MSIRToC emits __try/__except
+%   for TRY EXCEPT, __try/__finally for TRY FINALLY and LOCK, and the C
+%   compiler emits the unwind tables (.pdata/.xdata), so nothing is kept at
+%   run time, as under ex_stack, but nothing is C++.  RAISE is
+%   RaiseException with Modula-3's code (ex_seh/RTExSeh.m3); Windows'
+%   unwinder runs the filters, which call RTExSeh to match the activation,
+%   then the __finally blocks, then the handler.
+%
 % In short: ex_frame pays on every protected region and raises cheaply;
-% ex_stack pays nothing until something is raised, then pays a lot.
+% ex_stack and ex_seh pay nothing until something is raised, then pay a lot.
 %
 % ex_stack is used when the config asks for it (M3_USE_STACK_WALKER) and the
 % backend emits C++ EH: the C backend, whose generated C++ carries the
@@ -53,8 +62,10 @@
 % rejects units of the other model.  A compiler from before M3_EH_MODEL
 % (d5.12.3 and earlier, used to bootstrap) gets the rule below.
 M3CORE_EX_STACK = FALSE
+M3CORE_EX_SEH = FALSE
 if defined ("M3_EH_MODEL")
   M3CORE_EX_STACK = equal (M3_EH_MODEL, "ex_stack")
+  M3CORE_EX_SEH = equal (M3_EH_MODEL, "ex_seh")
 else
   if defined ("M3_USE_STACK_WALKER")
     if M3_USE_STACK_WALKER and defined ("M3_BACKEND_MODE")
@@ -141,7 +152,11 @@ end
 if M3CORE_EX_STACK
   include_dir ("ex_stack")
 else
-  include_dir ("ex_frame")
+  if M3CORE_EX_SEH
+    include_dir ("ex_seh")
+  else
+    include_dir ("ex_frame")
+  end
 end
 if M3CORE_TARGET_WALKER
   if HAS_LIBUNWIND contains TARGET
