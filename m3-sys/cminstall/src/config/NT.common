@@ -57,32 +57,6 @@ end
 % for bootstrapping from older tools
 readonly NAMING_CONVENTIONS = "2"
 
-% "MS" cl
-% "GNU" gcc
-
-if not defined("C_COMPILER")
-    readonly C_COMPILER = "MS"
-end
-
-% "MS" link
-% "GNU" gcc/ld
-
-if not defined("LINKER")
-    readonly LINKER = "MS"
-end
-
-% "MS" Win32 kernel threads
-% "PTHREADS" Cygwin pthreads
-%
-% This is currently ignored, but a reasonable idea.
-
-readonly THREAD_LIBRARY = "MS"
-
-% "MS"
-% "X"
-
-readonly WINDOW_LIBRARY = "MS"
-
 %-------------------------------------------------------------------
 
 % Do a good job of setting up Visual C++ environment.
@@ -283,36 +257,6 @@ end
 % If SYSTEM_LIBS{x} is not defined, the Modula-3 system will assume
 % that the library is not available.
 
-%
-% These are for the .libs that ship with the tools and thus not our choice.
-%
-readonly LibInPrefix  = { "MS" : "",          "GNU" : "-l"  }{LINKER} % aka TARGET_NAMING or OS_TYPE
-readonly LibInSuffix  = { "MS" : ".lib",      "GNU" : ""    }{LINKER} % aka TARGET_NAMING or OS_TYPE
-readonly LibPath      = { "MS" : "-libpath:", "GNU" : "-L"  }{LINKER}
-
-if FALSE % If you want a Unixy file names for Cygwin
-
-readonly TARGET_NAMING = {"WIN32" : "2", "POSIX" : "0" }{OS_TYPE}
-%
-% Through 5.12.2, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3.
-%
-%                                        object files       libraries
-%  0=Unix                          =>  .o   .i3.o   .m3.o    libXX.a
-%  1=Unix with a grumpy C compiler =>  .o   .i3.o   .m3.o    libXX.a
-%  2=Windows                       =>  .obj .i3.obj .m3.obj  XX.lib
-%  3=C++ backend with Automake     =>  .o   .i3.o   .m3.o    libXX.a
-
-readonly LibOutPrefix = { "WIN32" : "",     "POSIX" : "lib" }{OS_TYPE} % aka TARGET_NAMING
-readonly LibOutSuffix = { "WIN32" : ".lib", "POSIX" : ".a"  }{OS_TYPE} % aka TARGET_NAMING
-readonly Obj          = { "WIN32" : ".obj", "POSIX" : ".o"  }{OS_TYPE} % aka TARGET_NAMING
-
-FormatExe = { "WIN32" : "%s.exe", "POSIX" : "%s"      }{OS_TYPE} % aka TARGET_NAMING
-readonly FormatLib = { "WIN32" : "%s.lib", "POSIX" : "lib%s.a" }{OS_TYPE} % aka TARGET_NAMING
-readonly FormatDll = { "WIN32" : "%s.dll", "POSIX" : "lib%s.so"}{OS_TYPE} % aka TARGET_NAMING
-% readonly FormatStandaloneLib = { "WIN32" : "%s.lib.sa", "POSIX" : "lib%s.a"}{OS_TYPE} % aka TARGET_NAMING
-
-end
-
 readonly TARGET_NAMING = "2"
 %
 % Through 5.12.2, Unix used _i.o/_m.o and Windows .io/.mo; all targets now append the object suffix to .i3/.m3.
@@ -330,51 +274,27 @@ else % older cm3
   M3_COMPILE_C_BULK = FALSE
 end
 
-readonly LibOutPrefix = ""
-readonly LibOutSuffix = ".lib"
-readonly Obj          = ".obj"
-
-FormatExe = "%s.exe"
-readonly FormatLib = "%s.lib"
-readonly FormatDll = "%s.dll"
-% readonly FormatStandaloneLib = { "WIN32" : "%s.lib.sa", "POSIX" : "lib%s.a"}{OS_TYPE} % aka TARGET_NAMING
-
-%------------------------------------------------------------------------------
-
-local readonly proc LibOut(a) is
-    return LibOutPrefix & a & LibOutSuffix
-end
-
-%------------------------------------------------------------------------------
-
-local readonly proc LibIn(a) is
-    return LibInPrefix & a & LibInSuffix
-end
-
 %------------------------------------------------------------------------------
 
 %
 % more unification is desirable here
 %
-SYSTEM_LIBS_MS =
-{
-    "LIBC" :
-    [
-        LibIn("iphlpapi"),
-        LibIn("rpcrt4"),
-        LibIn("winspool"),
-        LibIn("comctl32"),
+SYSTEM_LIBS = {
+    "LIBC" : [ "iphlpapi.lib",
+               "rpcrt4.lib",
+               "winspool.lib",
+               "comctl32.lib",
 
-        LibIn("ws2_32"),
-        LibIn("comdlg32"),
-        LibIn("netapi32"),
-        LibIn("gdi32"),
-        LibIn("user32"),
-        LibIn("advapi32"),
-        LibIn("kernel32"),
-    ],
-    "ODBC" : [LibIn("odbc32")],
-    "OPENGL" : [LibIn("opengl32"), LibIn("glu32")],
+               "ws2_32.lib",
+               "comdlg32.lib",
+               "netapi32.lib",
+               "gdi32.lib",
+               "user32.lib",
+               "advapi32.lib",
+               "kernel32.lib", ],
+
+    "ODBC" : ["odbc32.lib"],
+    "OPENGL" : ["opengl32.lib", "glu32.lib"],
     "TCP" : [ ],
 
     % No libunwind on Windows.
@@ -384,60 +304,8 @@ SYSTEM_LIBS_MS =
 }
 
 %------------------------------------------------------------------------------
-
-SYSTEM_LIBS_GNU =
-{
-% be sure to see what empty strings do here to fold this down
-    "LIBC" :
-    [
-%       LibIn("winspool"),
-        LibIn("comctl32"),
-        LibIn("ws2_32"),
-%       LibIn("comdlg32"),
-        LibIn("netapi32"),
-        LibIn("gdi32"),
-        LibIn("user32"),
-%       LibIn("advapi32"),
-%       LibIn("kernel32"),
-    ],
-
-    "FLEX-BISON" : [ "-lfl" ],
-
-    "ODBC" : [LibIn("odbc32")], %  -lodbccp32 ?
-    % for MS Windows
-    % "OPENGL" : [LibIn("glu32"), LibIn("opengl32")], % -lglut32 ?
-    % for X Windows
-    "OPENGL" : [ LibPath & "/usr/X11R6/lib",
-                 LibIn("GLU"),
-                 LibIn("GL"),
-                 LibIn("Xext") ],
-    "TCP" : [ ],
-
-    "MOTIF" : [ LibPath & "/usr/X11R6/lib",
-                LibIn("Xm"),
-                LibIn("Mrm"),
-                LibIn("UIl") ],
-
-    "X11" : [ LibPath & "/usr/X11R6/lib",
-              LibIn("Xaw"),
-              LibIn("Xmu"),
-              LibIn("Xext"),
-              LibIn("Xt"),
-              LibIn("SM"),
-              LibIn("ICE"),
-              LibIn("X11") ],
-
-    "Z" : [ "-lz" ],
-    "UNWIND" : [ ],
-}
-
-SYSTEM_LIBS = { "WIN32" : SYSTEM_LIBS_MS, "POSIX" : SYSTEM_LIBS_GNU }{OS_TYPE}
-
-%------------------------------------------------------------------------------
-
-if equal(OS_TYPE, "WIN32")
 %
-% We must explicitly specify libcmt.lib or msvcrt.lib
+% We must explicitly specify libcmt.lib or msvcrt.lib (static or dynamically link C runtime)
 % in our link command because many links contain no C code and
 % no /defaultlib directives. The Modula-3 backend should perhaps
 % output those directives.
@@ -449,25 +317,25 @@ if equal(OS_TYPE, "WIN32")
 % Not defined is treated as 1. This is a safe default for the
 % vast majority of toolsets, but not all.
 %
-    if not defined("USE_MSVCRT")
-        if not equal($USE_MSVCRT, "0")
-            if not equal($USE_MSVCRT, "1")
-                if not equal($USE_MSVCRT, "")
-                    error("The environment variable USE_MSVCRT should be 0, 1, or not defined, but it is " & $USE_MSVCRT & "." & EOL)
-                end
+if not defined("USE_MSVCRT")
+    if not equal($USE_MSVCRT, "0")
+        if not equal($USE_MSVCRT, "1")
+            if not equal($USE_MSVCRT, "")
+                error("The environment variable USE_MSVCRT should be 0, 1, or not defined, but it is " & $USE_MSVCRT & "." & EOL)
             end
         end
-
-        % Translate $USE_MSVCRT to USE_MSVCRT.
-        %
-        if equal($USE_MSVCRT, "0")
-            % explicit 0
-            USE_MSVCRT = FALSE
-        else
-            % 1 or empty (default)
-            USE_MSVCRT = TRUE
-        end
     end
+
+    % Translate $USE_MSVCRT to USE_MSVCRT.
+    %
+    if equal($USE_MSVCRT, "0")
+        % explicit 0
+        USE_MSVCRT = FALSE
+    else
+        % 1 or empty (default)
+        USE_MSVCRT = TRUE
+    end
+end
 
 % If variable VS2015_OR_NEWER is not defined, then the environment variable
 % CM3_VS2015_OR_NEWER must be 0, 1, or not defined.
@@ -479,96 +347,42 @@ if equal(OS_TYPE, "WIN32")
 %
 % cl usage or preprocess _MSC_VER and look at version.
 %
-    if not defined("VS2015_OR_NEWER")
-        if not equal($CM3_VS2015_OR_NEWER, "0")
-            if not equal($CM3_VS2015_OR_NEWER, "1")
-                if not equal($CM3_VS2015_OR_NEWER, "")
-                    error("The environment variable CM3_VS2015_OR_NEWER should be 0, 1, or not defined, but it is " & $CM3_VS2015_OR_NEWER & "." & EOL)
-                end
+if not defined("VS2015_OR_NEWER")
+    if not equal($CM3_VS2015_OR_NEWER, "0")
+        if not equal($CM3_VS2015_OR_NEWER, "1")
+            if not equal($CM3_VS2015_OR_NEWER, "")
+                error("The environment variable CM3_VS2015_OR_NEWER should be 0, 1, or not defined, but it is " & $CM3_VS2015_OR_NEWER & "." & EOL)
             end
-        end
-
-        % Translate $CM3_VS2015_OR_NEWER to VS2015_OR_NEWER.
-        %
-        if equal($CM3_VS2015_OR_NEWER, "0")
-            % explicit 0
-            VS2015_OR_NEWER = FALSE
-        else
-            % 1 or empty (default)
-            VS2015_OR_NEWER = TRUE
         end
     end
 
-    if USE_MSVCRT
-        SYSTEM_LIBS{"LIBC"} += [LibIn("msvcrt")]
-        if VS2015_OR_NEWER
-            SYSTEM_LIBS{"LIBC"} += [LibIn("vcruntime")]
-            SYSTEM_LIBS{"LIBC"} += [LibIn("ucrt")]
-        end
+    % Translate $CM3_VS2015_OR_NEWER to VS2015_OR_NEWER.
+    %
+    if equal($CM3_VS2015_OR_NEWER, "0")
+        % explicit 0
+        VS2015_OR_NEWER = FALSE
     else
-        SYSTEM_LIBS{"LIBC"} += [LibIn("libcmt")]
-        if VS2015_OR_NEWER
-            SYSTEM_LIBS{"LIBC"} += [LibIn("libvcruntime")]
-            SYSTEM_LIBS{"LIBC"} += [LibIn("libucrt")]
-        end
+        % 1 or empty (default)
+        VS2015_OR_NEWER = TRUE
+    end
+end
+
+if USE_MSVCRT % dynamic link to C runtime
+    SYSTEM_LIBS{"LIBC"} += "msvcrt.lib"
+    if VS2015_OR_NEWER
+        SYSTEM_LIBS{"LIBC"} += ["vcruntime.lib", "ucrt.lib"]
+    end
+else % static link to C runtime
+    SYSTEM_LIBS{"LIBC"} += "libcmt.lib"
+    if VS2015_OR_NEWER
+        SYSTEM_LIBS{"LIBC"} += ["libvcruntime.lib", "libucrt.lib"]
     end
 end
 
 % SYSTEM_LIBORDER defines the order in which SYSTEM_LIBS should be
 % scanned by the linker.
 
-if equal (WINDOW_LIBRARY, "X")
-    SYSTEM_LIBORDER = ["OPENGL", "MOTIF", "X11", "TCP", "ODBC", "LIBC"]
-else
-    SYSTEM_LIBORDER = ["OPENGL",                 "TCP", "ODBC", "LIBC"]
-end
-
-if equal(OS_TYPE, "POSIX")
-    SYSTEM_LIBORDER += ["Z", "FLEX-BISON"]
-end
-
-%--------------------------------------------------------- Modula-3 backend ---
-% For platforms without an integrated backend, "m3_backend" is called to
-% translate Modula-3 intermediate code to object code.
-
-%
-% i586 is needed for atomics
-%
-m3back_flags = ["-march=i586"]
-
-%
-% always generate information for debugging
-%
-m3back_flags += "-gstabs+"
-
-%
-% Don't depend on cygwin1.dll.
-%
-if equal(OS_TYPE, "WIN32")
-    m3back_flags += "-mno-cygwin"
-end
-
-m3back_optimize = [ ]
-m3back_optimize += "-O"
-
-%
-% This requires -O.
-%
-m3back_optimize += "-Wuninitialized"
-
-%------------------------------------------------------------------------------
-
-proc m3_backend(source, object, optimize, debug) is
-    local args = [ "-quiet", "-fno-reorder-blocks", source, "-o", object]
-    if optimize
-        args += m3back_optimize
-    end
-    if M3_PROFILING
-        args += "-p"
-    end
-    local m3back = GetM3Back()
-    return try_exec(m3back, args)
-end
+SYSTEM_LIBORDER = ["OPENGL", "TCP", "ODBC", "LIBC"]
 
 %--------------------------------------------------------- m3llvm ------------
 % Optionally, "m3llvm" is called to translate cm3 IR to llvm IR.
@@ -661,7 +475,7 @@ g_compile_options = { } % hash to dedup
 g_optimize = FALSE
 g_debug = FALSE
 
-proc compile_c_ms_internal (options, optimize, debug) is
+proc compile_c_internal (options, optimize, debug) is
     local args = [ "@cl.exe",
 % Be quiet. Remove this if response file are used, since it
 % inhibits the compiler dumping the response file, which is useful
@@ -764,7 +578,7 @@ proc compile_c_ms_internal (options, optimize, debug) is
     return args
 end
 
-proc compile_c_ms_flush(target) is
+proc compile_c_flush (target) is
   if equal (g_sources & "", "")
     return 0
   end
@@ -795,7 +609,7 @@ proc compile_c_ms_flush(target) is
   %
   % Spending a process is unfortunate, so is saving the log upon success.
   %
-  local args = compile_c_ms_internal (g_compile_options, g_optimize, g_debug)
+  local args = compile_c_internal (g_compile_options, g_optimize, g_debug)
 
   % Fault injection.
   % Fault injection can/should also be done in hand written .c e.g. in m3core.
@@ -812,7 +626,7 @@ proc compile_c_ms_flush(target) is
   return ret
 end
 
-proc compile_c_ms(source, object, options, optimize, debug) is
+proc compile_c(source, object, options, optimize, debug) is
 
     source = subst_chars (source, "\\", "/")
 
@@ -821,7 +635,7 @@ proc compile_c_ms(source, object, options, optimize, debug) is
     g_debug = debug
 
     % Build common command line.
-    local args = compile_c_ms_internal (options, optimize, debug)
+    local args = compile_c_internal (options, optimize, debug)
 
     if not M3_COMPILE_C_BULK
       local Command = [args, source, "-Fo" & object]
@@ -841,55 +655,17 @@ proc compile_c_ms(source, object, options, optimize, debug) is
     return 0
 end
 
-%------------------------------------------------------------------------------
-
-proc compile_c_gnu(source, object, options, optimize, debug) is
-    local args = options
-    %
-    % There's very little C in the system, and dtoa.h is crashing,
-    % when compiling m3core Real*, LongReal*, Extended* (not every one).
-    %
-    %if optimize
-    %    args += "-O"
-    %end
-    %args += "-Os"
-    if M3_PROFILING
-        args += "-pg"
-    end
-    if debug
-        args += "-g"
-    end
-    % Windows 10 or later; mingw-w64's headers default lower.
-    % scripts/bootstrap.cmake sets the same for the bootstrap.
-    return try_exec("@g++", "-D_WIN32_WINNT=0x0A00", escape(subst_chars(args, "\\", "/")), "-c", subst_chars(source, "\\", "/"), "-o", object)
-end
-
-proc compile_c(source, object, options, optimize, debug) is
-    if equal(C_COMPILER, "MS")
-        return compile_c_ms(source, object, options, optimize, debug)
-    end
-    return compile_c_gnu(source, object, options, optimize, debug)
-end
-
 %---------------------------------------------------------------- assembler ---
 % "assemble" is called to assemble .s or .asm files. Note that this function
 % is only called if your program or library explicitly includes assembly source
 % code, the system distributed by Critical Mass does not.
 
 %
+% TODO: ml, ml64, marmasm, marmasm64
 % not used
-%
-proc assemble_ms(source, object) is
-    local args = arglist("@", ["-Ml", "-t", "-z", source & "," & object & ";"])
-    return q_exec("masm386", args)
-end
-
-proc assemble_gnu(source, object) is
-    return q_exec(["as", source, "-o", object])
-end
 
 proc assemble(source, object) is
-    return assemble_gnu(source, object)
+    error("assemble not implemented" & EOL)
 end
 
 %------------------------------------------------------------------------------
@@ -1016,7 +792,7 @@ end
 % such a constant fails to link (LNK2001 m3_jmpbuf_size).
 
 proc M3coreObject (name) is
-  local p = LIB_INSTALL & SL & name & Obj
+  local p = LIB_INSTALL & SL & name & ".obj"
   if FileExists (p)
     return p
   end
@@ -1025,7 +801,7 @@ proc M3coreObject (name) is
     if defined ("BUILD_DIR")
       bd = BUILD_DIR
     end
-    p = ROOT & SL & "m3-libs" & SL & "m3core" & SL & bd & SL & name & Obj
+    p = ROOT & SL & "m3-libs" & SL & "m3core" & SL & bd & SL & name & ".obj"
     if FileExists (p)
       return p
     end
@@ -1044,97 +820,32 @@ UseWinConstants = M3coreObject ("WinConstants")
 
 %% NOTE: we should set the "base" load address of the various DLLs
 %%  to avoid relocating them every time they are loaded.
+%% (Not really, not since Windows XP/2003, and not as important for 64bit either).
 
 %
-% make_lib and m3_link need to share code!
+% make_lib and m3_link need to share code.
 %
-
-proc make_dll_ms(options, objects, imported_libs, lib_file, def_file, dll_file, LinkResponseFile) is
-    if equal (dll_file, "m3core.dll")
-      UseHand = ""
-      UseUconstants = ""
-      UseWinConstants = ""
-    end
-    return try_exec(
-        "@link.exe",
-        "-nologo",  % no banner, and no echo of the response file
-        WriteResponseFile(
-            LinkResponseFile,
-            " ",
-            [
-                m3_link_flags,
-% Put this in to "bootstrap backwards" -- build with newer toolsets
-% such that you can subsequently build with older toolsets.
-%               "-link50compat",
-                "-def:" & def_file,
-                "-dll",
-                "-out:" & dll_file,
-                 options,
-                 objects,
-                 subst_chars(imported_libs, "/", "\\"),
-                 subst_chars(UseHand, "/", "\\"),
-                 subst_chars(UseUconstants, "/", "\\"),
-                 subst_chars(UseWinConstants, "/", "\\"),
-            ]))
-end
-
-%------------------------------------------------------------------------------
-
-proc make_dll_gnu(options, objects, imported_libs, lib_file, def_file, dll_file, LinkResponseFile) is
-    if M3_PROFILING
-        objects += "-pg"
-    end
-
-    return try_exec(
-            "@g++",
-            "-g",
-            %"-v",
-            "-shared", % must be visible to compiler
-            "-Wl,"
-                & WriteResponseFile(
-                    LinkResponseFile,
-                    ",",
-                    [
-                        "--output",
-                        dll_file,
-                        "--out-implib",
-                        lib_file,
-                        %"--export-all-symbols",
-                        "--enable-auto-image-base",
-                        "--warn-duplicate-exports",
-                        "--disable-auto-import",
-                        "--disable-runtime-pseudo-reloc",
-                        "--large-address-aware",
-                        objects,
-                        EscapeList(imported_libs),
-                        escape(UseUconstants),
-                        escape(UseWinConstants),
-                        %escape(UseHand),
-                    ]))
-end
 
 %------------------------------------------------------------------------------
 
 proc make_lib(lib, options, objects, imported_libs, shared) is
     local ret_code = 0
 
-    local readonly lib_file = format(FormatLib, lib)
+    local readonly lib_file = lib & ".lib"
     local readonly lib0_file = lib_file & ".sa"
     local readonly def_file = lib & ".def"
-    local readonly dll_file = format(FormatDll, lib)
+    local readonly dll_file = lib & ."dll"
     local readonly manifest_file  = dll_file & ".manifest"
     local readonly pdb_file = lib & ".pdb"
     local readonly LibResponseFile = GetResponseFileName()
     local LinkResponseFile = LibResponseFile
-    local ShipHand = equal (lib, "m3core") and FileExists("hand" & Obj)
-    local ShipUconstants = equal (lib, "m3core") and FileExists("Uconstants" & Obj)
-    local ShipWinConstants = equal (lib, "m3core") and FileExists("WinConstants" & Obj)
+    local ShipHand = equal (lib, "m3core") and FileExists ("hand.obj")
+    local ShipUconstants = equal (lib, "m3core") and FileExists ("Uconstants.obj")
+    local ShipWinConstants = equal (lib, "m3core") and FileExists ("WinConstants.obj")
 
-    if equal(C_COMPILER, "MS")
-      ret_code = compile_c_ms_flush (lib_file)
-      if not equal (ret_code, 0)
-        return ret_code
-      end
+    ret_code = compile_c_flush (lib_file)
+    if not equal (ret_code, 0)
+      return ret_code
     end
 
     if ShipHand or not shared
@@ -1175,11 +886,8 @@ proc make_lib(lib, options, objects, imported_libs, shared) is
 
     if shared
 
-        local m3_lib_flags = [ ]
-        if equal(LINKER, "MS")
-            % m3_lib_flags = ["-debugtype:cv", "-machine:i386"]
-            m3_lib_flags = ["-ign:__real"]
-        end
+        % local m3_lib_flags = ["-debugtype:cv", "-machine:i386"]
+        local m3_lib_flags = ["-ign:__real"]
 
         ret_code = try_exec(
             "@mklib",
@@ -1214,27 +922,30 @@ proc make_lib(lib, options, objects, imported_libs, shared) is
 
         MoveFile(lib_file, lib0_file)
 
-        if equal(LINKER, "MS")
-            ret_code =
-                make_dll_ms(
-                    options,
-                    objects,
-                    subst_chars(imported_libs, "/", "\\"),
-                    lib_file,
-                    def_file,
-                    dll_file,
-                    LinkResponseFile)
-        else
-            ret_code =
-                make_dll_gnu(
-                    options,
-                    objects,
-                    imported_libs,
-                    lib_file,
-                    def_file,
-                    dll_file,
-                    LinkResponseFile)
+        if equal (dll_file, "m3core.dll")
+          UseHand = ""
+          UseUconstants = ""
+          UseWinConstants = ""
         end
+        ret_code = try_exec("@link.exe",
+                            "-nologo", % no banner, and no echo of the response file
+                            WriteResponseFile(
+                              LinkResponseFile,
+                              " ",
+                            [ m3_link_flags,
+% Put this in to "bootstrap backwards" -- build with newer toolsets
+% such that you can subsequently build with older toolsets.
+                              % "-link50compat",
+                              "-def:" & def_file,
+                              "-dll",
+                              "-out:" & dll_file,
+                              options,
+                              objects,
+                              subst_chars(imported_libs, "/", "\\"),
+                              subst_chars(UseHand, "/", "\\"),
+                              subst_chars(UseUconstants, "/", "\\"),
+                              subst_chars(UseWinConstants, "/", "\\"),
+                            ]))
 
         if not equal(ret_code, 0) or not FileExists(dll_file)
             % The linker writes the import library before it fails.  Left
@@ -1258,13 +969,13 @@ proc make_lib(lib, options, objects, imported_libs, shared) is
         PdbExport(pdb_file)
         install_derived(lib0_file)
         if ShipHand
-            LibdExport("hand" & Obj)
+            LibdExport ("hand.obj")
         end
         if ShipUconstants
-            LibdExport("Uconstants" & Obj)
+            LibdExport ("Uconstants.obj")
         end
         if ShipWinConstants
-            LibdExport("WinConstants" & Obj)
+            LibdExport ("WinConstants.obj")
         end
     end
     return ret_code
@@ -1276,10 +987,10 @@ end
 % files that should be deleted or shipped.
 
 proc skip_lib(lib, shared) is
-    local readonly lib_file = format(FormatLib, lib)
+    local readonly lib_file = lib & ".lib"
     local readonly lib0_file = lib_file & ".sa"
     local def_file  = lib & ".def"
-    local readonly dll_file = format(FormatDll, lib)
+    local readonly dll_file = lib & ."dll"
     local manifest_file  = dll_file & ".manifest"
     local pdb_file  = lib & ".pdb"
 
@@ -1344,87 +1055,9 @@ m3_link_flags =
 
 %------------------------------------------------------------------------------
 
-proc m3_link_ms(prog, options, objects, imported_libs, shared, pgm_file, LinkResponseFile) is
-
-    local ret_code = compile_c_ms_flush (prog)
-    if not equal (ret_code, 0)
-      return ret_code
-    end
-
-    local entry = ["-subsystem:console", "-entry:mainCRTStartup"]
-    if defined("M3_WINDOWS_GUI")
-        if M3_WINDOWS_GUI
-            entry = ["-subsystem:windows", "-entry:WinMainCRTStartup"]
-        end
-    end
-
-    return try_exec(
-        "@link",
-        "-nologo",  % no banner, and no echo of the response file
-        WriteResponseFile(
-            LinkResponseFile,
-            " ",
-            [
-                "-out:" & pgm_file,
-                entry,
-                m3_link_flags,
-                options,
-                objects,
-                subst_chars(imported_libs, "/", "\\"),
-                subst_chars(UseHand, "/", "\\"),
-                subst_chars(UseWinConstants, "/", "\\"),
-                subst_chars(UseUconstants, "/", "\\"),
-            ]))
-end
-
-%------------------------------------------------------------------------------
-
-proc m3_link_gnu(prog, options, objects, imported_libs, shared, pgm_file, LinkResponseFile) is
-    if not shared
-        %options += "-static"
-    end
-    if M3_PROFILING
-        options += "-pg"
-    end
-
-    % not tested
-    % if not defined("M3_WINDOWS_GUI")
-    %   M3_WINDOWS_GUI = FALSE
-    % end
-    % if M3_WINDOWS_GUI
-    %   options += "-mwindows"
-    % else
-    %   options += "-mconsole"
-    % end
-
-    return try_exec(
-            "@g++",
-            "-g",
-            %"-v",
-            "-Wl,"
-                & WriteResponseFile(
-                    LinkResponseFile,
-                    ",",
-                    [
-                        "--output",
-                        pgm_file,
-                        "--disable-auto-import",
-                        "--disable-runtime-pseudo-reloc",
-                        "--large-address-aware",
-                        options,
-                        objects,
-                        EscapeList(imported_libs),
-                        escape(UseUconstants),
-                        escape(UseWinConstants),
-                        %escape(UseHand),
-                    ]))
-end
-
-%------------------------------------------------------------------------------
-
 proc m3_link(prog, options, objects, imported_libs, shared) is
     local ret_code = 0
-    local readonly pgm_file = format(FormatExe, prog)
+    local readonly pgm_file = prog & ".exe"
     local readonly manifest_file = pgm_file & ".manifest"
     local readonly pdb_file = prog & ".pdb"
     local readonly LinkResponseFile = GetResponseFileName()
@@ -1448,25 +1081,35 @@ proc m3_link(prog, options, objects, imported_libs, shared) is
 
     imported_libs = ConvertLibsToStandalone(imported_libs, shared)
 
-    if equal(LINKER, "MS")
-        ret_code = m3_link_ms(
-            prog,
-            options,
-            objects,
-            imported_libs,
-            shared,
-            pgm_file,
-            LinkResponseFile)
-    else
-        ret_code = m3_link_gnu(
-            prog,
-            options,
-            objects,
-            imported_libs,
-            shared,
-            pgm_file,
-            LinkResponseFile)
+    ret_code = compile_c_flush (prog)
+    if not equal (ret_code, 0)
+      return ret_code
     end
+
+    local entry = ["-subsystem:console", "-entry:mainCRTStartup"]
+    if defined("M3_WINDOWS_GUI")
+        if M3_WINDOWS_GUI
+            entry = ["-subsystem:windows", "-entry:WinMainCRTStartup"]
+        end
+    end
+
+    ret_code = try_exec(
+        "@link",
+        "-nologo",  % no banner, and no echo of the response file
+        WriteResponseFile(
+            LinkResponseFile,
+            " ",
+            [
+                "-out:" & pgm_file,
+                entry,
+                m3_link_flags,
+                options,
+                objects,
+                subst_chars(imported_libs, "/", "\\"),
+                subst_chars(UseHand, "/", "\\"),
+                subst_chars(UseWinConstants, "/", "\\"),
+                subst_chars(UseUconstants, "/", "\\"),
+            ]))
 
     if not equal(ret_code, 0) or not FileExists(pgm_file)
         error("link failed" & EOL)
@@ -1497,7 +1140,7 @@ end
 % M3_COVERAGE = TRUE
 % --- compile & link with coverage options
 
-M3_COVERAGE_LIB = "report_coverage" & Obj
+M3_COVERAGE_LIB = "report_coverage.obj"
 % --- library linked in programs compiled with "-Z" coverage option
 
 M3_SPLIT_LIBNAMES = FALSE
