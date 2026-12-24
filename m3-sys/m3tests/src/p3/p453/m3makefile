@@ -1,0 +1,7 @@
+% Optimized to cover frame pointer omission, counteracted by config's -Oy-.
+m3_optimize (TRUE)
+import ("patternmatching")
+interface ("UnwindTest")
+c_source  ("UnwindTest")
+implementation ("Main")
+include ("../../Test.common")
