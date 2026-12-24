@@ -1,0 +1,4 @@
+interface ("XN")
+c_source ("XN")
+implementation ("Main")
+include ("../../Test.common")

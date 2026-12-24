@@ -1,0 +1,35 @@
+INTERFACE XN;
+IMPORT Ctypes;
+TYPE
+  SC = PROCEDURE (): Ctypes.signed_char;
+  UC = PROCEDURE (): Ctypes.unsigned_char;
+  SS = PROCEDURE (): Ctypes.short;
+  US = PROCEDURE (): Ctypes.unsigned_short;
+  SI = PROCEDURE (): Ctypes.int;
+  UI = PROCEDURE (): Ctypes.unsigned_int;
+  BO = PROCEDURE (): BOOLEAN;
+  CH = PROCEDURE (): CHAR;
+  Args = PROCEDURE (a: Ctypes.signed_char;  b: Ctypes.unsigned_char;
+                    c: Ctypes.short;  d: Ctypes.unsigned_short;
+                    e: Ctypes.int;  f: Ctypes.unsigned_int;
+                    g: BOOLEAN;  h: CHAR): Ctypes.long;
+<*EXTERNAL XN_sc*> PROCEDURE sc (x: Ctypes.signed_char): Ctypes.long;
+<*EXTERNAL XN_uc*> PROCEDURE uc (x: Ctypes.unsigned_char): Ctypes.long;
+<*EXTERNAL XN_ss*> PROCEDURE ss (x: Ctypes.short): Ctypes.long;
+<*EXTERNAL XN_us*> PROCEDURE us (x: Ctypes.unsigned_short): Ctypes.long;
+<*EXTERNAL XN_si*> PROCEDURE si (x: Ctypes.int): Ctypes.long;
+<*EXTERNAL XN_ui*> PROCEDURE ui (x: Ctypes.unsigned_int): Ctypes.long;
+<*EXTERNAL XN_bo*> PROCEDURE bo (x: BOOLEAN): Ctypes.long;
+<*EXTERNAL XN_ch*> PROCEDURE ch (x: CHAR): Ctypes.long;
+<*EXTERNAL XN_csc*> PROCEDURE csc (f: SC): Ctypes.long;
+<*EXTERNAL XN_cuc*> PROCEDURE cuc (f: UC): Ctypes.long;
+<*EXTERNAL XN_css*> PROCEDURE css (f: SS): Ctypes.long;
+<*EXTERNAL XN_cus*> PROCEDURE cus (f: US): Ctypes.long;
+<*EXTERNAL XN_csi*> PROCEDURE csi (f: SI): Ctypes.long;
+<*EXTERNAL XN_cui*> PROCEDURE cui (f: UI): Ctypes.long;
+<*EXTERNAL XN_cbo*> PROCEDURE cbo (f: BO): Ctypes.long;
+<*EXTERNAL XN_cch*> PROCEDURE cch (f: CH): Ctypes.long;
+<*EXTERNAL XN_args*> PROCEDURE args (f: Args): Ctypes.long;
+<*EXTERNAL XN_rsi*> PROCEDURE rsi (x: Ctypes.long): Ctypes.int;
+<*EXTERNAL XN_rsc*> PROCEDURE rsc (x: Ctypes.long): Ctypes.signed_char;
+END XN.
