@@ -528,6 +528,15 @@ VAR (*CONST*)
   (* TRUE => generate PC-tables for exception scopes.  Otherwise, generate
        an explicit stack of exception handler frames. *)
 
+  Has_SEH: BOOLEAN;
+  (* TRUE => ex_seh: exceptions are Windows structured exception handling
+       in C (MSIR-design O24, decision 1 as amended 2026-12-24; AMD64_NT,
+       ARM64_NT).  MSIRToC lowers every unit, TRY EXCEPT to __try/__except,
+       TRY FINALLY and LOCK to __try/__finally, RAISES checks to a filter at
+       the procedure's boundary, and m3core's ex_seh runtime raises with
+       RaiseException.  Has_stack_walker is FALSE then: the front end
+       compiles as for ex_frame, and nothing is C++. *)
+
   Sigsetjmp: BOOLEAN; (* one param or two? *)
   Setjmp: TEXT;
   (* The C name of the routine used to capture the machine state in

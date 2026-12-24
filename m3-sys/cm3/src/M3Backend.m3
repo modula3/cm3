@@ -54,7 +54,12 @@ VAR
      @M3msircverbose reports each unit's outcome and the reasons for a
      fallback on stderr; @M3msircverbose=FILE appends them to FILE.
      @M3msircallvolatile makes every local of a procedure that calls
-     setjmp volatile (MSIRToC.allVolatile). *)
+     setjmp volatile (MSIRToC.allVolatile).
+     Under ex_seh (Target.Has_SEH: AMD64_NT and ARM64_NT with M3_EX_SEH;
+     O24 decision 1 as amended) exceptions are structured exception
+     handling in C, which only MSIRToC writes: every unit from the front
+     end goes through MSIRToC, as under @M3msircstrict, whether or not
+     @M3msirc or @M3msircstrict is given, and @M3nomsirc is refused. *)
   c_wr     : Wr.T        := NIL;  (* the C unit, in the C backend mode *)
 
 PROCEDURE TeeBinWr (cg: M3CG_Ops.Public; f_ir_name: TEXT): M3CG_Ops.Public =
@@ -93,6 +98,11 @@ PROCEDURE Open (library (* or program *): TEXT;
         Msg.FatalError (NIL, "@M3msircstrict: MSIRToC lowers exception ",
           "handling only under ex_frame, and this configuration is ex_stack;"
           & " build everything ex_frame (M3_EX_FRAME), or use @M3msirc");
+      END;
+      IF fromFront AND Target.Has_SEH AND RTParams.IsPresent ("nomsirc") THEN
+        Msg.FatalError (NIL, "@M3nomsirc: this configuration is ex_seh ",
+          "(structured exception handling in C, M3_EX_SEH), which only "
+          & "MSIRToC writes; M3C cannot compile its units");
       END;
       cg := M3C.New (library, source_base_name, target_wr, target_name);
       c_wr := target_wr;
@@ -207,6 +217,7 @@ PROCEDURE LoadMap (): BOOLEAN =
 PROCEDURE MSIRToCFor (m: MSIR.Module): BOOLEAN =
   VAR list: TEXT;  unit, name: TEXT;  i, j, n: INTEGER;  wr: Wr.T;
   BEGIN
+    IF Target.Has_SEH THEN RETURN TRUE END;  (* ex_seh: MSIRToC only *)
     IF NOT (RTParams.IsPresent ("msirc") OR RTParams.IsPresent ("msircstrict")) THEN
       RETURN FALSE;
     END;
@@ -250,12 +261,13 @@ PROCEDURE LowerC (m: MSIR.Module): BOOLEAN =
     IF why # NIL AND why # Stdio.stderr THEN
       TRY Wr.Close (why) EXCEPT Wr.Failure, Thread.Alerted => END;
     END;
-    IF NOT ok AND RTParams.IsPresent ("msircstrict") THEN
+    IF NOT ok AND (RTParams.IsPresent ("msircstrict") OR Target.Has_SEH) THEN
       IF why # Stdio.stderr THEN
         EVAL MSIRToC.Lowerable (m, Stdio.stderr);  (* say why *)
       END;
-      Msg.FatalError (NIL, "MSIR -> C: unit not lowered (@M3msircstrict): ",
-                      MSIRToC.UnitName (m));
+      Msg.FatalError (NIL, "MSIR -> C: unit not lowered (",
+                      ARRAY BOOLEAN OF TEXT {"@M3msircstrict", "ex_seh"}[Target.Has_SEH],
+                      "): ", MSIRToC.UnitName (m));
     END;
     IF ok THEN
       MSIRToC.allVolatile := RTParams.IsPresent ("msircallvolatile");

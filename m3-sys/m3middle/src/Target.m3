@@ -224,6 +224,7 @@ PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): 
        AMD64_LINUX has a stack walker see m3core for details. *)
 
     Has_stack_walker          := FALSE;
+    Has_SEH                   := FALSE;
 
     (* EXTENDED is 128-bit (_Float128) only on AMD64_LINUX.  On all other
        targets it is LONGREAL's binary64.  Neither depends on the host:

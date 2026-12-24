@@ -49,18 +49,20 @@ TYPE
   END;
 
 (* Units compiled for one exception-handling model cannot be linked with
-   units compiled for the other: "ex_frame" code expects RTExFrame's
-   setjmp/longjmp frames, "ex_stack" code a C++ throw.  The client (cm3's
-   Builder) sets 'EHModel' to the model of the units it compiles, from its
-   configuration.  MxOut records it in every link file, and MxIn rejects a
-   link file that records the other model.  NIL means unknown: nothing is
-   recorded or checked. *)
+   units compiled for another: "ex_frame" code expects RTExFrame's
+   setjmp/longjmp frames, "ex_stack" code a C++ throw, "ex_seh" code
+   (Windows structured exception handling in C) RTExSeh's RaiseException
+   and filters.  The client (cm3's Builder) sets 'EHModel' to the model of
+   the units it compiles, from its configuration.  MxOut records it in
+   every link file, and MxIn rejects a link file that records another
+   model.  NIL means unknown: nothing is recorded or checked. *)
 CONST
   EHModelFrame = "ex_frame";
   EHModelStack = "ex_stack";
+  EHModelSEH   = "ex_seh";
 
 VAR
-  EHModel: TEXT := NIL;  (* EHModelFrame, EHModelStack or NIL *)
+  EHModel: TEXT := NIL;  (* EHModelFrame, EHModelStack, EHModelSEH or NIL *)
 
 TYPE
   Unit = REF RECORD
