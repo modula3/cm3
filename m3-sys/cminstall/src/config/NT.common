@@ -734,16 +734,19 @@ proc compile_c_ms_internal (options, optimize, debug) is
     % cpp_source handles this, wrapping it in RTExStackCpp.cpp.
     %
     % args += ["-TP"] % compile as C++
-    if defined ("M3_EH_MODEL") and equal (M3_EH_MODEL, "ex_seh")
-        % ex_seh (AMD64_NT, ARM64_NT with M3_EX_SEH; MSIR-design O24):
-        % MSIRToC's units are C, with Microsoft's structured exception
-        % handling, and nothing needs C++'s.  C11, for _Static_assert.
-        % M3_EH_MODEL, not M3_EX_SEH: a cm3 from before ex_seh compiles
-        % ex_frame C++ whatever M3_EX_SEH says (AMD64_NT).
-        args += ["-std:c11"]
-    else
-        args += ["-EHs"] % with exception handling support
+    % ex_seh (AMD64_NT, ARM64_NT with M3_EX_SEH; MSIR-design O24):
+    % MSIRToC's units are C, with Microsoft's structured exception
+    % handling, and nothing needs C++'s.  C11, for _Static_assert.
+    % M3_EH_MODEL, not M3_EX_SEH: a cm3 from before ex_seh compiles
+    % ex_frame C++ whatever M3_EX_SEH says (AMD64_NT), and an older cm3
+    % defines no M3_EH_MODEL (Quake's "and" evaluates both operands).
+    local eh_flag = "-EHs" % with exception handling support
+    if defined ("M3_EH_MODEL")
+        if equal (M3_EH_MODEL, "ex_seh")
+            eh_flag = "-std:c11"
+        end
     end
+    args += [eh_flag]
 
     % C4717, "recursive on all control paths, function will cause runtime
     % stack overflow": a warning about the Modula-3 program, given in
