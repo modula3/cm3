@@ -3365,7 +3365,7 @@ discipline; nothing below is duplicated between back ends):
 6. *C's rules:* drop #1669's flags for MSIRToC output; m3tests at -O2
    under gcc and clang (#1675's job), and once with
    `-fsanitize=undefined` as a checker.
-   *Done (2026-12-20, branch `msirc-step2`, for review):*
+   *Done (2026-12-20, branch `msirc-step2`; on msir):*
    - *The flags per unit.*  #1669's flags are Unix.common's
      `m3back_c_semantics`: `-fno-strict-aliasing`, `-fwrapv`,
      `-fno-strict-overflow`.  `M3Backend.typedC` says whether MSIRToC
