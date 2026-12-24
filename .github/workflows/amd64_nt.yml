@@ -18,6 +18,15 @@ on:
         default: false
         required: false
         type: boolean
+      seh:
+        description: >-
+          ex_seh (M3_EX_SEH, msir only): structured exception handling in C,
+          every unit through MSIRToC (MSIR-design O24 step 7o), instead of
+          ex_stack.  The upgrade's first pass, by the bootstrap's cm3, is
+          ex_frame; its second and everything after are ex_seh.
+        default: false
+        required: false
+        type: boolean
       os:
         default: windows-latest
         required: false
@@ -47,6 +56,7 @@ jobs:
 
     env:
       CM3_TARGET: AMD64_NT
+      M3_EX_SEH: ${{ inputs.seh && '1' || '' }}
       KNOWN_FAILURES: AMD64_NT-${{ inputs.known-failures || 'c' }}
 
     steps:
@@ -84,6 +94,7 @@ jobs:
 
     # m3linker rejects a link that mixes ex_frame and ex_stack units (#1681).
     - name: Check that a link mixing exception-handling models is rejected
+      if: ${{ !inputs.seh }}
       run: |
         python3 scripts/ci/eh-model-mix.py
 
@@ -96,7 +107,7 @@ jobs:
     - name: Generate test report
       uses: dorny/test-reporter@v3
       with:
-        name: ${{ format('m3tests ({0}, {1})', env.CM3_TARGET, matrix.backend) }}
+        name: ${{ format('m3tests ({0}, {1}{2})', env.CM3_TARGET, matrix.backend, inputs.seh && ', ex_seh' || '') }}
         fail-on-error: false
         max-annotations: 49
         path: m3-sys/m3tests/m3tests-results.xml
@@ -111,7 +122,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v6
       with:
-        name: hang-dumps-AMD64_NT
+        name: hang-dumps-AMD64_NT${{ inputs.seh && '-seh' || '' }}
         path: dumps
         if-no-files-found: ignore
         retention-days: 14
