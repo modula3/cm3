@@ -366,18 +366,28 @@ PROCEDURE SigCType (p: MSIR.Proc;  t: MSIR.T): TEXT =
   END SigCType;
 
 (* The C type a function type states for a parameter or result of C type
-   ct: an integer as the signed type of its width.  A procedure value's
-   call states the argument values' types, which can differ from the
-   formals' in signedness alone (an INTEGER passed for a CARDINAL), and
-   C's function types, which -fsanitize=function checks on every call
-   through a pointer, tell them apart; the bits are the same. *)
+   ct.  An integer narrower than INTEGER as its own C type, unsigned if it
+   is (CHAR, BOOLEAN, an enumeration, Word8 .. Word32 on a 64-bit target):
+   C's conventions extend a narrow argument or result by the sign of its C
+   type (below 32 bits on x86-64 and Apple arm64, below 64 on s390x), and
+   an optimised C function trusts the extension, so a signed declaration
+   gave C 0xFFFFFFFF for an unsigned char 255 (p470).  M3C declares them
+   so too (the CG walk's Word8 .. Word32), and MSIRToLLVM marks them
+   zeroext (MSIRCAbi.Extension).  An integer as wide as INTEGER, or wider,
+   as the signed type of its width: no convention extends it, and that is
+   where a procedure value's call, which states the argument values'
+   types, can differ from the callee's formals in signedness alone (an
+   INTEGER passed for a CARDINAL); C's function types tell them apart, and
+   -fsanitize=function checks them on every call through a pointer.  A
+   narrow argument already has its formal's type, so stating it as it is
+   keeps those calls and the callee's definition in agreement. *)
 PROCEDURE SigInt (ct: TEXT): TEXT =
   BEGIN
     IF ct = NIL THEN RETURN NIL END;
-    IF Text.Equal (ct, "UINT8") THEN RETURN "INT8" END;
-    IF Text.Equal (ct, "UINT16") THEN RETURN "INT16" END;
-    IF Text.Equal (ct, "UINT32") THEN RETURN "INT32" END;
     IF Text.Equal (ct, "UINT64") THEN RETURN "INT64" END;
+    IF Text.Equal (ct, "UINT32") AND Target.Integer.size <= 32 THEN
+      RETURN "INT32";
+    END;
     RETURN ct;
   END SigInt;
 
