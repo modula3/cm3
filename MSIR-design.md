@@ -2522,8 +2522,8 @@ there too, without funclets: the next entry.)
 - *What it costs.*  A third EH model for C (`ex_seh`, say): an m3core
   runtime beside `ex_frame/` and `ex_stack/`, link-incompatible with both;
   MSIRToC's output is no longer portable C on those targets (a Microsoft
-  extension, still not C++), which O24's decision 1 (plain C everywhere)
-  would have to allow for AMD64_NT and ARM64_NT; and those targets with two
+  extension, still not C++), which O24's decision 1 now allows for
+  AMD64_NT and ARM64_NT (amended 2026-12-24); and those targets with two
   C lowerings to keep tested.  MinGW's gcc rejects `__try`, so AMD64_MINGW
   stays `ex_frame` (clang for `*-windows-gnu` untried).
 
@@ -2831,6 +2831,11 @@ discipline; nothing below is duplicated between back ends):
   make them in M3C.
 - *Exceptions, `ex_stack`.*  None: an `ex_stack` target stays on M3C
   until it moves to `ex_frame` (decision 1).
+- *Exceptions, SEH* (AMD64_NT and ARM64_NT; decision 1 as amended
+  2026-12-24).  A TRY EXCEPT is a `__try`/`__except` whose filter calls
+  the runtime's match on the raised activation; TRY FINALLY and LOCK are
+  `__try`/`__finally`; RAISE raises Modula-3's exception code.  Measured
+  in O22's "SEH in C" entry.
 - *Lines.*  `#line` directives from MSIR's source positions, so gdb and
   lldb step through Modula-3 source on the C path; M3C emits none today.
 
@@ -3650,6 +3655,22 @@ discipline; nothing below is duplicated between back ends):
    `ex_stack` targets (ARM64_DARWIN, AMD64_DARWIN, AMD64_LINUX) stay on
    M3C.  Zero-cost EH comes only from MSIRToLLVM, and #1637 (FINALLY
    treated as a handler under `ex_stack`) does not arise in MSIRToC.
+   *Amended (Tony, 2026-12-24): SEH in C on AMD64_NT and ARM64_NT.*
+   There MSIRToC's C model is structured exception handling in C
+   (`__try`/`__except`/`__finally`, O22's "SEH in C" entry), not
+   `ex_frame`: table-based, so TRY entry is free (3.3 ns against
+   `ex_frame`'s 13 on x64), still no C++ compiler or runtime (only
+   VCRUNTIME's `__C_specific_handler`, or our own handler), and
+   conforming, since `__finally` runs for every unwind.  It is the same
+   model as MSIRToLLVM's on the MSVC triple (our handler, one raise, one
+   exception code), so on those targets C and LLVM units share one model
+   and link together.  It is a Microsoft extension (MSVC and clang-cl),
+   so MSIRToC's output there is not portable C; m3core gets an `ex_seh/`
+   runtime beside `ex_frame/` and `ex_stack/`.  `ex_frame` stays the C
+   model of I386_NT (32-bit SEH is frame-based: a raise cost 150 times
+   more and a collided unwind failed), of AMD64_MINGW (gcc has no
+   `__try`), and of every POSIX target, whose zero-cost path is
+   MSIRToLLVM.  Steps 7o and 7p in the step 7 plan.
 2. *Untyped access: `memcpy` helpers*, on every compiler: one form,
    standard C, and the same code as `may_alias` types after optimisation.
 3. *The type table: semantic, in the module*, from MSIR's own `Struct`
