@@ -6,9 +6,26 @@ readonly GNU_PLATFORM = "s390x-linux" % "cpu-os" string for GNU
 LLVM_TRIPLE = "s390x-unknown-linux-gnu"
 LLVM_DATALAYOUT = "E-m:e-i1:8:16-i8:8:16-i64:64-f128:64-v128:64-a:8:16-n32:64"
 
-% IBM Z, 64-bit big-endian.  C backend with setjmp exceptions (ex_frame);
-% EXTENDED is 64-bit (double) for now, as on Darwin and Windows.
+% IBM Z, 64-bit big-endian.  EXTENDED is 64-bit (double) for now, as on
+% Darwin and Windows.
 SYSTEM_CC = "gcc -m64 -fPIC" % C compiler
+
+% Exceptions: the C backend, the default, uses setjmp (ex_frame).  MSIR's
+% LLVM lowering (MSIRObj, MSIRAsm) supports only zero-cost exceptions
+% (ex_stack), so it gets them, and only it (MSIR-design O23, 2026-12-24):
+% m3core then builds ex_stack/ and the _Unwind_Backtrace walker
+% (unwind_walker/), and every library a program links must be built the
+% same way (m3linker refuses a mix).  cm3.cfg sets M3_BACKEND_MODE before
+% including this file; M3_USE_STACK_WALKER must be set before the includes.
+if defined("M3_BACKEND_MODE")
+  if equal(M3_BACKEND_MODE, "MSIRObj") or equal(M3_BACKEND_MODE, "MSIRAsm")
+    M3_USE_STACK_WALKER = TRUE
+    % Link through g++, for libstdc++ (__cxa_throw, __gxx_personality_v0,
+    % until MSIR's own personality, O22).  Linux.common builds SYSTEM_LD
+    % from SYSTEM_CXXXC, which otherwise defaults to SYSTEM_CC.
+    SYSTEM_CXXXC = "g++ -g -m64 -fPIC"
+  end
+end
 
 readonly SYSTEM_ASM = "as" % Assembler
 
