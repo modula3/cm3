@@ -7,6 +7,8 @@ name: integration
 on:
   pull_request: {branches: master}
   push: {branches: master}
+  # Prototype branches (m3c-seh) are run by hand.
+  workflow_dispatch:
 
 # One queue per branch or PR (it was one for the whole repository, so any
 # push cancelled every pending run elsewhere).  A newer push supersedes a
@@ -76,6 +78,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/amd64_nt.yml
+
+  # ex_seh (M3_EX_SEH): structured exception handling from M3C, a
+  # prototype, advisory as the other Windows jobs are.
+  AMD64_NT-seh:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/amd64_nt.yml
+    with: {seh: true}
 
   # ARM64 Windows, on GitHub's windows-11-arm runner, from the bootstrap
   # cross-compiled to C like every other target's.  Advisory, as the other
