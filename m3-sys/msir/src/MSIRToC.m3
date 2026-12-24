@@ -3142,15 +3142,19 @@ PROCEDURE EmitHandles (e: Emitter;  it: HandlesItem) =
      continued.  For an exception the unwinder runs the __finally in its
      unwind phase; end_finally is the end of the __finally.  A __finally
      is never a handler, so an unhandled exception reaches RTExSeh's
-     backstop with nothing run (#1637 does not arise).
-   - A FINALLY whose code leaves it (RETURN or EXIT out of the FINALLY
-     code), or reads handler.activation, is lowered as a handler instead:
-     leaving a __finally during an unwind is undefined (O22, "SEH in C"),
-     and a __finally cannot see the exception.  __try { body } __except
+     backstop with nothing run (#1637 does not arise).  FINALLY code that
+     leaves it (RETURN, EXIT) is a return or goto out of the __finally:
+     during an unwind Microsoft documents that as undefined (C4532), but
+     MSVC ends the unwind there and continues at the target, the
+     language's result (O22's measurements: x64 and x86, every
+     configuration, 10^6 unwinds; MSIR-design O24 step 7o's choices).
+   - A FINALLY whose code reads handler.activation, which a __finally
+     cannot see, is lowered as a handler instead: __try { body } __except
      (RTExSeh__Except (info, NIL, &act)) { selector := Sel_Exc; FINALLY
      code }, the FINALLY code in the parent's region, as for ex_frame, its
      end_finally re-raising the activation (ResumeRaiseEx) for Sel_Exc.
-     That is #1637's deviation confined to these FINALLYs.
+     That is #1637's deviation (the FINALLY runs for an exception nothing
+     handles) confined to such FINALLYs.
    - A RAISES check: the procedure's body in __try { } __except
      (RTExSeh__Raises (info, raises, &act)) { RTExSeh__Blocked (&act) }:
      the filter claims a Modula-3 exception the clause does not let out
@@ -3210,9 +3214,8 @@ PROCEDURE EnteredScope (b: MSIR.Block): EHS =
     RETURN r;
   END EnteredScope;
 
-(* Is Finally scope f lowered as a handler: does its FINALLY code leave it
-   (unwind_to a block outside it, ret_through_envelope), or read
-   handler.activation? *)
+(* Is Finally scope f lowered as a handler: does its FINALLY code read
+   handler.activation?  (FINALLY code that leaves it stays a __finally.) *)
 PROCEDURE IsCorner (p: MSIR.Proc;  f: MSIR.Scope;  code: MSIR.Scope): BOOLEAN =
   VAR b: MSIR.Block;  i: MSIR.Insn;
   BEGIN
@@ -3222,11 +3225,6 @@ PROCEDURE IsCorner (p: MSIR.Proc;  f: MSIR.Scope;  code: MSIR.Scope): BOOLEAN =
         FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
           i := MSIR.BlockInsn (b, ii);
           CASE MSIR.InsnOp (i) OF
-          | Op.RetThroughEnvelope => RETURN TRUE;
-          | Op.UnwindTo =>
-              IF NOT Within (MSIR.BlockScope (MSIR.InsnBrTarget (i, 0)), code) THEN
-                RETURN TRUE;
-              END;
           | Op.HandlerActivation =>
               IF MSIREHPlan.HandlerOwner (MSIR.BlockScope (b)) = f THEN
                 RETURN TRUE;
