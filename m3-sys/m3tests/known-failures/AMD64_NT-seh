@@ -1,0 +1,4 @@
+# AMD64_NT under ex_seh (M3_EX_SEH: SEH in C, every unit through MSIRToC;
+# MSIR-design O24 step 7o): no known failures (the Windows VM, 2026-12-24,
+# 616/616).  p452, p453, r014 and r015 pass: a __finally is never a handler,
+# so #1637 does not arise.
