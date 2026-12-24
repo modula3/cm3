@@ -268,20 +268,25 @@ PROCEDURE SetupNamingConventions (mach : Quake.Machine) =
 PROCEDURE SetupEHModel (mach : Quake.Machine) =
   (* The one place the exception-handling model is decided.  ex_stack (C++
      zero-cost EH) when the configuration asks for the stack walker and the
-     back end emits C++ EH, which only the C back end does; ex_frame
-     (setjmp/longjmp) when it doesn't ask.  Asking with any other back end
-     is an error: its code would be ex_frame while the front end compiled
-     for ex_stack.  The model goes to quake as M3_EH_MODEL, for m3core's
-     choice of runtime, and to Mx.EHModel, for the link files. *)
+     back end emits C++ EH, which only the C back end does; ex_seh (Windows
+     structured exception handling, __try/__except from the C back end)
+     when it asks for M3_EX_SEH, with the C back end; ex_frame
+     (setjmp/longjmp) when it asks for neither.  Asking for the walker with
+     any other back end is an error: its code would be ex_frame while the
+     front end compiled for ex_stack; so is asking for both models, or
+     ex_seh with another back end.  The model goes to quake as M3_EH_MODEL,
+     for m3core's choice of runtime, and to Mx.EHModel, for the link
+     files. *)
   VAR
     s := NEW (State);
-    walker: BOOLEAN;
+    walker, seh: BOOLEAN;
     value: QValue.Binding;
     mode: Target.M3BackendMode_t;
   BEGIN
     s.machine := mach;
     s.config_file := MxConfig.FindFile ();
     walker := GetConfigBool (s, "M3_USE_STACK_WALKER", FALSE);
+    seh := GetConfigBool (s, "M3_EX_SEH", FALSE);
     value := GetDefn (s, "M3_BACKEND_MODE");
     IF value = NIL THEN value := GetDefn (s, "BACKEND_MODE"); END;
     IF value = NIL THEN RETURN END;  (* CompileUnits reports it *)
@@ -292,9 +297,23 @@ PROCEDURE SetupEHModel (mach : Quake.Machine) =
         & "back end, but M3_BACKEND_MODE is " & Target.BackendModeStrings[mode]
         & "; leave M3_USE_STACK_WALKER unset for this back end (ex_frame)");
     END;
-    IF walker
-      THEN Mx.EHModel := Mx.EHModelStack;
-      ELSE Mx.EHModel := Mx.EHModelFrame;
+    IF seh AND walker THEN
+      ConfigErr (s, "M3_EX_SEH",
+        "ex_seh (structured exception handling) and the stack walker "
+        & "(ex_stack, M3_USE_STACK_WALKER) are two models; set one");
+    END;
+    IF seh AND NOT mode IN Target.BackendCSet THEN
+      ConfigErr (s, "M3_EX_SEH",
+        "ex_seh (structured exception handling) needs the C back end "
+        & "(M3_BACKEND_MODE = \"C\"), but M3_BACKEND_MODE is "
+        & Target.BackendModeStrings[mode]);
+    END;
+    IF seh THEN
+      Mx.EHModel := Mx.EHModelSEH;
+    ELSIF walker THEN
+      Mx.EHModel := Mx.EHModelStack;
+    ELSE
+      Mx.EHModel := Mx.EHModelFrame;
     END;
     TRY
       Quake.Define (mach, "M3_EH_MODEL", Mx.EHModel);
@@ -358,6 +377,10 @@ PROCEDURE CompileUnits (main     : TEXT;
 
     Target.Has_stack_walker := GetConfigBool(s, "M3_USE_STACK_WALKER",
                                              Target.Has_stack_walker);
+    (* ex_seh: the front end lowers exceptions as for ex_stack, and the C
+       back end writes structured exception handling for them. *)
+    Target.Has_SEH := GetConfigBool(s, "M3_EX_SEH", Target.Has_SEH);
+    IF Target.Has_SEH THEN Target.Has_stack_walker := TRUE END;
     WITH format = GetConfigItem (s, "EXTENDED_FORMAT", "") DO
       IF NOT Text.Empty (format) AND NOT Target.SetExtended (format) THEN
         Msg.FatalError (NIL, "EXTENDED_FORMAT must be \"binary64\" or \"binary128\", not ", format);
@@ -371,10 +394,12 @@ PROCEDURE CompileUnits (main     : TEXT;
         END;
       END;
     END;
-    (* SetupEHModel decided the model from the same setting. *)
+    (* SetupEHModel decided the model from the same settings. *)
     <*ASSERT (Mx.EHModel = NIL)
-          OR (Target.Has_stack_walker = Text.Equal (Mx.EHModel,
-                                                    Mx.EHModelStack)) *>
+          OR (Target.Has_SEH = Text.Equal (Mx.EHModel, Mx.EHModelSEH))
+             AND (Target.Has_stack_walker
+                    = (Text.Equal (Mx.EHModel, Mx.EHModelStack)
+                       OR Text.Equal (Mx.EHModel, Mx.EHModelSEH))) *>
 
     s.info_name   := M3Path.Join (NIL, nm.base, info_kind);
     s.m3backend   := GetConfigProc (s, "m3_backend", 4);

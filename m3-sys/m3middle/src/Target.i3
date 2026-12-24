@@ -513,6 +513,15 @@ VAR (*CONST*)
   (* TRUE => generate PC-tables for exception scopes.  Otherwise, generate
        an explicit stack of exception handler frames. *)
 
+  Has_SEH: BOOLEAN;
+  (* TRUE => ex_seh (AMD64_NT with M3_EX_SEH): Modula-3 exceptions are
+       Windows structured exceptions.  Has_stack_walker is TRUE too, so the
+       front end lowers TRY, TRY FINALLY, LOCK and RAISES checks as for
+       ex_stack (start_try, end_try, landing_pad); the C back end writes
+       __try/__except where it writes try/catch for ex_stack, with
+       m3core's ex_seh runtime (RTExSeh) as the filter, and m3core raises
+       with RaiseException.  No C++ exception handling is involved. *)
+
   Sigsetjmp: BOOLEAN; (* one param or two? *)
   Setjmp: TEXT;
   (* The C name of the routine used to capture the machine state in

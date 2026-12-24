@@ -734,7 +734,19 @@ proc compile_c_ms_internal (options, optimize, debug) is
     % cpp_source handles this, wrapping it in RTExStackCpp.cpp.
     %
     % args += ["-TP"] % compile as C++
-    args += ["-EHs"] % with exception handling support
+    % ex_seh (AMD64_NT with M3_EX_SEH): the generated C++ has __try and
+    % __except where ex_stack's has try and catch, and nothing needs C++
+    % exception handling, so none is asked for.  M3_EH_MODEL, not
+    % M3_EX_SEH: a cm3 from before ex_seh compiles ex_frame whatever
+    % M3_EX_SEH says, and an older cm3 defines no M3_EH_MODEL (Quake's
+    % "and" evaluates both operands, hence two tests).
+    local eh_flags = ["-EHs"] % with exception handling support
+    if defined ("M3_EH_MODEL")
+        if equal (M3_EH_MODEL, "ex_seh")
+            eh_flags = []
+        end
+    end
+    args += eh_flags
 
     % C4717, "recursive on all control paths, function will cause runtime
     % stack overflow": a warning about the Modula-3 program, given in
