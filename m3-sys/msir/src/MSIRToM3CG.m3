@@ -261,14 +261,26 @@ PROCEDURE MType (t: MSIR.T): M3CG.MType =
     END;
   END MType;
 
-(* The type a procedure's parameter or result is declared with. *)
+(* The type a procedure's parameter or result is declared with.  An
+   unsigned one is declared unsigned, as the CG walk declares it (Word8
+   for CHAR or [0..255]): M3C gives C that type, and the C compiler
+   extends the value as the target's convention says, by its sign (a C
+   function taking an unsigned char trusts its caller to have
+   zero-extended it on x86-64, Apple arm64 and s390x).  The stack still
+   holds the value sign-extended: a parameter is loaded at MType, and a
+   call's result is made canonical (Canon). *)
 PROCEDURE SigType (t: MSIR.T): M3CG.Type =
   BEGIN
     IF t = NIL OR MSIR.Kind (t) = TypeKind.Void THEN
       RETURN M3CG.Type.Void
     END;
     IF IsAgg (t) THEN RETURN Addr END;
-    RETURN MType (t);
+    CASE MSIR.Kind (t) OF
+    | TypeKind.W8  => RETURN M3CG.Type.Word8;
+    | TypeKind.W16 => RETURN M3CG.Type.Word16;
+    | TypeKind.W32 => RETURN M3CG.Type.Word32;
+    ELSE RETURN MType (t);
+    END;
   END SigType;
 
 (* The declared result type.  Only a C function (an <*EXTERNAL*>
