@@ -167,13 +167,16 @@ PROCEDURE CName (n: TEXT): TEXT =
    M3_, T_), which a C local or member would shadow or a macro replace,
    and of the object-like macros of the C library's headers it includes:
    errno and NULL (Microsoft's <stddef.h>, for offsetof, defines errno as a
-   call of _errno, so that a formal named errno became a function pointer).
+   call of _errno, so that a formal named errno became a function pointer);
+   and of restrict, C99's keyword but not C++'s (CTarget's list is C++'s),
+   for ex_seh's units, which are C (Juno-2's Editor.m3 has a restrict).
    M3C, which suffixes every local, did not need this. *)
 PROCEDURE VarName (n: TEXT): TEXT =
   BEGIN
     IF Text.Equal (n, "NaN") OR Text.Equal (n, "Infinity")
        OR Text.Equal (n, "NAN") OR Text.Equal (n, "INFINITY")
        OR Text.Equal (n, "errno") OR Text.Equal (n, "NULL")
+       OR Text.Equal (n, "restrict")
        OR HasPrefix (n, "m3_") OR HasPrefix (n, "M3_") OR HasPrefix (n, "T_") THEN
       RETURN "m3_" & n;
     END;
