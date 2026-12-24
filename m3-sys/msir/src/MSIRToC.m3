@@ -4672,8 +4672,17 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
           ReadBarrier (ResName (res));
         ELSE
           (* unread, as the front end emits it for its barrier alone (an
-             atomic compare-exchange's expected value, p439): the barrier *)
-          Put ("{ ADDRESS _g = m3_ld_ADDRESS(" & Op0 () & ");");
+             atomic compare-exchange's expected value, p439): the barrier.
+             Its address may be one only its loads name (a field's, folded
+             into them: Lv), never made as a value (m3browser's
+             "single := (x.tail = NIL)", single unread). *)
+          WITH lv = Lv (MSIR.InsnOperand (i, 0), rt) DO
+            IF lv # NIL THEN
+              Put ("{ ADDRESS _g = (ADDRESS)" & lv & ";");
+            ELSE
+              Put ("{ ADDRESS _g = m3_ld_ADDRESS(" & Op0 () & ");");
+            END;
+          END;
           ReadBarrier ("_g");
           Put ("}");
         END;
