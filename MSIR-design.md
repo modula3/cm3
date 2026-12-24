@@ -3374,7 +3374,13 @@ discipline; nothing below is duplicated between back ends):
      every Linux and Windows job green, 17 of them, the two
      `msirc-exframe` legs strict and their escape checks passing (m3core's
      288 and 290 C files identical with `@M3nomsirc`); the four macOS jobs
-     waited in the runner queue, and ran in the next run.
+     waited in the runner queue.  Run 51459196194, at d17ad56665: 20 jobs
+     green, the `msirc-exframe` legs again with their escape checks
+     passing, and AMD64_DARWIN's C and MSIRObj ladder and ARM64_DARWIN's C
+     among them; ARM64_DARWIN's MSIRObj ladder never got a runner and was
+     cancelled in the queue three times (as on `msir`'s own runs that
+     day).  Its path is the one checked on the Mac above: MSIRObj 615/616,
+     link test 181/181, output byte-identical.
 
    *Choices made (for Tony):*
    - *Names* in the `@M3msirc` family: `@M3msircstrict`, a switch of its
