@@ -50,6 +50,10 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
       IF MSIR.ProcScopeCount (p) > 1 THEN
         s := s + SET OF MSIR.RtHook {MSIR.RtHook.ReportFault};
       END;
+      (* MSIRToC's ex_seh RAISES check ends in an unreachable fault *)
+      IF Target.Has_SEH AND MSIR.ProcChecksRaises (p) THEN
+        s := s + SET OF MSIR.RtHook {MSIR.RtHook.ReportFault};
+      END;
       FOR k := 0 TO MSIR.ProcBlockCount (p) - 1 DO
         b := MSIR.ProcBlock (p, k);
         FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
