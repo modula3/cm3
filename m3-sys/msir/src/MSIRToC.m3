@@ -10,7 +10,7 @@ MODULE MSIRToC;
 
 IMPORT MSIR, MSIRPrinter, MSIRRuntime, MSIRLayout, MSIREHPlan, CTarget,
        M3CG, M3ID, M3RT, Target, TInt, TWord, TextRefTbl, Text, Fmt, Wr,
-       TextWr, Thread, Word, Stdio;
+       TextWr, Thread, Word, Stdio, RefSeq;
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
 FROM MSIRLayout IMPORT Seg, Item, Loc, CharsItem, BytesItem, ProcInfoItem,
      ModuleInfoItem, GlobalsItem, SpaceItem, ImportsItem, TypecellItem,
@@ -741,6 +741,7 @@ PROCEDURE Setup (m: MSIR.Module) =
     modName := MSIR.ModuleName (m);
     isIface := MSIR.ModuleIsInterface (m);
     lay := MSIRLayout.New (m, NOT Target.Has_stack_walker);
+    seh := Target.Has_SEH;
     gmem := NIL;
     protos := NEW (TextRefTbl.Default).init ();
     structs := NEW (TextRefTbl.Default).init ();
@@ -767,6 +768,7 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     protoWr := TextWr.New ();
     bodyWr := TextWr.New ();
     usesFault := FALSE;  usesSetjmp := FALSE;  atomicsUsed := FALSE;
+    usesSEH := FALSE;
     nAsserts := 0;
     FOR op := FIRST (cvtUsed) TO LAST (cvtUsed) DO cvtUsed[op] := FALSE END;
     FOR r := FIRST (rtUsed) TO LAST (rtUsed) DO rtUsed[r] := FALSE END;
@@ -847,6 +849,7 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
         & "typedef jmp_buf m3_jmp_buf;\n"
         & "#endif\n");
     END;
+    IF usesSEH THEN Wr.PutText (wr, SehLines ()) END;
     Wr.PutText (wr, "\n/* runtime records (M3RT) */\n");
     FOR r := FIRST (RT) TO LAST (RT) DO
       IF rtUsed[r] THEN DeclareRT (wr, r) END;
@@ -1028,12 +1031,12 @@ PROCEDURE ProcRef (p: MSIR.Proc): TEXT =
    offsets, each checked at compile time (D24). *)
 TYPE RT = {ModuleInfo, ProcInfo, ImportInfo, TypeLink, Revelation,
            ExceptionDesc, Typecell, ObjectTypecell, ArrayTypecell,
-           EF, EF1, EF3};
+           EF, EF1, EF3, Activation};
 
 CONST RTName = ARRAY RT OF TEXT {
   "m3_ModuleInfo", "m3_ProcInfo", "m3_ImportInfo", "m3_TypeLink",
   "m3_Revelation", "m3_ExceptionDesc", "m3_Typecell", "m3_ObjectTypecell",
-  "m3_ArrayTypecell", "m3_EF", "m3_EF1", "m3_EF3" };
+  "m3_ArrayTypecell", "m3_EF", "m3_EF1", "m3_EF3", "m3_Activation" };
 
 (* A field's C type: ADDRESS, INTEGER, a byte, or a 64-bit fingerprint's
    eight bytes. *)
@@ -1154,6 +1157,18 @@ PROCEDURE RTFields (r: RT): REF ARRAY OF RTField =
         RTField {"info_un_except", M3RT.EF1_info + M3RT.EA_un_except, FK.Ptr},
         RTField {"info_un_arg", M3RT.EF1_info + M3RT.EA_un_arg, FK.Ptr},
         RTField {"jmpbuf", M3RT.EF1_jmpbuf, FK.Ptr} });
+    | RT.Activation =>
+        (* RT0.RaiseActivation, an ex_seh handler's copy (RTExSeh) *)
+        Set (ARRAY OF RTField {
+        RTField {"exception", M3RT.EA_exception, FK.Ptr},
+        RTField {"arg", M3RT.EA_arg, FK.Ptr},
+        RTField {"module", M3RT.EA_module, FK.Ptr},
+        RTField {"line", M3RT.EA_line, FK.Int},
+        RTField {"pc", M3RT.EA_pc, FK.Ptr},
+        RTField {"info0", M3RT.EA_info0, FK.Ptr},
+        RTField {"info1", M3RT.EA_info1, FK.Ptr},
+        RTField {"un_except", M3RT.EA_un_except, FK.Ptr},
+        RTField {"un_arg", M3RT.EA_un_arg, FK.Ptr} });
     | RT.ArrayTypecell =>
         f := NEW (REF ARRAY OF RTField, NUMBER (TCFields) + 2);  TCBase (f^);
         SUBARRAY (f^, NUMBER (TCFields), 2) := ARRAY OF RTField {
@@ -1178,6 +1193,7 @@ PROCEDURE RTSize (r: RT): INTEGER =
     | RT.EF => RETURN B (M3RT.EF_SIZE);
     | RT.EF1 => RETURN B (M3RT.EF1_SIZE);
     | RT.EF3 => RETURN B (M3RT.EF3_SIZE);
+    | RT.Activation => RETURN B (M3RT.EA_SIZE);
     END;
   END RTSize;
 
@@ -2606,6 +2622,13 @@ TYPE
     pad    : TEXT := NIL;   (* protected: its pad's label *)
     sel    : TEXT := NIL;   (* Finally: its selector, if read *)
     ends   := FALSE;        (* Finally: its code ends with end_finally *)
+    (* ex_seh only (SEH section below) *)
+    act    : TEXT := NIL;   (* Except, Finally as a handler: its activation *)
+    corner := FALSE;        (* Finally: lowered as a handler *)
+    tryL   : TEXT := NIL;   (* protected: the label before its __try *)
+    endL   : TEXT := NIL;   (* Finally: the label ending its __try body *)
+    fendL  : TEXT := NIL;   (* Finally: the label ending its __finally *)
+    code   : MSIR.Scope := NIL;  (* Finally: its FinallyCode scope *)
   END;
 
 VAR
@@ -2617,6 +2640,8 @@ VAR
   curScope : MSIR.Scope := NIL;
   usesSetjmp := FALSE;        (* the unit *)
   atomicsUsed := FALSE;       (* the unit *)
+  seh      := FALSE;          (* ex_seh: Target.Has_SEH (SEH section) *)
+  usesSEH  := FALSE;          (* the unit calls RTExSeh's filters *)
 
 (* The ex_frame checks MSIRToM3CG makes (its CheckScopes). *)
 PROCEDURE CheckScopes (w: Why;  p: MSIR.Proc) =
@@ -2684,6 +2709,7 @@ PROCEDURE EHOf (s: MSIR.Scope): EHS =
 (* The address of protected scope e's activation: its frame's info. *)
 PROCEDURE ActOf (e: EHS): TEXT =
   BEGIN
+    IF seh THEN RETURN "((ADDRESS)&" & e.act & ")" END;
     RETURN "((ADDRESS)&" & e.frame & ".info_exception)";
   END ActOf;
 
@@ -2707,6 +2733,7 @@ PROCEDURE SetupEH (p: MSIR.Proc) =
   BEGIN
     ehs := NIL;  rframe := NIL;  retSlot := NIL;
     IF NOT ehOn THEN RETURN END;
+    IF seh THEN SetupSEH (p);  RETURN END;
     usesSetjmp := usesSetjmp OR n > 1;
     IF n > 1 THEN
       plan := MSIREHPlan.Plan (p);
@@ -2852,6 +2879,7 @@ PROCEDURE Within (s, outer: MSIR.Scope): BOOLEAN =
 
 PROCEDURE DeclareEH () =
   BEGIN
+    IF seh THEN DeclareSEH ();  RETURN END;
     IF ehs # NIL THEN
       FOR k := 0 TO LAST (ehs^) DO
         WITH e = ehs[k] DO
@@ -2880,7 +2908,7 @@ PROCEDURE DeclareEH () =
 (* At p's entry: link the frame that enforces its RAISES clause. *)
 PROCEDURE PushRaisesFrame (p: MSIR.Proc) =
   BEGIN
-    IF rframe = NIL THEN RETURN END;
+    IF rframe = NIL OR seh THEN RETURN END;
     IF rclass = M3RT.HandlerClass.Raises THEN
       Put (rframe & ".raises = " & SegAddr (lay.cseg, MSIRLayout.RaisesOff (lay, p)) & ";");
     END;
@@ -2891,7 +2919,7 @@ PROCEDURE PushRaisesFrame (p: MSIR.Proc) =
 (* Before a return: unlink the RAISES frame, and every frame above it. *)
 PROCEDURE PopRaisesFrame () =
   BEGIN
-    IF rframe # NIL THEN
+    IF rframe # NIL AND NOT seh THEN
       Put (HookSym (MSIR.RtHook.PopEFrame) & "(" & rframe & ".next);");
     END;
   END PopRaisesFrame;
@@ -2934,6 +2962,7 @@ PROCEDURE Leave (from: MSIR.Scope;  target: MSIR.Block;  i: MSIR.Insn;
                  isReturn: BOOLEAN;  v: MSIR.Value) =
   VAR s := MSIREHPlan.FirstFinally (from, target, isReturn);  f: EHS;
   BEGIN
+    IF seh THEN LeaveSEH (from, target, i, isReturn, v);  RETURN END;
     IF s # NIL THEN PopFrames (from, MSIR.ScopeParent (s))
     ELSIF isReturn THEN
       IF rframe = NIL THEN PopFrames (from, NIL) END;
@@ -2975,6 +3004,12 @@ PROCEDURE SetSel (e: EHS;  code: INTEGER) =
 PROCEDURE EndFinally (code: MSIR.Scope) =
   VAR f := EHOf (MSIR.ScopeOwner (code));  out := MSIR.ScopeParent (f.s);
   BEGIN
+    IF seh AND NOT f.corner THEN
+      (* the end of its __finally: the unwind, or the exit that left the
+         __try, goes on *)
+      Put ("goto " & RefLabel (f.fendL) & ";");
+      RETURN;
+    END;
     Put ("if (" & f.sel & " == " & Fmt.Int (MSIREHPlan.Sel_Exc) & ") {");
     Reraise (f);
     Put ("}");
@@ -3032,8 +3067,9 @@ PROCEDURE GenPads () =
 (* Go to handler h, passing the exception's argument from the activation's
    argument word, by value or by reference. *)
 PROCEDURE ToHandler (e: EHS;  READONLY h: MSIR.Handler) =
-  VAR v: MSIR.Value;  t: MSIR.T;  vi: VInfo;  arg := e.frame & ".info_arg";
+  VAR v: MSIR.Value;  t: MSIR.T;  vi: VInfo;  arg: TEXT;
   BEGIN
+    IF seh THEN arg := e.act & ".arg" ELSE arg := e.frame & ".info_arg" END;
     IF MSIR.BlockParamCount (h.entry) = 1 THEN
       v := MSIR.BlockParamValue (h.entry, 0);
       t := MSIR.ValueType (v);  vi := InfoOf (v);
@@ -3068,6 +3104,488 @@ PROCEDURE EmitHandles (e: Emitter;  it: HandlesItem) =
     END;
     Wr.PutText (e.inits, "0}");
   END EmitHandles;
+
+(*------------------------------------------------------------- ex_seh EH *)
+
+(* D26 scopes under ex_seh (Target.Has_SEH: AMD64_NT, ARM64_NT; O24
+   decision 1 as amended 2026-12-24): Windows structured exception handling
+   in C, with Microsoft's __try, __except and __finally, against m3core's
+   ex_seh runtime (RTExSeh).  A raise is RaiseException with Modula-3's
+   code and the activation (RTHooks.Raise, as on the other models); the
+   table-based unwinder of AMD64 and ARM64 Windows finds the handlers, so
+   entering a TRY costs nothing.
+
+   C's __try is lexical, where D26's scopes are a flat CFG, so the blocks
+   are emitted by scope: each protected scope's blocks, and its child
+   scopes', inside its __try, a Handler scope's (and a FINALLY lowered as a
+   handler's) in its parent's region, and a TRY FINALLY's FINALLY code
+   inside its __finally.  A branch into a protected scope goes to the label
+   before its __try (C may not jump into a __try), a branch out of one is
+   an ordinary goto, or return.
+
+   - TRY EXCEPT: __try { body } __except (RTExSeh__Except (info, handles,
+     &act)) { dispatch }.  The filter runs in the search phase, before
+     anything unwinds: it claims a Modula-3 exception its handles list
+     names (any, for ELSE: the list is NIL), and a hardware fault if the
+     list names RuntimeError.E or is NIL (the fault becomes that exception
+     only then, O22's lazy rule), copying the activation into the scope's
+     act, from which the dispatch and handler.activation read it.
+   - TRY FINALLY and LOCK: __try { body } __finally { FINALLY code }.  An
+     exit (unwind_to, ret_through_envelope) leaving the body records its
+     outcome in the scope's selector, as for ex_frame, and goes to the end
+     of the __try body, so that the FINALLY code runs on the normal path,
+     not by a local unwind; after the __finally the selector's outcome is
+     continued.  For an exception the unwinder runs the __finally in its
+     unwind phase; end_finally is the end of the __finally.  A __finally
+     is never a handler, so an unhandled exception reaches RTExSeh's
+     backstop with nothing run (#1637 does not arise).
+   - A FINALLY whose code leaves it (RETURN or EXIT out of the FINALLY
+     code), or reads handler.activation, is lowered as a handler instead:
+     leaving a __finally during an unwind is undefined (O22, "SEH in C"),
+     and a __finally cannot see the exception.  __try { body } __except
+     (RTExSeh__Except (info, NIL, &act)) { selector := Sel_Exc; FINALLY
+     code }, the FINALLY code in the parent's region, as for ex_frame, its
+     end_finally re-raising the activation (ResumeRaiseEx) for Sel_Exc.
+     That is #1637's deviation confined to these FINALLYs.
+   - A RAISES check: the procedure's body in __try { } __except
+     (RTExSeh__Raises (info, raises, &act)) { RTExSeh__Blocked (&act) }:
+     the filter claims a Modula-3 exception the clause does not let out
+     (not <*IMPLICIT*>, not listed), so that it unwinds to the procedure's
+     boundary, its FINALLYs running, and is reported there, as RTExFrame
+     reports it; a FINALLY that returns, exits or raises in the meantime
+     replaces it.
+   No local needs volatile: unlike setjmp's (C11 7.13.2.1), SEH's handlers
+   see the locals as the __try left them (O22's measurements; checked by
+   msir/test/ex_frame). *)
+
+VAR
+  sehOrder : RefSeq.T := NIL;           (* the procedure's emission order *)
+  sehNext  : REF ARRAY OF MSIR.Block := NIL;  (* per block: the next one *)
+  ract     : TEXT := NIL;               (* the RAISES check's activation *)
+
+TYPE
+  SehMark = {Block, Open, Close, Fin, ROpen, RClose};
+  SehItem = REF RECORD
+    mark : SehMark;
+    bi   := -1;              (* Block *)
+    e    : EHS := NIL;       (* Open, Close, Fin *)
+    first: MSIR.Block := NIL;  (* Open, Close: the first block emitted after *)
+    text : TEXT := NIL;      (* the marker's code (SehTexts) *)
+  END;
+
+(* A label that is emitted only if something names it (SehAssemble). *)
+PROCEDURE RefLabel (l: TEXT): TEXT =
+  BEGIN
+    EVAL refd.put ("#" & l, NIL);
+    RETURN l;
+  END RefLabel;
+
+PROCEDURE LabelRefd (l: TEXT): BOOLEAN =
+  VAR r: REFANY;
+  BEGIN
+    RETURN l # NIL AND refd.get ("#" & l, r);
+  END LabelRefd;
+
+(* The protected scope whose entry b is, if a branch from curScope enters
+   it: C may not jump into a __try, so such a branch goes to the label
+   before it. *)
+PROCEDURE EnteredScope (b: MSIR.Block): EHS =
+  VAR s: MSIR.Scope;  e, r: EHS := NIL;
+  BEGIN
+    IF NOT seh OR ehs = NIL THEN RETURN NIL END;
+    s := MSIR.BlockScope (b);
+    (* the outermost of the scopes b is the entry of that the branch
+       enters *)
+    WHILE s # NIL AND MSIR.ScopeEntry (s) = b DO
+      e := EHOf (s);
+      IF e.tryL # NIL AND (curScope = NIL OR NOT Within (curScope, s)) THEN
+        r := e;
+      END;
+      s := MSIR.ScopeParent (s);
+    END;
+    RETURN r;
+  END EnteredScope;
+
+(* Is Finally scope f lowered as a handler: does its FINALLY code leave it
+   (unwind_to a block outside it, ret_through_envelope), or read
+   handler.activation? *)
+PROCEDURE IsCorner (p: MSIR.Proc;  f: MSIR.Scope;  code: MSIR.Scope): BOOLEAN =
+  VAR b: MSIR.Block;  i: MSIR.Insn;
+  BEGIN
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      IF Within (MSIR.BlockScope (b), code) THEN
+        FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+          i := MSIR.BlockInsn (b, ii);
+          CASE MSIR.InsnOp (i) OF
+          | Op.RetThroughEnvelope => RETURN TRUE;
+          | Op.UnwindTo =>
+              IF NOT Within (MSIR.BlockScope (MSIR.InsnBrTarget (i, 0)), code) THEN
+                RETURN TRUE;
+              END;
+          | Op.HandlerActivation =>
+              IF MSIREHPlan.HandlerOwner (MSIR.BlockScope (b)) = f THEN
+                RETURN TRUE;
+              END;
+          ELSE
+          END;
+        END;
+      END;
+    END;
+    RETURN FALSE;
+  END IsCorner;
+
+PROCEDURE SetupSEH (p: MSIR.Proc) =
+  VAR n := MSIR.ProcScopeCount (p);  plan: MSIREHPlan.T;  s: MSIR.Scope;
+      e: EHS;  rt := MSIR.ProcResultType (p);  returns := FALSE;
+  BEGIN
+    ract := NIL;
+    plan := MSIREHPlan.Plan (p);
+    ehs := NEW (REF ARRAY OF EHS, n);
+    FOR k := 0 TO n - 1 DO
+      s := MSIR.ProcScopeAt (p, k);
+      ehs[k] := NEW (EHS, s := s, x := plan[k]);
+    END;
+    FOR k := 0 TO n - 1 DO
+      s := MSIR.ProcScopeAt (p, k);
+      IF MSIR.ScopeKindOf (s) = MSIR.ScopeKind.FinallyCode THEN
+        EHOf (MSIR.ScopeOwner (s)).code := s;
+      END;
+    END;
+    FOR k := 0 TO n - 1 DO
+      e := ehs[k];
+      IF MSIREHPlan.IsProtected (e.s) THEN
+        usesSEH := TRUE;
+        e.tryL := Unique ("L_try");
+        IF MSIR.ScopeKindOf (e.s) = MSIR.ScopeKind.Except THEN
+          e.act := Unique ("_act");
+          rtUsed[RT.Activation] := TRUE;
+        ELSE
+          e.sel := Unique ("_sel");
+          e.corner := IsCorner (p, e.s, e.code);
+          IF e.corner THEN
+            e.act := Unique ("_act");
+            rtUsed[RT.Activation] := TRUE;
+          ELSE
+            e.endL := Unique ("L_tryend");
+            e.fendL := Unique ("L_finend");
+          END;
+          returns := returns OR e.x.returns;
+        END;
+      END;
+    END;
+    IF returns AND rt # NIL AND MSIR.Kind (rt) # TypeKind.Void THEN
+      retSlot := Unique ("_result");
+    END;
+    IF MSIR.ProcChecksRaises (p) THEN
+      usesSEH := TRUE;
+      rframe := Unique ("_raises");  (* only says there is a check *)
+      ract := Unique ("_ract");
+      rtUsed[RT.Activation] := TRUE;
+    END;
+  END SetupSEH;
+
+PROCEDURE DeclareSEH () =
+  BEGIN
+    IF ehs # NIL THEN
+      FOR k := 0 TO LAST (ehs^) DO
+        WITH e = ehs[k] DO
+          IF e.act # NIL THEN
+            Wr.PutText (decls, "  " & RTName[RT.Activation] & " " & e.act & ";\n");
+          END;
+          IF e.sel # NIL THEN
+            Wr.PutText (decls, "  " & IntC & " " & e.sel & " = 0;\n");
+          END;
+        END;
+      END;
+    END;
+    IF retSlot # NIL THEN
+      Wr.PutText (decls, "  " & RetText (curProc) & " " & retSlot & " = 0;\n");
+    END;
+    IF ract # NIL THEN
+      Wr.PutText (decls, "  " & RTName[RT.Activation] & " " & ract & ";\n");
+    END;
+  END DeclareSEH;
+
+(* Leave scopes from 'from' under ex_seh: for a branch to target (with
+   unwind_to i's arguments), or a return of v (NIL: the result is in
+   retSlot, or there is none).  The first Finally scope left takes the
+   outcome: in its selector, then to the end of its __try body (or, for
+   one lowered as a handler, to its FINALLY code); leaving only Except
+   scopes is a goto or return. *)
+PROCEDURE LeaveSEH (from: MSIR.Scope;  target: MSIR.Block;  i: MSIR.Insn;
+                    isReturn: BOOLEAN;  v: MSIR.Value) =
+  VAR s := MSIREHPlan.FirstFinally (from, target, isReturn);  f: EHS;
+      save := curScope;
+  BEGIN
+    IF s = NIL THEN
+      IF isReturn THEN
+        IF v # NIL THEN
+          Put ("return " & Cast (RetText (curProc), Val (v)) & ";");
+        ELSIF retSlot # NIL THEN
+          Put ("return " & retSlot & ";");
+        ELSE
+          Put ("return;");
+        END;
+      ELSE
+        IF i # NIL THEN PassArgs (i, 0, target) END;
+        curScope := from;
+        Put ("goto " & LabelOf (target) & ";");
+        curScope := save;
+      END;
+      RETURN;
+    END;
+    f := EHOf (s);
+    IF isReturn THEN
+      IF v # NIL AND retSlot # NIL THEN Put (retSlot & " = " & Val (v) & ";") END;
+      SetSel (f, MSIREHPlan.Sel_Return);
+    ELSE
+      SetSel (f, MSIREHPlan.TargetCode (f.x, target));
+    END;
+    IF f.corner THEN
+      Put ("goto " & LabelOf (MSIR.ScopeFinally (s)) & ";");
+    ELSE
+      Put ("goto " & RefLabel (f.endL) & ";");
+    END;
+  END LeaveSEH;
+
+(* The child of scope x that s is in (s itself, or an ancestor of s whose
+   parent is x), or NIL if s is not in x. *)
+PROCEDURE ChildOf (x, s: MSIR.Scope): MSIR.Scope =
+  BEGIN
+    WHILE s # NIL DO
+      IF MSIR.ScopeParent (s) = x THEN RETURN s END;
+      s := MSIR.ScopeParent (s);
+    END;
+    RETURN NIL;
+  END ChildOf;
+
+(* The order in which p's blocks are emitted under ex_seh, with the
+   markers of the constructs around them (sehOrder), and each block's
+   successor in it, if no marker comes between (sehNext). *)
+PROCEDURE SehPlanOrder (p: MSIR.Proc) =
+  VAR n := MSIR.ProcBlockCount (p);  done := NEW (REF ARRAY OF BOOLEAN, LAST (ehs^) + 1);
+      root := MSIR.BlockScope (MSIR.ProcBlock (p, 0));
+      it, prev: SehItem;
+
+  PROCEDURE Add (m: SehMark;  e: EHS;  bi := -1) =
+    BEGIN
+      sehOrder.addhi (NEW (SehItem, mark := m, e := e, bi := bi));
+    END Add;
+
+  PROCEDURE Region (x: MSIR.Scope) =
+    VAR s, c: MSIR.Scope;
+    BEGIN
+      FOR bi := 0 TO n - 1 DO
+        s := MSIR.BlockScope (MSIR.ProcBlock (p, bi));
+        IF s = x THEN
+          Add (SehMark.Block, NIL, bi);
+        ELSE
+          c := ChildOf (x, s);
+          IF c # NIL AND NOT done[MSIR.ScopeIndex (c)] THEN
+            done[MSIR.ScopeIndex (c)] := TRUE;
+            Child (c);
+          END;
+        END;
+      END;
+    END Region;
+
+  PROCEDURE Child (c: MSIR.Scope) =
+    VAR e := EHOf (c);
+    BEGIN
+      IF MSIREHPlan.IsProtected (c) THEN
+        Add (SehMark.Open, e);
+        Region (c);
+        Add (SehMark.Close, e);
+        IF MSIR.ScopeKindOf (c) = MSIR.ScopeKind.Finally AND NOT e.corner THEN
+          done[MSIR.ScopeIndex (e.code)] := TRUE;
+          Region (e.code);
+          Add (SehMark.Fin, e);
+        END;
+      ELSIF MSIR.ScopeKindOf (c) = MSIR.ScopeKind.FinallyCode
+            AND NOT EHOf (MSIR.ScopeOwner (c)).corner THEN
+        (* inside its owner's __finally *)
+      ELSE
+        Region (c);  (* handler code, a FINALLY lowered as a handler's *)
+      END;
+    END Child;
+
+  BEGIN
+    sehOrder := NEW (RefSeq.T).init ();
+    sehNext := NEW (REF ARRAY OF MSIR.Block, n);
+    FOR k := 0 TO LAST (done^) DO done[k] := FALSE END;
+    IF ract # NIL THEN Add (SehMark.ROpen, NIL) END;
+    Region (root);
+    IF ract # NIL THEN Add (SehMark.RClose, NIL) END;
+    prev := NIL;
+    FOR k := 0 TO sehOrder.size () - 1 DO
+      it := sehOrder.get (k);
+      IF prev # NIL AND prev.mark = SehMark.Block AND it.mark = SehMark.Block THEN
+        sehNext[prev.bi] := MSIR.ProcBlock (p, it.bi);
+      END;
+      prev := it;
+    END;
+    (* the block an Open or Close marker falls into *)
+    FOR k := 0 TO sehOrder.size () - 1 DO
+      it := sehOrder.get (k);
+      IF k + 1 < sehOrder.size () THEN
+        prev := sehOrder.get (k + 1);
+        IF prev.mark = SehMark.Block THEN it.first := MSIR.ProcBlock (p, prev.bi) END;
+      END;
+    END;
+    <* ASSERT CountBlocks () = n *>
+  END SehPlanOrder;
+
+PROCEDURE CountBlocks (): INTEGER =
+  VAR c := 0;
+  BEGIN
+    FOR k := 0 TO sehOrder.size () - 1 DO
+      IF NARROW (sehOrder.get (k), SehItem).mark = SehMark.Block THEN INC (c) END;
+    END;
+    RETURN c;
+  END CountBlocks;
+
+(* Into the code the markers stand for, in each scope's region: "__try {",
+   "} __except (...) { dispatch }", "} __finally {", the end of a
+   __finally and the continuation of its selector's outcome, and the
+   RAISES check's.  Before any label is emitted, since they name labels. *)
+PROCEDURE SehTexts (p: MSIR.Proc) =
+  VAR it: SehItem;  e: EHS;  head := body;  save := curScope;  out: MSIR.Scope;
+      h: MSIR.Handler;  filter: TEXT;
+  BEGIN
+    FOR k := 0 TO sehOrder.size () - 1 DO
+      it := sehOrder.get (k);
+      e := it.e;
+      body := TextWr.New ();
+      CASE it.mark OF
+      | SehMark.Block =>
+      | SehMark.Open =>
+          curScope := e.s;
+          Wr.PutText (body, "  __try {\n");
+          IF it.first # MSIR.ScopeEntry (e.s) THEN
+            Put ("goto " & LabelOf (MSIR.ScopeEntry (e.s)) & ";");
+          END;
+      | SehMark.Close =>
+          out := MSIR.ScopeParent (e.s);
+          curScope := out;
+          IF MSIR.ScopeKindOf (e.s) = MSIR.ScopeKind.Except THEN
+            filter := "0";
+            FOR j := 0 TO MSIR.ScopeHandlerCount (e.s) - 1 DO
+              IF MSIR.ScopeHandler (e.s, j).exc = NIL THEN filter := NIL END;
+            END;
+            IF filter # NIL THEN
+              filter := SegAddr (lay.cseg, MSIRLayout.HandlesOff (lay, e.s));
+            END;
+            Wr.PutText (body, "  } __except ((int)RTExSeh__Except((ADDRESS)GetExceptionInformation(), "
+                              & Cast ("ADDRESS", Nz (filter)) & ", (ADDRESS)&" & e.act & ")) {\n");
+            (* the handler the filter found, by the exception's uid *)
+            FOR j := 0 TO MSIR.ScopeHandlerCount (e.s) - 1 DO
+              h := MSIR.ScopeHandler (e.s, j);
+              IF h.exc = NIL THEN
+                ToHandler (e, h);
+                EXIT;
+              END;
+              Put ("if (m3_ld_" & IntC & "(" & e.act & ".exception) == "
+                   & Lit64 (MSIR.ExcDescUID (h.exc)) & ") {");
+              ToHandler (e, h);
+              Put ("}");
+            END;
+            Fault (M3CG.RuntimeError.UnhandledException, curLine);
+            Wr.PutText (body, "  }\n");
+          ELSIF e.corner THEN
+            Wr.PutText (body, "  } __except ((int)RTExSeh__Except((ADDRESS)GetExceptionInformation(), "
+                              & "(ADDRESS)0, (ADDRESS)&" & e.act & ")) {\n");
+            SetSel (e, MSIREHPlan.Sel_Exc);
+            Put ("goto " & LabelOf (MSIR.ScopeFinally (e.s)) & ";");
+            Wr.PutText (body, "  }\n");
+          ELSE
+            curScope := e.code;
+            Wr.PutText (body, "  } __finally {\n");
+            IF it.first # MSIR.ScopeFinally (e.s) THEN
+              Put ("goto " & LabelOf (MSIR.ScopeFinally (e.s)) & ";");
+            END;
+          END;
+      | SehMark.Fin =>
+          (* after the __finally: continue the outcome the exit recorded *)
+          out := MSIR.ScopeParent (e.s);
+          curScope := out;
+          FOR j := 0 TO e.x.targets.size () - 1 DO
+            Put ("if (" & e.sel & " == " & Fmt.Int (MSIREHPlan.FirstTarget + j) & ") {");
+            LeaveSEH (out, e.x.targets.get (j), NIL, FALSE, NIL);
+            Put ("}");
+          END;
+          IF e.x.returns THEN
+            LeaveSEH (out, NIL, NIL, TRUE, NIL);
+          ELSE
+            Fault (M3CG.RuntimeError.UnhandledException, curLine);
+          END;
+      | SehMark.ROpen =>
+          Wr.PutText (body, "  __try {\n");
+      | SehMark.RClose =>
+          VAR raises := "0";
+          BEGIN
+            IF MSIR.ProcRaisesCount (p) > 0 THEN
+              raises := SegAddr (lay.cseg, MSIRLayout.RaisesOff (lay, p));
+            END;
+            Wr.PutText (body, "  } __except ((int)RTExSeh__Raises((ADDRESS)GetExceptionInformation(), "
+                              & Cast ("ADDRESS", raises) & ", (ADDRESS)&" & ract & ")) {\n");
+            Put ("RTExSeh__Blocked((ADDRESS)&" & ract & ");");
+            Wr.PutText (body, "  }\n");
+            Fault (M3CG.RuntimeError.UnhandledException, curLine);
+          END;
+      END;
+      it.text := TextWr.ToText (body);
+    END;
+    body := head;  curScope := save;
+  END SehTexts;
+
+PROCEDURE Nz (t: TEXT): TEXT =
+  BEGIN
+    IF t = NIL THEN RETURN "0" END;
+    RETURN t;
+  END Nz;
+
+(* p's code in the order SehPlanOrder planned, each block's code from
+   code[bi], each label where something names it. *)
+PROCEDURE SehAssemble (p: MSIR.Proc;  READONLY code: ARRAY OF TEXT) =
+  VAR it: SehItem;  b: MSIR.Block;  r: REFANY;
+  BEGIN
+    FOR k := 0 TO sehOrder.size () - 1 DO
+      it := sehOrder.get (k);
+      CASE it.mark OF
+      | SehMark.Block =>
+          b := MSIR.ProcBlock (p, it.bi);
+          IF it.bi > 0 AND refd.get (MSIR.BlockLabel (b), r) THEN
+            Wr.PutText (body, LabelOf (b) & ":;\n");
+          END;
+          Wr.PutText (body, code[it.bi]);
+      | SehMark.Open =>
+          IF LabelRefd (it.e.tryL) THEN Wr.PutText (body, it.e.tryL & ":;\n") END;
+          Wr.PutText (body, it.text);
+      | SehMark.Close =>
+          IF LabelRefd (it.e.endL) THEN Wr.PutText (body, it.e.endL & ":;\n") END;
+          Wr.PutText (body, it.text);
+      | SehMark.Fin =>
+          IF LabelRefd (it.e.fendL) THEN Wr.PutText (body, it.e.fendL & ":;\n") END;
+          Wr.PutText (body, "  }\n");
+          Wr.PutText (body, it.text);
+      | SehMark.ROpen, SehMark.RClose =>
+          Wr.PutText (body, it.text);
+      END;
+    END;
+  END SehAssemble;
+
+(* The prototypes of RTExSeh's filters (m3core's ex_seh runtime), as
+   MSIRToC declares Modula-3 procedures, and the header that declares
+   GetExceptionInformation. *)
+PROCEDURE SehLines (): TEXT =
+  BEGIN
+    RETURN "#include <excpt.h>\n"
+      & "/* ex_seh: m3core's RTExSeh (O24 decision 1 as amended) */\n"
+      & IntC & " __cdecl RTExSeh__Except(ADDRESS, ADDRESS, ADDRESS);\n"
+      & IntC & " __cdecl RTExSeh__Raises(ADDRESS, ADDRESS, ADDRESS);\n"
+      & "void __cdecl RTExSeh__Blocked(ADDRESS);\n";
+  END SehLines;
 
 (*------------------------------------------------------------ procedures *)
 
@@ -3549,8 +4067,9 @@ PROCEDURE LineOf (i: MSIR.Insn) =
   END LineOf;
 
 PROCEDURE LabelOf (b: MSIR.Block): TEXT =
-  VAR r: REFANY;  l: TEXT;
+  VAR r: REFANY;  l: TEXT;  e := EnteredScope (b);
   BEGIN
+    IF e # NIL THEN RETURN RefLabel (e.tryL) END;  (* ex_seh: a __try *)
     EVAL refd.put (MSIR.BlockLabel (b), NIL);
     IF labels.get (MSIR.BlockLabel (b), r) THEN RETURN r END;
     l := Unique ("L_" & Ident (MSIR.BlockLabel (b)));
@@ -3603,6 +4122,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
       END;
     END;
     PushRaisesFrame (p);
+    IF seh AND ehs # NIL OR ract # NIL THEN SehPlanOrder (p) END;
     (* each block's code, then its label if a jump names it *)
     VAR head := body;  code := NEW (REF ARRAY OF TEXT, MSIR.ProcBlockCount (p));
         pads: TEXT;
@@ -3611,7 +4131,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
         b := MSIR.ProcBlock (p, bi);
         body := TextWr.New ();
         curScope := MSIR.BlockScope (b);
-        IF ehs # NIL THEN
+        IF ehs # NIL AND NOT seh THEN
           (* a protected scope is entered at its entry block *)
           FOR k := 0 TO LAST (ehs^) DO
             IF ehs[k].frame # NIL AND MSIR.ScopeEntry (ehs[k].s) = b THEN
@@ -3624,18 +4144,25 @@ PROCEDURE GenProc (p: MSIR.Proc) =
         END;
         code[bi] := TextWr.ToText (body);
       END;
-      body := TextWr.New ();
-      GenPads ();
-      pads := TextWr.ToText (body);
-      body := head;
-      FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
-        b := MSIR.ProcBlock (p, bi);
-        IF bi > 0 AND refd.get (MSIR.BlockLabel (b), r) THEN
-          Wr.PutText (body, LabelOf (b) & ":;\n");
+      IF sehOrder # NIL THEN
+        (* ex_seh: by scope, inside the constructs *)
+        body := head;
+        SehTexts (p);
+        SehAssemble (p, code^);
+      ELSE
+        body := TextWr.New ();
+        GenPads ();
+        pads := TextWr.ToText (body);
+        body := head;
+        FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+          b := MSIR.ProcBlock (p, bi);
+          IF bi > 0 AND refd.get (MSIR.BlockLabel (b), r) THEN
+            Wr.PutText (body, LabelOf (b) & ":;\n");
+          END;
+          Wr.PutText (body, code[bi]);
         END;
-        Wr.PutText (body, code[bi]);
+        Wr.PutText (body, pads);
       END;
-      Wr.PutText (body, pads);
     END;
 
     DeclareLocals (p);
@@ -3646,6 +4173,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
     vals := NIL;  cnames := NIL;  labels := NIL;
     body := NIL;  decls := NIL;  curProc := NIL;
     ehs := NIL;  rframe := NIL;  retSlot := NIL;  curScope := NIL;  ehOn := FALSE;
+    sehOrder := NIL;  sehNext := NIL;  ract := NIL;
   END GenProc;
 
 (* The procedure's locals: its allocas, its values that are made, and its
@@ -3829,6 +4357,7 @@ PROCEDURE Jump (b: MSIR.Block;  next: MSIR.Block) =
 
 PROCEDURE NextBlock (bi: INTEGER): MSIR.Block =
   BEGIN
+    IF sehNext # NIL THEN RETURN sehNext[bi] END;  (* ex_seh's order *)
     IF bi + 1 < MSIR.ProcBlockCount (curProc) THEN
       RETURN MSIR.ProcBlock (curProc, bi + 1);
     END;
@@ -4419,6 +4948,7 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
           IF MSIR.ScopeKindOf (e.s) = MSIR.ScopeKind.Except THEN
             Def (res, ActOf (e));
           ELSE
+            (* ex_frame, or ex_seh's FINALLY lowered as a handler (IsCorner) *)
             Def (res, "(" & e.sel & " == " & Fmt.Int (MSIREHPlan.Sel_Exc) & " ? "
                       & ActOf (e) & " : (ADDRESS)0)");
           END;
