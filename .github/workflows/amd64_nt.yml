@@ -21,7 +21,8 @@ on:
           ex_seh (M3_EX_SEH): Windows structured exception handling from
           M3C, __try/__except in place of C++ try/catch, instead of
           ex_stack.  The upgrade's first pass, by the bootstrap's cm3, is
-          ex_frame; its second and everything after are ex_seh.
+          ex_frame; its second and everything after are ex_seh.  The
+          model-mix check reads M3_EX_SEH too.
         default: false
         required: false
         type: boolean
@@ -78,7 +79,6 @@ jobs:
 
     # m3linker rejects a link that mixes ex_frame and ex_stack units (#1681).
     - name: Check that a link mixing exception-handling models is rejected
-      if: ${{ !inputs.seh }}
       run: |
         python3 scripts/ci/eh-model-mix.py
 

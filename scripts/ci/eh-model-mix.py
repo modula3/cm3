@@ -2,7 +2,8 @@
 """Check that m3linker rejects units of the other exception-handling model.
 
 Run after a full upgrade, with the installed cm3 first on PATH, on an
-ex_stack target (AMD64_LINUX with the C back end, AMD64_DARWIN,
+ex_stack target, or on AMD64_NT under ex_seh (M3_EX_SEH set in the
+environment, as for the build; "ex_stack" below then reads "ex_seh") (AMD64_LINUX with the C back end, AMD64_DARWIN,
 ARM64_DARWIN, ARM64_NT, AMD64_NT with the C back end, ...).  It builds a small library and program in a scratch
 directory and ships nothing.
 
@@ -88,6 +89,8 @@ def main():
 
 
 def run(w, cm3, cfg, target):
+    # the installation's model: ex_seh where M3_EX_SEH selects it
+    inst = "ex_seh" if os.environ.get("M3_EX_SEH") else "ex_stack"
     ehl = os.path.join(w, "ehl")
     ehp = os.path.join(w, "ehp")
     os.makedirs(os.path.join(ehl, "src"))
@@ -128,7 +131,7 @@ def run(w, cm3, cfg, target):
     frame_cfg = os.path.join(w, "frame.cfg")
     badback_cfg = os.path.join(w, "badback.cfg")
     write(frame_cfg, 'include("%s")\nM3_USE_STACK_WALKER = FALSE\n'
-          'M3_BACKEND_MODE = "C"\n' % inc)
+          'M3_EX_SEH = FALSE\nM3_BACKEND_MODE = "C"\n' % inc)
     write(badback_cfg, 'include("%s")\nM3_USE_STACK_WALKER = TRUE\n'
           'M3_BACKEND_MODE = "ExternalAssembly"\n' % inc)
 
@@ -176,10 +179,10 @@ def run(w, cm3, cfg, target):
         return os.path.join(w, name + ".log")
 
     # 0. The library, for ex_stack like the installation, and its record.
-    if build(ehl, None, log("l0")) and h_line() == "H ex_stack":
-        ok("0. library built for ex_stack, its link file says H ex_stack")
+    if build(ehl, None, log("l0")) and h_line() == "H " + inst:
+        ok("0. library built for %s, its link file says H %s" % (inst, inst))
     else:
-        bad("0. library build or its H record (is this an ex_stack target?)",
+        bad("0. library build or its H record (is this an %s target?)" % inst,
             log("l0"))
         return 1
 
@@ -190,12 +193,27 @@ def run(w, cm3, cfg, target):
         bad("1. linked a library recorded as ex_frame")
     else:
         line = first_line(log("p1"),
-                          r"Compiling for ex_stack, but linking to ex_frame: .*ehl")
+                          r"Compiling for %s, but linking to ex_frame: .*ehl" % inst)
         if line:
             ok("1. " + line.strip())
         else:
             bad("1. failed without the message", log("p1"))
-    set_h("ex_stack")
+    set_h(inst)
+
+    # 1b. under ex_seh, a library recorded as ex_stack
+    if inst == "ex_seh":
+        set_h("ex_stack")
+        clean_p()
+        if build(ehp, None, log("p1b")):
+            bad("1b. linked a library recorded as ex_stack")
+        else:
+            line = first_line(log("p1b"),
+                              r"Compiling for ex_seh, but linking to ex_stack: .*ehl")
+            if line:
+                ok("1b. " + line.strip())
+            else:
+                bad("1b. failed without the message", log("p1b"))
+        set_h(inst)
 
     # 2. library for ex_stack, program for ex_frame
     clean_p()
@@ -203,7 +221,7 @@ def run(w, cm3, cfg, target):
         bad("2. an ex_frame program linked with ex_stack libraries")
     else:
         line = first_line(log("p2"),
-                          r"Compiling for ex_frame, but linking to ex_stack")
+                          r"Compiling for ex_frame, but linking to %s" % inst)
         if line:
             ok("2. " + line.strip())
         else:
@@ -215,7 +233,7 @@ def run(w, cm3, cfg, target):
         bad("3. linked against an ex_stack m3core")
     else:
         line = first_line(log("p3"),
-                          r"Compiling for ex_frame, but linking to ex_stack: .*m3core")
+                          r"Compiling for ex_frame, but linking to %s: .*m3core" % inst)
         if line:
             ok("3. " + line.strip())
         else:
@@ -226,8 +244,8 @@ def run(w, cm3, cfg, target):
     set_h("ex_frame")
     if (build(ehl, None, log("l4"))
             and first_line(log("l4"),
-                           r"Recompiling for ex_stack, previously ex_frame\.")
-            and h_line() == "H ex_stack"):
+                           r"Recompiling for %s, previously ex_frame\." % inst)
+            and h_line() == "H " + inst):
         ok("4. %s, and it built"
            % first_line(log("l4"), r"Recompiling").strip())
     else:
