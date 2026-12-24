@@ -285,6 +285,12 @@ jobs:
     uses: ./.github/workflows/amd64_nt.yml
     with: {known-failures: msircg}
 
+  # ex_seh: SEH in C through MSIRToC (O24 step 7o), advisory until adopted.
+  AMD64_NT-seh:
+    if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'
+    uses: ./.github/workflows/amd64_nt.yml
+    with: {known-failures: seh, advisory: true, seh: true}
+
   ARM64_NT:
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'
     uses: ./.github/workflows/arm64_nt.yml
