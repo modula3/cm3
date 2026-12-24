@@ -18,6 +18,7 @@ FROM Cstddef IMPORT size_t;
 <*EXTERNAL Cstring__strlen *> PROCEDURE strlen   (s: const_char_star): size_t;
 <*EXTERNAL Cstring__strspn *> PROCEDURE strspn   (s1: const_char_star; s2: const_char_star): size_t;
 <*EXTERNAL Cstring__strcspn*> PROCEDURE strcspn  (s1: const_char_star; s2: const_char_star): size_t;
+<*EXTERNAL Cstring__strstr*>  PROCEDURE strstr   (s1: const_char_star; s2: const_char_star): const_char_star;
 <*EXTERNAL Cstring__memmove*> PROCEDURE memmove  (s1: void_star; s2: const_void_star; n: size_t): void_star;
 <*EXTERNAL Cstring__strcoll*> PROCEDURE strcoll  (s1: const_char_star; s2: const_char_star): int;
 <*EXTERNAL Cstring__strxfrm*> PROCEDURE strxfrm  (s1: char_star; s2: const_char_star; n: size_t): size_t;

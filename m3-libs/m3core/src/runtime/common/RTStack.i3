@@ -51,17 +51,17 @@ PROCEDURE Has_walker (): BOOLEAN;
 
 TYPE
   Frame = RECORD
-    pc  : ADDRESS;
-    sp  : ADDRESS;
-    lock: INTEGER;        (* to ensure that cxt isn't overrun!! *)
-    excRef  : ADDRESS;    (* ref to the exception activation *)
-    tTypeIndex : INTEGER; (* tTypeIndex from the unwinder *)
-    cursor : ADDRESS;     (* libunwind cursor to cur frame *)
-    startIP : ADDRESS;    (* libunwind start ip of current proc *)
-    endIP : ADDRESS;      (* libunwind end ip of current proc *)
-    lsda : ADDRESS;       (* libunwind lsda *)
-    persFn : ADDRESS;     (* libunwind handler pers fn *)
-    landingPad : ADDRESS; (* libunwind landing pad - the IP of the handler *)
+    pc  : ADDRESS := NIL;
+    sp  : ADDRESS := NIL;
+    lock: INTEGER := 0;          (* to ensure that cxt isn't overrun!! *)
+    excRef  : ADDRESS := NIL;    (* ref to the exception activation *)
+    tTypeIndex : INTEGER := 0;   (* tTypeIndex from the unwinder *)
+    cursor : ADDRESS := NIL;     (* libunwind cursor to cur frame *)
+    startIP : ADDRESS := NIL;    (* libunwind start ip of current proc *)
+    endIP : ADDRESS := NIL;      (* libunwind end ip of current proc *)
+    lsda : ADDRESS := NIL;       (* libunwind lsda *)
+    persFn : ADDRESS := NIL;     (* libunwind handler pers fn *)
+    landingPad : ADDRESS := NIL; (* libunwind landing pad - the IP of the handler *)
   END;
 (* A stack frame, as the walker reports it.  Callers use only "pc" and
    "sp"; the rest is the walker's state.  "sp" is an address in the frame (its
@@ -100,5 +100,15 @@ PROCEDURE InstallTerminateHandler ();
    RTException.ReportUnhandled, instead of terminating in the C++ runtime.
    Called once, from RTExStack's initialization; ex_stack only, like
    ThrowM3Exc. *)
+
+(* For testing purposes, configure historical RTStack users to use RTUnwind.
+* Stack means use historical RTStack.
+* Unwind means use newer RTUnwind.
+* RTStack is either slow or requires caching for performance, upon the base libgcc.
+* Either work fine on NT or with libunwind.
+*)
+TYPE ConfigType = {Auto, Unwind, Stack, None};
+
+PROCEDURE ResolveConfig(config:ConfigType):ConfigType;
 
 END RTStack.

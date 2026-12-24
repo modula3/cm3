@@ -2,7 +2,7 @@
 (* All rights reserved.                                        *)
 (* See the file COPYRIGHT for a full description.              *)
 
-UNSAFE MODULE RTExFrame EXPORTS RTException;
+UNSAFE MODULE RTExFrame EXPORTS RTException, RTExceptionInternal;
 
 IMPORT RT0, RTError, RTIO, RTParams, RTOS, RTThread;
 IMPORT Thread, Csetjmp;
@@ -279,10 +279,14 @@ PROCEDURE SanityCheck () =
   END SanityCheck;
 
 PROCEDURE DumpStack () =
-  VAR f := LOOPHOLE(RTThread.GetCurrentHandlers(), Frame);
   BEGIN
     IF NOT DEBUG AND NOT dump_enabled THEN RETURN; END;
+    PrintStack (0);
+  END DumpStack;
 
+PROCEDURE PrintStack (<*UNUSED*>uid: INTEGER) =
+  VAR f := LOOPHOLE(RTThread.GetCurrentHandlers(), Frame);
+  BEGIN
     RTOS.LockHeap (); (* disable thread switching... (you wish!) *)
 
     RTIO.PutText ("------------------ EXCEPTION HANDLER STACK ---------------------\n");
@@ -327,7 +331,7 @@ PROCEDURE DumpStack () =
     RTIO.Flush ();
 
     RTOS.UnlockHeap ();
-  END DumpStack;
+  END PrintStack;
 
 PROCEDURE DumpHandles (x: ExceptionList) =
   VAR first := TRUE;

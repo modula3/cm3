@@ -1,0 +1,5 @@
+UNSAFE INTERFACE UnwindTest;
+
+<*EXTERNAL UnwindTest_NoOpt*>PROCEDURE NoOpt(a:ADDRESS):ADDRESS;
+
+END UnwindTest.

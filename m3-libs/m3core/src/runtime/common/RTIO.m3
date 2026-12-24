@@ -7,7 +7,7 @@
 
 UNSAFE MODULE RTIO;
 
-IMPORT RT0, RTOS, Text, Word;
+IMPORT RT0, Text, Word;
 
 VAR
   len : INTEGER := 0;
@@ -15,9 +15,17 @@ VAR
 
 PROCEDURE PutChar (c: CHAR) =
   BEGIN
-    IF (len > LAST (buf)) THEN Flush (); END;
     buf [len] := c;
     INC (len);
+    <* ASSERT len <= LAST (buf) *>
+
+    (* If the buffer is full, or rather, has room for just one more character, nul terminate and flush.
+     * Nul terminated buffers are hacky but convenient (e.g. strstr).
+     *)
+    IF (len = LAST (buf)) THEN
+      buf [len] := '\000';
+      Flush ();
+    END;
   END PutChar;
 
 PROCEDURE PutChars (a: ADDRESS;  n: INTEGER) =
@@ -105,7 +113,7 @@ PROCEDURE PutText (t: TEXT) =
 PROCEDURE Flush () =
   BEGIN
     IF (len > 0) THEN
-      RTOS.Write (ADR (buf[0]), len);
+      Write (ADR (buf[0]), len);
       len := 0;
     END;
   END Flush;

@@ -5,10 +5,11 @@
 (*| Last modified on Fri May  5 10:13:33 PDT 1995 by kalsow  *)
 (*|      modified on Wed Mar  8 14:21:02 PST 1995 by detlefs *)
 
-UNSAFE MODULE RTAllocStats;
+UNSAFE MODULE RTAllocStats EXPORTS RTAllocStats, RTAllocStatsInternal;
 
+IMPORT RTIO;
 IMPORT RT0, RTType, Word, RTHeapRep, RTAllocator;
-IMPORT RTStack, RTProcedure, RTProcedureSRC, Text, Convert;
+IMPORT RTParams, RTStack, RTProcedure, RTProcedureSRC, RTUnwind, Text, Convert;
 FROM RT0 IMPORT Typecode;
 
 CONST
@@ -32,10 +33,11 @@ TYPE
 
 VAR
   info : InfoList := NIL;
+  debug := FALSE;
 
 PROCEDURE EnableTrace (tc: Typecode) =
   BEGIN
-    IF NOT RTStack.Has_walker () THEN RETURN END;
+    IF NOT (RTStack.Has_walker () OR RTUnwind.Present ()) THEN RETURN; END;
     IF NOT RTType.IsTraced (tc) THEN
       <*NOWARN*> EVAL VAL (-1, CARDINAL); (* force a range fault *)
     END;
@@ -117,24 +119,88 @@ PROCEDURE InsertSiteNum (ref: REFANY;  sitetag: INTEGER) =
     hdr^.spare := sitetag;
   END InsertSiteNum;
 
+(* This is replacable for testing RTUnwind vs. RTStack. *)
+
+PROCEDURE GetSiteFrameNoOp (<*UNUSED*>index, pc, sp: INTEGER) =
+BEGIN
+END GetSiteFrameNoOp;
+
 PROCEDURE GetSite (VAR(*OUT*) site: Site;  skip: CARDINAL) =
   VAR cur, prev: RTStack.Frame;
-  BEGIN
-    RTStack.CurrentFrame (cur);
+      skipped := 0;
+      i := 0;
 
-    FOR i := 0 TO skip-1 DO
-      RTStack.PreviousFrame (cur, prev);
-      cur := prev;
+      (* "stack walk" and "unwind" are almost synonyms generally, but
+      * names of different implementations with differences.
+      *  - unwinder owns the loop and is fast on all systems
+      *  - stack walker cedes the loop to caller but is slow or requires caching
+      *    for performance on many systems.
+      *
+      * "unwind" might be seen as a larger potential action, where stack walk
+      * recovers return addresses, frame pointers, all registers, and unwind
+      * might call frame handlers ("personality routine") and restore registers
+      * like a normal return, possibly to a different address (i.e. exception handling, longjmp).
+      *)
+      config := RTStack.ResolveConfig (StackWalkConfig);
+
+  PROCEDURE Visit (VAR cur: RTUnwind.Frame):BOOLEAN=
+  BEGIN
+    IF skipped <= skip THEN
+      INC (skipped);
+      RETURN TRUE;
     END;
 
+    IF (cur.pc # NIL) AND (i < siteDepth) THEN
+      site.hash   := Word.Xor (site.hash, LOOPHOLE(cur.pc, Word.T));
+      site.pcs[i] := cur.pc;
+
+      (* Low level callback to compare RTStack and RTUnwind. *)
+      GetSiteFrame (i, LOOPHOLE (cur.pc, INTEGER), LOOPHOLE (cur.sp, INTEGER));
+    END;
+
+    INC (i);
+    RETURN i <= LAST (site.pcs) AND i < siteDepth;
+  END Visit;
+
+  BEGIN
     site.hash := 0;
     FOR i := 0 TO LAST (site.pcs) DO
-      IF (cur.pc # NIL) AND (i < siteDepth) THEN
-        RTStack.PreviousFrame (cur, prev);  cur := prev;
-        site.hash   := Word.Xor (site.hash, LOOPHOLE(cur.pc, Word.T));
-        site.pcs[i] := cur.pc;
-      ELSE
-        site.pcs[i] := NIL;
+      site.pcs[i] := NIL;
+    END;
+
+    IF debug THEN
+      RTIO.PutText ("RTAllocStats:StackWalkConfig:");
+      RTIO.PutInt (ORD (StackWalkConfig));
+    END;
+    IF config = RTStack.ConfigType.Stack THEN
+      IF debug THEN
+        RTIO.PutText ("\nRTAllocStats=>RTStack\n");
+      END;
+      RTStack.CurrentFrame (cur);
+
+      FOR i := 0 TO skip-1 DO
+        RTStack.PreviousFrame (cur, prev);
+        cur := prev;
+      END;
+
+      FOR i := 0 TO LAST (site.pcs) DO
+        IF (cur.pc # NIL) AND (i < siteDepth) THEN
+          RTStack.PreviousFrame (cur, prev);  cur := prev;
+          site.hash   := Word.Xor (site.hash, LOOPHOLE(cur.pc, Word.T));
+          site.pcs[i] := cur.pc;
+
+          (* Low level callback to compare RTStack and RTUnwind. *)
+          GetSiteFrame (i, LOOPHOLE (cur.pc, INTEGER), LOOPHOLE (cur.sp, INTEGER));
+        END;
+      END;
+    ELSIF config = RTStack.ConfigType.Unwind THEN
+      IF debug THEN
+        RTIO.PutText ("\nRTAllocStats=>RTUnwind\n");
+      END;
+      RTUnwind.Backtrace (Visit);
+    ELSE
+      IF debug THEN
+        RTIO.PutText ("\nRTAllocStats=>skip\n");
       END;
     END;
   END GetSite;
@@ -194,5 +260,6 @@ PROCEDURE PcToText (pc: ADDRESS): TEXT =
   END PcToText;
 
 BEGIN
+  debug := RTParams.IsPresent ("debug");
 END RTAllocStats.
 

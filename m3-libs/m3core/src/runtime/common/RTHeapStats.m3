@@ -10,12 +10,12 @@
    for a stopped thread, its registers), so each area is reported on its own
    as "T.n", rather than grouped into threads. *)
 
-UNSAFE MODULE RTHeapStats;
+UNSAFE MODULE RTHeapStats EXPORTS RTHeapStats, RTHeapStatsInternal;
 
 IMPORT RT0, RTCollector, RTModule, RTIO, RTHeapMap, RTHeapRep, RTMisc;
 IMPORT RTOS, RTType, RTTypeSRC, RTProcedure, RTProcedureSRC; 
-IMPORT RTStack, RTThread, Word, Text;
-FROM RTIO IMPORT PutInt, PutAddr, PutText;
+IMPORT RTParams, RTStack, RTThread, RTUnwind, Word, Text;
+FROM RTIO IMPORT Flush, PutInt, PutAddr, PutText;
 
 TYPE
   Info = RECORD
@@ -50,6 +50,7 @@ CONST
   MapWordsPerHeapPage = MapBitsPerHeapPage DIV BITSIZE (Word.T);
 
 VAR
+  debug       := FALSE;
   units       : InfoSet;
   unit_roots  : InfoSet;
   stacks      : InfoSet;
@@ -71,7 +72,7 @@ VAR
   n_threads   : INTEGER;
   threads     : ARRAY [0..199] OF ThreadInfo;
 
-PROCEDURE ReportReachable () =
+PROCEDURE ReportReachableInternal (onlyDumpCurrentStack: BOOLEAN) =
   CONST MByte = 1024 * 1024;
   BEGIN
     (* initialize the globals *)
@@ -115,15 +116,17 @@ PROCEDURE ReportReachable () =
     heap_max  := LOOPHOLE (RTHeapRep.p1 * RTHeapRep.BytesPerPage, ADDRESS);
     n_types   := RTType.MaxTypecode () + 1;
 
-    PutText ("\nHEAP: ");
-    PutAddr (heap_min);
-    PutText (" .. ");
-    PutAddr (heap_max);
-    PutText (" => ");
-    PutInt ((heap_max - heap_min) DIV MByte);
-    PutText (".");
-    PutInt ((heap_max - heap_min) * 10 DIV MByte MOD 10);
-    PutText (" Mbytes\n");
+    IF NOT onlyDumpCurrentStack THEN
+      PutText ("\nHEAP: ");
+      PutAddr (heap_min);
+      PutText (" .. ");
+      PutAddr (heap_max);
+      PutText (" => ");
+      PutInt ((heap_max - heap_min) DIV MByte);
+      PutText (".");
+      PutInt ((heap_max - heap_min) * 10 DIV MByte MOD 10);
+      PutText (" Mbytes\n");
+    END;
 
     (* capture the thread info *)
     GetThreads ();
@@ -134,7 +137,7 @@ PROCEDURE ReportReachable () =
     FOR i := 0 TO n_threads-1          DO GetThreadRootStats (threads[i]); END;
     FOR i := 0 TO n_threads-1          DO GetThreadPageStats (threads[i]); END;
 
-    IF (n_overflows > 0) THEN
+    IF NOT onlyDumpCurrentStack AND n_overflows > 0 THEN
       PutText ("  ** warning: ");
       PutInt (n_overflows);
       PutText (" paths, longer than ");
@@ -142,14 +145,16 @@ PROCEDURE ReportReachable () =
       PutText (" REFs, were truncated.\n");
     END;
 
-    ReportUnits ();
-    ReportUnitRoots ();
+    IF NOT onlyDumpCurrentStack THEN
+      ReportUnits ();
+      ReportUnitRoots ();
 
-    ReportStacks ();
-    ReportStackRoots ();
-    ReportStackPages ();
+      ReportStacks ();
+      ReportStackRoots ();
+      ReportStackPages ();
+    END;
 
-    DumpStacks ();
+    DumpStacks (onlyDumpCurrentStack);
     RTIO.Flush ();
 
     (* thaw the world *)
@@ -158,7 +163,12 @@ PROCEDURE ReportReachable () =
     DISPOSE (map);
     RTOS.UnlockHeap (); (* unfreeze the heap *)
     RTCollector.Enable ();
-  END ReportReachable;
+  END ReportReachableInternal;
+
+PROCEDURE ReportReachable () =
+BEGIN
+  ReportReachableInternal (FALSE);
+END ReportReachable;
 
 (*------------------------------------------------------------ REF visits ---*)
 
@@ -576,19 +586,28 @@ VAR
   conservative_cutoff : INTEGER;
   optimistic_cutoff   : INTEGER;
 
-PROCEDURE DumpStacks () =
+PROCEDURE DumpStacks (onlyDumpCurrentStack: BOOLEAN) =
   BEGIN
     conservative_cutoff := MAX (MinInfoBytes (stack_pages) DIV 2, 1024);
     optimistic_cutoff   := MAX (MinInfoBytes (stack_roots) DIV 2, 1024);
-    PutText ("\n-------------------------------------------------------\n");
-    PutText ("Thread stack dumps with references that reach\nat least:\n");
-    PutInt  (optimistic_cutoff, 10);
-    PutText (" bytes under the optimistic scan or\n");
-    PutInt  (conservative_cutoff, 10);
-    PutText (" bytes under the conservative scan.\n\n");
+
+    IF NOT onlyDumpCurrentStack THEN
+      PutText ("\n-------------------------------------------------------\n");
+      PutText ("Thread stack dumps with references that reach\nat least:\n");
+      PutInt  (optimistic_cutoff, 10);
+      PutText (" bytes under the optimistic scan or\n");
+      PutInt  (conservative_cutoff, 10);
+      PutText (" bytes under the conservative scan.\n\n");
+    END;
 
     FOR i := 0 TO n_threads-1 DO
-      IF threads[i].dump THEN DumpStack (threads[i]); END;
+      IF onlyDumpCurrentStack THEN
+        IF threads[i].id = self_id THEN
+          DumpStack (threads[i]);
+        END;
+      ELSE
+        IF threads[i].dump THEN DumpStack (threads[i]); END;
+      END;
     END;
   END DumpStacks;
 
@@ -604,60 +623,65 @@ PROCEDURE MinInfoBytes (READONLY s: InfoSet): INTEGER =
 PROCEDURE DumpStack (READONLY ti: ThreadInfo) =
   CONST Max_proc = 4096;  (* good enough for 99% of the procedures *)
   VAR
-    fp: UNTRACED REF ADDRESS; p, last: ADDRESS;
+    fp: UNTRACED REF ADDRESS;
+    last: ADDRESS;
+    have_frames : BOOLEAN;
+    cur := RTStack.Frame{};
+    config := RTStack.ResolveConfig (StackWalkConfig);
+    state := 0;
+
+  PROCEDURE VisitUnwindFrame (VAR frame: RTUnwind.Frame):BOOLEAN=
+  BEGIN
+    RETURN VisitPcSp (frame.pc, frame. sp);
+  END VisitUnwindFrame;
+
+  PROCEDURE VisitPcSp (pc, sp: ADDRESS):BOOLEAN=
+  VAR
+    p: ADDRESS;
     cons_cnt, cons_bytes : INTEGER;
     opt_cnt, opt_bytes   : INTEGER;
-    have_frames : BOOLEAN;
-    cur, prev: RTStack.Frame;
     proc_start: RTProcedure.Proc;
     file, proc_name: RTProcedureSRC.Name;
   BEGIN
-    (* Frames are known only for our own stack. *)
-    have_frames := (ti.id = self_id) AND RTStack.Has_walker ();
-    IF have_frames THEN
-      RTStack.CurrentFrame (cur);
-      (* frames are placed among the stack's words by "sp" *)
-      IF cur.pc = NIL OR cur.sp = NIL THEN have_frames := FALSE; END;
-    END;
+    IF state = 0 AND (pc = NIL OR sp = NIL) THEN have_frames := FALSE; END;
+    state := 1;
 
-    PutText ("-------------------------------------------------\n");
-    PutText ("Thread T.");
-    PutInt  (ti.id, 1);
-    PutText ("  stack [");
-    PutAddr (ti.stack_start);
-    PutText (" .. ");
-    PutAddr (ti.stack_stop);
-    PutText ("]\n\n");
-    PutText (" stack    optimistic    conservative\n");
-    PutText ("offset  #objs # bytes  #objs # bytes  ref\n");
-    PutText ("------  ----- -------  ----- -------  ------------\n");
-    fp := ti.stack_start;
-    last := LastWord (ti.stack_start, ti.stack_stop);
+    (* Loop over the entire stack. *)
     WHILE (fp <= last) DO
 
-      IF have_frames THEN
-        WHILE (cur.sp <= fp) AND (cur.pc # NIL) DO
-          RTProcedureSRC.FromPC (cur.pc, proc_start, file, proc_name);
-          IF (proc_start # NIL) AND (cur.pc - proc_start < Max_proc) THEN
-            PutInt  (cur.sp - ti.stack_start, 5);
-            PutText ("                                 --> ");
-            PutStr  (proc_name);
-            IF (cur.pc # proc_start) THEN
-              PutText (" + ");
-              PutInt (cur.pc - proc_start);
-            END;
-            IF (file # NIL) THEN
-              PutText (" in ");
-              PutStr (PathTail (file));
-            END;
-            PutText ("\n");
+      (* Print return addresses and function information until function stack pointers (sp) pass stack pointer cursor (fp).
+      * This goes back and forth, interleaving objects and return addresses. *)
+
+      WHILE have_frames AND sp <= fp AND pc # NIL DO
+        RTProcedureSRC.FromPC (pc, proc_start, file, proc_name);
+        IF (proc_start # NIL) AND (pc - proc_start < Max_proc) THEN
+          Flush (); (* help tests see entire lines in hooked RTIO *)
+          PutInt  (sp - ti.stack_start, 5);
+          PutText ("                                 --> ");
+          PutStr  (proc_name);
+          IF (pc # proc_start) THEN
+            PutText (" + ");
+            PutInt (pc - proc_start);
           END;
-          RTStack.PreviousFrame (cur, prev);
-          cur := prev;
+          IF (file # NIL) THEN
+            PutText (" in ");
+            PutStr (PathTail (file));
+          END;
+          PutText ("\n");
+          Flush (); (* help tests see entire lines in hooked RTIO *)
         END;
+        IF config = RTStack.ConfigType.Stack THEN
+          RTStack.PreviousFrame (cur, cur);
+          sp := cur.sp;
+          pc := cur.pc;
+        END;
+        (* Yield to unwinder which will get another frame and call us again. *)
+        RETURN TRUE;
       END;
 
+      (* Read a pointer from the stack. *)
       p := fp^;
+
       WITH page = RTHeapRep.AddressToPage(p), d = page.desc DO
         IF page # NIL AND d.space = RTHeapRep.Space.Current THEN
           IF d.space = RTHeapRep.Space.Current THEN
@@ -692,34 +716,78 @@ PROCEDURE DumpStack (READONLY ti: ThreadInfo) =
             END;
           END;
         END;
-      END;
 
-      IF NOT have_frames THEN
-        (* maybe this stack element is a PC we should print *)
-        RTProcedureSRC.FromPC (p, proc_start, file, proc_name);
-        IF (proc_start # NIL) AND (p - proc_start < Max_proc) THEN
-          PutInt  (fp - ti.stack_start, 5);
-          PutText ("                                 [PC ");
-          PutAddr (p);
-          PutText ("] ");
-          PutStr  (proc_name);
-          IF (p # proc_start) THEN
-            PutText (" + ");
-            PutInt (p - proc_start);
+        (* Without a stack walker, lookup every pointer on the stack within known function ranges. *)
+
+        IF NOT have_frames THEN
+          (* maybe this stack element is a PC we should print *)
+          RTProcedureSRC.FromPC (p, proc_start, file, proc_name);
+          IF (proc_start # NIL) AND (p - proc_start < Max_proc) THEN
+            PutInt  (fp - ti.stack_start, 5);
+            PutText ("                                 [PC ");
+            PutAddr (p);
+            PutText ("] ");
+            PutStr  (proc_name);
+            IF (p # proc_start) THEN
+              PutText (" + ");
+              PutInt (p - proc_start);
+            END;
+            IF (file # NIL) THEN
+              PutText (" in ");
+              PutStr (PathTail (file));
+            END;
+            PutText ("\n");
           END;
-          IF (file # NIL) THEN
-            PutText (" in ");
-            PutStr (PathTail (file));
-          END;
-          PutText ("\n");
         END;
-      END;
 
-      INC (fp, RTThread.PointerAlignment);
+        INC (fp, RTThread.PointerAlignment);
+      END;
     END;
+    RETURN FALSE;
+  END VisitPcSp;
+
+  BEGIN
+    (* Frames are known only for our own stack. *)
+    (* frames are placed among the stack's words by "sp" *)
+
+    have_frames := ((ti.id = self_id) AND (config # RTStack.ConfigType.None));
+    fp := ti.stack_start;
+    last := LastWord (ti.stack_start, ti.stack_stop);
+
+    IF debug THEN
+      RTIO.PutText ("have_frames:");
+      RTIO.PutInt (ORD (have_frames));
+      RTIO.PutText ("\n");
+      RTIO.Flush ();
+    END;
+
+    PutText ("-------------------------------------------------\n");
+    PutText ("Thread T.");
+    PutInt  (ti.id, 1);
+    PutText ("  stack [");
+    PutAddr (ti.stack_start);
+    PutText (" .. ");
+    PutAddr (ti.stack_stop);
+    PutText ("]\n\n");
+    PutText (" stack    optimistic    conservative\n");
+    PutText ("offset  #objs # bytes  #objs # bytes  ref\n");
+    PutText ("------  ----- -------  ----- -------  ------------\n");
+
+    IF have_frames THEN
+      IF config = RTStack.ConfigType.Unwind THEN
+        RTUnwind.Backtrace (VisitUnwindFrame);
+      ELSIF config = RTStack.ConfigType.Stack THEN
+        (* Start RTStack in same frame as RTUnwind. *)
+        RTStack.CurrentFrame (cur);
+        WHILE VisitPcSp (cur.pc, cur.sp) DO END;
+      END;
+    END;
+
+    (* Walk entire stack, no matter when RTStack/RTUnwind terminated or no walker or other thread. *)
+    WHILE VisitPcSp (NIL, NIL) DO END;
+
   END DumpStack;
 
-     
 (*--------------------------------------------------------- low-level I/O ---*)
 
 PROCEDURE PathTail (a: ADDRESS): ADDRESS =
@@ -750,4 +818,5 @@ PROCEDURE PadText (t: TEXT;  width := 0) =
   END PadText;
 
 BEGIN
+  debug := RTParams.IsPresent("debug");
 END RTHeapStats.

@@ -706,6 +706,17 @@ p_test ("p3", "p461", "RTHeapRep.VisitAllRefs in a loop while threads allocate a
 p_test ("p3", "p463", "allocation-site tracing (RTAllocStats) while the program is collected: the allocator does not call RTAllocator.callback for the collector's own objects")
 p_test ("p3", "p464", "RTStack walks of stacks 1 to 2000 frames deep, on several threads at once and with allocation-site tracing on: every frame, the same in place and interleaved")
 p_test ("p3", "p429", "RTStack/libunwind")
+% Unix systems all have RTUnwind and RTStack.
+% NT for now only has RTStack. This will maybe change.
+% RTStack is not so bad, on NT and Darwin, but on other systems
+% it is either slow or requires complicated caching to speed up.
+if not equal (TARGET_OS, "NT")
+  p_test ("p3", "p441", "Unwind.Backtrace")
+  p_test ("p3", "p451", "RTUnwind.Backtrace")
+  p_test ("p3", "p452", "RTAllocStats using RTStack vs. RTUnwind")
+  p_test ("p3", "p453", "RTHeapStats using RTStack vs. RTUnwind")
+  p_test ("p3", "p454", "RTException.PrintStack using RTStack vs. RTUnwind")
+end
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
 p_test ("p3", "p423", "RAISES clauses are checked at run time on every target")

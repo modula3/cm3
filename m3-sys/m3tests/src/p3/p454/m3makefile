@@ -1,0 +1,5 @@
+% Optimized to cover frame pointer omission, counteracted by config's -Oy-.
+m3_optimize (TRUE)
+import ("patternmatching")
+implementation ("Main")
+include ("../../Test.common")
