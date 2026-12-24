@@ -164,12 +164,16 @@ PROCEDURE CName (n: TEXT): TEXT =
 (* The C name of a variable, formal or field n: CName's, and kept clear of
    the names the unit's preamble defines, its object-like macros (NaN,
    Infinity, NAN, INFINITY) and its helpers' and types' prefixes (m3_,
-   M3_, T_), which a C local or member would shadow or a macro replace.
+   M3_, T_), which a C local or member would shadow or a macro replace,
+   and of the object-like macros of the C library's headers it includes:
+   errno and NULL (Microsoft's <stddef.h>, for offsetof, defines errno as a
+   call of _errno, so that a formal named errno became a function pointer).
    M3C, which suffixes every local, did not need this. *)
 PROCEDURE VarName (n: TEXT): TEXT =
   BEGIN
     IF Text.Equal (n, "NaN") OR Text.Equal (n, "Infinity")
        OR Text.Equal (n, "NAN") OR Text.Equal (n, "INFINITY")
+       OR Text.Equal (n, "errno") OR Text.Equal (n, "NULL")
        OR HasPrefix (n, "m3_") OR HasPrefix (n, "M3_") OR HasPrefix (n, "T_") THEN
       RETURN "m3_" & n;
     END;
@@ -3476,7 +3480,7 @@ PROCEDURE SehTexts (p: MSIR.Proc) =
             IF filter # NIL THEN
               filter := SegAddr (lay.cseg, MSIRLayout.HandlesOff (lay, e.s));
             END;
-            Wr.PutText (body, "  } __except ((int)RTExSeh__Except((ADDRESS)GetExceptionInformation(), "
+            Wr.PutText (body, "  } __except ((int)RTExSeh__Except((ADDRESS)_exception_info(), "
                               & Cast ("ADDRESS", Nz (filter)) & ", (ADDRESS)&" & e.act & ")) {\n");
             (* the handler the filter found, by the exception's uid *)
             FOR j := 0 TO MSIR.ScopeHandlerCount (e.s) - 1 DO
@@ -3493,7 +3497,7 @@ PROCEDURE SehTexts (p: MSIR.Proc) =
             Fault (M3CG.RuntimeError.UnhandledException, curLine);
             Wr.PutText (body, "  }\n");
           ELSIF e.corner THEN
-            Wr.PutText (body, "  } __except ((int)RTExSeh__Except((ADDRESS)GetExceptionInformation(), "
+            Wr.PutText (body, "  } __except ((int)RTExSeh__Except((ADDRESS)_exception_info(), "
                               & "(ADDRESS)0, (ADDRESS)&" & e.act & ")) {\n");
             SetSel (e, MSIREHPlan.Sel_Exc);
             Put ("goto " & LabelOf (MSIR.ScopeFinally (e.s)) & ";");
@@ -3527,7 +3531,7 @@ PROCEDURE SehTexts (p: MSIR.Proc) =
             IF MSIR.ProcRaisesCount (p) > 0 THEN
               raises := SegAddr (lay.cseg, MSIRLayout.RaisesOff (lay, p));
             END;
-            Wr.PutText (body, "  } __except ((int)RTExSeh__Raises((ADDRESS)GetExceptionInformation(), "
+            Wr.PutText (body, "  } __except ((int)RTExSeh__Raises((ADDRESS)_exception_info(), "
                               & Cast ("ADDRESS", raises) & ", (ADDRESS)&" & ract & ")) {\n");
             Put ("RTExSeh__Blocked((ADDRESS)&" & ract & ");");
             Wr.PutText (body, "  }\n");
@@ -3576,12 +3580,14 @@ PROCEDURE SehAssemble (p: MSIR.Proc;  READONLY code: ARRAY OF TEXT) =
   END SehAssemble;
 
 (* The prototypes of RTExSeh's filters (m3core's ex_seh runtime), as
-   MSIRToC declares Modula-3 procedures, and the header that declares
-   GetExceptionInformation. *)
+   MSIRToC declares Modula-3 procedures, and of the intrinsic behind
+   GetExceptionInformation, which a filter expression may call.  Not
+   <excpt.h>, which in C defines try, except, finally and leave as macros,
+   names a Modula-3 variable may have. *)
 PROCEDURE SehLines (): TEXT =
   BEGIN
-    RETURN "#include <excpt.h>\n"
-      & "/* ex_seh: m3core's RTExSeh (O24 decision 1 as amended) */\n"
+    RETURN "/* ex_seh: m3core's RTExSeh (O24 decision 1 as amended) */\n"
+      & "void* __cdecl _exception_info(void);\n"
       & IntC & " __cdecl RTExSeh__Except(ADDRESS, ADDRESS, ADDRESS);\n"
       & IntC & " __cdecl RTExSeh__Raises(ADDRESS, ADDRESS, ADDRESS);\n"
       & "void __cdecl RTExSeh__Blocked(ADDRESS);\n";

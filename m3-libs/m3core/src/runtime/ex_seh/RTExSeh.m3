@@ -67,7 +67,7 @@ PROCEDURE M3Act (r: WinNT.PEXCEPTION_RECORD): Act =
     RETURN NIL;
   END M3Act;
 
-PROCEDURE Except (info, handles, act: ADDRESS): INTEGER RAISES ANY =
+PROCEDURE Except (info, handles, act: ADDRESS): INTEGER =
   VAR
     xp := LOOPHOLE (info, WinNT.PEXCEPTION_POINTERS);
     r  := xp.ExceptionRecord;
@@ -113,7 +113,7 @@ PROCEDURE Except (info, handles, act: ADDRESS): INTEGER RAISES ANY =
     RETURN ContinueSearch;
   END Except;
 
-PROCEDURE Raises (info, raises, act: ADDRESS): INTEGER RAISES ANY =
+PROCEDURE Raises (info, raises, act: ADDRESS): INTEGER =
   VAR
     xp := LOOPHOLE (info, WinNT.PEXCEPTION_POINTERS);
     r  := xp.ExceptionRecord;

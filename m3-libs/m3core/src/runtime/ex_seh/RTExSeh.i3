@@ -18,10 +18,10 @@ CONST
   ContinueSearch = 0;   (* EXCEPTION_CONTINUE_SEARCH *)
   ExecuteHandler = 1;   (* EXCEPTION_EXECUTE_HANDLER *)
 
-(* The filters raise nothing; "RAISES ANY" only spares them a RAISES
-   check, which would be a filter of its own around a filter. *)
+(* The filters raise nothing: a filter that raised would raise from the
+   search phase, over the raiser's frames. *)
 
-PROCEDURE Except (info, handles, act: ADDRESS): INTEGER RAISES ANY;
+PROCEDURE Except (info, handles, act: ADDRESS): INTEGER;
 (* The filter of a TRY EXCEPT, "info" GetExceptionInformation()'s
    EXCEPTION_POINTERS.  "handles" is the TRY's exceptions, a list of uids
    ended by 0, or NIL for one with ELSE (or a TRY FINALLY lowered as a
@@ -35,7 +35,7 @@ PROCEDURE Except (info, handles, act: ADDRESS): INTEGER RAISES ANY;
    Else ContinueSearch: C++'s exceptions and other foreign ones, stack
    overflow, and a breakpoint or other fault, are never taken. *)
 
-PROCEDURE Raises (info, raises, act: ADDRESS): INTEGER RAISES ANY;
+PROCEDURE Raises (info, raises, act: ADDRESS): INTEGER;
 (* The filter of a procedure's RAISES check, "raises" its RAISES list (a
    list of uids ended by 0, or NIL for RAISES {}).  ExecuteHandler, with
    the activation copied to "act", for a Modula-3 exception the clause does
