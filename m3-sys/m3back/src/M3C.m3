@@ -57,6 +57,11 @@ TYPE Multipass_t = M3CG_MultiPass.T OBJECT
 
 TYPE LabelRef = REF INTEGER; (* REF Label; Label = INTEGER *)
 
+(* ex_seh (Target.Has_SEH): the words of the activation buffer each
+   __except's filter fills, BYTESIZE (RT0.RaiseActivation); m3core's
+   RTExSeh.ActWords, which RTExSeh checks. *)
+CONST RaiseActivationWords = 9;
+
 TYPE
 T = M3CG_DoNothing.T OBJECT
 
@@ -85,6 +90,9 @@ T = M3CG_DoNothing.T OBJECT
         try_pad_stack: RefSeq.T := NIL; (* per ended TRY awaiting its landing_pad: the
                                            label its catch jumps to if M3C names it, else NIL *)
         try_pad_count := 0;
+        try_index_stack: RefSeq.T := NIL; (* ex_seh: per open TRY, its REF INTEGER
+                                             index in its function, naming its
+                                             activation buffer _m3_act<i> *)
         op_index := 0;
 
         unit_name := "L_";
@@ -2566,6 +2574,8 @@ TYPE Proc_t = M3CG.Proc OBJECT
     current_block: Block_t := NIL;
     needs_return := FALSE; (* Is this a non-void function without a return yet? *)
     has_try := FALSE; (* ex_stack: contains try/landing_pad, so declares _m3_caught *)
+    try_count := 0; (* ex_seh: its TRYs (start_try), each with an activation buffer *)
+    try_next := 0;  (* ex_seh: the next TRY's index, as they are emitted *)
     calls_setjmp := FALSE; (* ex_frame: calls setjmp, so its automatics are volatile *)
 
     METHODS
@@ -3459,6 +3469,14 @@ BEGIN
     END;
     FOR i := FIRST(Prefix) TO LAST(Prefix) DO
         print(self, Prefix[i] & "\n");
+    END;
+    IF Target.Has_SEH THEN
+        (* ex_seh: each __except's filter (end_try).  _exception_info is
+           the intrinsic behind GetExceptionInformation, declared as
+           <excpt.h> declares it. *)
+        print(self, "void* __cdecl _exception_info(void);\n"
+                  & cgtypeToText[Target.Integer.cg_type]
+                  & " __cdecl RTExSeh__Except(ADDRESS, ADDRESS, ADDRESS);\n");
     END;
     IF Target.Extended.size = 128 THEN
       (* EXTENDED is the C compiler's long double where that is binary128
@@ -6930,6 +6948,7 @@ END Locals_begin_procedure;
 PROCEDURE Locals_start_try (locals: Locals_t) =
 BEGIN
     locals.self.current_proc.has_try := TRUE;
+    INC(locals.self.current_proc.try_count);
 END Locals_start_try;
 
 <*NOWARN*>PROCEDURE Locals_landing_pad (locals: Locals_t; t: ZType; handler: Label;
@@ -7034,6 +7053,20 @@ BEGIN
 
     IF proc.has_try THEN
         print(self, "void* _m3_caught=0;\n");
+    END;
+
+    (* ex_seh: each TRY's activation buffer, which its __except's filter
+       fills (RTExSeh.Except copies the raise's activation into it, before
+       anything is unwound) and _m3_caught then points to.  One per TRY, as
+       a handler may hold its activation while a TRY in it catches
+       another. *)
+
+    IF Target.Has_SEH THEN
+        proc.try_next := 0;
+        FOR i := 0 TO proc.try_count - 1 DO
+            print(self, "void* _m3_act" & Fmt.Int(i) & "["
+                        & Fmt.Int(RaiseActivationWords) & "];\n");
+        END;
     END;
 
     (* ex_frame: the volatile local copies of parameters (Param_Shadowed),
@@ -8966,11 +8999,27 @@ PROCEDURE start_try (self : T) =
     END;
     r := NEW(LabelRef); r^ := FIRST(Label); (* sentinel: no handler label yet *)
     self.try_handler_stack.addhi(r);
-    print(self, "try {\n");
+    IF Target.Has_SEH THEN
+      (* ex_seh: a structured exception handling __try; end_try writes its
+         __except *)
+      IF self.try_index_stack = NIL THEN
+        self.try_index_stack := NEW(RefSeq.T).init();
+      END;
+      WITH i = NEW(REF INTEGER) DO
+        i^ := self.current_proc.try_next;
+        INC(self.current_proc.try_next);
+        <*ASSERT i^ < self.current_proc.try_count*>
+        self.try_index_stack.addhi(i);
+      END;
+      print(self, "__try {\n");
+    ELSE
+      print(self, "try {\n");
+    END;
   END start_try;
 
 PROCEDURE end_try (self : T) =
   VAR r: LabelRef;
+      catch := "} catch (_M3Exc& _m3exc) { _m3_caught = _m3exc.act; goto ";
   BEGIN
     IF debug THEN
       self.comment("end_try");
@@ -8979,6 +9028,19 @@ PROCEDURE end_try (self : T) =
     r := NARROW(self.try_handler_stack.remhi(), LabelRef);
     IF self.try_pad_stack = NIL THEN
       self.try_pad_stack := NEW(RefSeq.T).init();
+    END;
+    IF Target.Has_SEH THEN
+      (* ex_seh: the filter takes every Modula-3 exception (and a hardware
+         fault, as RuntimeError.E), as ex_stack's catch does, copying its
+         activation into this TRY's buffer; the handler code tests it and
+         re-raises one it does not handle.  The handler label comes from
+         the landing pad, as for ex_stack. *)
+      WITH i = NARROW(self.try_index_stack.remhi(), REF INTEGER)^,
+           act = "_m3_act" & Fmt.Int(i) DO
+        catch := "} __except (RTExSeh__Except ((ADDRESS)_exception_info (), "
+                 & "(ADDRESS)0, (ADDRESS)" & act & ")) { _m3_caught = "
+                 & act & "; goto ";
+      END;
     END;
     IF r^ = FIRST(Label) THEN
       (* No invoke seen, but the body can still raise: a runtime check
@@ -8990,13 +9052,11 @@ PROCEDURE end_try (self : T) =
          LOCK. *)
       WITH name = "L_try_pad_" & Fmt.Int(self.try_pad_count) DO
         INC(self.try_pad_count);
-        print(self, "} catch (_M3Exc& _m3exc) { _m3_caught = _m3exc.act; goto "
-                  & name & "; }\n");
+        print(self, catch & name & "; }\n");
         self.try_pad_stack.addhi(name);
       END;
     ELSE
-      print(self, "} catch (_M3Exc& _m3exc) { _m3_caught = _m3exc.act; goto L" 
-                & LabelToHex(r^) & "; }\n");
+      print(self, catch & "L" & LabelToHex(r^) & "; }\n");
       self.try_pad_stack.addhi(NIL);
     END;
   END end_try;
