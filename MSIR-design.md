@@ -3731,10 +3731,15 @@ discipline; nothing below is duplicated between back ends):
      (`@M3stackdump`) is the `walker/` RtlVirtualUnwind walker AMD64_NT
      already had.  Imports: KERNEL32 and VCRUNTIME140
      (`__C_specific_handler`), no VCRUNTIME140_1 or C++ library.
-   - *A fix MSIRToC needed on MSVC under any model*: a formal named
-     `errno` (OSErrorWin32.Raise0's) became a function pointer, Microsoft's
+   - *Fixes MSIRToC needed beyond ex_seh*: a formal named `errno`
+     (OSErrorWin32.Raise0's) became a function pointer, Microsoft's
      `<stddef.h>` (included for `offsetof`) defining `errno` as
-     `(*_errno())`; `VarName` now renames `errno` and `NULL`.
+     `(*_errno())`, so `VarName` renames `errno` and `NULL`, and
+     `restrict`, a keyword in C but not C++ (Juno-2's Editor.m3); records
+     passed to C by value need the type table, now built for every unit
+     under ex_seh (MSIREmit; p411 and eight more were refused without it);
+     and a barrier-only GcLoad named a folded field address as a value
+     never made (m3browser; strict MSIRToC under any model).
    - *CI*: msir.yml's advisory `AMD64_NT-seh` job (amd64_nt.yml with
      `seh: true`: `M3_EX_SEH=1` from the bootstrap on, the model-mix check
      skipped), against `known-failures/AMD64_NT-seh`.
@@ -3750,6 +3755,11 @@ discipline; nothing below is duplicated between back ends):
    - *The EH test* (msir/test/ex_frame) passes, built plain and at /O2
      (per-file compiles; see the bulk-compile note below), with no
      `volatile` anywhere.
+   - *The standard packages* (CI's AMD64_NT set, `concierge buildship
+     --backend c all -caltech-other -caltech-parser -m3-scheme`) all
+     build under ex_seh, every unit through MSIRToC, except
+     llvm22bindings, which needs an LLVM the VM does not have (not
+     ex_seh's).
    - *Interoperation and faults* (14 checks, all pass): a C `__except`
      claiming a Modula-3 raise, a Modula-3 FINALLY between them running; a
      C `__except` declining it for a Modula-3 handler beyond; a C
@@ -3801,6 +3811,14 @@ discipline; nothing below is duplicated between back ends):
      (magpie, as `msirc-exframe`): AMD64_LINUX and I386_LINUX 616/616
      each, 1,585 and 1,591 units lowered, none fallen back; the EH test
      passes.
+   - *msir CI* (run 51510582490, at ef8f4a13a5, dispatched by hand): the
+     advisory `AMD64_NT-seh` job green (m3tests 616, none failing, against
+     an empty `AMD64_NT-seh`), and the other 20 jobs green (AMD64_NT,
+     ARM64_NT, I386_NT, MinGW, Darwin, Linux, MSIRToC's `ex_frame` jobs,
+     three MSIRObj ladders) but ARM64_DARWIN's MSIRObj ladder, which had
+     no runner and was cancelled.  An earlier run found what the VM's newer cm3
+     had hidden: CI's bootstrap cm3 defines no `M3_EH_MODEL`, and Quake's
+     `and` does not short-circuit (NT.common now tests in two steps).
    - *A note on NT.common's bulk C compile* (all models, not ex_seh's):
      the one `cl` call takes the optimisation flag of the last file
      compiled, so a program's units built with `-O` were compiled
@@ -3844,8 +3862,7 @@ discipline; nothing below is duplicated between back ends):
    - *Still C++ in the program*: M3C's `_m3main.cpp` (7a's last choice),
      compiled without exception handling.
 
-   *What remains of 7o*: a CI run with the advisory `AMD64_NT-seh` job
-   green; the standard packages (being built on the VM); ARM64_NT built
+   *What remains of 7o*: ARM64_NT built
    and tested (no ARM64 Windows machine here); the RAISES `__try`'s
    effect on inlining, if it matters, by a RAISES check only where the
    front end cannot prove the clause; and the C4532 warnings, which
