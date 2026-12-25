@@ -14,5 +14,8 @@ On the msir branch, msir.yml runs master's per-target workflows with
 their known-failures input set to "msircg", and they read msir's own
 lists: <TARGET>-msircg for the C backend, <TARGET>-msircg-<backend> for
 another, with the same suffixes (AMD64_LINUX-msircg-O2,
-S390X_LINUX-msircg-qemu).  The MSIR ladder's (MSIRObj) lists are
+S390X_LINUX-msircg-qemu).  On AMD64_FREEBSD, AMD64_MINGW and S390X_LINUX,
+whose configurations make MSIRToC the C back end (M3_MSIRC, MSIR-design
+O24 step 7i), the input is "msirc" and the lists <TARGET>-msirc
+(S390X_LINUX-msirc-qemu).  The MSIR ladder's (MSIRObj) lists are
 <TARGET>-msir.
