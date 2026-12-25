@@ -11,6 +11,9 @@ IMPORT Expr, Type;
 
 PROCEDURE New (a: Expr.T;  t: Type.T): Expr.T;
 
+PROCEDURE Operand (e: Expr.T): Expr.T;
+(* a, if e is New (a, t); otherwise e itself. *)
+
 PROCEDURE RepType (a: Expr.T;  t: Type.T): Type.T;
 (* The representation type of LOOPHOLE (a, t), a either the argument or
    the LOOPHOLE expression New made of it.  Of a designator held in fewer
