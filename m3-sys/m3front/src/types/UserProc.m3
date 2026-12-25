@@ -126,7 +126,7 @@ PROCEDURE Compile (p: CallExpr.T): MSIR.Value =
         END;
       END;
       (* Indirect call through a procedure-typed variable or expression.
-         Only a value formal of procedure type can hold a closure (a nested
+         Only a formal of procedure type can hold a closure (a nested
          procedure passed as an actual), or in UNSAFE code a LOOPHOLE of one
          to a procedure type, so only a call through one of those needs
          EmitClosureCall's CL_marker dispatch, as on master (CouldBeClosure,
@@ -196,9 +196,11 @@ PROCEDURE Compile (p: CallExpr.T): MSIR.Value =
   END Compile;
 
 (* A nested procedure can be passed as an actual but not assigned (2.3.1),
-   so in safe code only a value formal of procedure type can hold a closure
+   so in safe code only a formal of procedure type can hold a closure
    (Variable.HasClosure): a pointer to the CL_marker word, then the
-   procedure and its static link.  A call through such a formal tests for
+   procedure and its static link.  A value or READONLY formal, and a VAR
+   formal too, since a value formal holding a closure can be passed by
+   VAR.  A call through such a formal tests for
    the marker (EmitClosureCall, as master's GenClosureCall); a call
    through any other expression -- a variable, a field, an element, a
    call's result -- is a plain indirect call; and assigning the formal

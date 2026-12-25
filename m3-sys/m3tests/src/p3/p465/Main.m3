@@ -17,7 +17,10 @@
    LOOPHOLE; for top-level procedures, also through an ADDRESS made from
    p, and LOOPHOLEs of procedure constants.  The nested procedures read and
    write their own frame's variables while frames of the same procedure,
-   further in, call them: each must reach the frame it was passed from. *)
+   further in, call them: each must reach the frame it was passed from.
+   Also calls through VAR and READONLY formals bound to a formal holding
+   a nested procedure, which a safe module can write: a VAR formal could
+   hold a closure too, but a call through one did not test for it. *)
 UNSAFE MODULE Main;
 IMPORT IO, Fmt;
 
@@ -209,6 +212,32 @@ PROCEDURE F1 () =
     Check ("#1835", seen, 12);
   END F1;
 
+(* A value formal holding a closure, passed by VAR and by READONLY. *)
+PROCEDURE ViaVar (VAR q: P;  i: INTEGER) = BEGIN q (i) END ViaVar;
+PROCEDURE ViaRO (READONLY q: P;  i: INTEGER) = BEGIN q (i) END ViaRO;
+
+PROCEDURE ByRef () =
+  VAR seen := 0;  v: P := TopP;
+  PROCEDURE N (i: INTEGER) =
+    BEGIN
+      seen := 10 * seen + i;
+    END N;
+  PROCEDURE Pass (p: P) =
+    BEGIN
+      ViaVar (p, 1);
+      ViaRO (p, 2);
+      p (3);
+    END Pass;
+  BEGIN
+    Pass (N);
+    Check ("closure through VAR and READONLY formals", seen, 123);
+    topSum := 0;
+    ViaVar (v, 4);
+    ViaRO (v, 5);
+    Pass (TopP);
+    Check ("TopP through VAR and READONLY formals", topSum, 4 + 5 + 1 + 2 + 3);
+  END ByRef;
+
 BEGIN
   F1 ();
 
@@ -235,6 +264,8 @@ BEGIN
   Check ("LOOPHOLE (TopG, G)", LOOPHOLE (TopG, G) (2).e, 10);
 
   Outer (3, FALSE, TopP, TopF, TopG);
+
+  ByRef ();
 
   IF failures = 0 THEN
     IO.Put ("ok\n");

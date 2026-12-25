@@ -33,8 +33,8 @@ TYPE ClosureCheck = {None, Conditional, Fail};
 PROCEDURE ClosureCheckKind (e: Expr.T): ClosureCheck;
 (* The check e, a value of a procedure type, needs where a closure is
    refused: Fail if it is a nested procedure (IsNestedConstant),
-   Conditional if it could hold a closure (ClosureSource (e) is a value
-   formal of procedure type, Variable.HasClosure), else None.  None too
+   Conditional if it could hold a closure (ClosureSource (e) is a formal
+   of procedure type, Variable.HasClosure), else None.  None too
    when narrow checks are off (Host.doNarrowChk). *)
 
 END UserProc.

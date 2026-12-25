@@ -1155,6 +1155,7 @@ r_test ("r0", "r018", "a nested procedure passed as an actual, LOOPHOLEd to ADDR
 r_test ("r0", "r019", "a nested procedure passed as an actual, LOOPHOLEd to another procedure type and then to INTEGER, is a checked runtime error")
 r_test ("r0", "r020", "assigning LOOPHOLE (p, P), p a nested procedure passed as an actual, is a checked runtime error")
 r_test ("r0", "r021", "a nested procedure LOOPHOLEd to ADDRESS: a static warning and a checked runtime error")
+r_test ("r0", "r022", "assigning a VAR formal bound to a value formal that holds a nested procedure is a checked runtime error")
 r_test ("r0", "r009", "sub-byte field assigned a value outside its range")
 r_test ("r0", "r008", "INC past the upper bound of a subrange variable")
 r_test ("r0", "r007", "VALUE argument outside its formal's subrange")
