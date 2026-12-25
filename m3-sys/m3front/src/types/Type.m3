@@ -842,14 +842,21 @@ PROCEDURE GenCellPtrs (): INTEGER =
 (********************** variable initialization **************************)
 
 (*EXPORTED*)
-PROCEDURE InitValue (t: T;  zeroed: BOOLEAN) =
+PROCEDURE InitValue (t: T;  zeroed: BOOLEAN;  zeroRest := FALSE) =
   VAR c1, c2: INTEGER;  tmp: CG.Val;
   BEGIN
     t := Check (t);
+    IF zeroed THEN zeroRest := FALSE END;
 
     c1 := InitCost (t, zeroed);
     IF (c1 = 0) THEN
-      CG.Discard (CG.Type.Addr);
+      IF zeroRest THEN
+        (* the type needs no value, but the variable gets one: zero *)
+        CG.Boost_addr_alignment (t.info.alignment);
+        Zero (t);
+      ELSE
+        CG.Discard (CG.Type.Addr);
+      END;
       RETURN;
     END;
 
@@ -860,8 +867,9 @@ PROCEDURE InitValue (t: T;  zeroed: BOOLEAN) =
         CG.Boost_addr_alignment (t.info.alignment);
         Zero (t);
         RETURN;
-      ELSIF (c1 > 2 * c2) THEN
-        (* it will pay to zero the variable first *)
+      ELSIF (c1 > 2 * c2) OR (zeroRest AND IsStructured (t)) THEN
+        (* it will pay to zero the variable first; or a record or array
+           must be zero where its parts' defaults do not store *)
         tmp := CG.Pop ();
         CG.Push (tmp);
         CG.Boost_addr_alignment (t.info.alignment);
