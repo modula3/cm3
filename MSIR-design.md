@@ -54,7 +54,7 @@ the rationale in the commit.
 | **Full stack self-hosting**     | **Achieved 2026-07-14**: m3core (311 objects) + libm3 (299 objects) also build clean in MSIRObj mode. Full m3tests with MSIRObj runtime+stdlib: 292 tests, 26 errors — identical to C-backend baseline. The entire CM3 system (runtime, stdlib, compiler) runs from LLVM IR. |
 | **Bootstrap fixpoint stability** | **Confirmed 2026-07-14**: Two consecutive three-stage fixpoint tests pass. Stage-1 (C-backend cm3) and stage-2 (MSIRObj cm3) generate bit-for-bit identical .ll files for all 383 compiler-package modules (m3middle×26, m3linker×12, m3front×299, m3quake×18, m3objfile×4, cm3×15). Stage-3 repeats the result. The MSIR code generator is fully deterministic and self-consistent. |
 | **`do-cm3-base` clean**         | **2026-07-14**: All 24 base packages (m3core, libm3, m3middle, m3quake, tcp, …) build and ship in MSIRObj mode with zero failures. |
-| **`do-cm3-std` clean**          | **2026-07-14**: 195 of 196 attempted packages build and ship in MSIRObj mode. One failure (`caltech-other/voronoi`) is a pre-existing C89 `void*` cast rejected by clang — reproduces identically with the C backend; zero MSIR codegen failures. 3 packages omitted on Darwin (tapi, serial, tcl). |
+| **`do-cm3-std` clean**          | **2026-07-14**: 195 of 196 attempted packages build and ship in MSIRObj mode. One failure (`caltech-other/voronoi`) is a pre-existing C89 `void*` cast rejected by clang — reproduces identically with the C backend; zero MSIR codegen failures. 3 packages omitted on Darwin (tapi, serial, tcl).  **Rechecked 2026-12-25 on ARM64_LINUX:** 230 of 231 through MSIRObj, as through C, none failing for MSIRObj (O23, item 5). |
 
 Walkthroughs done (updated 2026-07-14): OBJECT + METHOD, TRY/EXCEPT/FINALLY, open arrays,
 module init, nested procedures, VAR/READONLY, SUBARRAY,
@@ -2703,9 +2703,60 @@ bootstrap.
      the two-phase protocol (O8).
   5. Measured parity with the C backend: m3tests and the three-stage
      fixpoint (both hold on the `ex_stack` targets), the std packages
-     (195 of 196 in July; to recheck), usable debug info (the DWARF type
-     dedup is deferred review item 3), debugger support, and compile and
-     run times (`llc` runs per unit).
+     (195 of 196 in July; rechecked 2026-12-25 on ARM64_LINUX, below),
+     usable debug info (the DWARF type dedup is deferred review item 3),
+     debugger support, and compile and run times (`llc` runs per unit).
+
+     *The std packages through MSIRObj on ARM64_LINUX (2026-12-25,
+     ermine, msir `c30684a569`, LLVM 22.1.8's `llc`):* **230 of 231
+     build and ship, as through C; no failure is MSIRObj's.**  The
+     install: the d5.12.2 bootstrap, the ladder's stage 1 (`concierge
+     full-upgrade --backend c base`) and stage 2 (the compiler packages
+     rebuilt through MSIRObj and the stage-2 cm3 installed); then, with
+     that cm3 in MSIRObj, everything cleaned and rebuilt: master CI's
+     list (`all -caltech-other -caltech-parser -m3-scheme`, less `m3cc`
+     and `llvm` as `full-upgrade` builds it), 171 packages, the base
+     libraries and the compiler included, and the three sets CI leaves
+     out (caltech-parser, caltech-other, m3-scheme), 60 more.  Package by
+     package and past failures (concierge's `buildship` ignores `-k`);
+     the objects are `llc`'s (no GCC `.comment`).  For comparison, the
+     same packages through C from `concierge upgrade --backend c`.  The
+     one failure, in both: `m3-sys/llvm/llvm22` (m3llvm links with the
+     machine's LLVM 14, not 22; an environment gap).  ermine has no
+     `xorg-dev`, which CI installs: at first X11R4's link wanted `-lXft
+     -lXaw -lXmu -lXpm` and the 52 packages that need it (Trestle and
+     up) failed in both; with those libraries unpacked from Ubuntu's
+     packages into a home directory (on gcc's `LIBRARY_PATH`) all 53
+     build in both.  July's one failure, `voronoi`, builds (clang's C89
+     complaint; ermine's C compiler is gcc).  Not offered on this target
+     by concierge: tcl, tapi, serial, m3gdb.  *Build times* (packages
+     one at a time, unoptimised): CI's list 424 s through MSIRObj,
+     1,416 s through C; the three other sets 102 s and 276 s.
+
+     *Programs* from those packages, run from both installs: the
+     self-tests of arithmetic, binIO, bitvector, m3crypto, slisp,
+     libm3's arith, fmt, scan, os, sequence, random and four pickle
+     tests, sortedtableextras' rbtest, netobj's pkl and pklWide; mscheme
+     on a script; obliq; the parserlib test, whose `ktok`, `klex`, `kyacc`
+     and `kext` output is compared too, as are `stubgen`'s and
+     `sharedobjgen`'s; `m3tohtml` over libm3, `m3totex`, `dirfp`,
+     `cmpdir`.  Their output is the same but for random seeds,
+     timings, a timestamp and DNS, with two exceptions.  (1)
+     patternmatching's test: `RegEx.Compile ("")` matched nothing through
+     MSIRObj.  `Compile` reads its lookahead `next_c` before assigning it
+     when the pattern is empty; msir's C path lambda-lifts `next_c` into
+     an ordinary local, which M3C zero-initialises (`={0};
+     //always-init`), and MSIRToLLVM's alloca held 16_94.  A library bug,
+     legal behaviour for both back ends; fixed on branch
+     `msir-stdarm-fix` (`ae08301e41`, `next_c := NUL`), with which the
+     test's output through MSIRObj is C's.  It leaves a parity question:
+     M3C and MSIRToC zero-initialise locals and MSIRToLLVM does not, so a
+     program that reads an unassigned variable can differ between them.
+     (2) Recursion depth: an obliq procedure recursing on itself
+     overflows the stack at depth 563 through MSIRObj and 1,233 through
+     C (a segmentation fault in both): on that path the unoptimised
+     MSIRObj build uses about 2.2 times the stack of gcc -O0's (not
+     examined further).
 - *Per target:*
   | Target | Distance | Beyond the above |
   |--------|----------|------------------|
