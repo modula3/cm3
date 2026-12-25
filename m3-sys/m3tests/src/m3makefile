@@ -729,6 +729,7 @@ p_test ("p3", "p470", "integers narrower than a register to and from C, both way
 p_test ("p3", "p471", "records of each size and member class the s390x convention places differently, to and from C by value")
 p_test ("p3", "p463", "allocation-site tracing (RTAllocStats) while the program is collected: the allocator does not call RTAllocator.callback for the collector's own objects")
 p_test ("p3", "p464", "RTStack walks of stacks 1 to 2000 frames deep, on several threads at once and with allocation-site tracing on: every frame, the same in place and interleaved")
+p_test ("p3", "p465", "calls through LOOPHOLE (p, P) of a nested procedure passed as p reach it with its static link, as p (i) does (#1835)")
 p_test ("p3", "p429", "RTStack/libunwind")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p472", "uninitialised locals hold a fixed value, zero, unoptimized and optimized: scalars, a record, an array, up-level variables, a block's on each entry")

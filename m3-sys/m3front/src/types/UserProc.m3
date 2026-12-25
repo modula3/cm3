@@ -10,7 +10,7 @@ MODULE UserProc;
 
 IMPORT M3ID, Type, Expr, ExprRep, ProcType, Formal;
 IMPORT Procedure, NamedExpr, Variable, QualifyExpr, Value;
-IMPORT CallExpr, ProcExpr, ErrType;
+IMPORT CallExpr, ProcExpr, ErrType, Loophole;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
 
 (* Externally dispatched-to, using a field of Methods: *)
@@ -127,10 +127,12 @@ PROCEDURE Compile (p: CallExpr.T): MSIR.Value =
       END;
       (* Indirect call through a procedure-typed variable or expression.
          Only a value formal of procedure type can hold a closure (a nested
-         procedure passed as an actual), so only a call through one needs
-         EmitClosureCall's CL_marker dispatch, as on master (CouldBeClosure,
-         GenClosureCall).  Any other value, a constant (NIL included), a
-         variable, a field or an element, is a plain procedure pointer. *)
+         procedure passed as an actual), or in UNSAFE code a LOOPHOLE (of
+         such a formal, or of an ADDRESS made from one), so only a call
+         through one of those needs EmitClosureCall's CL_marker dispatch, as
+         on master (CouldBeClosure, GenClosureCall).  Any other value, a
+         constant (NIL included), a variable, a field or an element, is a
+         plain procedure pointer. *)
       VAR
         fnVal   : MSIR.Value;
         rtype   : MSIR.T;
@@ -194,11 +196,26 @@ PROCEDURE Compile (p: CallExpr.T): MSIR.Value =
     END;
   END Compile;
 
-(* Master's CouldBeClosure: a call through e may reach a closure only if e
-   names a value formal of procedure type (Formal.HasClosure). *)
+(* Master's CouldBeClosure: TRUE if a call through proc must test for a
+   closure (the CL_marker word) before calling.  A nested procedure can be
+   passed as an actual but not assigned, so in safe code only a value formal
+   of procedure type can hold a closure (Variable.HasClosure), and a call
+   through any other expression -- a variable, a field, an element, a call's
+   result -- is a plain indirect call.
+
+   In UNSAFE code LOOPHOLE is the one other way a closure can reach a
+   callee: LOOPHOLE (p, P) (i) with p such a formal, or LOOPHOLE (a, P) (i)
+   with a an ADDRESS that came from one (#1835).  So a call directly through
+   a LOOPHOLE tests too, as a call through the formal would; that costs a
+   load and a compare per such call, in UNSAFE code only.  The parser keeps
+   no parentheses, so (LOOPHOLE (p, P)) (i) is the same expression.  A
+   LOOPHOLE called through is of a procedure type, since the call is checked
+   as one.  A LOOPHOLE stored to a variable first, and called through that,
+   is still not tested: pass it to a formal. *)
 PROCEDURE CouldBeClosure (proc: Expr.T): BOOLEAN =
   VAR name: M3ID.T;  value: Value.T;
   BEGIN
+    IF Loophole.Is (proc) THEN RETURN TRUE END;
     RETURN (NamedExpr.Split (proc, name, value))
         AND (Value.ClassOf (value) = Value.Class.Var)
         AND (Variable.HasClosure (value));

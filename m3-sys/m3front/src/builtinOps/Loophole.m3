@@ -92,6 +92,11 @@ PROCEDURE Capture (ce: CallExpr.T;  ca: CaptureAnalysis.T) =
     Expr.CaptureLV (ce.args[0], ca);
   END Capture;
 
+PROCEDURE Is (e: Expr.T): BOOLEAN =
+  BEGIN
+    RETURN (Z # NIL) AND CallExpr.IsCallOn (e, Z);
+  END Is;
+
 PROCEDURE Initialize () =
   BEGIN
     Z := CallExpr.NewMethodList (2, 2, TRUE, FALSE, TRUE, NIL,
