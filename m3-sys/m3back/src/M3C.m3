@@ -7007,14 +7007,14 @@ BEGIN
 
     print(self, function_prototype(proc, FunctionPrototype_t.Define) & "\n{\n");
 
-    (* declare and sometimes zero non-uplevel locals (including temporaries) *)
+    (* declare and zero used locals (including temporaries) *)
 
     FOR i := 0 TO proc.Locals_Size() - 1 DO
         WITH local = proc.Locals(i) DO
 
             (* ASSERT local.type # NIL *) (* TODO: unfortunately not *)
 
-            IF (NOT local.up_level) AND local.used THEN
+            IF local.used THEN
                 (* backend generated locals need to be initialized
                  * Temporarily maybe, TODO:? structs too.
                  * TODO:? packed types need be initialized because
