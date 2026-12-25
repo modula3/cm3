@@ -195,7 +195,7 @@ Options can be applied to all commands and package actions.
 
 GENERAL_OPTION = -k | --keep-going | -l | --list-only | -n | --no-action
 
-  * -k | --keep-going :: ignore errors and continue with commands
+  * -k | --keep-going :: continue past a failed package; list the failures and exit non-zero at the end
   * -l | --list-only :: list packages that would be affected
   * -n | --no-action :: print commands that would be executed, but make no changes
 
@@ -428,6 +428,9 @@ class Cm3:
         self._no_action  = False
         self._no_buffering  = False
 
+        # Packages that failed while keep_going let the run continue.
+        self._failures = []
+
     def backend(self):
         "The compiler backend to use when building packages"
 
@@ -570,6 +573,15 @@ class Cm3:
     def keep_going(self):
         "Continue running the concierge script in event of errors"
         return self._keep_going
+
+    def record_failure(self, package_path):
+        "Note a package that failed, so that the run can report it and fail at the end"
+        if package_path not in self._failures:
+            self._failures.append(package_path)
+
+    def failures(self):
+        "Packages that failed under keep_going, in the order they failed"
+        return self._failures
 
     def list_only(self):
         "List packages selected by current command-line"
@@ -872,10 +884,12 @@ class PackageAction(WithCm3):
         for package_path in package_paths:
             try:
                 self.execute_path(package_path)
-            except:
+            except Exception as err:
                 self._success = False
                 if not self.keep_going():
                     raise
+                print(f"\nconcierge: {package_path} failed ({err}); continuing\n", flush=True)
+                self.cm3().record_failure(package_path)
 
     def run(self, package_path, args):
         "Execute a cm3 child process"
@@ -1010,13 +1024,11 @@ class BuildShip(PackageAction):
     def execute_path(self, package_path):
         # These have to be done in lockstep.  Because of various
         # unclear dependencies, building everything before shipping
-        # anything yields a broken system.
+        # anything yields a broken system.  A package whose build fails
+        # is never shipped: the failure raises out of here before the
+        # ship, and with keep_going the run moves on to the next package.
         self._buildglobal.execute_path(package_path)
         self._ship.execute_path(package_path)
-
-    def keep_going(self):
-        "If the build fails, we don't ship"
-        return False
 
 
 class CompositeAction(PackageAction):
@@ -2081,6 +2093,12 @@ class Concierge:
         command.set_options(self)
         command.execute()
 
+        # Under keep_going a failed package doesn't stop the run, but the
+        # run must not report success.
+        failures = self.cm3().failures()
+        if failures:
+            raise FatalError("concierge: these packages failed:\n  " + "\n  ".join(failures))
+
     def cm3(self):
         if not self._cm3:
             self._cm3 = Cm3(
@@ -2148,6 +2166,7 @@ if __name__ == "__main__":
         Concierge().main()
     except FatalError as err:
         print(f"{err.message}")
+        sys.exit(1)
     except UsageError as err:
         print(f"{err.message}\n")
         show_usage()
