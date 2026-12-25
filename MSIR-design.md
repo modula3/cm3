@@ -3688,6 +3688,136 @@ discipline; nothing below is duplicated between back ends):
      still goes straight to M3C, in every mode, strict included: it is not
      built from MSIR.  Retiring M3C (7n) needs it written another way.
 
+7i. *MSIRToC as the C back end of the targets already `ex_frame`*:
+   AMD64_FREEBSD, AMD64_MINGW and S390X_LINUX (the step 7 plan's step 7i;
+   no EH model changes, so no link breaks).  *Done (2026-12-25, branch
+   `msirc-7i`; not on msir):*
+   - *Selection: `M3_MSIRC`,* a configuration variable inside
+     `M3_BACKEND_MODE = "C"` (the plan's decision 6: no new mode name, so
+     the previous release's cm3 reads the configuration), after 7o's
+     `M3_EX_SEH`.  The Builder reads it into `Target.MSIRC` in the C mode
+     only (`CompileUnits`); the other back ends ignore it, so a
+     configuration may set it whatever the mode (S390X_LINUX's MSIRObj and
+     MSIRAsm are MSIRToLLVM, untouched).  `SetupEHModel` refuses it beside
+     the stack walker in the C mode, as 7a refuses `@M3msircstrict` under
+     `ex_stack` ("MSIRToC lowers exception handling only under ex_frame and
+     ex_seh ...").  It means `@M3msircstrict` for every unit from the front
+     end (`M3Backend.MSIRToCFor`, `LowerC`; a unit MSIRToC declines stops
+     the compilation, "unit not lowered (M3_MSIRC)"), with
+     `@M3nomsirc[=UNITS]` still the way back to M3C per compilation;
+     MSIREmit builds the type table for it.  A cm3 from before 7i does not
+     read `M3_MSIRC` and writes M3C's C, as before.
+   - *The three configurations* set it unless `M3_NOMSIRC` is defined
+     (`-DM3_NOMSIRC`) or set non-empty in the environment, which keeps a
+     whole build (concierge, m3tests) on MSIRToM3CG and M3C: the
+     per-configuration way back 7a left for the default switch, in the
+     form of step 4's `M3_EX_FRAME`.  No other configuration sets it.
+   - *The C is compiled as the configurations compile it today: as C++*,
+     not C.  The units keep M3C's names (`.cpp`); FreeBSD's `SYSTEM_CC` is
+     `c++ -x c++`, MinGW's `compile_c` passes `-xc++` to its g++, and
+     S390X_LINUX's gcc takes a `.cpp` as C++.  MSIRToC's C is still valid
+     C++ (step 2's dialect choice), so nothing needed changing; plain C
+     (`.c`, plan decision 7) is 7c/7d's.  The generated main program is
+     still M3C's `_m3main.cpp` (7a's last choice).
+   - *The bootstrap path* (plan 4.3: no reverse two-phase).  A target
+     upgraded from a released bootstrap (AMD64_MINGW from d5.12.3's
+     AMD64_NT one, as `amd64_mingw.yml` does): concierge's first pass is
+     the release's cm3, which ignores `M3_MSIRC` and writes M3C's
+     `ex_frame` C; its second pass is the new cm3, which rebuilds the
+     front end, m3core and libm3 included, through MSIRToC, strictly; the
+     install is MSIRToC's but for each program's `_m3main`.  No config
+     edit between the passes.  AMD64_FREEBSD and S390X_LINUX have no
+     released bootstrap: CI makes one on AMD64_LINUX with this tree's cm3
+     (`cross-bootstrap.yml`, `make-bootstrap --target`), which reads the
+     target's configuration, so their bootstraps are MSIRToC's C already
+     (the plan's 4.4 for these targets, ahead of 7k), and every pass after
+     is MSIRToC's.
+
+   Verified (2026-12-25):
+   - *S390X_LINUX* (magpie, `cm3-s390x-cross`: an AMD64_LINUX cm3 from
+     this tree by `concierge upgrade` from d5.12.3, cross-compiling with
+     s390x-linux-gnu-gcc, programs under qemu-user): m3core, libm3 and tcp
+     strict through MSIRToC by the configuration alone, 611 C files, every
+     unit lowered, none fallen back (m3core's 288 files each with
+     MSIRToC's preamble); the same with `M3_NOMSIRC` set in `cm3.cfg`,
+     none through MSIRToC.
+     m3tests: through MSIRToC 612/619, through M3C 612/619, the same seven
+     qemu-only thread-signal failures in both (p005, p006, p007, p442,
+     p446, p459, p461; `S390X_LINUX-msirc-qemu`), no test unit fallen
+     back.  The big-endian probes (betest, behx: packed fields, wide sets,
+     odd-width integers, C reading Modula-3's sets and records) and the C
+     interoperation tests p411, p426, p434, p454, p470 and p471 as
+     programs: MSIRToC's output identical to M3C's, and to the expected
+     output where the test has one.  No big-endian MSIRToC bug showed, so
+     this branch has no MSIRToC fix.  m3core with `@M3nomsirc` under
+     `M3_MSIRC` byte-identical to the `M3_NOMSIRC` build (288 files).  The d5.12.3 release's cm3, given
+     this configuration, builds m3core as M3C (none of its 288 files
+     MSIRToC's).  `make-bootstrap --target S390X_LINUX` from this tree's
+     cm3: 1,347 C files, 1,345 MSIRToC's, the other two the `_m3main.cpp`
+     of cm3 and mklib; cross-built with CMake (s390x-linux-gnu-g++, as
+     C++), its cm3 runs under qemu.
+   - *AMD64_MINGW* (the Windows VM, MSYS2's mingw-w64 gcc, from d5.12.3's
+     AMD64_NT bootstrap as `amd64_mingw.yml`): `concierge upgrade`
+     (12 minutes, both passes) and tcp; m3core, libm3 and tcp rebuilt
+     with the per-unit report, 608 C files, every unit lowered, none
+     fallen back, every file with MSIRToC's preamble; m3tests, every test
+     through MSIRToC, 977 test units lowered and none fallen back: none
+     failing (check-results' 618 tests), as `AMD64_MINGW-msirc` has it.
+     m3core with `@M3nomsirc` byte-identical to `M3_NOMSIRC=1`'s (287
+     files); the release's cm3 with this configuration writes M3C (none of
+     its 287 files MSIRToC's).  gcc compiles the units as C++ (`-xc++`).
+   - *AMD64_FREEBSD* (msir CI's FreeBSD 15 VM job, by hand; nothing
+     local can run FreeBSD): its bootstrap made by this tree's AMD64_LINUX
+     cm3 (MSIRToC's C, compiled by FreeBSD's clang++ with CMake), then
+     `concierge full-upgrade` (13 minutes; the headless packages) and
+     m3tests, every unit through MSIRToC, strictly: no failure (618 tests,
+     `AMD64_FREEBSD-msirc` empty).
+   - *Everything else unchanged* (ARM64_DARWIN, the new cm3 against
+     f4702df3a8's, the same install and sources): C and MSIRObj output of
+     m3core, libm3 and m3front byte-identical (288, 294 and 597 files in
+     each mode); m3tests C 615/619 (p452, p453, r014, r015) and MSIRObj
+     618/619 (p453), known only; the LLVM link test 181/181.  On
+     ARM64_DARWIN's `ex_stack` C configuration `-DM3_MSIRC` is refused
+     with the message above; under `M3_EX_FRAME` it gives m3core's 288
+     files byte-identical to `@M3msircstrict`'s, every unit lowered, and
+     with `@M3nomsirc` beside it byte-identical to a plain build; the old
+     cm3 with `-DM3_MSIRC` writes exactly its plain output.
+   - *msir CI*: @@CI@@
+
+   *Choices made (for Tony):*
+   - *A configuration variable, `M3_MSIRC`*, not the compiler's default
+     inside `"C"` on these targets with the configuration saying nothing:
+     the choice stays in the configuration, where 7o's `M3_EX_SEH` and the
+     EH model already are, and the compiler stays target-neutral.  At 7j
+     the variable can become the default (set in `cm3cfg.common` or read
+     as TRUE when absent) and `M3_NOMSIRC` the switch back.
+   - *Strict, not falling back*: a unit MSIRToC cannot lower is an error
+     on these targets, as plan section 5 wants for CI and as ex_seh has it;
+     `@M3nomsirc` and `M3_NOMSIRC` are the ways back.
+   - *Ignored, not refused, by the other back ends*, unlike `M3_EX_SEH`,
+     which changes the model for every back end: `M3_MSIRC` only chooses
+     the C back end's lowering.
+   - *`M3_NOMSIRC`* (define or environment) as the whole-build escape,
+     beside `@M3nomsirc`; without it a user could not go back to M3C for a
+     concierge upgrade, which passes no `@M3` parameters.
+   - *The lists renamed*: `known-failures/<TARGET>-msircg` became
+     `-msirc` for the three targets (contents unchanged), since no job runs
+     them through MSIRToM3CG and M3C any more; msir.yml passes
+     `known-failures: msirc` to their four jobs (MinGW, FreeBSD, S390X
+     under qemu, S390X native).
+   - *Still C++*: these targets compile MSIRToC's C as C++ until 7c/7d name
+     it `.c`; S390X_LINUX's gcc would then compile it as C at once, while
+     FreeBSD's and MinGW's configurations force C++ (`-x c++`) and would
+     need their compile lines changed.
+
+   *What remains of 7i*: landing on msir (Tony's word, after this
+   entry's CI run); the MinGW check of a release's AMD64_NT dist (the
+   release dry run's verify job, which waits on a macOS build that got no
+   runner in the run above); and the jobs' status, MinGW advisory as on
+   master (#1287), FreeBSD and S390X by hand.  Beyond 7i: plain C for these
+   targets (7c/7d), the generated main program (7n), and master's own
+   configurations, which change only with D25's merge.
+
 7o. *SEH in C on AMD64_NT* (decision 1 as amended 2026-12-24; the step 7
    plan's step 7o).  *Done (2026-12-24, branch `msirc-seh`; on msir, 8ddf3d99fd..a6d496e879;
    not the default):*
