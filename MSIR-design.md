@@ -3782,7 +3782,20 @@ discipline; nothing below is duplicated between back ends):
      files byte-identical to `@M3msircstrict`'s, every unit lowered, and
      with `@M3nomsirc` beside it byte-identical to a plain build; the old
      cm3 with `-DM3_MSIRC` writes exactly its plain output.
-   - *msir CI*: @@CI@@
+   - *msir CI* (dispatched by hand at 05319360fd, `jobs: all`, run
+     51778834252, and `jobs: s390x-native`, run 51778877112): every job
+     that got a runner green, 29 of them.  AMD64_MINGW
+     (`full-upgrade all -caltech-other -caltech-parser -m3-scheme`, so the
+     standard packages too, strictly through MSIRToC; m3tests none failing),
+     AMD64_FREEBSD (above), S390X_LINUX under qemu-user (CI's
+     cross-made, MSIRToC bootstrap, `full-upgrade` and m3tests emulated:
+     the seven qemu-only failures, `S390X_LINUX-msirc-qemu`) and natively
+     on IBM's s390x runner (`full-upgrade`, then m3tests 619/619, none
+     failing); every other target's jobs as before, the two `msirc-exframe`
+     legs and AMD64_NT-seh included.  ARM64_DARWIN's C job and MSIRObj
+     ladder and the release dry run's macOS build never got a runner and
+     were cancelled, so the dry run's verify jobs (MinGW's among them) were
+     skipped; ARM64_DARWIN's path is the one checked on the Mac above.
 
    *Choices made (for Tony):*
    - *A configuration variable, `M3_MSIRC`*, not the compiler's default
