@@ -537,6 +537,14 @@ VAR (*CONST*)
        RaiseException.  Has_stack_walker is FALSE then: the front end
        compiles as for ex_frame, and nothing is C++. *)
 
+  MSIRC: BOOLEAN;
+  (* TRUE => in the C back end mode MSIRToC writes every unit from the front
+       end, strictly, as under @M3msircstrict: a unit it cannot lower is an
+       error, and @M3nomsirc[=UNITS] sends units to MSIRToM3CG and M3C.  The
+       configuration asks for it with M3_MSIRC (MSIR-design O24 step 7i);
+       only on an ex_frame or ex_seh target, since MSIRToC lowers no
+       ex_stack. *)
+
   Sigsetjmp: BOOLEAN; (* one param or two? *)
   Setjmp: TEXT;
   (* The C name of the routine used to capture the machine state in

@@ -25,7 +25,7 @@ PROCEDURE Open (library (* or program *): TEXT;
 PROCEDURE Close (cg: M3CG.T;  ok := TRUE);
 
 VAR typedC := FALSE;
-(* After Close: whether MSIRToC wrote the unit's C (@M3msirc).  Its C is
+(* After Close: whether MSIRToC wrote the unit's C (@M3msirc, M3_MSIRC).  Its C is
    typed and states its arithmetic, so the C compiler's own rules hold for
    it, and the Builder tells compile_c so (M3_C_TYPED; MSIR-design O24
    step 6). *)

@@ -277,10 +277,14 @@ PROCEDURE SetupEHModel (mach : Quake.Machine) =
      back end is an error: its code would be ex_frame while the front end
      compiled for ex_stack; so is asking for both models, or ex_seh with
      another back end.  The model goes to quake as M3_EH_MODEL, for
-     m3core's choice of runtime, and to Mx.EHModel, for the link files. *)
+     m3core's choice of runtime, and to Mx.EHModel, for the link files.
+     M3_MSIRC (MSIRToC for every unit, strictly; O24 step 7i) is checked
+     here too: MSIRToC lowers exception handling only for ex_frame and
+     ex_seh, so it is an error beside the stack walker in the C back end;
+     the other back ends do not read it. *)
   VAR
     s := NEW (State);
-    walker, seh: BOOLEAN;
+    walker, seh, msirc: BOOLEAN;
     value: QValue.Binding;
     mode: Target.M3BackendMode_t;
   BEGIN
@@ -288,6 +292,7 @@ PROCEDURE SetupEHModel (mach : Quake.Machine) =
     s.config_file := MxConfig.FindFile ();
     walker := GetConfigBool (s, "M3_USE_STACK_WALKER", FALSE);
     seh := GetConfigBool (s, "M3_EX_SEH", FALSE);
+    msirc := GetConfigBool (s, "M3_MSIRC", FALSE);
     value := GetDefn (s, "M3_BACKEND_MODE");
     IF value = NIL THEN value := GetDefn (s, "BACKEND_MODE"); END;
     IF value = NIL THEN RETURN END;  (* CompileUnits reports it *)
@@ -310,6 +315,12 @@ PROCEDURE SetupEHModel (mach : Quake.Machine) =
         "ex_seh (structured exception handling in C) needs the C back end "
         & "(M3_BACKEND_MODE = \"C\"), but M3_BACKEND_MODE is "
         & Target.BackendModeStrings[mode]);
+    END;
+    IF msirc AND walker AND mode = Target.M3BackendMode_t.C THEN
+      ConfigErr (s, "M3_MSIRC",
+        "MSIRToC lowers exception handling only under ex_frame and ex_seh, "
+        & "but this configuration is ex_stack (M3_USE_STACK_WALKER); leave "
+        & "M3_MSIRC unset, or build everything ex_frame (M3_EX_FRAME)");
     END;
     IF seh THEN
       Mx.EHModel := Mx.EHModelSEH;
@@ -381,6 +392,12 @@ PROCEDURE CompileUnits (main     : TEXT;
     Target.Has_stack_walker := GetConfigBool(s, "M3_USE_STACK_WALKER",
                                              Target.Has_stack_walker);
     Target.Has_SEH := GetConfigBool(s, "M3_EX_SEH", Target.Has_SEH);
+    (* M3_MSIRC: the C back end is MSIRToC, every unit, strictly (O24 step
+       7i); SetupEHModel refused it under ex_stack.  Other back ends ignore
+       it, so that a configuration can set it whatever the mode (S390X_LINUX's
+       MSIRObj is MSIRToLLVM). *)
+    Target.MSIRC := (s.m3backend_mode = Target.M3BackendMode_t.C)
+                      AND GetConfigBool(s, "M3_MSIRC", Target.MSIRC);
     WITH format = GetConfigItem (s, "EXTENDED_FORMAT", "") DO
       IF NOT Text.Empty (format) AND NOT Target.SetExtended (format) THEN
         Msg.FatalError (NIL, "EXTENDED_FORMAT must be \"binary64\" or \"binary128\", not ", format);
