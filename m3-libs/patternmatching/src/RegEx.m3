@@ -73,7 +73,7 @@ PROCEDURE Compile (pat: TEXT): Pattern RAISES {Error} =
     b            : INTEGER := 0;
     last_op      : INTEGER := -1;
     last_ch_op   : INTEGER := -1;
-    c, cc        : CHAR;
+    c, cc        : CHAR := NUL;
     next_c       : CHAR := NUL; (* NextChar returns it first, even for "" *)
     mem_stop_cnt : INTEGER := 0;
     mem_start_cnt: INTEGER := 0;
