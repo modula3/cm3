@@ -2313,11 +2313,15 @@ libraries:
   that an LLVM-built program links no C++ library.  On MSVC targets, an
   M3 handler on SEH, not C++'s funclet personality (shown feasible
   without funclets, 2026-12-24: "MSIRToLLVM on the MSVC triple" below).
-- *Stack walking:* `unw_*` where libunwind is linked, and the walker of
-  record for precise roots (above).  Elsewhere, stack dumps use
-  `_Unwind_Backtrace` with `_Unwind_GetIP` and `_Unwind_GetCFA`, which
-  give the PC and the CFA in place of the SP (#1572); targets with
-  neither use `no_walker`.
+- *Stack walking:* on Linux, the base ABI's unwinder: `_Unwind_Backtrace`
+  with `_Unwind_GetIP`, `_Unwind_GetCFA` (the CFA in place of the SP,
+  #1572) and `_Unwind_GetGR`, for stack dumps and for precise roots alike
+  (the 2026-12-23 revision above: libunwind's `unw_*` is not needed for
+  roots, and AMD64_LINUX can drop it, as #1818 proposes).  `unw_*` where
+  libunwind is the system unwinder (libSystem on Darwin), and
+  `RtlVirtualUnwind` on NT; targets with neither use `no_walker`.
+  (Corrected 2026-12-25: this bullet still named `unw_*` as the walker of
+  record for precise roots, the reason the revision withdrew.)
 - *The C backend* is exempt by its nature: its `ex_stack` is C++
   `try`/`catch` in the generated code, so it keeps `_M3Exc` and the C++
   personality.  It remains the fallback and the bootstrap (D27), not the
