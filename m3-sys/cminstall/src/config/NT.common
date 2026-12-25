@@ -654,12 +654,14 @@ end % if not defined("llvm_opt")
 % is only called if your program or library explicitly includes C source
 % code, the system distributed by Critical Mass does not.
 
-% This is a hash to deduplicate because some files are requested to be compiled multiple times.
-% That is another optimization of bulk compilation, such files are only compiled once.
-g_sources = { }
-g_compile_options = { } % hash to dedup
-g_optimize = FALSE
-g_debug = FALSE
+% Files waiting for bulk compilation, grouped by command line, so that each
+% file is compiled with its own options and optimize and debug flags (in a
+% program, for one, the modules are optimized under -O and _m3main is not).
+% The key is the command line: g_bulk_args{key} is the command and
+% g_bulk_sources{key} a table of the files, a table because some files are
+% requested to be compiled multiple times; bulk compilation compiles them once.
+g_bulk_args = { }
+g_bulk_sources = { }
 
 proc compile_c_ms_internal (options, optimize, debug) is
     local args = [ "@cl.exe",
@@ -765,9 +767,6 @@ proc compile_c_ms_internal (options, optimize, debug) is
 end
 
 proc compile_c_ms_flush(target) is
-  if equal (g_sources & "", "")
-    return 0
-  end
   % write ("bulk compiling C/C++\n") % This also upsets m3tests.
   %
   % When the compiler is given multiple files, it outputs more that is a little noisy,
@@ -795,30 +794,29 @@ proc compile_c_ms_flush(target) is
   %
   % Spending a process is unfortunate, so is saving the log upon success.
   %
-  local args = compile_c_ms_internal (g_compile_options, g_optimize, g_debug)
-
   % Fault injection.
   % Fault injection can/should also be done in hand written .c e.g. in m3core.
   % exec ("@echo>>Text.i3.cpp")
 
-  local response_file = GetResponseFileName ()
-  local ret = try_exec(args, WriteResponseFile2 (response_file, subst_chars (g_sources, " ", "\n") & "\n"), ">cl.log")
-  if not equal (ret, 0)
-    % Possibly better, simpler, will not miss anything: exec ("@type cl.log")
-    exec ("@findstr /b /e /v /g:" & response_file & " cl.log")
-    error ("C/C++ compiler failed => not building:" & target)
+  % One compiler run for each distinct command line, usually just one.
+  %
+  foreach key in g_bulk_args
+    local response_file = GetResponseFileName ()
+    local ret = try_exec(g_bulk_args{key}, WriteResponseFile2 (response_file, subst_chars (g_bulk_sources{key}, " ", "\n") & "\n"), ">cl.log")
+    if not equal (ret, 0)
+      % Possibly better, simpler, will not miss anything: exec ("@type cl.log")
+      exec ("@findstr /b /e /v /g:" & response_file & " cl.log")
+      error ("C/C++ compiler failed => not building:" & target)
+    end
   end
-  g_sources = { }
-  return ret
+  g_bulk_args = { }
+  g_bulk_sources = { }
+  return 0
 end
 
 proc compile_c_ms(source, object, options, optimize, debug) is
 
     source = subst_chars (source, "\\", "/")
-
-    % Save globals for later bulk compilation.
-    g_optimize = optimize
-    g_debug = debug
 
     % Build common command line.
     local args = compile_c_ms_internal (options, optimize, debug)
@@ -829,15 +827,14 @@ proc compile_c_ms(source, object, options, optimize, debug) is
       return ret
     end
 
-    % Defer compile we can run compiler just once, which is much faster.
+    % Defer compile so we can run the compiler once per command line, which is much faster.
 
-    g_sources {source} = source
-
-    % Accumulate all options across all files, which is a little imprecise but OK.
-    %
-    if not equal (options, [ ])
-      g_compile_options {options} = options
+    local key = args & ""
+    if not (g_bulk_args contains key)
+      g_bulk_args {key} = args
+      g_bulk_sources {key} = { }
     end
+    g_bulk_sources {key} {source} = source
     return 0
 end
 
