@@ -215,7 +215,7 @@ PROCEDURE Compile (p: CallExpr.T): MSIR.Value =
 PROCEDURE CouldBeClosure (proc: Expr.T): BOOLEAN =
   VAR name: M3ID.T;  value: Value.T;
   BEGIN
-    IF Loophole.Is (proc) THEN RETURN TRUE END;
+    IF Loophole.IsCall (proc) THEN RETURN TRUE END;
     RETURN (NamedExpr.Split (proc, name, value))
         AND (Value.ClassOf (value) = Value.Class.Var)
         AND (Variable.HasClosure (value));
