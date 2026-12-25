@@ -211,7 +211,10 @@ PROCEDURE Compile (p: CallExpr.T): MSIR.Value =
    no parentheses, so (LOOPHOLE (p, P)) (i) is the same expression.  A
    LOOPHOLE called through is of a procedure type, since the call is checked
    as one.  A LOOPHOLE stored to a variable first, and called through that,
-   is still not tested: pass it to a formal. *)
+   is still not tested: pass it to a formal.  As for the formal itself, a
+   nested procedure carried through an ADDRESS is valid only while the call
+   that received it is active: its closure is in the frame of the procedure
+   that passed it. *)
 PROCEDURE CouldBeClosure (proc: Expr.T): BOOLEAN =
   VAR name: M3ID.T;  value: Value.T;
   BEGIN
