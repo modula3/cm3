@@ -2047,7 +2047,7 @@ walks.  At D25 step 6 the C halves go and the driver is unchanged.
 
 ### O18. Closure-call lowering reads the procedure's first word.
 
-**Open.**  `MSIRBuilder.EmitClosureCall` tells a closure from a plain
+**Planned (2026-12-26); not started.**  `MSIRBuilder.EmitClosureCall` tells a closure from a plain
 procedure by loading the first word of the procedure value and comparing
 it with `CL_marker` (-1), as the CG path does.
 
@@ -2064,10 +2064,72 @@ it with `CL_marker` (-1), as the CG path does.
 
 Options: (a) reproduce the CG pre-checks, which keeps the code-byte load
 but restores the NIL diagnostic and skips the load for unaligned code
-addresses; (b) represent closures with a tag bit in the pointer (code is
-at least 4-byte aligned on all three targets), so the test needs no
-memory access.  (b) changes the closure ABI shared with C-backend code
-and the runtime, so it is a whole-system change.
+addresses; (b) represent closures with a tag bit in the pointer, so the
+test needs no memory access.  (b) changes the closure ABI shared with
+C-backend code and the runtime, so it is a whole-system change.  (An
+earlier version of this entry said code is at least 4-byte aligned on all
+three primary targets; that is not so for AMD64_DARWIN and AMD64_LINUX,
+see below.)
+
+**Plan (Tony, 2026-12-26): (b) where the architecture allows it, (a)
+elsewhere.**
+
+- *Why not (b) everywhere.*  The tag is a bit of the procedure value, so
+  every plain procedure's address must have it clear.  That holds only
+  where the instruction set fixes code alignment:
+
+  | Architecture | Low bit of a code address | Tag bit |
+  |---|---|---|
+  | AArch64 | 0 (4-byte instructions) | yes |
+  | RISC-V, S390X | 0 (instructions 2-byte aligned) | yes |
+  | PowerPC, SPARC, MIPS (not microMIPS) | 0 (4-byte aligned) | yes |
+  | x86 (I386, AMD64) | not fixed: compilers usually align functions to 16, but gcc `-Os` uses 1, and a C function used as a procedure value (an `EXTERNAL` procedure) can be anywhere | no |
+  | ARM32 (Thumb) | 1 for every Thumb function (the mode bit) | no |
+  | Wasm | a function value is a table index, half of them odd | no |
+
+  Aligning every Modula-3 procedure on x86 (`-falign-functions`, LLVM's
+  function alignment) would not cover C functions passed through a
+  procedure-typed formal, which would then be taken for closures and
+  crash.  `Target.Aligned_procedures` is FALSE for every target for the
+  same reason.
+- *Tagged targets* (AArch64, RISC-V, S390X, PowerPC, SPARC, MIPS): a
+  closure value is the closure record's address plus 1.  The record keeps
+  its M3RT layout (`CL_marker`, `CL_proc`, `CL_frame`), so only the value
+  changes; dropping the marker word can follow.  The test is
+  `(v AND 1) # 0`: no memory access, no NIL or alignment pre-check, and
+  nothing that is undefined in C (MSIRToC does the AND on the value as an
+  integer).  The closure arm reads `CL_proc` and `CL_frame` at offsets
+  less 1.
+- *Untagged targets* (x86, ARM32): keep the marker, and restore master's
+  guards in `EmitClosureCall` and the other MSIR tests (option (a), as
+  `CG.If_closure` does): an unaligned or NIL value is a plain procedure;
+  otherwise read the first word and compare it with `CL_marker`.
+- *Wasm*: open, for the WebAssembly port (#1513).  Neither scheme fits:
+  the marker read loads linear memory at an address equal to a table
+  index.
+- *Fallback, not planned*: 2.3.1 keeps every closure record on the stack
+  (RTExFrame's hand-built one too), so "v lies within the current
+  thread's stack" tells a closure from a procedure on every target.  It
+  costs a thread-local load and two comparisons per call, more than the
+  marker read it would replace.
+- *Mechanics.*  A per-target `Target` constant (the encoding: tagged or
+  marker), set with the other per-architecture facts, not by
+  configuration, since it is part of the target's ABI and units of
+  different targets never link.  Every place that makes or tests a
+  closure follows it:
+  - in MSIR, `MSIRBuilder.BuildClosureValue`, `EmitClosureCall` and the
+    other marker tests (`EmitClosureFault`, procedure `=`);
+  - on the CG path, `CG.If_closure` and wherever a closure is built for a
+    nested procedure passed as an argument;
+  - in the runtime, RTExFrame's `InvokeFinallyHandler` (builds one by
+    hand), `RT0.ClosureMarker` and `ProcedureClosure`, and `M3RTCheck`'s
+    layout check.
+
+  All units of a build must agree, so a tagged target switches in one
+  release: a new compiler, then m3core, as in a two-phase bootstrap.
+  Test: m3tests' nested-procedure tests (with p465 and r018 to r022 once
+  #1837 is on msir) on ARM64_DARWIN, ARM64_LINUX and S390X_LINUX (qemu)
+  through C and MSIRObj, and on an x86 target for the restored guards.
 
 ### O19. Target triple and data layout are hard-coded.
 
