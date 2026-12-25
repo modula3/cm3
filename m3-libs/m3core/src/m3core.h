@@ -536,6 +536,25 @@ typedef char m3_uint32_t_is_32_bits[sizeof(m3_uint32_t) == 4 ? 1 : -1];
 /* LONGINT is always signed and exactly 64 bits. */
 typedef INT64 LONGINT;
 
+/* Frame prefixes must match RTStack.Frame. */
+
+/* For use with _Unwind_Backtrace.
+ * This walker uses pc, sp and lock, and
+ * cursor and lsda for its walk and the frame's position in it. */
+typedef struct {
+  WORD_T pc;
+  WORD_T sp;
+  INTEGER lock;
+  WORD_T exceptionRef;
+  INTEGER tTypeIndex;
+  WORD_T cursor;
+  WORD_T start_ip;
+  WORD_T end_ip;
+  WORD_T lsda;
+  WORD_T persFn;
+  WORD_T landingPad;
+} M3Unwind_Frame;
+
 /* see Utypes.i3; we assert that these are large enough, they don't have
 be exactly correctly sizes, and often are not */
 typedef LONGINT m3_dev_t;
