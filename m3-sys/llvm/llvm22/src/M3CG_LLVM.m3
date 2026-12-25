@@ -2670,6 +2670,16 @@ PROCEDURE BuildDisplay (self: U; DisplayLv: LLVM.ValueRef):
         INC(index);
       END;
     END;
+    storeLv := BuildDisplayGep(DisplayLv, index, "__StaticParentDisplay.ptr");
+    IF self.curProc.staticLinkFormal = NIL THEN
+      varLv := LLVM.ConstPointerNull(AdrTy);
+    ELSE
+      varLv :=
+        LLVM.BuildLoad2(builderIR, AdrTy, self.curProc.storedStaticLink.lv,
+                        "static_parent_display");
+    END;
+    EVAL LLVM.BuildStore(builderIR, varLv, storeLv);
+    INC(index);
     RETURN index;
   END BuildDisplay;
 
@@ -2709,7 +2719,7 @@ PROCEDURE end_procedure (self: U; p: Proc) =
          as static link to deeper-nested procedures. *)
       DebugClearLoc(self);       (* no debugging during display build *)
 
-      proc.displayLty := LLVM.ArrayType(AdrTy, proc.cumUplevelRefdCt);
+      proc.displayLty := LLVM.ArrayType(AdrTy, proc.cumUplevelRefdCt + 1);
       textName := "__Display";
       newDisplayLv := LLVM.BuildAlloca(builderIR, proc.displayLty, textName);
 
@@ -3075,6 +3085,33 @@ PROCEDURE BuildDisplayGep
     gepVal := Gep(src, offset, FALSE, textName);
     RETURN gepVal;
   END BuildDisplayGep;
+
+PROCEDURE StaticLinkFor (self: U; calleeProc: LvProc): LLVM.ValueRef =
+  VAR
+    link, linkSlot: LLVM.ValueRef;
+    ancestorProc  : LvProc;
+  BEGIN
+    IF calleeProc.lev = self.curProc.lev + 1 THEN
+      self.curProc.needsDisplay := TRUE;
+      RETURN self.curProc.outgoingDisplayLv;
+    END;
+
+    <* ASSERT calleeProc.lev <= self.curProc.lev *>
+    link :=
+      LLVM.BuildLoad2(builderIR, AdrTy, self.curProc.storedStaticLink.lv,
+                      "fetched_static_link");
+    ancestorProc := self.curProc.parent;
+    WHILE ancestorProc # NIL AND ancestorProc.lev >= calleeProc.lev DO
+      (* Each display ends with the display pointer of its static parent. *)
+      linkSlot := BuildDisplayGep(link, ancestorProc.cumUplevelRefdCt,
+                                  "static_parent_slot");
+      link := LLVM.BuildLoad2(builderIR, AdrTy, linkSlot,
+                              "fetched_static_parent");
+      ancestorProc := ancestorProc.parent;
+    END;
+    <* ASSERT ancestorProc # NIL OR calleeProc.lev = 0 *>
+    RETURN link;
+  END StaticLinkFor;
 
 PROCEDURE BuildConstGep (src: LLVM.ValueRef; ofs: ByteOffset): LLVM.ValueRef =
   VAR gepVal, offset: LLVM.ValueRef;
@@ -5016,27 +5053,8 @@ PROCEDURE call_invoke_direct (             self         : U;
     IF calleeProc.staticLinkFormal # NIL THEN
       <* ASSERT calleeProc.lev > 0 *> (* Callee is nested. *)
       staticLinkCount := 1;
-      (* ^Always pass a SL actual to a nested procedure. *)
-      IF calleeProc.lev = self.curProc.lev + 1 THEN
-        (* Calling a nested procedure one level deeper than caller. *)
-        self.curProc.needsDisplay := TRUE;
-        (* ^Cause the code to build the display to end up in the entry BB of the
-           caller.  We can't generate it until we get to its end_procedure,
-           since there could still be more locals of inner blocks flattened into
-           the caller's AR after this point. *)
-        staticLinkActualLv := self.curProc.outgoingDisplayLv (* ptr *);
-      ELSE                      
-       (* Nested callee procedure is nested no deeper than caller, which is
-          therefore also nested and thus has a static link formal.  For this
-          direct call, the static parent of the callee will be a proper static
-          ancestor of the caller, and a prefix of the display passed to the
-          caller in its SL will contain what's needed by the callee.
-          The rest of it won't be used and is harmless.*)
-        staticLinkActualLv       (* ptr *)
-          := LLVM.BuildLoad2(
-               builderIR, AdrTy, self.curProc.storedStaticLink.lv (* ptr *),
-               "fetched_static_link");
-      END;                   (* Callee's nesting depth relative to caller's. *)
+      (* Always pass a SL actual to a nested procedure. *)
+      staticLinkActualLv := StaticLinkFor(self, calleeProc);
     END;                     (* Is callee nested? *)
 
     (* create the param types from the callstack *)
@@ -5475,23 +5493,8 @@ PROCEDURE load_static_link (self: U; p: Proc) =
     proc := NARROW(p, LvProc);
     IF proc.lev = 0 THEN
       link := LLVM.ConstPointerNull(AdrTy);
-    ELSIF self.curProc.lev + 1 = proc.lev THEN (* One level deeper. *)
-      self.curProc.needsDisplay := TRUE;
-      (* ^Cause the code to build the display to end up in the entry BB of the
-         caller.  We can't generate it until we get to its end_procedure, since
-         there could still be more locals of inner blocks flattened into the
-         caller's AR after this point. *)
-      link := self.curProc.outgoingDisplayLv; (* ptr *)
     ELSE
-      (* Nested callee procedure is nested no deeper than caller, which is
-         therefore also nested and thus has a static link formal.  For this
-         direct call, the static parent of the callee will be a proper static
-         ancestor of the caller, and a prefix of the display passed to the
-         caller in its SL will contain what's needed by the callee. The rest
-         of it won't be used and is harmless.*)
-      link := LLVM.BuildLoad2(
-                builderIR, AdrTy, self.curProc.storedStaticLink.lv (* ptr *),
-                "__fetched_static_link.ptr");
+      link := StaticLinkFor(self, proc);
     END;                         (*IF*)
     Push(self.exprStack, NEW(LvExpr, lVal := link));
   END load_static_link;

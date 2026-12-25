@@ -536,6 +536,25 @@ typedef char m3_uint32_t_is_32_bits[sizeof(m3_uint32_t) == 4 ? 1 : -1];
 /* LONGINT is always signed and exactly 64 bits. */
 typedef INT64 LONGINT;
 
+/* Frame prefixes must match RTStack.Frame. */
+
+/* For use with _Unwind_Backtrace.
+ * This walker uses pc, sp and lock, and
+ * cursor and lsda for its walk and the frame's position in it. */
+typedef struct {
+  WORD_T pc;
+  WORD_T sp;
+  INTEGER lock;
+  WORD_T exceptionRef;
+  INTEGER tTypeIndex;
+  WORD_T cursor;
+  WORD_T start_ip;
+  WORD_T end_ip;
+  WORD_T lsda;
+  WORD_T persFn;
+  WORD_T landingPad;
+} M3Unwind_Frame;
+
 /* see Utypes.i3; we assert that these are large enough, they don't have
 be exactly correctly sizes, and often are not */
 typedef LONGINT m3_dev_t;
@@ -571,13 +590,10 @@ typedef INTEGER m3_uid_t;
 #define Ctypes__const_void_star     Ctypes__const_void_star     /* inhibit m3c type */
 #define Ctypes__int                 Ctypes__int                 /* inhibit m3c type */
 #define Ctypes__int_star            Ctypes__int_star            /* inhibit m3c type */
-#define Ctypes__long                Ctypes__long                /* inhibit m3c type */
 #define Ctypes__size_t              Ctypes__size_t              /* inhibit m3c type */
 #define Ctypes__unsigned_char_star  Ctypes__unsigned_char_star  /* inhibit m3c type */
 #define Ctypes__unsigned            Ctypes__unsigned            /* inhibit m3c type */
 #define Ctypes__unsigned_int        Ctypes__unsigned_int        /* inhibit m3c type */
-#define Ctypes__unsigned_long       Ctypes__unsigned_long       /* inhibit m3c type */
-#define Ctypes__unsigned_long_int   Ctypes__unsigned_long_int   /* inhibit m3c type */
 #define Ctypes__void_star           Ctypes__void_star           /* inhibit m3c type */
 #define OSConfigPosix__const_char_star OSConfigPosix__const_char_star /* inhibit m3c type */
 #define ThreadPThread__pthread_t    ThreadPThread__pthread_t    /* inhibit m3c type */
@@ -605,12 +621,9 @@ typedef const int     Ctypes__const_int;
 typedef const void*   Ctypes__const_void_star;
 typedef int           Ctypes__int;
 typedef int*          Ctypes__int_star;
-typedef long          Ctypes__long;
 typedef unsigned char* Ctypes__unsigned_char_star;
 typedef m3_uint32_t   Ctypes__unsigned;
 typedef m3_uint32_t   Ctypes__unsigned_int;
-typedef unsigned long Ctypes__unsigned_long;
-typedef unsigned long Ctypes__unsigned_long_int;
 typedef void*         Ctypes__void_star;
 typedef m3_dev_t      Utypes__dev_t;
 typedef m3_gid_t      Utypes__gid_t;
@@ -839,9 +852,9 @@ int Unix__creat(const char* path, m3_mode_t mode);
 int Unix__dup(int oldd);
 
 // TODO widen to INTEGER
-UINT32 Uin__ntohl(UINT32 x);
+m3_uint32_t Uin__ntohl(m3_uint32_t x);
 UINT16 Uin__ntohs(UINT16 x);
-UINT32 Uin__htonl(UINT32 x);
+m3_uint32_t Uin__htonl(m3_uint32_t x);
 UINT16 Uin__htons(UINT16 x);
 
 // TODO C should not use TEXT, i.e. for precise compacting GC.

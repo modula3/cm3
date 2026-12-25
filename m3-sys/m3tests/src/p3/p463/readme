@@ -1,0 +1,6 @@
+Allocation-site tracing (RTAllocStats.EnableTrace) for three types while the
+program allocates enough to be collected several times.  The allocator must
+not call RTAllocator.callback for the objects that the collector allocates
+for itself while it runs: the callback's loads take the read barrier, which
+turns the collector on, and the collector's assertion that it was off failed
+and recursed until the stack overflowed.

@@ -10,7 +10,7 @@
 #ifndef M3UNWIND_TEST
 #define M3UNWIND_TEST 0
 #endif
-#ifdef _WIN32
+#if defined (_WIN32) || defined (__CYGWIN__)
 /* GetCurrentThreadStackLimits is Windows 8 (0x0602). The Windows
  * targets require Windows 10: Visual C++ headers default to it, and
  * MinGW builds set _WIN32_WINNT=0x0A00 (scripts/bootstrap.cmake and
@@ -22,6 +22,13 @@
 #endif
 #include <stdio.h>
 #include <string.h>
+
+/* Declare GetCurrentThreadStackLimits in case it is not declared, e.g. _WIN32_WINNT < 0x0602 (Windows 8). */
+WINBASEAPI void WINAPI GetCurrentThreadStackLimits (PULONG_PTR LowLimit, PULONG_PTR HighLimit);
+
+/* Declare RtlCaptureStackBackTrace in case it is not declared, e.g. _WIN32_WINNT < 0x0502 (Windows 2003). */
+NTSYSAPI WORD NTAPI RtlCaptureStackBackTrace (DWORD FramesToSkip, DWORD FramesToCapture, PVOID *BackTrace, PDWORD BackTraceHash);
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -126,18 +133,16 @@ static int unw_step_fast(unw_context_t* unw_context)
 
 #endif
 
+#if M3_UNWIND_HAS_FUNCTION_ENTRY
+
 /* Noinline normalizes backtrace in test, i.e. to compare equal with RtlCaptureStackBackTrace,
 * which is also not inlined. */
-__declspec(noinline)
+M3_NO_INLINE
 int unw_getcontext_internal(unw_context_t* uc)
 {
     ZeroMemory(uc, sizeof(*uc));
 #if M3UNWIND_I386
-    /* Get a minimal context for unwinding, i.e. program counter and frame pointer.
-    * Just enough to recover return addresses, not enough to dispatch an exception.
-    * i.e. not stack pointer or any other nonvolatile registers. */
-    uc->fast.Fp = (-4 + (size_t)_AddressOfReturnAddress());
-    unw_step_fast(uc);
+#error x86 should not get here
 #elif ARM || ARM64
     /* Capture global and then do not use it again for this context or its cursors. */
 #if M3UNWIND_TEST
@@ -147,7 +152,11 @@ int unw_getcontext_internal(unw_context_t* uc)
         /* Get a minimal context for unwinding, i.e. program counter and frame pointer.
         * Just enough to recover return addresses, not enough to dispatch an exception.
         * i.e. not stack pointer or any other nonvolatile registers. */
+#if defined (__GNUC__)
+        uc->fast.Fp = (size_t)__builtin_frame_address (0);
+#else
         uc->fast.Fp = (-sizeof(size_t) + (size_t)_AddressOfReturnAddress());
+#endif
         unw_step_fast(uc);
     }
 #endif
@@ -157,6 +166,27 @@ int unw_getcontext_internal(unw_context_t* uc)
     /* Indicate to calling macro to proceed to RtlCaptureContext or not. */
     return !IS_FAST (uc);
 }
+
+#else
+
+/* Noinline normalizes backtrace in test, i.e. to compare equal with RtlCaptureStackBackTrace,
+* which is also not inlined. */
+M3_NO_INLINE
+void unw_getcontext (unw_context_t* uc)
+{
+    ZeroMemory (uc, sizeof (*uc));
+    /* Get a minimal context for unwinding, i.e. program counter and frame pointer.
+    * Just enough to recover return addresses, not enough to dispatch an exception.
+    * i.e. not stack pointer or any other nonvolatile registers. */
+#if defined (__GNUC__)
+    uc->fast.Fp = (size_t)__builtin_frame_address (0);
+#else
+    uc->fast.Fp = (-4 + (size_t)_AddressOfReturnAddress ());
+#endif
+    unw_step_fast (uc);
+}
+
+#endif
 
 /* History table is for two pass dispatch+unwind and flows as an opaque
  * pointer RtlDispatchException => dispatcher context => frame handler =>
@@ -239,15 +269,35 @@ static PRUNTIME_FUNCTION unw_function_entry(unw_cursor_t* cursor)
 }
 #endif
 
+M3_NO_INLINE
 void unw_init_local(unw_cursor_t* cursor, unw_context_t* unw_context)
 /* Initialize an unwind cursor from an unwind context.
 * Only stack walk of return addresses (and frame or stack to place
 * locals in frames) is supported, not exception dispatch. */
 {
+  /* If StackLow = alloca() is replaced by address of local e.g. &StackLow,
+  * then this function must not be inlined. */
+  SIZE_T volatile StackLow = (SIZE_T)alloca(1);
   ZeroMemory(cursor, sizeof(*cursor));
 
-  /* Get stack bounds to guide unwind bounds. */
-  GetCurrentThreadStackLimits(&cursor->StackLow, &cursor->StackHigh);
+  /* Get stack bounds to guide unwind bounds.
+  *
+  * GetCurrentThreadStackLimits on Windows 8 gives the reserve bounds.
+  *
+  * VirtualQuery with address of local gives the bottom of the reserve
+  * and the bottom and size of the current protection range. It does not give stack stop.
+  *
+  * QueryVirtualMemoryInformation would give the same information as GetCurrentThreadStackLimits.
+  *
+  * TEB members StackBase (top) and StackLimit (bottom) are public
+  * and give the current commit bounds, within the reserve bounds.
+  *
+  * Address of local is within commit and further correctly limits unwind.
+  */
+#define NtCurrentTib() ((PNT_TIB)NtCurrentTeb())
+  /* StackBase is where the stack starts (start of next page), and grows down from. */
+  cursor->StackHigh = (SIZE_T)NtCurrentTib()->StackBase;
+  cursor->StackLow = StackLow;
 
   /* Copy initial context to cursor. */
 

@@ -13,7 +13,7 @@
 #include <string.h>
 #include <setjmp.h>
 #include <signal.h>
-#ifdef _WIN32
+#if defined (_WIN32) || defined (__CYGWIN__)
 #include "m3unwind.h"
 #else
 #include <libunwind.h>
@@ -96,24 +96,42 @@ char* RTStack__ProcName (Frame *f)
 
 /*---------------------------------------------------------------------------*/
 /* PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame)
- * Returns the frame that corresponds to the caller of this function. */
-
-void RTStack__CurFrame (Frame *f)
+ * PROCEDURE FrameFromContext (VAR(*OUT*) f: Frame; context: ADDRESS)
+ * Returns the frame that corresponds to the caller of this function,
+ * or corresponding to context if provided (skips past KiUserExceptionDispatch on Windows).
+ *
+ * Carefully structured so CurFrame is still its callers frame, and mostly share code with FrameFromContext.
+ */
+static
+void RTStack__FrameInternal (Frame *f, unw_context_t *uc, ADDRESS context)
 {
-  unw_context_t *uc = 0;
   unw_cursor_t *cursor = 0;
   unw_word_t ip = 0, sp = 0;
 
   /* Allocate from the M3 heap so the cursor lifetime is managed there. */
-  uc     = (unw_context_t *) RTException__AllocBuf(sizeof(unw_context_t));
   cursor = (unw_cursor_t *)  RTException__AllocBuf(sizeof(unw_cursor_t));
 
   f->lock = FrameLock;
-  unw_getcontext(uc);
+#if defined (_WIN32) || defined (__CYGWIN__)
+  if (context)
+  {
+#if M3UNWIND_I386
+    uc->fast.Fp = ((PCONTEXT)context)->Ebp;
+    uc->fast.Pc = ((PCONTEXT)context)->Eip;
+#else
+    *m3_unwind_wincontext (uc) = *(PCONTEXT)context;
+    uc->is_fast = FALSE;
+#endif
+  }
+#endif
   unw_init_local(cursor, uc);
 
-  /* Step out of this frame so cursor remains valid. */
-  unw_step(cursor);
+  /* Step out of this frame so cursor remains valid,
+  * unless Win32 gave a specific start, presumed above this frame. */
+#if defined (_WIN32) || defined (__CYGWIN__)
+  if (!context)
+#endif
+    unw_step(cursor);
 
   unw_get_reg(cursor, UNW_REG_IP, &ip);
   unw_get_reg(cursor, UNW_REG_SP, &sp);
@@ -124,6 +142,24 @@ void RTStack__CurFrame (Frame *f)
   RTStack__GetProcInfo(f);
 
   if (f->lock != FrameLock) abort();
+}
+
+void RTStack__FrameFromContext (Frame *f, ADDRESS context)
+{
+#define RTSTACK_FRAME_FROM_CONTEXT                                          \
+  /* Allocate from the M3 heap so the cursor lifetime is managed there. */  \
+  unw_context_t *uc = (unw_context_t*)RTException__AllocBuf (sizeof (*uc)); \
+  unw_getcontext (uc);                                                      \
+  RTStack__FrameInternal (f, uc, context);                                  \
+  if (f->lock != FrameLock) abort(); /* and not a tail call */              \
+
+  RTSTACK_FRAME_FROM_CONTEXT
+}
+
+void RTStack__CurFrame (Frame *f)
+{
+  ADDRESS context = 0;
+  RTSTACK_FRAME_FROM_CONTEXT
 }
 
 /*---------------------------------------------------------------------------*/

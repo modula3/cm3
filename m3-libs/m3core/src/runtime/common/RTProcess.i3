@@ -18,7 +18,7 @@ PROCEDURE Exit (n: INTEGER);
    Terminating a Modula-3 program by ``falling off the end'' is like
    calling "Exit(0)".*)
 
-PROCEDURE Crash (msg: TEXT);
+PROCEDURE Crash (context: ADDRESS (*Windows PCONTEXT*); msg: TEXT);
 (* Call the registered exitors and terminate the program with the
    error message "msg".  If possible, invoke a debugger or generate a
    core dump. *)

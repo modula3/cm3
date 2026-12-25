@@ -717,6 +717,18 @@ PROCEDURE CollectorOn () =
     END;
   END CollectorOn;
 
+PROCEDURE InCollector (): BOOLEAN =
+  (* The collector is on only while the thread running it holds the heap
+     lock, so with the heap locked, collectorOn means this thread is the
+     collector. *)
+  VAR on: BOOLEAN;
+  BEGIN
+    RTOS.LockHeap();
+    on := collectorOn;
+    RTOS.UnlockHeap();
+    RETURN on;
+  END InCollector;
+
 PROCEDURE CollectorOff () =
   (* LL >= RTOS.LockHeap *)
   BEGIN

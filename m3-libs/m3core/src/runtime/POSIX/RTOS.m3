@@ -15,7 +15,7 @@ PROCEDURE Exit (n: INTEGER) =
     Unix.exit (n);
   END Exit;
 
-PROCEDURE Crash () =
+PROCEDURE Crash (<*UNUSED*>context: ADDRESS (*Windows PCONTEXT*)) =
   BEGIN
     Cstdlib.abort ();
     LOOP END; (* wait *)

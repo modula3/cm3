@@ -1,6 +1,8 @@
 % The same procedures (generic Locals) unoptimized and optimized: before
-% MSIR gave every local a value, LLVM's -O2 folded reads of an unstored
-% slot (undef) inconsistently, and -O0 read what an earlier frame left.
+% the front end gave every local a value, the LLVM back ends' -O2 (M3CG_LLVM,
+% MSIRToLLVM) folded reads of an unstored alloca (undef) inconsistently, and
+% -O0 read what an earlier frame left; C (M3C) left the up-level variables in
+% a frame structure unset, and a block's local kept its value on re-entry.
 interface ("Help")
 implementation ("Help")
 generic_interface ("Locals")

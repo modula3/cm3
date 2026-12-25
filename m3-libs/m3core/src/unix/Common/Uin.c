@@ -16,9 +16,9 @@ extern "C" {
 
 /* ntohl are sometimes macros (FreeBSD 4) so we don't use M3WRAP1 */
 
-UINT32 Uin__ntohl(UINT32 x) { return ntohl(x); }
+m3_uint32_t Uin__ntohl(m3_uint32_t x) { return ntohl(x); }
 UINT16 Uin__ntohs(UINT16 x) { return ntohs(x); }
-UINT32 Uin__htonl(UINT32 x) { return htonl(x); }
+m3_uint32_t Uin__htonl(m3_uint32_t x) { return htonl(x); }
 UINT16 Uin__htons(UINT16 x) { return htons(x); }
 
 #ifdef __cplusplus

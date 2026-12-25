@@ -1,8 +1,9 @@
 # AMD64_LINUX through MSIRToM3CG and the llvm backend (M3CG_LLVM,
-# StAloneLlvmObj); as AMD64_LINUX-llvm, but for p387, which passes this way
-# (nested procedures are lifted in MSIR: D15), and p426, p454 and p471, msir's own
+# StAloneLlvmObj); as AMD64_LINUX-llvm, and p426, p454 and p471, msir's own
 # tests (not on master), which fail here as p411 does on master: M3CG_LLVM
-# ignores import_procedure's external and passes records by address.
+# ignores import_procedure's external and passes records by address.  (p387
+# passed this way before #1834 fixed M3CG_LLVM's static links: MSIR lifts
+# nested procedures, D15.)
 p411  # records to and from C by value (EXTERNAL): this backend still passes them by address (#1539)
 p432  # a record holding an array, to C by value (EXTERNAL): this backend still passes records by address (#1539)
 p434  # records to and from C by value (EXTERNAL): this backend still passes records by address (#1539)

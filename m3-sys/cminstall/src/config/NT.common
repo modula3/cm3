@@ -1064,6 +1064,13 @@ proc make_dll_ms(options, objects, imported_libs, lib_file, def_file, dll_file, 
       UseUconstants = ""
       UseWinConstants = ""
     end
+
+    % Spend 12 bytes per leaf function so function boundaries are discoverable with RtlLookupFunctionEntry.
+    %
+    if equal (TARGET, "AMD64_NT")
+      options += "-allpdata"
+    end
+
     return try_exec(
         "@link.exe",
         "-nologo",  % no banner, and no echo of the response file
@@ -1365,6 +1372,12 @@ proc m3_link_ms(prog, options, objects, imported_libs, shared, pgm_file, LinkRes
         if M3_WINDOWS_GUI
             entry = ["-subsystem:windows", "-entry:WinMainCRTStartup"]
         end
+    end
+
+    % Spend 12 bytes per leaf function so function boundaries are discoverable with RtlLookupFunctionEntry.
+    %
+    if equal (TARGET, "AMD64_NT")
+      options += "-allpdata"
     end
 
     return try_exec(

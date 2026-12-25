@@ -20,10 +20,11 @@ PROCEDURE Msg (file            : TEXT;
         RTIO.PutInt  (line);
       END;
     END;
-    EndError (crash := TRUE);
+    EndError ((*context*)NIL, crash := TRUE);
   END Msg;
 
-PROCEDURE MsgS (file            : ADDRESS;
+PROCEDURE MsgS (context: ADDRESS (* Windows PCONTEXT *);
+                file            : ADDRESS;
                 line            : INTEGER;
                 msgA, msgB, msgC: TEXT := NIL) =
   BEGIN
@@ -37,7 +38,7 @@ PROCEDURE MsgS (file            : ADDRESS;
         RTIO.PutInt  (line);
       END;
     END;
-    EndError (crash := TRUE);
+    EndError (context, crash := TRUE);
   END MsgS;
 
 PROCEDURE MsgI (file: TEXT;
@@ -56,20 +57,20 @@ PROCEDURE MsgI (file: TEXT;
         RTIO.PutInt  (line);
       END;
     END;
-    EndError (crash := TRUE);
+    EndError ((*context*)NIL, crash := TRUE);
   END MsgI;
 
-PROCEDURE MsgPC (pc: INTEGER; msgA, msgB, msgC: TEXT := NIL) =
+PROCEDURE MsgPC (context: ADDRESS (* Windows PCONTEXT *); pc: INTEGER; msgA, msgB, msgC: TEXT := NIL) =
   BEGIN
-    ErrorPC (pc, msgA, msgB, msgC, crash := TRUE);
+    ErrorPC (context, pc, msgA, msgB, msgC, crash := TRUE);
   END MsgPC;
 
-PROCEDURE ReportPC (pc: INTEGER; msgA, msgB, msgC: TEXT := NIL) =
+PROCEDURE ReportPC (context: ADDRESS (* Windows PCONTEXT *); pc: INTEGER; msgA, msgB, msgC: TEXT := NIL) =
   BEGIN
-    ErrorPC (pc, msgA, msgB, msgC, crash := FALSE);
+    ErrorPC (context, pc, msgA, msgB, msgC, crash := FALSE);
   END ReportPC;
 
-PROCEDURE ErrorPC (pc: INTEGER; msgA, msgB, msgC: TEXT;  crash: BOOLEAN) =
+PROCEDURE ErrorPC (context: ADDRESS (* Windows PCONTEXT *); pc: INTEGER; msgA, msgB, msgC: TEXT;  crash: BOOLEAN) =
   VAR
     proc   : RTProcedure.Proc;
     file   : RTProcedureSRC.Name;
@@ -99,7 +100,7 @@ PROCEDURE ErrorPC (pc: INTEGER; msgA, msgB, msgC: TEXT;  crash: BOOLEAN) =
         END;
       END;
     END;
-    EndError (crash);
+    EndError (context, crash);
   END ErrorPC;
 
 PROCEDURE StartError (msgA, msgB, msgC: TEXT := NIL) =
@@ -111,11 +112,11 @@ PROCEDURE StartError (msgA, msgB, msgC: TEXT := NIL) =
     RTIO.Flush ();
   END StartError;
 
-PROCEDURE EndError (crash: BOOLEAN) =
+PROCEDURE EndError (context: ADDRESS (* Windows PCONTEXT *); crash: BOOLEAN) =
   BEGIN
     RTIO.PutText ("\n***\n\n");
     RTIO.Flush ();
-    IF crash THEN RTProcess.Crash (NIL); END;
+    IF crash THEN RTProcess.Crash (context, NIL); END;
   END EndError;
 
 BEGIN

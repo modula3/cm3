@@ -50,7 +50,8 @@ SYSTEM_LIBS =
     "X11"        : [  "-L/usr/X11R6/lib", "-lXft", "-lfontconfig", "-lXaw", "-lXmu", "-lXext", "-lXt", "-lSM", "-lICE", "-lXpm", "-lX11" ],
 %    "READLINE"   : [ "-lreadline" ], % breaks CM3 compile in the github system?
     "MPFR"       : [ "-lmpfr" ],
-    "EXPAT"      : [ "-lexpat" ]
+    "EXPAT"      : [ "-lexpat" ],
+    "UNWIND"     : [ ],
 }
 
 end

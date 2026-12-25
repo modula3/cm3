@@ -294,7 +294,7 @@ PROCEDURE Exit(n: ExitCode) =
 
 PROCEDURE Crash(msg: TEXT) =
   BEGIN
-    RTProcess.Crash(msg)
+    RTProcess.Crash((*context*)NIL, msg)
   END Crash;
 
 PROCEDURE RegisterExitor(p: PROCEDURE()) =

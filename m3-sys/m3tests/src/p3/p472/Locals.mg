@@ -71,9 +71,10 @@ PROCEDURE Array () =
     END;
   END Array;
 
-(* Up-level: u only read in the nested procedure (lambda lifting passes its
-   value), w also written there (its address), ur a record; n the nested
-   procedure's own. *)
+(* Up-level: u only read in the nested procedure, w also written there, ur
+   a record (in C from the CG walk, members of Outer's frame structure;
+   through MSIR, lambda lifting passes u's value and w's address); n the
+   nested procedure's own. *)
 PROCEDURE Outer () =
   VAR u, w: INTEGER;  ur: Rec;
   PROCEDURE Inner () =
