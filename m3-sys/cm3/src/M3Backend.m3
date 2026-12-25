@@ -59,7 +59,11 @@ VAR
      O24 decision 1 as amended) exceptions are structured exception
      handling in C, which only MSIRToC writes: every unit from the front
      end goes through MSIRToC, as under @M3msircstrict, whether or not
-     @M3msirc or @M3msircstrict is given, and @M3nomsirc is refused. *)
+     @M3msirc or @M3msircstrict is given, and @M3nomsirc is refused.
+     A configuration that sets M3_MSIRC (Target.MSIRC; O24 step 7i) has
+     MSIRToC as its C back end: every unit as under @M3msircstrict, with
+     @M3nomsirc still the way back to M3C; the Builder refuses it under
+     ex_stack. *)
   c_wr     : Wr.T        := NIL;  (* the C unit, in the C backend mode *)
 
 PROCEDURE TeeBinWr (cg: M3CG_Ops.Public; f_ir_name: TEXT): M3CG_Ops.Public =
@@ -212,13 +216,14 @@ PROCEDURE LoadMap (): BOOLEAN =
     RETURN Host.verbose OR Host.load_map;
   END LoadMap;
 
-(* Is MSIRToC selected for m: @M3msirc or @M3msircstrict, and m not one
-   @M3nomsirc sends to M3C? *)
+(* Is MSIRToC selected for m: @M3msirc, @M3msircstrict or M3_MSIRC, and m
+   not one @M3nomsirc sends to M3C? *)
 PROCEDURE MSIRToCFor (m: MSIR.Module): BOOLEAN =
   VAR list: TEXT;  unit, name: TEXT;  i, j, n: INTEGER;  wr: Wr.T;
   BEGIN
     IF Target.Has_SEH THEN RETURN TRUE END;  (* ex_seh: MSIRToC only *)
-    IF NOT (RTParams.IsPresent ("msirc") OR RTParams.IsPresent ("msircstrict")) THEN
+    IF NOT (Target.MSIRC OR RTParams.IsPresent ("msirc")
+            OR RTParams.IsPresent ("msircstrict")) THEN
       RETURN FALSE;
     END;
     IF m = NIL OR NOT RTParams.IsPresent ("nomsirc") THEN RETURN TRUE END;
@@ -249,11 +254,12 @@ PROCEDURE MSIRToCFor (m: MSIR.Module): BOOLEAN =
     RETURN FALSE;
   END MSIRToCFor;
 
-(* @M3msirc, @M3msircstrict: write m as C with MSIRToC if it can take m.
-   FALSE if not, under @M3msirc, and m is then untouched, for MSIRToM3CG
-   (MSIRToC.Lowerable); a fatal error under @M3msircstrict. *)
+(* @M3msirc, @M3msircstrict, M3_MSIRC: write m as C with MSIRToC if it can
+   take m.  FALSE if not, under @M3msirc, and m is then untouched, for
+   MSIRToM3CG (MSIRToC.Lowerable); a fatal error under @M3msircstrict,
+   M3_MSIRC and ex_seh. *)
 PROCEDURE LowerC (m: MSIR.Module): BOOLEAN =
-  VAR why: Wr.T;  ok: BOOLEAN;
+  VAR why: Wr.T;  ok: BOOLEAN;  strict: TEXT := NIL;
   BEGIN
     IF m = NIL THEN RETURN FALSE END;
     why := VerboseWr ("msircverbose");
@@ -261,13 +267,19 @@ PROCEDURE LowerC (m: MSIR.Module): BOOLEAN =
     IF why # NIL AND why # Stdio.stderr THEN
       TRY Wr.Close (why) EXCEPT Wr.Failure, Thread.Alerted => END;
     END;
-    IF NOT ok AND (RTParams.IsPresent ("msircstrict") OR Target.Has_SEH) THEN
+    IF Target.Has_SEH THEN
+      strict := "ex_seh";
+    ELSIF RTParams.IsPresent ("msircstrict") THEN
+      strict := "@M3msircstrict";
+    ELSIF Target.MSIRC THEN
+      strict := "M3_MSIRC";
+    END;
+    IF NOT ok AND strict # NIL THEN
       IF why # Stdio.stderr THEN
         EVAL MSIRToC.Lowerable (m, Stdio.stderr);  (* say why *)
       END;
-      Msg.FatalError (NIL, "MSIR -> C: unit not lowered (",
-                      ARRAY BOOLEAN OF TEXT {"@M3msircstrict", "ex_seh"}[Target.Has_SEH],
-                      "): ", MSIRToC.UnitName (m));
+      Msg.FatalError (NIL, "MSIR -> C: unit not lowered (", strict, "): ",
+                      MSIRToC.UnitName (m));
     END;
     IF ok THEN
       MSIRToC.allVolatile := RTParams.IsPresent ("msircallvolatile");

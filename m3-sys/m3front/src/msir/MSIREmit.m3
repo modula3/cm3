@@ -156,9 +156,10 @@ PROCEDURE EndUnit() =
               OR RTParams.IsPresent("m3front-msir")
               OR RTParams.IsPresent("msirdump");
       (* The type table: where the MSIR is dumped, and for MSIRToC (ex_seh's
-         every unit, MSIR-design O24 step 7o). *)
+         and M3_MSIRC's every unit, MSIR-design O24 steps 7o and 7i). *)
       table := dump OR RTParams.IsPresent("msirc")
-               OR RTParams.IsPresent("msircstrict") OR Target.Has_SEH;
+               OR RTParams.IsPresent("msircstrict") OR Target.Has_SEH
+               OR Target.MSIRC;
   BEGIN
     IF curModule = NIL THEN RETURN END;
     (* Register hook procs now — RTHooks is available after full compilation
