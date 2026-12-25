@@ -1,7 +1,7 @@
 ---
 name: msir
-# The msir branch's CI.  The MSIR validation ladder on the three ex_stack
-# targets, and on ARM64_LINUX as an advisory job (MSIR-design O19):
+# The msir branch's CI.  The MSIR validation ladder on the four ex_stack
+# targets with an LLVM triple, ARM64_LINUX gating since 2026-12-25 (O19, O23):
 # bootstrap from the release, build with the C backend, then the
 # three-stage MSIR bootstrap, full m3tests under the MSIR-built compiler,
 # and an IR fixpoint check (m3-sys/msir/test/ci-ladder.sh).  S390X_LINUX
@@ -64,10 +64,9 @@ jobs:
           - target: AMD64_LINUX
             os: ubuntu-latest
           # The triple from the configuration (MSIR-design O19); advisory
-          # until it has been green for a while.
+          # from 2026-12-23, gating from 2026-12-25 (O23).
           - target: ARM64_LINUX
             os: ubuntu-24.04-arm
-            advisory: true
 
     env:
       CM3_TARGET: ${{ matrix.target }}
