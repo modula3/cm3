@@ -27,6 +27,16 @@ if defined("M3_BACKEND_MODE")
   end
 end
 
+% The C back end is MSIRToC (MSIR-design O24 step 7i): every unit from the
+% front end goes through MSIRToC, strictly, and one it cannot lower is an
+% error.  @M3nomsirc[=UNITS] sends units to MSIRToM3CG and M3C, and
+% -DM3_NOMSIRC, or M3_NOMSIRC set non-empty in the environment, the whole
+% build.  Only the C back end reads M3_MSIRC (MSIRObj and MSIRAsm are
+% MSIRToLLVM); a cm3 from before 7i does not read it and uses M3C.
+if not defined("M3_NOMSIRC") and equal($M3_NOMSIRC, "")
+  M3_MSIRC = TRUE
+end
+
 readonly SYSTEM_ASM = "as" % Assembler
 
 include("S390X.common")
