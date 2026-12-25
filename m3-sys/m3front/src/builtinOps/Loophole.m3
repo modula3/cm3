@@ -9,7 +9,7 @@
 MODULE Loophole;
 
 IMPORT CallExpr, Expr, ExprRep, Type, Procedure, LoopholeExpr;
-IMPORT Int, Module, TypeExpr, Error;
+IMPORT Int, Module, TypeExpr, Error, ProcType, UserProc, Value, CG;
 
 VAR Z: CallExpr.MethodList;
 
@@ -39,7 +39,59 @@ PROCEDURE Check (ce: CallExpr.T;  VAR cs: Expr.CheckState) =
     Expr.TypeCheck (ce.args[0], cs);
     ce.type := t;
     ce.repType := LoopholeExpr.RepType (ce.args[0], t);
+    CheckClosure (ce);
   END Check;
+
+(* A closure (a nested procedure passed as an actual) may be passed on, but
+   neither assigned nor kept (2.3.1).  The language gives a LOOPHOLE of one
+   to a type that is not a procedure type no meaning, and cm3's closures
+   are an accident of its implementation, so such a LOOPHOLE is a checked
+   runtime error, as assignment of one is: of a nested procedure, a static
+   warning and an unconditional fault; of a value that could hold a closure
+   (UserProc.ClosureCheckKind), a test of it.  A LOOPHOLE to a procedure
+   type carries a closure as it is (UserProc.ClosureSource). *)
+
+PROCEDURE RefusesClosure (ce: CallExpr.T;  VAR arg: Expr.T): BOOLEAN =
+  (* TRUE iff ce takes arg, of a procedure type, to a type that is not
+     one. *)
+  VAR t: Type.T;
+  BEGIN
+    arg := LoopholeExpr.Operand (ce.args[0]);
+    t := Expr.TypeOf (arg);
+    RETURN (t # NIL) AND ProcType.Is (Type.Base (t))
+       AND (ce.type # NIL) AND NOT ProcType.Is (Type.Base (ce.type));
+  END RefusesClosure;
+
+PROCEDURE CheckClosure (ce: CallExpr.T) =
+  VAR arg: Expr.T;  proc: Value.T;
+  BEGIN
+    IF RefusesClosure (ce, arg) AND UserProc.IsNestedConstant (arg, proc) THEN
+      Error.WarnID (2, Value.CName (proc),
+        "Nested procedure not LOOPHOLEable to a non-procedure type"
+        & " at runtime (2.3.1).");
+    END;
+  END CheckClosure;
+
+PROCEDURE PrepClosureCheck (ce: CallExpr.T) =
+  (* PRE: the CG stack is empty. *)
+  VAR arg: Expr.T;  v: CG.Val;
+  BEGIN
+    IF NOT RefusesClosure (ce, arg) THEN RETURN END;
+    CASE UserProc.ClosureCheckKind (arg) OF
+    | UserProc.ClosureCheck.Fail =>
+        CG.Abort (CG.RuntimeError.NarrowFailed);
+    | UserProc.ClosureCheck.Conditional =>
+        (* The formal under any LOOPHOLEs to procedure types, which leave
+           its bits as they are; loading it again has no effect. *)
+        arg := UserProc.ClosureSource (arg);
+        Expr.Prep (arg);
+        Expr.Compile (arg);
+        v := CG.Pop ();
+        UserProc.EmitClosureFault (v);
+        CG.Free (v);
+    | UserProc.ClosureCheck.None =>
+    END;
+  END PrepClosureCheck;
 
 PROCEDURE NeedsAddress (ce: CallExpr.T) =
   BEGIN
@@ -53,6 +105,7 @@ PROCEDURE LoopholeExprAlign (ce: CallExpr.T): Type.BitAlignT =
 
 PROCEDURE Prep (ce: CallExpr.T) =
   BEGIN
+    PrepClosureCheck (ce);
     Expr.Prep (ce.args[0]);
   END Prep;
 
@@ -86,10 +139,12 @@ PROCEDURE NoteWrites (ce: CallExpr.T) =
     Expr.NoteWrite (ce.args[0]);
   END NoteWrites;
 
-PROCEDURE IsCall (e: Expr.T): BOOLEAN =
+PROCEDURE Split (e: Expr.T;  VAR arg: Expr.T): BOOLEAN =
   BEGIN
-    RETURN (Z # NIL) AND CallExpr.IsCallOn (e, Z);
-  END IsCall;
+    IF (Z = NIL) OR NOT CallExpr.IsCallOn (e, Z) THEN RETURN FALSE END;
+    arg := LoopholeExpr.Operand (NARROW (e, CallExpr.T).args[0]);
+    RETURN TRUE;
+  END Split;
 
 PROCEDURE Initialize () =
   BEGIN

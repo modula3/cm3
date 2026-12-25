@@ -10,7 +10,7 @@ MODULE UserProc;
 
 IMPORT M3ID, CG, Type, Expr, ExprRep, ProcType, Formal;
 IMPORT Procedure, NamedExpr, Variable, QualifyExpr, Value;
-IMPORT CallExpr, ProcExpr, Marker, ErrType, Loophole;
+IMPORT CallExpr, ProcExpr, Marker, ErrType, Loophole, Host;
 
 (* Externally dispatched-to, using a field of Methods: *)
 PROCEDURE TypeOf (ce: CallExpr.T): Type.T =
@@ -268,33 +268,89 @@ PROCEDURE GenClosureCall (p_temp: CG.Val;  result: CG.Type;
     RETURN Marker.EmitExceptionTest (sig, need_value := TRUE);
   END GenClosureCall;
 
-PROCEDURE CouldBeClosure (proc: Expr.T): BOOLEAN =
-  (* TRUE if a call through proc must test for a closure (the CL_marker
-     word) before calling.  A nested procedure can be passed as an actual
-     but not assigned, so in safe code only a value formal of procedure type
-     can hold a closure (Variable.HasClosure), and a call through any other
-     expression -- a variable, a field, an element, a call's result -- is a
-     plain indirect call.
+(* A nested procedure can be passed as an actual but not assigned (2.3.1),
+   so in safe code only a value formal of procedure type can hold a closure
+   (Variable.HasClosure): a pointer to the CL_marker word, then the
+   procedure and its static link.  A call through such a formal tests for
+   the marker (GenClosureCall); a call through any other expression -- a
+   variable, a field, an element, a call's result -- is a plain indirect
+   call; and assigning the formal tests it too, faulting if it is a
+   closure.
 
-     In UNSAFE code LOOPHOLE is the one other way a closure can reach a
-     callee: LOOPHOLE (p, P) (i) with p such a formal, or LOOPHOLE (a, P) (i)
-     with a an ADDRESS that came from one (#1835).  So a call directly
-     through a LOOPHOLE tests too, as a call through the formal would; that
-     costs a load and a compare per such call, in UNSAFE code only.  The
-     parser keeps no parentheses, so (LOOPHOLE (p, P)) (i) is the same
-     expression.  A LOOPHOLE called through is of a procedure type, since
-     the call is checked as one.  A LOOPHOLE stored to a variable first, and
-     called through that, is still not tested: pass it to a formal.  As for
-     the formal itself, a nested procedure carried through an ADDRESS is
-     valid only while the call that received it is active: its closure is
-     in the frame of the procedure that passed it. *)
+   In UNSAFE code LOOPHOLE could carry a closure elsewhere.  A LOOPHOLE to
+   a procedure type of an operand of a procedure type carries one as it
+   is, so LOOPHOLE (p, P) and LOOPHOLE (LOOPHOLE (p, Q), P), with p such a
+   formal, could each be a closure, and a call through one tests as a call
+   through p does (#1835), and assigning one is checked as assigning p is.
+   A LOOPHOLE to any other type of a closure has no meaning (a closure is an
+   accident of cm3's implementation) and is refused at run time as
+   assignment is (Loophole.Prep), so a LOOPHOLE of an operand of any other
+   type -- LOOPHOLE (a, P) with a an ADDRESS -- cannot carry a closure made
+   by Modula-3 code, and gets no test.  The parser keeps no parentheses, so
+   (LOOPHOLE (p, P)) (i) is the same expression. *)
+
+PROCEDURE IsProc (t: Type.T): BOOLEAN =
+  BEGIN
+    RETURN (t # NIL) AND ProcType.Is (Type.Base (t));
+  END IsProc;
+
+(* EXPORTED: *)
+PROCEDURE ClosureSource (e: Expr.T): Expr.T =
+  VAR arg: Expr.T;
+  BEGIN
+    WHILE Loophole.Split (e, arg)
+      AND IsProc (Expr.TypeOf (e)) AND IsProc (Expr.TypeOf (arg)) DO
+      e := arg;
+    END;
+    RETURN e;
+  END ClosureSource;
+
+PROCEDURE CouldBeClosure (proc: Expr.T): BOOLEAN =
+  (* TRUE if proc could hold a closure: a call through it must test for
+     the CL_marker word before calling. *)
   VAR name: M3ID.T;  value: Value.T;
   BEGIN
-    IF Loophole.IsCall (proc) THEN RETURN TRUE END;
+    proc := ClosureSource (proc);
     RETURN (NamedExpr.Split (proc, name, value))
         AND (Value.ClassOf (value) = Value.Class.Var)
         AND (Variable.HasClosure (value));
   END CouldBeClosure;
+
+(* EXPORTED: *)
+PROCEDURE IsNestedConstant (e: Expr.T;  VAR proc: Value.T): BOOLEAN =
+  VAR name: M3ID.T;
+  BEGIN
+    e := ClosureSource (e);
+    IF NOT (NamedExpr.Split (e, name, proc)
+            OR QualifyExpr.Split (e, proc)
+            OR ProcExpr.Split (e, proc)) THEN
+      RETURN FALSE;
+    END;
+    proc := Value.Base (proc);
+    RETURN (Value.ClassOf (proc) = Value.Class.Procedure)
+       AND Procedure.IsNested (proc);
+  END IsNestedConstant;
+
+(* EXPORTED: *)
+PROCEDURE ClosureCheckKind (e: Expr.T): ClosureCheck =
+  VAR proc: Value.T;
+  BEGIN
+    IF NOT Host.doNarrowChk THEN RETURN ClosureCheck.None END;
+    IF IsNestedConstant (e, proc) THEN RETURN ClosureCheck.Fail END;
+    IF CouldBeClosure (e) THEN RETURN ClosureCheck.Conditional END;
+    RETURN ClosureCheck.None;
+  END ClosureCheckKind;
+
+(* EXPORTED: *)
+PROCEDURE EmitClosureFault (v: CG.Val) =
+  VAR ok := CG.Next_label ();
+  BEGIN
+    CG.If_closure (v, CG.No_label, ok, CG.Always);
+    CG.Abort (CG.RuntimeError.NarrowFailed);
+(* TODO^ I think we need another runtime error code for assigning a nested
+         procedure. *)
+    CG.Set_label (ok);
+  END EmitClosureFault;
 
 (* EXPORTED: *)
 PROCEDURE IsProcedureLiteral (e: Expr.T;  VAR proc: Value.T): BOOLEAN =

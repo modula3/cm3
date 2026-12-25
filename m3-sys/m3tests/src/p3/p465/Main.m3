@@ -4,14 +4,18 @@
    as an actual is a closure, a pointer to a CL_marker word followed by the
    procedure and its frame, and a call through a formal tests for the
    marker.  A call through any other expression did not, and jumped to the
-   marker word as code.  LOOPHOLE is the only way a closure reaches another
-   kind of callee, so a call directly through a LOOPHOLE tests too.
+   marker word as code.  A LOOPHOLE to a procedure type of an operand of a
+   procedure type carries a closure as it is, so a call through one tests
+   too, when its operand could be a closure.  (A LOOPHOLE of a closure to
+   any other type, such as ADDRESS, is a checked runtime error: r018 to
+   r021.)
 
    Checked here, for a nested procedure and for a top-level one (which must
    still be called directly), with and without results (a scalar and a
-   record): calls through LOOPHOLE (p, P), through LOOPHOLE of an ADDRESS
-   made from p, both in one expression and through an ADDRESS variable,
-   and a LOOPHOLE of a procedure constant.  The nested procedures read and
+   record): calls through LOOPHOLE (p, P), through LOOPHOLEs of p to
+   another procedure type and back, and through a formal passed such a
+   LOOPHOLE; for top-level procedures, also through an ADDRESS made from
+   p, and LOOPHOLEs of procedure constants.  The nested procedures read and
    write their own frame's variables while frames of the same procedure,
    further in, call them: each must reach the frame it was passed from. *)
 UNSAFE MODULE Main;
@@ -22,6 +26,7 @@ TYPE
   F = PROCEDURE (i: INTEGER): INTEGER;
   R = RECORD a, b, c, d, e: INTEGER END;
   G = PROCEDURE (i: INTEGER): R;
+  Q = PROCEDURE (x: TEXT;  y: REAL): BOOLEAN;  (* any other procedure type *)
 
 VAR failures := 0;
 
@@ -34,45 +39,90 @@ PROCEDURE Check (what: TEXT;  got, want: INTEGER) =
     END;
   END Check;
 
+PROCEDURE ViaP (p: P;  i: INTEGER) = BEGIN p (i) END ViaP;
+PROCEDURE ViaF (f: F;  i: INTEGER): INTEGER = BEGIN RETURN f (i) END ViaF;
+
 (* Call p six ways, with i, i+1, ..., i+5: by name, then through LOOPHOLE.
    Each call adds its argument into whatever p accumulates. *)
 PROCEDURE CallP (p: P;  i: INTEGER) =
-  VAR a: ADDRESS;
   BEGIN
     p (i);
     LOOPHOLE (p, P) (i + 1);
     (LOOPHOLE (p, P)) (i + 2);
-    LOOPHOLE (LOOPHOLE (p, ADDRESS), P) (i + 3);
-    a := LOOPHOLE (p, ADDRESS);
-    LOOPHOLE (a, P) (i + 4);
-    LOOPHOLE (LOOPHOLE (a, P), P) (i + 5);
+    LOOPHOLE (LOOPHOLE (p, Q), P) (i + 3);
+    ViaP (LOOPHOLE (p, P), i + 4);
+    LOOPHOLE (LOOPHOLE (LOOPHOLE (p, Q), Q), P) (i + 5);
   END CallP;
 
 (* The sum of f's results, called the same six ways. *)
 PROCEDURE CallF (f: F;  i: INTEGER): INTEGER =
-  VAR a := LOOPHOLE (f, ADDRESS);  s := 0;
+  VAR s := 0;
   BEGIN
     INC (s, f (i));
     INC (s, LOOPHOLE (f, F) (i + 1));
     INC (s, (LOOPHOLE (f, F)) (i + 2));
-    INC (s, LOOPHOLE (LOOPHOLE (f, ADDRESS), F) (i + 3));
-    INC (s, LOOPHOLE (a, F) (i + 4));
-    INC (s, LOOPHOLE (LOOPHOLE (a, F), F) (i + 5));
+    INC (s, LOOPHOLE (LOOPHOLE (f, Q), F) (i + 3));
+    INC (s, ViaF (LOOPHOLE (f, F), i + 4));
+    INC (s, LOOPHOLE (LOOPHOLE (LOOPHOLE (f, Q), Q), F) (i + 5));
     RETURN s;
   END CallF;
 
 (* The sum of the fields of g's results, called four ways. *)
 PROCEDURE CallG (g: G;  i: INTEGER): INTEGER =
-  VAR a := LOOPHOLE (g, ADDRESS);  r: R;  s := 0;
+  VAR r: R;  s := 0;
   PROCEDURE Add (READONLY r: R) =
     BEGIN INC (s, r.a + r.b + r.c + r.d + r.e) END Add;
   BEGIN
     Add (g (i));
     r := LOOPHOLE (g, G) (i + 1);  Add (r);
-    Add (LOOPHOLE (LOOPHOLE (g, ADDRESS), G) (i + 2));
-    r := LOOPHOLE (a, G) (i + 3);  Add (r);
+    Add (LOOPHOLE (LOOPHOLE (g, Q), G) (i + 2));
+    r := LOOPHOLE (LOOPHOLE (g, Q), G) (i + 3);  Add (r);
     RETURN s;
   END CallG;
+
+(* A top-level procedure p, through an ADDRESS and an INTEGER made from
+   it, and assigned through LOOPHOLE: it is no closure, so none of this
+   faults, and each call reaches it.  Called six times, as CallP. *)
+PROCEDURE CallTopP (p: P;  i: INTEGER) =
+  VAR a: ADDRESS;  n: INTEGER;  v: P;
+  BEGIN
+    a := LOOPHOLE (p, ADDRESS);
+    LOOPHOLE (a, P) (i);
+    LOOPHOLE (LOOPHOLE (a, P), P) (i + 1);
+    LOOPHOLE (LOOPHOLE (p, ADDRESS), P) (i + 2);
+    n := LOOPHOLE (p, INTEGER);
+    LOOPHOLE (n, P) (i + 3);
+    v := LOOPHOLE (p, P);
+    v (i + 4);
+    v := LOOPHOLE (LOOPHOLE (p, Q), P);
+    v (i + 5);
+  END CallTopP;
+
+PROCEDURE CallTopF (f: F;  i: INTEGER): INTEGER =
+  VAR a := LOOPHOLE (f, ADDRESS);  s := 0;  v: F;
+  BEGIN
+    INC (s, LOOPHOLE (a, F) (i));
+    INC (s, LOOPHOLE (LOOPHOLE (a, F), F) (i + 1));
+    INC (s, LOOPHOLE (LOOPHOLE (f, ADDRESS), F) (i + 2));
+    INC (s, LOOPHOLE (LOOPHOLE (f, INTEGER), F) (i + 3));
+    v := LOOPHOLE (f, F);
+    INC (s, v (i + 4));
+    v := LOOPHOLE (LOOPHOLE (f, Q), F);
+    INC (s, v (i + 5));
+    RETURN s;
+  END CallTopF;
+
+PROCEDURE CallTopG (g: G;  i: INTEGER): INTEGER =
+  VAR a := LOOPHOLE (g, ADDRESS);  r: R;  s := 0;
+  PROCEDURE Add (READONLY r: R) =
+    BEGIN INC (s, r.a + r.b + r.c + r.d + r.e) END Add;
+  BEGIN
+    Add (LOOPHOLE (a, G) (i));
+    r := LOOPHOLE (a, G) (i + 1);  Add (r);
+    Add (LOOPHOLE (LOOPHOLE (g, ADDRESS), G) (i + 2));
+    r := LOOPHOLE (LOOPHOLE (g, INTEGER), G) (i + 3);  Add (r);
+    RETURN s;
+  END CallTopG;
 
 VAR topSum := 0;
 
@@ -168,11 +218,19 @@ BEGIN
   Check ("TopF", CallF (TopF, 1), 6 * 1000 + Six (1));
   Check ("TopG", CallG (TopG, 1), 15 * (1 + 2 + 3 + 4));
 
+  (* top-level procedures, through formals, ADDRESS and INTEGER *)
+  topSum := 0;
+  CallTopP (TopP, 1);
+  Check ("TopP through ADDRESS", topSum, Six (1));
+  Check ("TopF through ADDRESS", CallTopF (TopF, 1), 6 * 1000 + Six (1));
+  Check ("TopG through ADDRESS", CallTopG (TopG, 1), 15 * (1 + 2 + 3 + 4));
+
   (* top-level procedure constants, through LOOPHOLE *)
   topSum := 0;
   LOOPHOLE (TopP, P) (3);
   LOOPHOLE (LOOPHOLE (TopP, ADDRESS), P) (4);
-  Check ("LOOPHOLE (TopP, P)", topSum, 7);
+  LOOPHOLE (LOOPHOLE (TopP, Q), P) (5);
+  Check ("LOOPHOLE (TopP, P)", topSum, 12);
   Check ("LOOPHOLE (TopF, F)", LOOPHOLE (TopF, F) (5), 1005);
   Check ("LOOPHOLE (TopG, G)", LOOPHOLE (TopG, G) (2).e, 10);
 
