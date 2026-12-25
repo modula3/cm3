@@ -11,7 +11,7 @@ IMPORT Expr;
 
 PROCEDURE Initialize ();
 
-PROCEDURE Is (e: Expr.T): BOOLEAN;
-(* TRUE iff e is a call LOOPHOLE (a, T). *)
+PROCEDURE IsCall (e: Expr.T): BOOLEAN;
+(* TRUE iff e is a call LOOPHOLE (a, T), as opposed to the name LOOPHOLE. *)
 
 END Loophole.

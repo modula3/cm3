@@ -287,7 +287,7 @@ PROCEDURE CouldBeClosure (proc: Expr.T): BOOLEAN =
      called through that, is still not tested: pass it to a formal. *)
   VAR name: M3ID.T;  value: Value.T;
   BEGIN
-    IF Loophole.Is (proc) THEN RETURN TRUE END;
+    IF Loophole.IsCall (proc) THEN RETURN TRUE END;
     RETURN (NamedExpr.Split (proc, name, value))
         AND (Value.ClassOf (value) = Value.Class.Var)
         AND (Variable.HasClosure (value));

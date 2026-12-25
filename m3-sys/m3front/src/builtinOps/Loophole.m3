@@ -86,10 +86,10 @@ PROCEDURE NoteWrites (ce: CallExpr.T) =
     Expr.NoteWrite (ce.args[0]);
   END NoteWrites;
 
-PROCEDURE Is (e: Expr.T): BOOLEAN =
+PROCEDURE IsCall (e: Expr.T): BOOLEAN =
   BEGIN
     RETURN (Z # NIL) AND CallExpr.IsCallOn (e, Z);
-  END Is;
+  END IsCall;
 
 PROCEDURE Initialize () =
   BEGIN
