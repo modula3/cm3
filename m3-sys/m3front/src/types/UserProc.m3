@@ -269,9 +269,11 @@ PROCEDURE GenClosureCall (p_temp: CG.Val;  result: CG.Type;
   END GenClosureCall;
 
 (* A nested procedure can be passed as an actual but not assigned (2.3.1),
-   so in safe code only a value formal of procedure type can hold a closure
+   so in safe code only a formal of procedure type can hold a closure
    (Variable.HasClosure): a pointer to the CL_marker word, then the
-   procedure and its static link.  A call through such a formal tests for
+   procedure and its static link.  A value or READONLY formal, and a VAR
+   formal too, since a value formal holding a closure can be passed by
+   VAR.  A call through such a formal tests for
    the marker (GenClosureCall); a call through any other expression -- a
    variable, a field, an element, a call's result -- is a plain indirect
    call; and assigning the formal tests it too, faulting if it is a
