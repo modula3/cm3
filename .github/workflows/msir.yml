@@ -11,7 +11,11 @@ name: msir
 # front end's only output is MSIR, so their default build goes through
 # MSIRToM3CG to M3C, m3cc, M3x86 or the integrated LLVM back end.  They
 # judge m3tests against msir's lists, known-failures/<TARGET>-msircg
-# (-msircg-<backend> for a back end other than C).  AMD64_NT and ARM64_NT
+# (-msircg-<backend> for a back end other than C).  On the three targets
+# whose C model is already ex_frame, AMD64_FREEBSD, AMD64_MINGW and
+# S390X_LINUX, the configuration makes MSIRToC the C back end (M3_MSIRC, O24
+# step 7i), strictly, so that a unit it cannot lower fails the build or the
+# test, and their lists are <TARGET>-msirc.  AMD64_NT and ARM64_NT
 # gate (2026-12-21); I386_NT and AMD64_MINGW stay advisory, as on master (#1287).  MSIR-design D25 step 9 asks that every
 # master CI target pass through MSIR.
 #
@@ -342,10 +346,12 @@ jobs:
     uses: ./.github/workflows/i386_linux.yml
     with: {known-failures: msircg}
 
+  # MSIRToC by the configuration (M3_MSIRC, O24 step 7i), as AMD64_FREEBSD
+  # and S390X_LINUX below.
   AMD64_MINGW:
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'
     uses: ./.github/workflows/amd64_mingw.yml
-    with: {known-failures: msircg, advisory: true}
+    with: {known-failures: msirc, advisory: true}
 
   AMD64_NT:
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'
@@ -369,16 +375,19 @@ jobs:
     uses: ./.github/workflows/i386_nt.yml
     with: {known-failures: msircg, advisory: true}
 
-  # master's scheduled.yml targets, by hand only (input "jobs").
+  # master's scheduled.yml targets, by hand only (input "jobs").  The C back
+  # end of AMD64_FREEBSD and S390X_LINUX is MSIRToC (M3_MSIRC, O24 step 7i);
+  # their bootstraps, made by this tree's AMD64_LINUX cm3 (cross-bootstrap.yml),
+  # are MSIRToC's C too.
   AMD64_FREEBSD:
     if: github.event_name == 'workflow_dispatch' && (inputs.jobs == 'scheduled' || inputs.jobs == 'all')
     uses: ./.github/workflows/amd64_freebsd.yml
-    with: {known-failures: msircg}
+    with: {known-failures: msirc}
 
   S390X_LINUX:
     if: github.event_name == 'workflow_dispatch' && (inputs.jobs == 'scheduled' || inputs.jobs == 'all')
     uses: ./.github/workflows/s390x_linux.yml
-    with: {known-failures: msircg}
+    with: {known-failures: msirc}
 
   AMD64_LINUX-tools:
     if: github.event_name == 'workflow_dispatch' && (inputs.jobs == 'scheduled' || inputs.jobs == 'all')
@@ -394,4 +403,4 @@ jobs:
   S390X_LINUX-native:
     if: github.event_name == 'workflow_dispatch' && inputs.jobs == 's390x-native'
     uses: ./.github/workflows/s390x_linux_native.yml
-    with: {known-failures: msircg}
+    with: {known-failures: msirc}

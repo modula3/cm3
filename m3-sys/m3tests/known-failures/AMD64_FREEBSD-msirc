@@ -1,0 +1,3 @@
+# AMD64_FREEBSD through MSIRToC, the configuration's C back end (M3_MSIRC,
+# MSIR-design O24 step 7i), in a FreeBSD VM (msir.yml, by hand); as
+# AMD64_FREEBSD-c

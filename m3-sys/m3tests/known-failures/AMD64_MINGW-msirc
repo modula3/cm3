@@ -1,0 +1,5 @@
+# AMD64_MINGW through MSIRToC, the configuration's C back end (M3_MSIRC,
+# MSIR-design O24 step 7i): no known failures, as AMD64_MINGW-c.
+# p204 (IP address initializers) passes on the GitHub runner but failed on
+# a Windows VM.
+# (Kept, listing none, as a place for any; a missing file means the same.)

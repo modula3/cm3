@@ -1,0 +1,5 @@
+# S390X_LINUX through MSIRToC, the configuration's C back end (M3_MSIRC,
+# MSIR-design O24 step 7i), natively on IBM's s390x runner (msir.yml, by
+# hand); as S390X_LINUX-c
+# No known failures: p005-p007, p442 and p446, which fail under qemu-user
+# (S390X_LINUX-msirc-qemu), are expected to pass on a real kernel.
