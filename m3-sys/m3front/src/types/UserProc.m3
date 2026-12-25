@@ -10,7 +10,7 @@ MODULE UserProc;
 
 IMPORT M3ID, CG, Type, Expr, ExprRep, ProcType, Formal;
 IMPORT Procedure, NamedExpr, Variable, QualifyExpr, Value;
-IMPORT CallExpr, ProcExpr, Marker, ErrType;
+IMPORT CallExpr, ProcExpr, Marker, ErrType, Loophole;
 
 (* Externally dispatched-to, using a field of Methods: *)
 PROCEDURE TypeOf (ce: CallExpr.T): Type.T =
@@ -269,8 +269,25 @@ PROCEDURE GenClosureCall (p_temp: CG.Val;  result: CG.Type;
   END GenClosureCall;
 
 PROCEDURE CouldBeClosure (proc: Expr.T): BOOLEAN =
+  (* TRUE if a call through proc must test for a closure (the CL_marker
+     word) before calling.  A nested procedure can be passed as an actual
+     but not assigned, so in safe code only a value formal of procedure type
+     can hold a closure (Variable.HasClosure), and a call through any other
+     expression -- a variable, a field, an element, a call's result -- is a
+     plain indirect call.
+
+     In UNSAFE code LOOPHOLE is the one other way a closure can reach a
+     callee: LOOPHOLE (p, P) (i) with p such a formal, or LOOPHOLE (a, P) (i)
+     with a an ADDRESS that came from one (#1835).  So a call directly
+     through a LOOPHOLE tests too, as a call through the formal would; that
+     costs a load and a compare per such call, in UNSAFE code only.  The
+     parser keeps no parentheses, so (LOOPHOLE (p, P)) (i) is the same
+     expression.  A LOOPHOLE called through is of a procedure type, since
+     the call is checked as one.  A LOOPHOLE stored to a variable first, and
+     called through that, is still not tested: pass it to a formal. *)
   VAR name: M3ID.T;  value: Value.T;
   BEGIN
+    IF Loophole.Is (proc) THEN RETURN TRUE END;
     RETURN (NamedExpr.Split (proc, name, value))
         AND (Value.ClassOf (value) = Value.Class.Var)
         AND (Variable.HasClosure (value));

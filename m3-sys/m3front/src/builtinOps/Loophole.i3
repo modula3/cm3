@@ -7,6 +7,11 @@
 
 INTERFACE Loophole;
 
+IMPORT Expr;
+
 PROCEDURE Initialize ();
+
+PROCEDURE Is (e: Expr.T): BOOLEAN;
+(* TRUE iff e is a call LOOPHOLE (a, T). *)
 
 END Loophole.
