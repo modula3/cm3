@@ -1,0 +1,15 @@
+% The same procedures (generic Locals) unoptimized and optimized: before
+% MSIR gave every local a value, LLVM's -O2 folded reads of an unstored
+% slot (undef) inconsistently, and -O0 read what an earlier frame left.
+interface ("Help")
+implementation ("Help")
+generic_interface ("Locals")
+generic_implementation ("Locals")
+interface ("LocalsO0")
+implementation ("LocalsO0")
+m3_optimize (TRUE)
+interface ("LocalsO2")
+implementation ("LocalsO2")
+m3_optimize (FALSE)
+implementation ("Main")
+include ("../../Test.common")

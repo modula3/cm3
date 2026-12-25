@@ -727,6 +727,7 @@ p_test ("p3", "p460", "statically initialized words with the top bit set: sets, 
 p_test ("p3", "p461", "RTHeapRep.VisitAllRefs in a loop while threads allocate and grow the heap: it does not stop a thread that is changing the heap's pages")
 p_test ("p3", "p470", "integers narrower than a register to and from C, both ways, extended as the C convention says (signext, zeroext)")
 p_test ("p3", "p471", "records of each size and member class the s390x convention places differently, to and from C by value")
+p_test ("p3", "p472", "uninitialised locals hold a fixed value, zero, unoptimized and optimized: scalars, a record, an array, up-level variables, a block's on each entry")
 p_test ("p3", "p429", "RTStack/libunwind")
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")

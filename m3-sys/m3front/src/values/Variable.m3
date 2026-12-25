@@ -713,16 +713,50 @@ PROCEDURE AddLocal (t: T;  b: MSIR.Block): BOOLEAN =
       ELSE
         StoreDefault (t, b, slotAddr, mt);
       END;
+    ELSIF NOT t.initDone
+          AND MSIR.Kind (allocType) # MSIR.TypeKind.FixedArray
+          AND MSIR.Kind (allocType) # MSIR.TypeKind.Struct THEN
+      (* A scalar whose storage holds only values of its type (INTEGER,
+         CHAR, a float, a full-range subrange or enumeration, a small set):
+         the language leaves its initial value arbitrary, and SRC's front
+         end (InitCost 0) stored nothing, since native code's uninitialised
+         storage already holds some such value.  But the value must also be
+         fixed, and an MSIR slot that is never stored has none: LLVM loads
+         undef from an uninitialised alloca, so two reads may differ and a
+         branch on it is undefined (C, likewise, makes reading an
+         uninitialised automatic object undefined, hence M3C's always-init).
+         So every local starts with a value of its own, as the aggregates
+         above do, and every MSIR back end inherits it: zero, cm3's choice
+         (MSIR-design, "Uninitialised locals"); for a variable with an
+         initializer, only if something reads it before that (ForceInit).
+         Not a variable its statement binds (FOR, WITH, TYPECASE, an
+         exception's argument: needs_init FALSE), which it stores first. *)
+      IF DefersDefault (t) THEN
+        t.initPending := TRUE;
+      ELSE
+        StoreZero (b, slotAddr);
+      END;
     END;
     RETURN TRUE;
   END AddLocal;
+
+(* Store zero, in its own type, at the slot addr. *)
+PROCEDURE StoreZero (b: MSIR.Block;  addr: MSIR.Value) =
+  VAR slotT := MSIR.EltType (MSIR.ValueType (addr));  zero: MSIR.Value;
+  BEGIN
+    IF slotT = NIL THEN RETURN END;
+    zero := MSIR.ConstZero (slotT);
+    IF zero # NIL THEN MSIR.BuildStore (b, zero, addr) END;
+  END StoreZero;
 
 (* A variable whose own initializer stores it, and which no nested
    procedure can read first: its language-defined value is stored only if
    something reads it before the initializer does (an earlier initializer
    in its scope, ForceInit; or its own, UserInit), as master's
-   initPending.  A local's slot holds garbage until then, which is safe as
-   the stack is scanned conservatively; a global's holds zero. *)
+   initPending.  A local's slot holds no value until then, which no read
+   sees, and which is safe as the stack is scanned conservatively; a
+   global's holds zero.  For a local the language gives no value, that
+   value is zero (AddLocal). *)
 PROCEDURE DefersDefault (t: T): BOOLEAN =
   BEGIN
     RETURN (t.initExpr # NIL) AND NOT t.up_level
@@ -767,9 +801,16 @@ PROCEDURE ForceInit (t: T) =
     IF NOT t.initPending THEN RETURN END;
     t.initPending := FALSE;
     addr := MSIRBuilder.LoadAddr (t.cg_var);
-    IF addr # NIL THEN
-      (* the language-defined value, as LangInit stores it *)
+    IF addr = NIL THEN
+    ELSIF t.global THEN
+      (* the language-defined value, as LangInit stores it, in storage
+         that starts zero *)
       Type.InitValue (StorageType (t), addr, 0, FALSE);
+    ELSE
+      (* a local: zero, then the language-defined value, as AddLocal
+         gives one without an initializer *)
+      StoreZero (MSIRBuilder.CurrentBlock (), addr);
+      Type.InitValue (StorageType (t), addr, 0, TRUE);
     END;
   END ForceInit;
 
