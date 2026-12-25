@@ -2853,6 +2853,43 @@ discipline; nothing below is duplicated between back ends):
   the runtime's match on the raised activation; TRY FINALLY and LOCK are
   `__try`/`__finally`; RAISE raises Modula-3's exception code.  Measured
   in O22's "SEH in C" entry.
+- *Exceptions, scope tables with C unwinding: considered and rejected
+  (Tony, 2026-12-25).*  The question was whether plain C could be
+  zero-cost without C++ or SEH: the front end describes each scope in a
+  table, frames are walked with `_Unwind_*` or libunwind, and the runtime
+  resumes into the handler.  DEC SRC 3.6 did this on its `Has_stack_walker`
+  targets: `Marker.EmitScopeTable` gave each TRY, LOCK and FINALLY scope a
+  record (class, `start` and `stop` code labels, the frame offset of its
+  info slot, its exception list); `RTStack` walked the frames and resumed
+  by restoring the callee-saved registers into a `jmp_buf` and calling
+  `longjmp` (`DS3100/RTStackC.c`).  It worked because its back ends
+  (m3cc, DEC's) were native and cooperated.  In C:
+  - *Code ranges.*  Standard C has no label addresses.  GNU C's `&&label`
+    has them, MSVC doesn't, but an optimizing compiler moves, duplicates
+    and interleaves code, so a scope is not one range of instructions and
+    a table built from `&&label` is wrong after optimization.
+  - *The handler entry, which is what decides it.*  Nothing in plain C
+    tells the compiler that control can arrive at the handler from every
+    call in the scope.  It may keep live values in caller-saved registers,
+    which no unwinder restores, assume register contents from another
+    path, or delete the handler as unreachable.  The constructs that do
+    model that edge are `setjmp` (`ex_frame`), C++ `try` (`ex_stack`) and
+    `__try` (SEH, Windows only).
+  - *The info slot.*  C exposes no frame offsets; a thread-local could
+    stand in.
+  - *Walking frames and restoring registers* works today
+    (`_Unwind_*` or libunwind over code built with `-funwind-tables`, as
+    m3core's stack walker does).
+  The one way to model the edge in GNU C is the Linux kernel's
+  exception-table technique: each call in a scope as an `asm goto` that
+  makes the call, clobbers the caller-saved registers, lists the handler
+  label and emits its own table entry.  That is LLVM's `invoke` written as
+  assembly per target and per calling convention (records by value,
+  floating point, varargs), not portable C, and a worse version of what
+  MSIRToLLVM emits.  So the scopes stay the front end's (D26), the landing
+  pads need a code generator that understands them (LLVM through MSIRObj,
+  MSVC through `__try`, or a C++ compiler through M3C's `ex_stack`), and
+  plain C on POSIX enters a scope with `setjmp`: `ex_frame`.
 - *Lines.*  `#line` directives from MSIR's source positions, so gdb and
   lldb step through Modula-3 source on the C path; M3C emits none today.
 
