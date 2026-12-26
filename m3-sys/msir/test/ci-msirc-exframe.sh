@@ -6,7 +6,13 @@
 # from the repository root with the bootstrap release's cm3 on PATH and
 # CM3_TARGET set.
 #
-#   Build    M3_EX_FRAME=1 concierge upgrade (C backend), tcp (for p204).
+#   Build    M3_EX_FRAME=1 concierge upgrade (C backend), tcp (for p204),
+#            with -DM3_MSIRC under @M3msircstrict: the release's cm3 builds
+#            M3C's ex_frame C, then the new cm3 MSIRToC's, plain C (O24
+#            step 7d), compiled as C and linked with the C driver.
+#   No C++   under @M3msircstrict, cm3, the install's other programs and
+#            shared libraries, and the EH test's program link no C++
+#            runtime (libstdc++, libc++; ldd or otool -L).
 #   Escape   m3core with @M3msircstrict @M3nomsirc, the way back to M3C
 #            (O24 step 7a): its C must be a plain C build's, byte for byte.
 #   Runtime  m3core and libm3 again through MSIRToC, shipped, so that the
@@ -33,10 +39,24 @@ mkdir -p "$WORK/bin"
 PY=${PYTHON:-python3}
 MSIRC=${MSIRC:-@M3msircstrict}
 
-log "Build: M3_EX_FRAME=1 concierge upgrade (C backend)"
-$PY scripts/concierge.py upgrade --backend c || { fail "upgrade failed"; exit 1; }
-$PY scripts/concierge.py buildship --backend c tcp || { fail "tcp failed"; exit 1; }
+# Strict, the install is MSIRToC's, plain C: no unit falls back to M3C.
+UP=()
+[ "$MSIRC" = @M3msircstrict ] && UP=(-DM3_MSIRC)
+log "Build: M3_EX_FRAME=1 concierge upgrade (C backend) ${UP[*]}"
+$PY scripts/concierge.py upgrade --backend c "${UP[@]}" || { fail "upgrade failed"; exit 1; }
+$PY scripts/concierge.py buildship --backend c tcp "${UP[@]}" || { fail "tcp failed"; exit 1; }
 REAL=$(command -v cm3)
+
+# The shared libraries a program loads that are a C++ runtime, if any.
+cxxrt() {
+  if command -v ldd > /dev/null; then ldd "$1"; else otool -L "$1"; fi \
+    | grep -E 'libstdc\+\+|libc\+\+' || true
+}
+if [ "$MSIRC" = @M3msircstrict ]; then
+  log "No C++ runtime in cm3 (plain C)"
+  rt=$(cxxrt "$REAL")
+  if [ -n "$rt" ]; then fail "cm3 links a C++ runtime: $rt"; else echo "cm3: none"; fi
+fi
 LOGF=$WORK/msirc.log
 : > "$LOGF"
 
@@ -87,6 +107,23 @@ if [ -f "$RES" ]; then
     || fail "m3tests: failures that are not known (see above)"
 else
   fail "m3tests: no results file"
+fi
+
+if [ "$MSIRC" = @M3msircstrict ]; then
+  # m3tests-shard removes the tests' programs with its shards: the
+  # programs checked are the install's (cm3, mklib, ...), its shared
+  # libraries, and the EH test's last.
+  log "No C++ runtime in the install's programs and libraries, and the EH test's (plain C)"
+  n=0; bad=0
+  for p in "$CM3_INSTALL"/bin/* "$CM3_INSTALL"/lib/*.so* "$CM3_INSTALL"/lib/*.dylib "$WORK/ex_frame/$CM3_TARGET/exframetest"; do
+    [ -f "$p" ] && [ ! -L "$p" ] || continue
+    file "$p" 2>/dev/null | grep -qE 'ELF|Mach-O' || continue
+    n=$((n + 1))
+    rt=$(cxxrt "$p")
+    [ -n "$rt" ] && { bad=$((bad + 1)); [ $bad -le 5 ] && echo "$p: $rt"; }
+  done
+  echo "programs and libraries: $n, linking a C++ runtime: $bad"
+  [ "$n" -gt 1 ] && [ "$bad" -eq 0 ] || fail "programs or libraries link a C++ runtime (or none was found)"
 fi
 
 log "MSIRToC coverage (runtime and tests)"
