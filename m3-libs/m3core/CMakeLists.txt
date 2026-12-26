@@ -20,6 +20,13 @@ else()
 target_link_libraries(m3core quadmath)
 endif()
 endif()
+# A C-only bootstrap links with the C driver, which, unlike the C++ driver,
+# does not bring libm in (MSIR-design O24 step 7d).  The plain signature, as
+# AMD64_LINUX's above: CMake refuses the two signatures together.
+get_property(m3core_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
+if(UNIX AND NOT APPLE AND NOT "CXX" IN_LIST m3core_languages)
+target_link_libraries(m3core m)
+endif()
 include(sources.lst)
 target_sources(m3core PRIVATE ${cm3_SOURCES})
 # RTStackC.c uses C++ exceptions (throw) on ex_stack targets; force C++ compilation.
