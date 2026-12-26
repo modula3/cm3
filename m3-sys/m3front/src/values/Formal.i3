@@ -37,6 +37,8 @@ PROCEDURE NewBuiltin (name: TEXT;  offset: INTEGER;  type: Type.T): Value.T;
 PROCEDURE Split (formal: Value.T;  VAR info: Info);
 
 PROCEDURE HasClosure (formal: Value.T): BOOLEAN;
+(* TRUE iff formal, of procedure type, could hold a closure (a nested
+   procedure passed as an actual): a value, READONLY or VAR formal. *)
 
 PROCEDURE OpenArrayByVALUE (formal: Value.T;  VAR refType: Type.T): BOOLEAN;
 (* If 'formal' is a "VALUE ARRAY OF X" formal, sets 'refType' to "REF ARRAY OF X"

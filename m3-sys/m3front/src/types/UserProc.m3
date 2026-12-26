@@ -10,7 +10,7 @@ MODULE UserProc;
 
 IMPORT M3ID, Type, Expr, ExprRep, ProcType, Formal;
 IMPORT Procedure, NamedExpr, Variable, QualifyExpr, Value;
-IMPORT CallExpr, ProcExpr, ErrType;
+IMPORT CallExpr, ProcExpr, ErrType, Loophole, Host;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
 
 (* Externally dispatched-to, using a field of Methods: *)
@@ -126,8 +126,9 @@ PROCEDURE Compile (p: CallExpr.T): MSIR.Value =
         END;
       END;
       (* Indirect call through a procedure-typed variable or expression.
-         Only a value formal of procedure type can hold a closure (a nested
-         procedure passed as an actual), so only a call through one needs
+         Only a formal of procedure type can hold a closure (a nested
+         procedure passed as an actual), or in UNSAFE code a LOOPHOLE of one
+         to a procedure type, so only a call through one of those needs
          EmitClosureCall's CL_marker dispatch, as on master (CouldBeClosure,
          GenClosureCall).  Any other value, a constant (NIL included), a
          variable, a field or an element, is a plain procedure pointer. *)
@@ -194,15 +195,80 @@ PROCEDURE Compile (p: CallExpr.T): MSIR.Value =
     END;
   END Compile;
 
-(* Master's CouldBeClosure: a call through e may reach a closure only if e
-   names a value formal of procedure type (Formal.HasClosure). *)
+(* A nested procedure can be passed as an actual but not assigned (2.3.1),
+   so in safe code only a formal of procedure type can hold a closure
+   (Variable.HasClosure): a pointer to the CL_marker word, then the
+   procedure and its static link.  A value or READONLY formal, and a VAR
+   formal too, since a value formal holding a closure can be passed by
+   VAR.  A call through such a formal tests for
+   the marker (EmitClosureCall, as master's GenClosureCall); a call
+   through any other expression -- a variable, a field, an element, a
+   call's result -- is a plain indirect call; and assigning the formal
+   tests it too, faulting if it is a closure.
+
+   In UNSAFE code LOOPHOLE could carry a closure elsewhere.  A LOOPHOLE to
+   a procedure type of an operand of a procedure type carries one as it
+   is, so LOOPHOLE (p, P) and LOOPHOLE (LOOPHOLE (p, Q), P), with p such a
+   formal, could each be a closure, and a call through one tests as a call
+   through p does (#1835), and assigning one is checked as assigning p is.
+   A LOOPHOLE to any other type of a closure has no meaning (a closure is an
+   accident of cm3's implementation) and is refused at run time as
+   assignment is (Loophole.Compile), so a LOOPHOLE of an operand of any
+   other type -- LOOPHOLE (a, P) with a an ADDRESS -- cannot carry a
+   closure made by Modula-3 code, and gets no test.  The parser keeps no parentheses, so
+   (LOOPHOLE (p, P)) (i) is the same expression. *)
+
+PROCEDURE IsProc (t: Type.T): BOOLEAN =
+  BEGIN
+    RETURN (t # NIL) AND ProcType.Is (Type.Base (t));
+  END IsProc;
+
+(* EXPORTED: *)
+PROCEDURE ClosureSource (e: Expr.T): Expr.T =
+  VAR arg: Expr.T;
+  BEGIN
+    WHILE Loophole.Split (e, arg)
+      AND IsProc (Expr.TypeOf (e)) AND IsProc (Expr.TypeOf (arg)) DO
+      e := arg;
+    END;
+    RETURN e;
+  END ClosureSource;
+
 PROCEDURE CouldBeClosure (proc: Expr.T): BOOLEAN =
+  (* TRUE if proc could hold a closure: a call through it must test for
+     the CL_marker word before calling. *)
   VAR name: M3ID.T;  value: Value.T;
   BEGIN
+    proc := ClosureSource (proc);
     RETURN (NamedExpr.Split (proc, name, value))
         AND (Value.ClassOf (value) = Value.Class.Var)
         AND (Variable.HasClosure (value));
   END CouldBeClosure;
+
+(* EXPORTED: *)
+PROCEDURE IsNestedConstant (e: Expr.T;  VAR proc: Value.T): BOOLEAN =
+  VAR name: M3ID.T;
+  BEGIN
+    e := ClosureSource (e);
+    IF NOT (NamedExpr.Split (e, name, proc)
+            OR QualifyExpr.Split (e, proc)
+            OR ProcExpr.Split (e, proc)) THEN
+      RETURN FALSE;
+    END;
+    proc := Value.Base (proc);
+    RETURN (Value.ClassOf (proc) = Value.Class.Procedure)
+       AND Procedure.IsNested (proc);
+  END IsNestedConstant;
+
+(* EXPORTED: *)
+PROCEDURE ClosureCheckKind (e: Expr.T): ClosureCheck =
+  VAR proc: Value.T;
+  BEGIN
+    IF NOT Host.doNarrowChk THEN RETURN ClosureCheck.None END;
+    IF IsNestedConstant (e, proc) THEN RETURN ClosureCheck.Fail END;
+    IF CouldBeClosure (e) THEN RETURN ClosureCheck.Conditional END;
+    RETURN ClosureCheck.None;
+  END ClosureCheckKind;
 
 PROCEDURE CompileLV (p: CallExpr.T;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
   (* Return the address of the call result so it can be passed READONLY by-ref. *)

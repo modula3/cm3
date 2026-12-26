@@ -69,6 +69,8 @@ PROCEDURE NewMethodList
    of a sub-byte field or element): its Expr.BitLoc. *)
 
 PROCEDURE Is (e: Expr.T): BOOLEAN;
+PROCEDURE IsCallOn (e: Expr.T;  m: MethodList): BOOLEAN;
+(* TRUE iff e is a call on the builtin whose method list is m. *)
 PROCEDURE IsNever        (t: T;  lhs: BOOLEAN): BOOLEAN;
 PROCEDURE IsAlways       (t: T): BOOLEAN;
 PROCEDURE NoValue        (t: T): Expr.T;

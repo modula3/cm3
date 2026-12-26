@@ -15,4 +15,26 @@ VAR (*READONLY*) Methods: CallExpr.MethodList;
 PROCEDURE Initialize ();
 PROCEDURE IsProcedureLiteral (e: Expr.T;  VAR proc: Value.T): BOOLEAN;
 
+(* Closures.  A nested procedure passed as an actual is a closure, and a
+   closure may be passed on but not assigned (2.3.1) nor LOOPHOLEd to a
+   type that is not a procedure type: either is a checked runtime error. *)
+
+PROCEDURE ClosureSource (e: Expr.T): Expr.T;
+(* e, a value of a procedure type, less every LOOPHOLE around it to a
+   procedure type of an operand of a procedure type: such a LOOPHOLE
+   carries a closure as it is. *)
+
+PROCEDURE IsNestedConstant (e: Expr.T;  VAR proc: Value.T): BOOLEAN;
+(* TRUE iff ClosureSource (e) names a nested procedure, returned in proc:
+   a closure where one is refused is then a static warning, and a fault. *)
+
+TYPE ClosureCheck = {None, Conditional, Fail};
+
+PROCEDURE ClosureCheckKind (e: Expr.T): ClosureCheck;
+(* The check e, a value of a procedure type, needs where a closure is
+   refused: Fail if it is a nested procedure (IsNestedConstant),
+   Conditional if it could hold a closure (ClosureSource (e) is a formal
+   of procedure type, Variable.HasClosure), else None.  None too
+   when narrow checks are off (Host.doNarrowChk). *)
+
 END UserProc.

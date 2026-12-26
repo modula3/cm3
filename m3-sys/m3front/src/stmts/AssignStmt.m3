@@ -11,10 +11,10 @@ MODULE AssignStmt;
 
 IMPORT M3CG, Stmt, StmtRep, Expr, Type, Error, Module, Target, TInt;
 IMPORT Token, Scanner, CallStmt, Addr, CheckExpr, ErrType;
-IMPORT M3ID, Value, NamedExpr, ArrayType, ConsExpr;
-IMPORT QualifyExpr, SetExpr, RecordExpr, ArrayExpr;
-IMPORT Variable, Procedure, OpenArrayType;
-IMPORT ProcExpr, ObjectType, CallExpr, Host, Narrow;
+IMPORT Value, ArrayType, ConsExpr;
+IMPORT SetExpr, RecordExpr, ArrayExpr;
+IMPORT OpenArrayType, UserProc;
+IMPORT ObjectType, CallExpr, Host, Narrow;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis, M3RT;
 
 TYPE P = Stmt.T OBJECT
@@ -210,71 +210,29 @@ PROCEDURE CheckReference
 
 PROCEDURE CheckProcedure
   (proc: Expr.T; VAR(*OUT*) Code: M3CG.RuntimeError; VAR(*OUT*) Msg: TEXT; IsError: BOOLEAN) =
-  VAR name: M3ID.T;
   VAR obj: Value.T;
-  VAR valueClass: Value.Class;
-  VAR nested: BOOLEAN;
   BEGIN
-    IF NOT (NamedExpr.Split (proc, name, obj)
-            OR QualifyExpr.Split (proc, obj)
-            OR ProcExpr.Split (proc, obj)) THEN
-      (* NIL, or anything else? *)
-      RETURN 
-    END;
-    obj := Value.Base (obj);
-    valueClass := Value.ClassOf (obj);
-    IF valueClass = Value.Class.Procedure THEN (* Procedure constant. *)
-      nested := Procedure.IsNested (obj);
-      IF nested THEN
-        (* Although we statically know this is an error, the rule (2.3.1) that
-           it violates is one that cannot in general be checked statically.  I
-           believe Modula3 is saying such cases should produce errors only at
-           runtime, if/when the subject code is actually executed.
-           rodney.m.bates@acm.org. *)
-        IF IsError THEN (* But the mechanism exists to make it a CT error. *)
-          Error.ID
-            ( Value.CName (obj),
-             "Nested procedure not assignable at runtime (2.3.1).");
-        ELSE 
-          Error.WarnID
-            (2, Value.CName (obj),
-             "Nested procedure not assignable at runtime (2.3.1).");
-          Code := M3CG.RuntimeError.NarrowFailed;
-          Msg := "Nested procedure assigned.";
-        END;
+    (* proc may be a nested procedure under LOOPHOLEs to procedure types
+       (UserProc.ClosureSource). *)
+    IF UserProc.IsNestedConstant (proc, obj) THEN
+      (* Although we statically know this is an error, the rule (2.3.1) that
+         it violates is one that cannot in general be checked statically.  I
+         believe Modula3 is saying such cases should produce errors only at
+         runtime, if/when the subject code is actually executed.
+         rodney.m.bates@acm.org. *)
+      IF IsError THEN (* But the mechanism exists to make it a CT error. *)
+        Error.ID
+          ( Value.CName (obj),
+           "Nested procedure not assignable at runtime (2.3.1).");
+      ELSE 
+        Error.WarnID
+          (2, Value.CName (obj),
+           "Nested procedure not assignable at runtime (2.3.1).");
+        Code := M3CG.RuntimeError.NarrowFailed;
+        Msg := "Nested procedure assigned.";
       END;
     END;
   END CheckProcedure;
-
-TYPE RTCheckKind = {None, Conditional, Fail}; 
-
-PROCEDURE ProcRTCheckKind (proc: Expr.T): RTCheckKind  =
-  VAR name: M3ID.T;
-  VAR obj: Value.T;
-  VAR valueClass: Value.Class;
-  VAR nested: BOOLEAN;
-  BEGIN
-    IF NOT Host.doNarrowChk THEN RETURN RTCheckKind.None END;
-    IF NOT (NamedExpr.Split (proc, name, obj)
-            OR QualifyExpr.Split (proc, obj)
-            OR ProcExpr.Split (proc, obj)) THEN
-      (* NIL, or anything else? *)
-      RETURN RTCheckKind.None
-    END;
-    obj := Value.Base (obj);
-    valueClass := Value.ClassOf (obj);
-    IF valueClass = Value.Class.Procedure THEN (* Procedure constant. *)
-      nested := Procedure.IsNested (obj);
-      IF nested THEN RETURN RTCheckKind.Fail;
-      ELSE RETURN RTCheckKind.None
-      END;
-    ELSIF valueClass = Value.Class.Var AND Variable.HasClosure (obj) THEN
-      (* Don't know statically.  RT check will be needed. *)
-      RETURN RTCheckKind.Conditional;
-    ELSE (* non-formal, non-const => no check *)
-      RETURN RTCheckKind.None;
-    END;
-  END ProcRTCheckKind;
 
 (*------------------------------------------------------- code generation ---*)
 
@@ -304,16 +262,16 @@ PROCEDURE EmitRTCheck (tlhs: Type.T;  rhsExpr: Expr.T;
           RETURN Narrow.Emit (rhsVal, tlhs, Expr.TypeOf (rhsExpr));
         END;
     | Type.Class.Procedure =>
-        CASE ProcRTCheckKind (rhsExpr) OF
-        | RTCheckKind.Fail =>
+        CASE UserProc.ClosureCheckKind (rhsExpr) OF
+        | UserProc.ClosureCheck.Fail =>
             (* Assigning a statically nested procedure faults (2.3.1). *)
             MSIRBuilder.EmitFault (ORD (M3CG.RuntimeError.NarrowFailed));
-        | RTCheckKind.Conditional =>
+        | UserProc.ClosureCheck.Conditional =>
             (* A procedure variable that might hold a nested procedure:
                fault if it does. *)
             MSIRBuilder.EmitClosureFault (rhsVal,
                                           ORD (M3CG.RuntimeError.NarrowFailed));
-        | RTCheckKind.None => (* statically top-level: no check *)
+        | UserProc.ClosureCheck.None => (* statically top-level: no check *)
         END;
     ELSE (* no check *)
     END;
