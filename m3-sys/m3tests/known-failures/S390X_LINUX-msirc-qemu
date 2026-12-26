@@ -8,3 +8,4 @@ p442  # qemu-user only: as p005; p442 always has a second thread alive when it c
 p446  # qemu-user only: as p005; it collects while other threads are alive (#1761)
 p459  # qemu-user only: as p005 ("Thread client error: 22", pthread_kill's EINVAL); many threads allocate while it collects
 p461  # qemu-user only: as p459; threads allocate while VisitAllRefs stops them
+p464  # qemu-user only: as p459 ("Thread client error: 22"); a thread allocates, with allocation-site tracing, while others walk their stacks
