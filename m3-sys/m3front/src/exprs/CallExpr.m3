@@ -87,6 +87,15 @@ PROCEDURE Is (e: Expr.T): BOOLEAN =
     END;   
   END Is;
 
+PROCEDURE IsCallOn (e: Expr.T;  m: MethodList): BOOLEAN =
+  BEGIN
+    TYPECASE e OF
+    | NULL => RETURN FALSE;
+    | T(t) => Resolve (t);  RETURN (t.methods = m);
+    ELSE      RETURN FALSE;
+    END;
+  END IsCallOn;
+
 PROCEDURE NewMethodList (minArgs, maxArgs: INTEGER;
                          functional   : BOOLEAN;
                          keywords     : BOOLEAN;
