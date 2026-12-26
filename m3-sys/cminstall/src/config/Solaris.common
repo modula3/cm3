@@ -207,7 +207,6 @@ SYSTEM_LIBS = {
     "X11"        : [ "-lXft", "-lfontconfig", "-lXaw", "-lXmu", "-lXext", "-lXt", "-lX11" ],
     "Z"          : [ "-lz" ],
     "TCP"        : [ ],
-    "UNWIND"     : [ ],
 }
 
 proc internal_configure_system_lib(name, known, args) is

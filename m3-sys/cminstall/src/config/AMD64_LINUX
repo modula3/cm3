@@ -8,7 +8,6 @@ readonly SYSTEM_ASM = "as --64" % Assembler
 % C++ zero-cost exception handling (ex_stack) with the C backend, which
 % concierge.py uses by default; the gcc, llvm and integrated backends use
 % ex_frame.  cm3.cfg sets M3_BACKEND_MODE before including this file.
-% Requires libunwind-dev: apt-get install libunwind-dev
 if defined("M3_BACKEND_MODE")
   if equal(M3_BACKEND_MODE, "C")
     M3_USE_STACK_WALKER = TRUE
@@ -39,13 +38,6 @@ if defined("M3_USE_STACK_WALKER")
   % RTStackC.c and M3C.m3-generated files use C++ EH (catch/_M3Exc/throw),
   % so SYSTEM_CC must invoke the C++ compiler with -x c++.
   SYSTEM_CC = "g++ -m64 -fPIC -x c++"
-  % libunwind (nongnu) is linked for its unw_* API, the stack walker's
-  % (walker/RTStackC.c).  It also exports the base unwind ABI (_Unwind_*),
-  % as libgcc_s does, and whichever library comes first in the load order
-  % serves every exception: libgcc_s first, so that it is libgcc's, as in
-  % any other C++ program here.  With libunwind's, a raise caught one
-  % frame up took ten times as long (34 us against 3.3 us).
-  SYSTEM_LIBS{"UNWIND"} = [ "-lgcc_s", "-lunwind-x86_64", "-lunwind" ]
 end
 
 % M3C declares EXTENDED as _Float128, which g++ < 13 and clang++ lack in C++;

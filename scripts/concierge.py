@@ -1451,19 +1451,14 @@ class UpgradeCommand(ConciergeCommand):
             #cm3.cfg installed config file has no M3_BACKEND_MODE
             #setting as it overrides the one we place on the command line.
 
-            #set backend back to gcc
-            self.set_backend("gcc")
+            #set backend back to C
+            self.set_backend("c")
             self._resetCfg()
 
-            #build gcc backend and ship
-            self.realclean(["m3cc"])
-            self.buildship(["m3cc"])
-            self._ship_back()
-
-            #build compiler with gcc backend
-            #have to build llvm backed with compiler built with gcc backend
+            #build compiler with C backend
+            #have to build llvm backend with compiler built with C backend
             #because of incompatible c issues dealing with procs
-            #returning structs
+            #returning structs (different calling conventions among backends)
             self.realclean(base_packages)
             self.buildship(base_packages)
             self._ship_front()
@@ -1480,7 +1475,7 @@ class UpgradeCommand(ConciergeCommand):
             #now do the llvm build
             #base_packages = ["+front", "+m3bundle", "+llvm", "-m3cc"]
 
-            #force build of llvm using gcc backend
+            #force build of llvm using C backend
             self.realclean(["+llvm"])
             self.buildship(["+llvm"])
 
@@ -1532,7 +1527,7 @@ class UpgradeCommand(ConciergeCommand):
             self.rm(file)
             self.rm(file.with_suffix(".exe"))
 
-    def _run_pass(self, packages, build_gcc = True):
+    def _run_pass(self, packages, build_gcc = False):
         "Perform one build/iteration within the system upgrade"
 
         # Build the compiler.

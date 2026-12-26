@@ -71,7 +71,6 @@ readonly HAS_STACK_WALKER = {
 % "DS3100"     ,
 % "SOLgnu"     ,
 % "SOLsun"     ,
- "AMD64_LINUX" ,
  "AMD64_DARWIN",
  "ARM64_DARWIN",
  "NT",
@@ -121,16 +120,7 @@ else
   include_dir ("ex_frame")
 end
 if M3CORE_TARGET_WALKER
-  import_sys_lib ("UNWIND")
   include_dir ("walker")
 else
-  if M3CORE_UNWIND_WALKER
-    include_dir ("unwind_walker")
-  else
-    if HAS_STACK_WALKER contains TARGET
-      include_dir ("walker")
-    else
-      include_dir ("no_walker")
-    end
-  end
+  include_dir ("unwind_walker")
 end
