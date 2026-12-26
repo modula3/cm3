@@ -1621,18 +1621,52 @@ class UpgradeCommand(ConciergeCommand):
         if with_backend and self.use_llvm_backend():
             backend = ' M3_BACKEND_MODE = "StAloneLlvmObj"\n'
 
-        cross_compile = ''
+        cross_compile = '\n'
         if self.config() == "I386_LINUX":
             cross_compile = 'SYSTEM_CC = SYSTEM_CC & " -I/usr/i686-linux-gnu/include"\n'
 
         self.install("bin/cm3.cfg").write_text(
             f"""{backend}if not defined("SL") SL = "/" end
+
 if not defined("HOST") HOST = "{self.config()}" end
+
+% If host is NT and target is not specified or NT, then probe for target, based on cl.exe in PATH's banner.
+
+MSVC_TARGETS = {{"I386_NT","AMD64_NT","ARM64_NT"}}
+
+probe_target = FALSE
+initial_target = ""
+
+if MSVC_TARGETS contains HOST
+  if not defined("TARGET")
+    probe_target = TRUE
+  else
+    if MSVC_TARGETS contains TARGET
+      probe_target = TRUE
+      initial_target = TARGET
+    end
+  end
+end
+
+if probe_target
+  if equal(0, try_exec("@cl 2>&1 | findstr /e /c:\\" for ARM64\\"))
+    TARGET = "ARM64_NT"
+  else
+    if equal(0, try_exec("@cl 2>&1 | findstr /e /c:\\" for x64\\"))
+      TARGET = "AMD64_NT"
+    else
+      if equal(0, try_exec("@cl 2>&1 | findstr /e /c:\\" for x86\\"))
+        TARGET = "I386_NT"
+      end
+    end
+  end
+  if not equal(initial_target, "") and not equal(initial_target, TARGET)
+    write("warning: TARGET detected:", TARGET, " vs. ", initial_target, "\\n")
+  end
+end
 if not defined("TARGET") TARGET = HOST end
-INSTALL_ROOT = (path() & SL & "..")
 include(path() & SL & "config" & SL & TARGET)
-{cross_compile}"""
-        )
+{cross_compile}""")
 
 
 class FullUpgradeCommand(UpgradeCommand):
