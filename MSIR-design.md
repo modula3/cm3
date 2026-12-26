@@ -4193,6 +4193,136 @@ discipline; nothing below is duplicated between back ends):
    front end cannot prove the clause; and the C4532 warnings, which
    MSIRToC could silence with a `#pragma` around the unit.
 
+7d. *Plain C for `ex_frame` MSIRToC* (the step 7 plan's step 7d and
+   decisions 7 and 8; no default changes).  *Done (2026-12-26, branch
+   `msirc-7d`; not on msir):*
+   - *Selection: from the model, not a new variable.*  A build is plain
+     C when the back end is C, the model `ex_frame` (no stack walker, no
+     SEH), and MSIRToC strict: `M3_MSIRC` (7i) or `@M3msircstrict`.  Then
+     every unit is MSIRToC's, which is C, and only then: `@M3msirc` may
+     fall back to M3C, whose output is C++ only (`m3_loophole`'s
+     template, M3CLines2's `extern "C"`).  `SetupEHModel` decides it and
+     defines `M3_PLAIN_C` for quake, `"TRUE"` or `""`; cm3cfg.common's
+     `PlainC()` reads it.  A cm3 from before 7d does not define it, so
+     the configurations compile and link as before with it (concierge's
+     first pass), with no new user variable to keep in step with the
+     compiler.
+   - *Names.*  Under plain C each unit's C is `<unit>.c` (M3C's names,
+     `.cpp`, otherwise), as ex_seh's already are; a unit `@M3nomsirc`
+     sends to M3C stays `.cpp` (`M3Backend.NoMSIRC`, the list matching
+     out of `MSIRToCFor`, asked before the front end; a module whose name
+     is not its file's is renamed after it).  The generated main program
+     is `_m3main.c`: its C is MxGen's text, not M3C's, and has always
+     been valid C as well as C++ (its `extern "C"` under `__cplusplus`),
+     so plain C needs no MSIRToC main program.  ex_seh's `_m3main` stays
+     `.cpp` (7o; it could be `.c` the same way).
+   - *The configurations.*  `SYSTEM_CC_PLAIN` is the C compiler, and
+     `SYSTEM_LD_PLAIN` (Unix.common's `PlainLD`, Darwin.common's
+     `DarwinLD`) the C driver, used under `PlainC()` by `compile_c`,
+     `m3_link` and `make_lib`: Darwin's is `cc` with SYSTEM_CC's flags
+     but `-x c++` (derived after the compiler probes, so `-funwind-tables`
+     and the warnings are kept); Linux's links with SYSTEM_CC_PLAIN, or
+     SYSTEM_CC where that is already gcc (AMD64_LINUX, ARM64_LINUX,
+     S390X_LINUX), not `SYSTEM_CXXXC`; I386_LINUX's is `gcc -m32 -msse2
+     -mfpmath=sse` (concierge's cross include path added to it too);
+     AMD64_FREEBSD's `cc -fPIC` (clang); MinGW's `x86_64-w64-mingw32-gcc`
+     without `-xc++`.  ARM64_LINUX gains `M3_EX_FRAME` (config or
+     environment), as the other Linux configurations have it.  m3core's
+     hand-written C needed no change: all of it compiles as C under
+     Darwin's `-Wall -Werror`, and on the Linux targets.
+   - *Mixed builds* (`@M3nomsirc[=UNITS]` under plain C): M3C's units are
+     `.cpp`, which `cc`/`gcc` compile as C++ by the suffix, and the
+     program links with the C driver: M3C's `ex_frame` C++ refers to no
+     C++ runtime symbol (no `__cxa_*`, no personality; m3core's objects
+     need only `_Unwind_Backtrace` and friends from libgcc/libSystem).
+   - *Stale files.*  The naming follows the model, not the source, so a
+     build switched between plain C and M3C does not recompile up-to-date
+     units, and leaves the other suffix's file (`-keep`); M3C's and
+     MSIRToC's `ex_frame` objects link together, so that is harmless, as
+     switching the back end always was.
+   - *Bootstraps.*  `make-bootstrap` writes `project(cm3 LANGUAGES C)`
+     when it copies no `.cpp` (MSIRToC's units, `_m3main.c`, m3core's
+     `ex_frame` runtime), else `C CXX` as before; m3core's CMakeLists
+     knows an `ex_frame` m3core (no `RTExStackCpp.cpp`: no libunwind on
+     AMD64_LINUX, `RTStackC.c` not forced to C++) and links libm when
+     CMake has no C++ (gcc, unlike g++, does not bring it in).
+   - *MSIRToC*: a load or store of an empty record copied zero bytes from
+     a variable never written, which clang rejects in C under -Werror
+     (`-Wuninitialized-const-pointer`; arithmetic); now it names its
+     operands and copies nothing.
+   - *msir CI*: `msirc-exframe` (AMD64_LINUX, I386_LINUX) builds its
+     install with `-DM3_MSIRC`, so plain C, and fails if cm3, the
+     install's other programs and libraries, or the EH test's program
+     link a C++ runtime (plan 4.5's third check; `ldd`/`otool -L`).
+
+   Verified (2026-12-26):
+   - *ARM64_DARWIN* (inst-land's install, `concierge full-upgrade
+     -DM3_MSIRC` under `M3_EX_FRAME`, the packages arm64_darwin.yml
+     builds): every unit `.c`, compiled by `cc` without `-x c++`, linked
+     by `cc`; the install's 153 rebuilt Mach-O files (cm3 among them)
+     load no libc++ (otool -L: libSystem and their own libraries); m3tests
+     with every cm3 run plain C: none failing (619 tests), 984 test
+     units lowered, none fallen back.  m3core plain C under `-Wall
+     -Werror`: 288 generated files and all the hand-written C, no
+     warning.  A program with `@M3nomsirc=Main.m3` (M3C's `Main.m3.cpp`
+     beside `_m3main.c`) links with `cc`, runs, and loads no libc++.
+     `make-bootstrap -DM3_MSIRC`: `project(cm3 LANGUAGES C)`, 1,401 `.c`
+     files (1,345 MSIRToC's, the rest hand-written C and the two
+     `_m3main.c`), no `.cpp`; CMake builds it with no C++ compiler, and
+     its cm3 runs and loads only libSystem.
+   - *AMD64_DARWIN* (cross from ARM64_DARWIN, run under Rosetta): m3core
+     and libm3 plain C with `cc -arch x86_64`; the EH test at -O passes;
+     its program and the two dylibs load no libc++.
+   - *AMD64_LINUX and I386_LINUX* (magpie, CI's images, as the
+     `msirc-exframe` job): the install plain C, cm3 and the install's 11
+     ELF files with no libstdc++ (ldd), the EH test passes three ways,
+     m3tests none failing (619 tests) on each, 1,566 and 1,543 units
+     lowered, none fallen back.  AMD64_LINUX's `make-bootstrap
+     -DM3_MSIRC`: LANGUAGES C, 1,401 `.c`, built by CMake with no C++
+     compiler; its cm3 runs, no libstdc++.
+   - *ARM64_LINUX* (ermine, native, gcc 11; d5.12.4's bootstrap; new
+     `M3_EX_FRAME`): the same job's script: plain C, the EH test passes,
+     m3tests none failing (619 tests), 1,541 units lowered, none fallen
+     back; cm3 and the install's 12 ELF files with no libstdc++.
+   - *S390X_LINUX* (magpie, `cm3-s390x-cross`, as 7i): plain C by its
+     configuration's `M3_MSIRC` alone (m3core, libm3, tcp: 716 `.c`
+     compiles by s390x-linux-gnu-gcc, none of `.cpp`, 664 units lowered);
+     m3tests under qemu 612/619, the seven qemu-only failures of
+     `S390X_LINUX-msirc-qemu`; d5.12.3's cm3 with the configuration still
+     writes M3C's 288 `.cpp`.  `make-bootstrap --target S390X_LINUX`:
+     LANGUAGES C, no `.cpp`, cross-built with no C++ compiler; its cm3
+     needs only libm, libgcc_s and libc, and runs under qemu.
+   - *AMD64_FREEBSD and AMD64_MINGW* become plain C by 7i's `M3_MSIRC`
+     with no further choice; their configurations' plain C compiler and
+     driver are checked only by msir CI's jobs (below).
+   - *The default build is unchanged* (ARM64_DARWIN, the new cm3 against
+     c8f1fdd9ff's, the same install and sources): C and MSIRObj output
+     of m3core, libm3 and m3front byte-identical (288, 294 and 597
+     files each); the compile and archive commands identical (369, 329
+     and 609 in C; 369, 329 and 606 in MSIRObj), and a program's link
+     commands too; m3tests C 616/620 (p452, p453, r014, r015) and
+     MSIRObj 619/620 (p453), as before; the LLVM link test passes.
+
+   *Choices made (for Tony):*
+   - *No new variable*: plain C follows from C, `ex_frame` and strict
+     MSIRToC.  A configuration cannot ask for M3C's C++ compiled as C
+     (it is not C), nor for MSIRToC's C compiled as C++ under strict
+     `ex_frame` (no reason left to).
+   - *`_m3main.c` from MxGen*, not from MSIRToC: the main program's C was
+     already plain C, so it needs no C++ compile and no M3CG.
+   - *`@M3nomsirc` under plain C* keeps M3C's units `.cpp`, compiled as
+     C++ by the suffix and linked by the C driver: fine while M3C's
+     `ex_frame` C++ needs no C++ runtime, which nothing checks but the
+     link itself.
+   - *ARM64_LINUX's `M3_EX_FRAME`*, so that it can be tested as the other
+     Linux targets are (its default stays `ex_stack`).
+   - *m3core's CMakeLists links libm* only when CMake has no C++, so the
+     C++ bootstraps link as before.
+
+   *What remains of 7d*: AMD64_FREEBSD and AMD64_MINGW plain C seen only
+   in CI; ex_seh's `_m3main.c`; MSIRToC's output need no longer stay
+   valid C++ once nothing compiles it as C++ (plan decision 7).
+
 **Decisions (Tony, 2026-12-12):**
 1. *EH on the C path: `ex_frame` only.*  MSIRToC emits plain C
    everywhere, with no C++ compiler or runtime (O22, and A4's direction
