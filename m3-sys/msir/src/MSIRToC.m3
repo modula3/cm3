@@ -4567,7 +4567,13 @@ PROCEDURE GenLoad (res: MSIR.Value;  addr: MSIR.Value;  t: MSIR.T) =
   VAR lv := Lv (addr, t);  vi := InfoOf (res);  a: INTEGER;
   BEGIN
     IF vi.kind = VKind.Agg THEN
-      IF vi.uses > 0 THEN
+      IF vi.uses > 0 AND Size (t, a) = 0 THEN
+        (* An empty record: nothing to copy.  A copy of no bytes would
+           pass its source, a variable never written, as a const pointer,
+           which clang reports in C (-Wuninitialized-const-pointer); the
+           operands are named, not read, so that none is unused. *)
+        Put ("(void)" & vi.c & "; (void)(" & Val (addr) & ");");
+      ELSIF vi.uses > 0 THEN
         Put ("m3_memcpy((ADDRESS)" & vi.c & ", " & Val (addr) & ", "
              & Fmt.Int (Size (t, a)) & ");");
       ELSE
@@ -4617,7 +4623,10 @@ PROCEDURE GenStore (val, addr: MSIR.Value) =
         END;
       END;
     ELSIF IsAgg (t) THEN
-      IF MSIR.GetValueKind (val) = ValueKind.ConstNil THEN
+      IF Size (t, a) = 0 THEN
+        (* an empty record: nothing to store (GenLoad) *)
+        Put ("(void)(" & Val (addr) & "); (void)(" & Val (val) & ");");
+      ELSIF MSIR.GetValueKind (val) = ValueKind.ConstNil THEN
         Put ("m3_memset(" & Val (addr) & ", 0, " & Fmt.Int (Size (t, a)) & ");");
       ELSE
         Put ("m3_memmove(" & Val (addr) & ", " & Val (val) & ", "
