@@ -6,8 +6,9 @@ name: msir
 # three-stage MSIR bootstrap, full m3tests under the MSIR-built compiler,
 # and an IR fixpoint check (m3-sys/msir/test/ci-ladder.sh).  S390X_LINUX
 # through MSIRObj, cross-compiled and run under qemu-user, advisory (O23).  MSIRToC on
-# ex_frame.  And every target and back end master's CI tests
-# (integration.yml), through master's own per-target workflows: on msir the
+# ex_frame, strictly (AMD64_LINUX and I386_LINUX; I386_NT advisory).  And
+# every target and back end master's CI tests (integration.yml), through
+# master's own per-target workflows: on msir the
 # front end's only output is MSIR, so their default build goes through
 # MSIRToM3CG to M3C, m3cc, M3x86 or the integrated LLVM back end.  They
 # judge m3tests against msir's lists, known-failures/<TARGET>-msircg
@@ -373,6 +374,14 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'
     uses: ./.github/workflows/i386_nt.yml
     with: {known-failures: msircg, advisory: true}
+
+  # ex_frame with MSIRToC strictly (M3_EX_FRAME, -DM3_MSIRC: plain C, O24
+  # step 7b), as msirc-exframe does for the Linux targets; advisory, as
+  # I386_NT is (#1287).
+  I386_NT-msirc:
+    if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'
+    uses: ./.github/workflows/i386_nt.yml
+    with: {known-failures: msirc-exframe, advisory: true, msirc: true}
 
   # master's scheduled.yml targets, by hand only (input "jobs").  The C back
   # end of AMD64_FREEBSD and S390X_LINUX is MSIRToC (M3_MSIRC, O24 step 7i);
