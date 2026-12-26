@@ -7,6 +7,10 @@ LLVM_TRIPLE = "x86_64-unknown-freebsd"
 LLVM_DATALAYOUT = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 
 SYSTEM_CC = "c++ -fPIC"
+% cc (clang) for a plain C build, which MSIRToC's makes (M3_PLAIN_C, see
+% cm3cfg.common; MSIR-design O24 step 7d): it compiles .c as C, and
+% FreeBSD.common makes SYSTEM_LD_PLAIN from it, linking without libc++.
+SYSTEM_CC_PLAIN = "cc -fPIC"
 readonly SYSTEM_ASM = "as -64"
 
 % The C back end is MSIRToC (MSIR-design O24 step 7i): every unit from the

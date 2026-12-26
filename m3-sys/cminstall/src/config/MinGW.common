@@ -38,13 +38,22 @@ SYSTEM_LIBS =
 
 SYSTEM_LIBORDER = [ "LIBC" ]
 
+% gcc for a plain C build, which MSIRToC's makes (M3_PLAIN_C, see
+% cm3cfg.common; MSIR-design O24 step 7d): it compiles .c as C and .cpp as
+% C++, by their names, and links without libstdc++.  Otherwise g++, as C++.
+readonly SYSTEM_CC_PLAIN = GNU_PLATFORM & "-gcc"
+
 proc compile_c(source, object, options, optimize, debug) is
   % clang probably works too
   % Windows 10 or later; mingw-w64's headers default lower.
   % scripts/bootstrap.cmake sets the same for the bootstrap.
   local g = [ "-D_WIN32_WINNT=0x0A00" ]
   if debug g += "-g" end
-  exec ("@" & SYSTEM_CC, g, "-xc++", "-c", options, source, "-o", object)
+  if PlainC()
+    exec ("@" & SYSTEM_CC_PLAIN, g, "-c", options, source, "-o", object)
+  else
+    exec ("@" & SYSTEM_CC, g, "-xc++", "-c", options, source, "-o", object)
+  end
   return 0
 end
 
@@ -53,7 +62,9 @@ proc m3_link(prog, options, objects, imported_libs, shared) is
   imported_libs = escape(subst_chars(imported_libs, "\\", "/"))
   objects       = escape(subst_chars(objects, "\\", "/"))
   % clang probably works too
-  exec ("@" & SYSTEM_CC, "-o", prog, options, arglist("@", [objects, imported_libs]))
+  local cc = SYSTEM_CC
+  if PlainC() cc = SYSTEM_CC_PLAIN end
+  exec ("@" & cc, "-o", prog, options, arglist("@", [objects, imported_libs]))
   return 0
 end
 

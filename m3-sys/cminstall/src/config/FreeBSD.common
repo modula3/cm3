@@ -30,5 +30,9 @@ FREEBSD_LD_CC_APPEND =
 if defined("SYSTEM_CC")
   SYSTEM_LD = SYSTEM_CC & FREEBSD_LD_CC_APPEND
 end
+% A plain C build links with the C driver (PlainC, cm3cfg.common).
+if defined("SYSTEM_CC_PLAIN")
+  SYSTEM_LD_PLAIN = SYSTEM_CC_PLAIN & FREEBSD_LD_CC_APPEND
+end
 
 include("gnuld.common")
