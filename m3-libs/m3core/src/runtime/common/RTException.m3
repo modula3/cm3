@@ -36,9 +36,9 @@ PROCEDURE DefaultBackstop (VAR a: RT0.RaiseActivation;
   BEGIN
     IF (a.exception = err) AND (a.arg = arg) THEN
       (* We're already raising the "Unhandled exception" exception! *)
-      Crash (a, raises, err);
+      Crash ((*context*)NIL, a, raises, err);
     ELSIF (a.exception = err) AND (a.arg = not_arg) THEN
-      Crash (a, NOT raises, err);
+      Crash ((*context*)NIL, a, NOT raises, err);
     ELSE
       a.un_except := a.exception;
       a.un_arg    := a.arg;
@@ -48,7 +48,7 @@ PROCEDURE DefaultBackstop (VAR a: RT0.RaiseActivation;
     END;
   END DefaultBackstop;
 
-PROCEDURE ReportUnhandled (act: ADDRESS) =
+PROCEDURE ReportUnhandled (act: ADDRESS; context: ADDRESS (* Windows PCONTEXT *) ) =
   (* Called from the std::terminate handler in RTExStackImpl.h.  Record the
      failing exception as un_except/un_arg, as DefaultBackstop does, and
      report it through Crash without re-raising: a throw from inside
@@ -63,18 +63,18 @@ PROCEDURE ReportUnhandled (act: ADDRESS) =
   BEGIN
     IF (a.exception = err) AND (a.un_except # NIL)
        AND (arg = ORD (RTE.BlockedException)) THEN
-      Crash (a, raises := TRUE, rte := err);
+      Crash (context, a, raises := TRUE, rte := err);
     ELSIF (a.exception = err) AND (a.un_except # NIL)
        AND (arg = ORD (RTE.UnhandledException)) THEN
-      Crash (a, raises := FALSE, rte := err);
+      Crash (context, a, raises := FALSE, rte := err);
     ELSE
       a.un_except := a.exception;
       a.un_arg    := a.arg;
-      Crash (a, raises := FALSE, rte := err);
+      Crash (context, a, raises := FALSE, rte := err);
     END;
   END ReportUnhandled;
 
-PROCEDURE Crash (VAR a: RT0.RaiseActivation;  raises: BOOLEAN;  rte: ADDRESS) =
+PROCEDURE Crash (context: ADDRESS (* Windows PCONTEXT *); VAR a: RT0.RaiseActivation;  raises: BOOLEAN;  rte: ADDRESS) =
   CONST
     Pre  = ARRAY BOOLEAN OF TEXT { "Unhandled exception: ",  "Exception \"" };
     Post = ARRAY BOOLEAN OF TEXT { "",              "\" not in RAISES list" };
@@ -101,8 +101,8 @@ PROCEDURE Crash (VAR a: RT0.RaiseActivation;  raises: BOOLEAN;  rte: ADDRESS) =
       post  := "";
     END;
     IF (file = NIL) AND (a.pc # NIL)
-      THEN RTError.MsgPC (LOOPHOLE (a.pc, INTEGER), pre, ename, post);
-      ELSE RTError.MsgS (file, a.line, pre, ename, post);
+      THEN RTError.MsgPC (context, LOOPHOLE (a.pc, INTEGER), pre, ename, post);
+      ELSE RTError.MsgS (context, file, a.line, pre, ename, post);
     END;
   END Crash;
 

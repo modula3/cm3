@@ -151,9 +151,13 @@ PROCEDURE LoadInfo (t: T;  offset: INTEGER;  addr := FALSE);
 (* loads the specified field of 't's typecell.  If 'offset' is less than
    zero, 'LoadInfo' loads the address of the typecell.  *)
 
-PROCEDURE InitValue (t: T;  zeroed: BOOLEAN);
+PROCEDURE InitValue (t: T;  zeroed: BOOLEAN;  zeroRest := FALSE);
 (* initialize the variable addressed by s0.A to an arbitrary value of type 't'.
-   If 'zeroed' the variable is assumed to already have all bits set to zero. *)
+   If 'zeroed' the variable is assumed to already have all bits set to zero.
+   If 'zeroRest' (and not 'zeroed'), every bit that 't' gives no value of
+   its own is set to zero too, so that even a 't' of which every bit pattern
+   is a value (INTEGER, CHAR, a float) starts with a fixed one: what a local
+   variable's uninitialised storage holds is not one in C or LLVM. *)
 
 PROCEDURE Zero (t: T);
 (* initialize the variable of type 't' addressed by s0.A to zeros. *)

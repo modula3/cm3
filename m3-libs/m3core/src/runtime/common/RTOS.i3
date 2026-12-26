@@ -13,7 +13,7 @@ INTERFACE RTOS;
 PROCEDURE Exit (n: INTEGER);
 (* Terminate current process with return code "n". *)
 
-PROCEDURE Crash ();
+PROCEDURE Crash (context: ADDRESS (* Windows PCONTEXT *) );
 (* Terminate current process with a crash *)
 
 <* EXTERNAL "RTOS__GetMemory" *>

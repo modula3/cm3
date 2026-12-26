@@ -47,7 +47,7 @@ PROCEDURE Exit (n: INTEGER) =
     RTOS.Exit (n);
   END Exit;
 
-PROCEDURE Crash (msg: TEXT) =
+PROCEDURE Crash (context: ADDRESS (*Windows PCONTEXT*); msg: TEXT) =
   BEGIN
     IF (msg # NIL) THEN
       RTIO.PutText ("\n*** ");
@@ -62,7 +62,7 @@ PROCEDURE Crash (msg: TEXT) =
 
     (* crash *)
     EVAL RTHeapRep.Crash ();
-    RTOS.Crash ();
+    RTOS.Crash (context);
   END Crash;
 
 (*------------------------------------------------------ Ctl-C interrupts ---*)

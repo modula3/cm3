@@ -3,8 +3,8 @@
 
 UNSAFE MODULE RTSignal;
 
-IMPORT RTIO, RTMachInfo, RTError, RTProcess, RuntimeError, RTSignalC;
-IMPORT WinBase, WinBaseTypes, WinCon, WinDef, WinNT, ThreadContext, Thread, RTThread;
+IMPORT RTIO, RTMachInfo, RTError, RTProcess, RuntimeError;
+IMPORT WinBase, WinBaseTypes, WinCon, WinDef, WinNT, Thread;
 
 TYPE
   RTE = RuntimeError.T;
@@ -43,7 +43,6 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
     desc := info.ExceptionRecord;
     err  := desc.ExceptionCode;
     pc   := LOOPHOLE (desc.ExceptionAddress, INTEGER);
-    ctxt := LOOPHOLE (info.ContextRecord, ThreadContext.PCONTEXT);
     reported := FALSE;
   BEGIN
 
@@ -73,7 +72,7 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
          and with C++ exception handling (ex_stack) a raise cannot unwind
          out of this filter.  The stack ReserveOverflowStack keeps is what
          the report runs on.  Then let Windows end the process. *)
-      RTError.ReportPC (pc, "A thread stack overflowed.");
+      RTError.ReportPC (info.ContextRecord, pc, "A thread stack overflowed.");
       RETURN 0; (* == EXCEPTION_CONTINUE_SEARCH in EXCPT.H *)
     END;
 
@@ -84,7 +83,7 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
 
     FOR i := FIRST (SysErrs) TO LAST (SysErrs) DO
       IF NOT reported AND SysErrs[i].err = err THEN
-        RTError.ReportPC (pc, SysErrs[i].msg);
+        RTError.ReportPC (info.ContextRecord, pc, SysErrs[i].msg);
         reported := TRUE;
       END;
     END;
@@ -96,19 +95,12 @@ PROCEDURE RuntimeFilter (info: WinNT.PEXCEPTION_POINTERS): WinDef.LONG =
       RTIO.PutHex (err);
       RTIO.PutText ("\n");
       RTIO.Flush ();
-      RTError.ReportPC (pc, RuntimeError.Tag (RTE.Unknown));
+      RTError.ReportPC (info.ContextRecord, pc, RuntimeError.Tag (RTE.Unknown));
     END;
 
     (* dump stack *)
 
-    RTThread.SuspendOthers ();
-
-    IF RTSignalC.Arch() = RTSignalC.i386() THEN
-      RTMachInfo.DumpStack (LOOPHOLE (pc, ADDRESS),
-                            LOOPHOLE (ctxt.Ebp, ADDRESS));
-    END;
-
-    RTThread.ResumeOthers ();
+    RTMachInfo.DumpStack (info.ContextRecord);
 
     IF old_filter # NIL THEN RETURN old_filter (info) END;
 

@@ -20,13 +20,13 @@ PROCEDURE RestoreHandlers () =
 
 PROCEDURE MsgPCSegV (pc: INTEGER) =
   BEGIN
-    RTError.MsgPC (pc,
+    RTError.MsgPC ((*context*)NIL, pc,
       "Segmentation violation - possible attempt to dereference NIL");
   END MsgPCSegV;
 
 PROCEDURE MsgPCAbort (pc: INTEGER) =
   BEGIN
-    RTError.MsgPC (pc, "aborted");
+    RTError.MsgPC ((*context*)NIL, pc, "aborted");
   END MsgPCAbort;
 
 BEGIN

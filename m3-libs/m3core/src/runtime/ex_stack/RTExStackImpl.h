@@ -34,11 +34,11 @@ extern "C" void RTStack__ThrowM3Exc(void* act) {
    generation). */
 #include <exception>
 #include <stdlib.h>
-extern "C" void RTException__ReportUnhandled(void* act);
+extern "C" void RTException__ReportUnhandled(void* act, void* context /* Windows PCONTEXT */);
 
 static void _m3_terminate_handler(void) {
   try { throw; }
-  catch (_M3Exc& e) { RTException__ReportUnhandled(e.act); }
+  catch (_M3Exc& e) { RTException__ReportUnhandled(e.act, 0/*context*/); }
   catch (...) { }
   abort();
 }
@@ -100,7 +100,7 @@ static int _m3_is_m3exc(const EXCEPTION_RECORD* r) {
 static LONG WINAPI _m3_unhandled_filter(EXCEPTION_POINTERS* info) {
   const EXCEPTION_RECORD* r = info->ExceptionRecord;
   if (_m3_is_m3exc(r) && r->ExceptionInformation[1])
-    RTException__ReportUnhandled(((_M3Exc*)r->ExceptionInformation[1])->act);
+    RTException__ReportUnhandled(((_M3Exc*)r->ExceptionInformation[1])->act, info->ContextRecord);
   return _m3_previous_filter ? _m3_previous_filter(info) : EXCEPTION_CONTINUE_SEARCH;
 }
 #endif

@@ -25,7 +25,7 @@ PROCEDURE InvokeBackstop (VAR a: RT0.RaiseActivation;
                           raises: BOOLEAN) RAISES ANY;
 (* Invokes the current backstop. *)
 
-PROCEDURE ReportUnhandled (act: ADDRESS);
+PROCEDURE ReportUnhandled (act: ADDRESS; context: ADDRESS (* Windows PCONTEXT *) );
 (* Report the unhandled exception described by the RaiseActivation at "act"
    (the "act" field of a thrown _M3Exc) and terminate the process.  Unlike
    InvokeBackstop this does not re-raise, so it is safe to call from a C++

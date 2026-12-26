@@ -75,6 +75,10 @@ TYPE
 PROCEDURE CurrentFrame (VAR(*OUT*) f: Frame);
 (* Return in "f" the frame of its caller.  Returns with f.pc=NIL on failure.*)
 
+<*EXTERNAL "RTStack__FrameFromContext" *>
+PROCEDURE FrameFromContext (VAR(*OUT*) f: Frame; Windows_PCONTEXT_or_NIL: ADDRESS);
+(* Return in "f" the frame of context.  Returns with f.pc=NIL on failure.*)
+
 <*EXTERNAL "RTStack__PrevFrame" *>
 PROCEDURE PreviousFrame (READONLY callee: Frame;  VAR(*OUT*)caller: Frame);
 (* Return in "caller" the stack frame that called "callee".

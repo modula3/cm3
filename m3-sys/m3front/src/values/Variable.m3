@@ -922,10 +922,10 @@ PROCEDURE LangInit (t: T) =
          init and wait until we get to the user defined initialization. *)
       t.initPending := TRUE;
     ELSE
-      IF Type.InitCost (t.type, FALSE) > 0 THEN
+      IF NOT t.global OR Type.InitCost (t.type, FALSE) > 0 THEN
         CG.Gen_location (t.origin);
         LoadLValue (t);
-        Type.InitValue (DeclType (t), FALSE);
+        InitValue (t);
       END;
       IF (t.trace # NIL) AND (NOT t.imported) THEN
         IF (t.initExpr = NIL) OR (t.initDone) THEN
@@ -948,8 +948,40 @@ PROCEDURE ForceInit (t: T) =
     t.initPending := FALSE;
     CG.Gen_location (t.origin);
     LoadLValue (t);
-    Type.InitValue (DeclType (t), FALSE);
+    InitValue (t);
   END ForceInit;
+
+PROCEDURE InitValue (t: T) =
+  (* Store t's initial value, before any initializer of its own, at the
+     address s0.A; pop.  A global's storage starts zero, and gets the
+     language-defined value where its type has one (InitCost > 0).  A
+     local's starts with whatever its frame held, which is not a value
+     where the language requires one (a reference, a subrange that does not
+     fill its storage): SRC stored the default there and nothing elsewhere,
+     since native code's uninitialised storage holds some value of an
+     INTEGER, a CHAR or a float.  But the value must also be fixed, and in
+     C (C11 6.3.2.1p2: M3C zeroes ordinary locals, but not the up-level
+     variables in a frame structure), in LLVM (an alloca never stored is
+     undef: two reads may differ, and `i = i` folds to FALSE) and in gcc
+     it is not.  So every local starts with a value: the language's where
+     the type has one, zero elsewhere, cm3's choice.  Stored where the
+     variable is declared, so a block's local starts so on every entry.  A
+     variable its statement binds (FOR, WITH, TYPECASE, an exception's
+     argument: BindType's needs_init FALSE) never gets here, and one with
+     an initializer only if something reads it first (initPending).
+
+     A local record or array is zeroed as its type less any BITS FOR: its
+     value has no bits past the base type's, and M3C declares a packed
+     local as the base type (BITS 23 FOR RECORD c1, c2: CHAR END is two
+     bytes there, so zeroing 23 bits would write past it: p280 at -O2). *)
+  BEGIN
+    IF t.global THEN
+      Type.InitValue (DeclType (t), zeroed := FALSE);
+    ELSE
+      Type.InitValue (Type.StripPacked (DeclType (t)), zeroed := FALSE,
+                      zeroRest := TRUE);
+    END;
+  END InitValue;
 
 (* EXPORTED *)
 PROCEDURE CopyOpenArray (arrayType: Type.T;  refType: Type.T) =

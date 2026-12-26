@@ -1,0 +1,17 @@
+% The same procedures (generic Locals) unoptimized and optimized: before
+% the front end gave every local a value, the LLVM back end's -O2 folded
+% reads of an unstored alloca (undef) inconsistently, and -O0 read what an
+% earlier frame left; C (M3C) left the up-level variables in a frame
+% structure unset, and a block's local kept its value on re-entry.
+interface ("Help")
+implementation ("Help")
+generic_interface ("Locals")
+generic_implementation ("Locals")
+interface ("LocalsO0")
+implementation ("LocalsO0")
+m3_optimize (TRUE)
+interface ("LocalsO2")
+implementation ("LocalsO2")
+m3_optimize (FALSE)
+implementation ("Main")
+include ("../../Test.common")

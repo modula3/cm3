@@ -16,7 +16,7 @@ DEP=$(ROOT)\m3-libs\m3core\src\runtime\walker\m3unwind.c \
     $(ROOT)\m3-libs\m3core\src\runtime\walker\m3unwind.h \
     $(ROOT)\m3-sys\m3tests\src\p3\p429\UnwindTest.c
 
-BUILD=-Z7 -DUNWINDTEST_MAIN $(ROOT)\m3-sys\m3tests\src\p3\p429\UnwindTest.c -I $(ROOT)\m3-libs\m3core\src -I$(ROOT)\m3-libs\m3core\src\runtime\walker -link -incremental:no -out:$@ onecore.lib
+BUILD=-MD -Z7 -DUNWINDTEST_MAIN $(ROOT)\m3-sys\m3tests\src\p3\p429\UnwindTest.c -I $(ROOT)\m3-libs\m3core\src -I$(ROOT)\m3-libs\m3core\src\runtime\walker -link -incremental:no -out:$@ onecore.lib
 
 UnwindTest.exe : $(DEP)
   cl $(BUILD)

@@ -22,9 +22,7 @@ PROCEDURE Exit (n: INTEGER) =
     Cstdlib.exit (n);
   END Exit;
 
-PROCEDURE Crash () =
-  CONST Magic = 1 * ADRSIZE (INTEGER);  (* == offset of "fp" in this frame *)
-  VAR fp: ADDRESS := ADR (fp) + Magic;  (* == my frame pointer *)
+PROCEDURE Crash (context: ADDRESS (*Windows PCONTEXT*)) =
   BEGIN
     IF WinBase.IsDebuggerPresent () # 0 THEN
       WinBase.DebugBreak ();
@@ -35,7 +33,7 @@ PROCEDURE Crash () =
        a stopped thread may hold the C heap's lock), so the dump after
        SuspendOthers aborted with a second runtime error.  The dump walks
        only this thread's frames, so it needs nothing stopped. *)
-    RTMachInfo.DumpStack (LOOPHOLE (Crash, ADDRESS), fp);
+    RTMachInfo.DumpStack (context);
     RTThread.SuspendOthers ();
     RTSignal.RestoreHandlers (); (* so we really do crash... *)
     Exit (-1);

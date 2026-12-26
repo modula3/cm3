@@ -1,0 +1,11 @@
+ok   every cleanup was called with the right arguments
+ok   no cleanup was called twice
+ok   weak refs with a cleanup: the cleanup is called when the object dies
+ok   weak refs with a cleanup: ToRef answers NIL once the cleanup is called
+ok   weak refs without a cleanup: ToRef answers NIL when the object dies
+ok   weak refs without a cleanup: nothing is called
+ok   RegisterFinalCleanup: the procedure is called when the object dies
+ok   a reachable object is not cleaned up, and ToRef answers it
+ok   a nested procedure is refused with a checked runtime error
+ok   after the refusal, a top-level cleanup works and the nested one is never called
+pass
