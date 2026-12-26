@@ -1178,7 +1178,7 @@ PROCEDURE PreHandleWeakRefs () =
            already-scanned WRNNC objects have been promoted to the new
            space. *)
         WITH entry = weakTable[i] DO
-          IF entry.p # NIL AND NOT Moved(entry.r) THEN
+          IF entry.wp # NIL AND NOT Moved(entry.r) THEN
             (* we haven't seen this WRNNC object before *)
             VAR header := HeaderOf(LOOPHOLE(entry.r, ADDRESS));
             BEGIN
@@ -1293,7 +1293,7 @@ PROCEDURE PostHandleWeakRefs () =
                 weakTable[previous].next := next;
               END;
               entry.t.a := -1;   (* keep ToRef from succeeding *)
-              IF entry.p # NIL THEN
+              IF entry.wp # NIL THEN
                 entry.next := weakDead0;
                 weakDead0 := i;
               ELSE
@@ -1332,8 +1332,7 @@ PROCEDURE PostHandleWeakRefs () =
             i := entry.next;
           ELSE
             (* call the cleanup procedure *)
-            LOOPHOLE(entry.p, PROCEDURE (p: REFANY))(
-              LOOPHOLE(entry.r, REFANY));
+            entry.fp(LOOPHOLE(entry.r, REFANY));
             (* take the entry off the weakFinal0 list and put it on the
                weakFree0 list; on to the next entry *)
             VAR next := entry.next;
@@ -2073,8 +2072,12 @@ TYPE
   WeakEntry = RECORD
                 t: WeakRefAB;    (* the weak ref, if well-formed *)
                 r: RefReferent;  (* the traced reference *)
-                p: ADDRESS;      (* a WeakRefCleanUpProc or a PROCEDURE(r:
-                                    REFANY) *)
+                wp: WeakRefCleanUpProc;
+                                 (* the cleanup of an entry made by FromRef
+                                    (weakLive0, weakDead0) *)
+                fp: PROCEDURE (r: REFANY);
+                                 (* the cleanup of an entry made by
+                                    RegisterFinalCleanup (weakFinal0) *)
                 next: INTEGER;   (* the next entry on the list *)
               END;
 
@@ -2084,6 +2087,9 @@ VAR startedWeakCleaner := FALSE;
 
 PROCEDURE WeakRefFromRef (r: REFANY; p: WeakRefCleanUpProc := NIL): WeakRef =
   VAR
+    cleanup: WeakRefCleanUpProc := p;
+      (* the language checks here, before anything changes, that "p" is
+         not a nested procedure *)
     start := FALSE;
     result: WeakRef;
   BEGIN
@@ -2091,13 +2097,13 @@ PROCEDURE WeakRefFromRef (r: REFANY; p: WeakRefCleanUpProc := NIL): WeakRef =
     TRY
       RTOS.LockHeap();
       (* create a WeakCleaner thread the first time through *)
-      IF p # NIL AND NOT startedWeakCleaner THEN
+      IF cleanup # NIL AND NOT startedWeakCleaner THEN
         start := TRUE;
         startedWeakCleaner := TRUE;
       END;
       (* if necessary, expand weakTable *)
       IF weakFree0 = -1 THEN ExpandWeakTable(); END;
-      IF p # NIL THEN
+      IF cleanup # NIL THEN
         (* mark the object as having a weak ref with non-nil cleanup *)
         VAR header := HeaderOf(LOOPHOLE(r, ADDRESS));
         BEGIN
@@ -2115,8 +2121,8 @@ PROCEDURE WeakRefFromRef (r: REFANY; p: WeakRefCleanUpProc := NIL): WeakRef =
           <* ASSERT t.b # 0 *>
           (* set up the entry *)
           weakTable[i] :=
-            WeakEntry{t := t, r := LOOPHOLE(r, RefReferent), p :=
-                      LOOPHOLE(p, ADDRESS), next := weakLive0};
+            WeakEntry{t := t, r := LOOPHOLE(r, RefReferent), wp := cleanup,
+                      fp := NIL, next := weakLive0};
           weakLive0 := i;
           result := LOOPHOLE(t, WeakRef);
         END;
@@ -2190,9 +2196,13 @@ PROCEDURE WeakRefToRef (READONLY t: WeakRef): REFANY =
    for a heap object. *)
 
 PROCEDURE RegisterFinalCleanup (r: REFANY; p: PROCEDURE (r: REFANY)) =
+  VAR
+    cleanup: PROCEDURE (r: REFANY) := p;
+      (* the language checks here, before anything changes, that "p" is
+         not a nested procedure *)
   BEGIN
     <* ASSERT r # NIL *>
-    <* ASSERT p # NIL *>
+    <* ASSERT cleanup # NIL *>
     TRY
       RTOS.LockHeap();
       (* if necessary, expand weakTable *)
@@ -2203,7 +2213,8 @@ PROCEDURE RegisterFinalCleanup (r: REFANY; p: PROCEDURE (r: REFANY)) =
         weakFree0 := weakTable[i].next;
         (* set up the entry, without a weak ref *)
         weakTable[i].r := LOOPHOLE(r, RefReferent);
-        weakTable[i].p := LOOPHOLE(p, ADDRESS);
+        weakTable[i].wp := NIL;
+        weakTable[i].fp := cleanup;
         weakTable[i].next := weakFinal0;
         weakFinal0 := i;
       END;
@@ -2250,9 +2261,8 @@ PROCEDURE WeakCleaner (<*UNUSED*> closure: Thread.Closure): REFANY =
       (* call the registered procedure.  note that collections are
          allowed; the copy is kept on the stack so the object won't be
          freed during the call. *)
-      IF copy.p # NIL THEN
-        LOOPHOLE(copy.p, WeakRefCleanUpProc)(
-            LOOPHOLE(WeakRefAB{a := i, b := copy.t.b}, WeakRef),
+      IF copy.wp # NIL THEN
+        copy.wp(LOOPHOLE(WeakRefAB{a := i, b := copy.t.b}, WeakRef),
             LOOPHOLE(ADR(copy.r), UNTRACED REF REFANY)^);
       END;
       copy.r := NIL;           (* to help conservative collector *)
