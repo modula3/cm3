@@ -2170,3 +2170,4 @@ if __name__ == "__main__":
     except UsageError as err:
         print(f"{err.message}\n")
         show_usage()
+        sys.exit(2)
