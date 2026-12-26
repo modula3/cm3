@@ -4323,6 +4323,95 @@ discipline; nothing below is duplicated between back ends):
    in CI; ex_seh's `_m3main.c`; MSIRToC's output need no longer stay
    valid C++ once nothing compiles it as C++ (plan decision 7).
 
+7b. *MSIRToC on 32-bit targets, strictly* (the step 7 plan's step 7b; no
+   default changes).  *Done (2026-12-26, branch `msirc-7b`; not on msir):*
+   - *Nothing left to remove.*  The plan's 7b ("remove the refusal and
+     `IntC`") was written before 6a landed: `Lowerable` has taken 32-bit
+     targets since 6a (`IntC`/`WordC` from `Target`, `CAlign`, counts,
+     bounds and literals at INTEGER's width), with `@M3msirc`.  7b checks
+     that what 7a (strict) and 7d (plain C) added on top holds there:
+     `M3_EX_FRAME` with `-DM3_MSIRC` (or `@M3msircstrict`), every unit
+     lowered or the build fails, the C compiled as C.
+   - *The audit, again, for 32-bit word assumptions* (MSIRToC, its helper
+     lines, `CTarget.AtomicsHelper`, MSIRRuntime's expansions): none
+     found that 6a had not fixed.  INTEGER, words, sizes and offsets come
+     from `Target` (`Setup`, `FKSize`, `LeafSize`, `CAlign`); LONGINT is
+     INT64 and LONGREAL `double` everywhere.  64-bit division, shifts,
+     multiplication and float conversions on a 32-bit target are C's on
+     INT64/UINT64 (`m3_div_INT64` etc.), so the C compiler's helpers
+     (libgcc's `__divdi3`, MSVC's `_alldiv`), as 6a chose; MSIRRuntime
+     expands the overflow checks into compares MSIRToC writes as for any
+     op.  Atomics are M3C's `CTarget.AtomicsHelper`, which already has the
+     32-bit branches: gcc's `__atomic` builtins, inline on
+     i686 (nothing links libatomic), and under MSVC x86 the 8-byte
+     read-modify-writes as `_InterlockedCompareExchange64` loops and the
+     8-byte load through SSE2.  `<*WINAPI*>` is `__stdcall` (`CallConv`).
+     `gcc -m32 -std=c11 -Wall -Wextra` over MSIRToC's C of m3core, libm3
+     and m3front (1,181 files) gives no warning but four `-Wtype-limits`
+     in libm3 (FileRd/FileWr `Seek`, `Length`): a range check of a LONGINT
+     to [0..LAST (INTEGER)] compared unsigned, whose `< 0` half can never
+     hold; correct (the upper half catches a negative value) and only
+     redundant.  MSIRToC is unchanged by 7b.
+   - *msir CI*: `I386_NT-msirc`, advisory as I386_NT is (#1287):
+     i386_nt.yml's new input `msirc` sets `M3_EX_FRAME`, builds
+     `full-upgrade -DM3_MSIRC` (C back end only) and runs m3tests with
+     `-DM3TESTS_OPT=-DM3_MSIRC`, so every test unit through MSIRToC too,
+     against `known-failures/I386_NT-msirc-exframe` (empty).  I386_LINUX
+     already had its `msirc-exframe` leg (6a; plain C since 7d).
+
+   Verified (2026-12-26, msir ed0665d4a4's sources):
+   - *I386_LINUX* (magpie, `cm3-ci-i386`, the d5.12.3 bootstrap,
+     `ci-msirc-exframe.sh` as the CI job runs it): the install plain C
+     (`gcc -m32 -msse2 -mfpmath=sse`, no `g++` in the upgrade); m3core's
+     290 C files with `@M3nomsirc` identical to M3C's; the EH test passes
+     through M3C, strict and strict all-volatile; m3tests strict 621/621,
+     1,552 units lowered, none fallen back; cm3, the install's 12 ELF
+     files and the EH test's program link no libstdc++ (cm3: libm,
+     libgcc_s, libc).  Through M3C (`ex_frame`, the same install) m3tests
+     also 621/621: p453, r014 and r015, known for the `ex_stack` C job
+     (#1637), pass under `ex_frame` either way.
+   - *I386_NT* (the Windows VM, MSVC 2022 x86, the d5.12.3 install,
+     `M3_EX_FRAME=1 concierge upgrade --backend c -DM3_MSIRC`, tcp): the
+     install plain C, by 7d's naming alone: m3core's 290 and libm3's 293
+     units are `.c` (none `.cpp`), which `cl` compiles as C by the suffix
+     (no `-TP`); 620 units lowered, none fallen
+     back; cm3.exe imports VCRUNTIME140 and the UCRT, no MSVCP140 (no C++
+     library).  The EH test passes through M3C, strict and strict
+     all-volatile at -O.  m3tests with `@M3msircstrict` on every test
+     621/621, 987 test units lowered, none fallen back; I386_NT-c's four
+     known failures (p452, p453, r014, r015, #1637) pass.
+     Through M3C (`ex_frame`, the same install) m3tests also 621/621.
+     CI's packages (`concierge -k buildship all -caltech-other
+     -caltech-parser -m3-scheme -DM3_MSIRC`): 170 packages built strict,
+     the only failure llvm22bindings, for want of `llvm-config` on the VM
+     (CI's full-upgrade does not build it).  m3tests as
+     CI runs them (`m3tests-shard.py -DM3TESTS_OPT=-DM3_MSIRC`) 621/621.
+   - *msir CI* (run 51938670144 on `msirc-7b`): the new `I386_NT-msirc`
+     leg green, MSVC 14.52 x86 (full-upgrade of CI's packages with
+     `-DM3_MSIRC`, "every test is compiled with -DM3_MSIRC": 621 tests,
+     none failing); `I386_LINUX ex_frame (MSIRToC)`
+     green as before (m3tests strict, none failing); every other job
+     green, AMD64_DARWIN's two (untouched by 7b) still running when this
+     was written.
+   - *64-bit targets and default builds*: unchanged by construction, since
+     7b changes no source the compiler or runtime is built from (only
+     i386_nt.yml, msir.yml and a known-failures list), so no Mac rebuild
+     was made.
+
+   *Choices made (for Tony):*
+   - *No code change*: 6a's choices stand (C's own 64-bit arithmetic,
+     C's exact alignment for 8-byte scalars, INTEGER's width for checks).
+   - *The I386_NT CI leg as an input of i386_nt.yml*, as AMD64_NT's
+     `seh`, with m3tests' `M3TESTS_OPT` carrying `-DM3_MSIRC` to every
+     test rather than a `cm3` wrapper.
+
+   *What remains* (7c's, on I386_NT): plain C there already, by 7d's
+   naming (`.c`), compiled in `cl`'s default C dialect with `-EHs` still
+   passed (harmless in C); 7c's `/std:c11` (so `M3_STATIC_ASSERT` uses
+   `_Static_assert`, not its typedef fallback), dropping `-EHs` for plain
+   C, and AMD64_NT/ARM64_NT.  The redundant unsigned `< 0` half of a range
+   check could be dropped in MSIRToC.
+
 **Decisions (Tony, 2026-12-12):**
 1. *EH on the C path: `ex_frame` only.*  MSIRToC emits plain C
    everywhere, with no C++ compiler or runtime (O22, and A4's direction
