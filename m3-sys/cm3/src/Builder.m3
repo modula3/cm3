@@ -17,7 +17,7 @@ IMPORT Target;
 IMPORT MSIREmit;
 IMPORT M3CG_DoNothing;
 FROM M3Path IMPORT OSKind, OSKindStrings;
-IMPORT Pathname;
+IMPORT Pathname, RTParams;
 IMPORT QPromise, QPromiseSeq, RefSeq;
 
 TYPE
@@ -62,6 +62,14 @@ PROCEDURE BuildCPgm (prog: TEXT;  READONLY units: M3Unit.Set;
   END BuildCPgm;
 
 VAR current_state: State := NIL;
+
+VAR plainC := FALSE;
+(* The build's C is plain C (MSIR-design O24 step 7d): the C back end under
+   ex_frame with MSIRToC strictly, by M3_MSIRC or @M3msircstrict.  Each unit
+   MSIRToC writes is named .c, and so is the generated main program, whose C
+   (MxGen's) is plain C too; a unit @M3nomsirc sends to M3C stays .cpp, as
+   M3C writes C++.  SetupEHModel decides it and tells quake (M3_PLAIN_C), so
+   that compile_c compiles .c as C and programs link with the C driver. *)
 
 PROCEDURE CleanUp () =
   VAR s := current_state;
@@ -281,7 +289,10 @@ PROCEDURE SetupEHModel (mach : Quake.Machine) =
      M3_MSIRC (MSIRToC for every unit, strictly; O24 step 7i) is checked
      here too: MSIRToC lowers exception handling only for ex_frame and
      ex_seh, so it is an error beside the stack walker in the C back end;
-     the other back ends do not read it. *)
+     the other back ends do not read it.  M3_PLAIN_C, for quake, follows
+     from the model (plainC): "TRUE" under ex_frame in the C back end with
+     M3_MSIRC or @M3msircstrict, else "".  A cm3 from before it does not
+     define it, and the configurations then compile and link as before. *)
   VAR
     s := NEW (State);
     walker, seh, msirc: BOOLEAN;
@@ -329,8 +340,11 @@ PROCEDURE SetupEHModel (mach : Quake.Machine) =
     ELSE
       Mx.EHModel := Mx.EHModelFrame;
     END;
+    plainC := mode = Target.M3BackendMode_t.C AND NOT walker AND NOT seh
+                AND (msirc OR RTParams.IsPresent ("msircstrict"));
     TRY
       Quake.Define (mach, "M3_EH_MODEL", Mx.EHModel);
+      Quake.Define (mach, "M3_PLAIN_C", ARRAY BOOLEAN OF TEXT {"", "TRUE"}[plainC]);
     EXCEPT Quake.Error (msg) =>
       ConfigErr (s, "M3_EH_MODEL", msg);
     END;
@@ -1760,9 +1774,13 @@ PROCEDURE PushOneM3 (s: State;  u: M3Unit.T): BOOLEAN =
     | Mode_t.C => 
         (* Under ex_seh MSIRToC writes every unit, as plain C with
            Microsoft's __try (O24 decision 1 as amended): .c, so that the
-           C compiler compiles it as C.  Otherwise M3C's C++, or MSIRToC's
-           C that is also C++, as .cpp. *)
+           C compiler compiles it as C.  In a plain C build (plainC, step
+           7d) so is every unit MSIRToC writes, which is every unit but one
+           @M3nomsirc names.  Otherwise M3C's C++, or MSIRToC's C that is
+           also C++ (@M3msirc, which may fall back to M3C), as .cpp. *)
         IF Target.Has_SEH
+           OR plainC AND NOT M3Backend.NoMSIRC (M3ID.ToText (u.name),
+                                                M3Unit.FileName (u))
           THEN CCodeName := M3Unit.FileName (u) & ".c";
           ELSE CCodeName := M3Unit.FileName (u) & ".cpp";
         END;
@@ -1852,6 +1870,20 @@ PROCEDURE PushOneM3 (s: State;  u: M3Unit.T): BOOLEAN =
     END;
 
     ok := RunM3Front (s, u, cm3OutName, llvmIRName);
+    IF ok AND plainC AND CCodeName # NIL AND NOT M3Backend.typedC
+       AND Text.Equal (Pathname.LastExt (CCodeName), "c") THEN
+      (* M3C wrote a unit named for MSIRToC: @M3nomsirc named its module,
+         whose name is not its file's.  M3C's C is C++: rename it. *)
+      WITH cpp = Pathname.ReplaceExt (CCodeName, "cpp") DO
+        TRY
+          FS.Rename (CCodeName, cpp);
+        EXCEPT OSError.E (args) =>
+          Msg.FatalError (args, "unable to rename ", CCodeName, " to ", cpp);
+        END;
+        CCodeName := cpp;
+        IF NOT boot THEN Temps_Add (temps, s, CCodeName) END;
+      END;
+    END;
     IF NOT ok THEN
       Msg.Error (NIL, "m3front failed compiling: ", UnitPath (u));
     ELSE (* Front succeeded. *) 
@@ -2807,7 +2839,7 @@ PROCEDURE MainDebug (s: State): BOOLEAN =
 
 PROCEDURE GenerateCMain (s: State;  Main_O: TEXT) =
   VAR
-    Main_CPP := M3Path.Join (NIL, M3Main, UK.CPP);
+    Main_CPP := M3Path.Join (NIL, M3Main, ARRAY BOOLEAN OF UK {UK.CPP, UK.C}[plainC]);
     Main_XX  := M3Main & ".new";
     init_code: TEXT := NIL;
     time_O   := 0;
@@ -3301,7 +3333,7 @@ PROCEDURE BuildBootProgram (s: State) =
 
     (* produce the module init list *)
     ETimer.Push (M3Timers.genMain);
-    Main_CPP := M3Path.Join (NIL, "_m3main", UK.CPP);
+    Main_CPP := M3Path.Join (NIL, "_m3main", ARRAY BOOLEAN OF UK {UK.CPP, UK.C}[plainC]);
     Msg.Commands ("generate ", Main_CPP);
     Utils.WriteFile (Main_CPP, EmitMain, append := FALSE);
     ETimer.Pop ();

@@ -216,33 +216,40 @@ PROCEDURE LoadMap (): BOOLEAN =
     RETURN Host.verbose OR Host.load_map;
   END LoadMap;
 
+(* EXPORTED: Does @M3nomsirc send the unit to M3C? *)
+PROCEDURE NoMSIRC (name, unit: TEXT): BOOLEAN =
+  VAR list, item: TEXT;  i, j, n: INTEGER;
+  BEGIN
+    IF NOT RTParams.IsPresent ("nomsirc") THEN RETURN FALSE END;
+    list := RTParams.Value ("nomsirc");
+    IF list = NIL OR Text.Equal (list, "") THEN RETURN TRUE END;
+    (* only the units named, comma-separated *)
+    i := 0;  n := Text.Length (list);
+    WHILE i <= n DO
+      j := Text.FindChar (list, ',', i);
+      IF j < 0 THEN j := n END;
+      item := Text.Sub (list, i, j - i);
+      IF Text.Equal (item, unit) OR Text.Equal (item, name) THEN
+        RETURN TRUE;
+      END;
+      i := j + 1;
+    END;
+    RETURN FALSE;
+  END NoMSIRC;
+
 (* Is MSIRToC selected for m: @M3msirc, @M3msircstrict or M3_MSIRC, and m
    not one @M3nomsirc sends to M3C? *)
 PROCEDURE MSIRToCFor (m: MSIR.Module): BOOLEAN =
-  VAR list: TEXT;  unit, name: TEXT;  i, j, n: INTEGER;  wr: Wr.T;
+  VAR unit: TEXT;  wr: Wr.T;
   BEGIN
     IF Target.Has_SEH THEN RETURN TRUE END;  (* ex_seh: MSIRToC only *)
     IF NOT (Target.MSIRC OR RTParams.IsPresent ("msirc")
             OR RTParams.IsPresent ("msircstrict")) THEN
       RETURN FALSE;
     END;
-    IF m = NIL OR NOT RTParams.IsPresent ("nomsirc") THEN RETURN TRUE END;
-    list := RTParams.Value ("nomsirc");
+    IF m = NIL THEN RETURN TRUE END;
     unit := MSIRToC.UnitName (m);
-    IF list # NIL AND NOT Text.Equal (list, "") THEN
-      (* only the units named, comma-separated *)
-      i := 0;  n := Text.Length (list);
-      LOOP
-        IF i > n THEN RETURN TRUE END;
-        j := Text.FindChar (list, ',', i);
-        IF j < 0 THEN j := n END;
-        name := Text.Sub (list, i, j - i);
-        IF Text.Equal (name, unit) OR Text.Equal (name, MSIR.ModuleName (m)) THEN
-          EXIT;
-        END;
-        i := j + 1;
-      END;
-    END;
+    IF NOT NoMSIRC (MSIR.ModuleName (m), unit) THEN RETURN TRUE END;
     wr := VerboseWr ("msircverbose");
     IF wr # NIL THEN
       TRY

@@ -24,6 +24,13 @@ PROCEDURE Open (library (* or program *): TEXT;
 
 PROCEDURE Close (cg: M3CG.T;  ok := TRUE);
 
+PROCEDURE NoMSIRC (name, unit: TEXT): BOOLEAN;
+(* Does @M3nomsirc send the unit to M3C: @M3nomsirc with no list, or a list
+   naming it, as unit ("Foo.m3", "Foo.i3") or as name ("Foo", for both)?
+   Close asks it of each unit's MSIR module, wherever MSIRToC is selected;
+   the Builder asks it of a unit's file before compiling it, to name the C
+   file (plain C, O24 step 7d). *)
+
 VAR typedC := FALSE;
 (* After Close: whether MSIRToC wrote the unit's C (@M3msirc, M3_MSIRC).  Its C is
    typed and states its arithmetic, so the C compiler's own rules hold for
