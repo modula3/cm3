@@ -1624,6 +1624,9 @@ class UpgradeCommand(ConciergeCommand):
         cross_compile = ''
         if self.config() == "I386_LINUX":
             cross_compile = 'SYSTEM_CC = SYSTEM_CC & " -I/usr/i686-linux-gnu/include"\n'
+            # and the C compiler a plain C build uses (O24 step 7d)
+            cross_compile += ('if defined("SYSTEM_CC_PLAIN") SYSTEM_CC_PLAIN = '
+                              'SYSTEM_CC_PLAIN & " -I/usr/i686-linux-gnu/include" end\n')
 
         self.install("bin/cm3.cfg").write_text(
             f"""{backend}if not defined("SL") SL = "/" end
