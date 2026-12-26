@@ -1,0 +1,169 @@
+(*  This test exercise m3core RTException.PrintStack using RTStack vs. RTUnwind. *)
+
+UNSAFE MODULE Main;
+IMPORT Cstring, RegEx, M3toC, Text;
+IMPORT IO, RTIO, RTParams, RTExceptionInternal;
+IMPORT RTStack, RTUnwind;
+FROM RTExceptionInternal IMPORT StackWalkConfig;
+FROM RTStack IMPORT ConfigType;
+
+VAR failures := 0;
+  repeat := FALSE;
+  debug := RTParams.IsPresent("debug");
+
+TYPE T1 = REF RECORD a:ARRAY[0..1] OF REAL; END;
+TYPE T2 = REF RECORD a:ARRAY[0..10] OF REAL; END;
+TYPE T3 = REF RECORD a:ARRAY[0..100] OF REAL; END;
+
+PROCEDURE F1() =
+VAR a := NEW(REF CHAR);
+BEGIN
+  F2(ADR(a));
+END F1;
+
+PROCEDURE F2(a: ADDRESS) =
+VAR b := NEW(REF INTEGER);
+    b2 := NEW(REF INTEGER);
+BEGIN
+  F3(ADR(a), ADR(b), ADR(b2));
+END F2;
+
+PROCEDURE F3(a,b,c: ADDRESS)=
+VAR d := NEW(T2);
+    e := NEW(REF RECORD b:ARRAY[0..100] OF INTEGER; END);
+    f := NEW(T3);
+BEGIN
+  F4(ADR(a), ADR(b), ADR(c), ADR(d), ADR(e), ADR(f));
+END F3;
+
+PROCEDURE F4(a,b,c,d,e,f: ADDRESS)=
+VAR g := NEW(T1);
+BEGIN
+  F5(ADR(g), b, c, d, f, e, a);
+END F4;
+
+PROCEDURE F5(<*UNUSED*>a,b,c,d,e,f,g: ADDRESS)=
+BEGIN
+
+  FOR config := FIRST (ConfigType) TO LAST (ConfigType) DO
+    IF debug THEN
+      RTIO.Flush ();
+      RTIO.Write := nextWriter; (* suspend RTIO capture so that @M3debug can succeed *)
+      RTIO.PutText ("\n---- config:");
+      RTIO.PutInt (ORD(config));
+      RTIO.PutText ("\n");
+      RTIO.Flush ();
+      RTIO.Write := Write; (* resume RTIO capture *)
+    END;
+    StackWalkConfig := config;
+    RTExceptionInternal.PrintStack (0);
+  END;
+END F5;
+
+(* Intercept RTIO. *)
+
+(* The buffers must be large enough to hold all of the output. *)
+TYPE Buffer = RECORD
+  i := 0;
+  buf: ARRAY [0..16_FFFFF] OF CHAR;
+END;
+
+VAR buffers: ARRAY ConfigType OF Buffer;
+
+(* Lines that vary. *)
+
+(* Different config. *)
+VAR ignore1Text := "ResolveConfig:";
+VAR ignore1String := M3toC.SharedTtoS (ignore1Text);
+VAR ignore1Length := Text.Length (ignore1Text);
+
+VAR ignoring1MessageText := "ignoring (for test verification purposes):";
+VAR ignoring1Message := M3toC.SharedTtoS (ignoring1MessageText);
+VAR ignoring1MessageLength := Text.Length (ignoring1MessageText);
+
+VAR ignoring2MessageText := "";
+VAR ignoring2Message := M3toC.SharedTtoS (ignoring2MessageText);
+VAR ignoring2MessageLength := Text.Length (ignoring2MessageText);
+
+VAR nextWriter := RTIO.Write; (* typically RTOS.Write *)
+
+PROCEDURE Write (a: ADDRESS;  n: INTEGER) =
+VAR ignore := (n > ignore1Length AND Cstring.strstr (a, ignore1String) # NIL);
+BEGIN
+  IF NOT ignore THEN
+    WITH buf = buffers [StackWalkConfig] DO
+      FOR i := 0 TO n - 1 DO
+        buf.buf[buf.i + i] := LOOPHOLE (a, UNTRACED REF ARRAY [0..16_FFFFF] OF CHAR)[i];
+      END;
+      INC (buf.i, n);
+    END;
+  END;
+  IF debug THEN
+    IF ignore THEN
+      nextWriter (ignoring1Message, ignoring1MessageLength);
+    END;
+    nextWriter (a, n);
+    IF ignore THEN
+      nextWriter (ignoring2Message, ignoring2MessageLength);
+    END;
+  END;
+END Write;
+
+(* The buffers should look like this: *)
+VAR regexText :=
+"------------------------- STACK DUMP ---------------------------\n" &
+"----PC----      ----SP----      --------Procedure--------\n" &
+"0x[0-9a-f]+  0x[0-9a-f]+  \\[F5 \\+ 0x[0-9a-f]+ in Main.m3\\]\n" &
+"0x[0-9a-f]+  0x[0-9a-f]+  \\[F4 \\+ 0x[0-9a-f]+ in Main.m3\\]\n" &
+"0x[0-9a-f]+  0x[0-9a-f]+  \\[F3 \\+ 0x[0-9a-f]+ in Main.m3\\]\n" &
+"0x[0-9a-f]+  0x[0-9a-f]+  \\[F2 \\+ 0x[0-9a-f]+ in Main.m3\\]\n" &
+"0x[0-9a-f]+  0x[0-9a-f]+  \\[F1 \\+ 0x[0-9a-f]+ in Main.m3\\]\n" &
+"0x[0-9a-f]+  0x[0-9a-f]+  \\[Main_M3 \\+ 0x[0-9a-f]+ in Main.m3\\]\n" &
+"0x[0-9a-f]+  0x[0-9a-f]+  \\[RunMainBody \\+ 0x[0-9a-f]+ in RTLinker.m3\\]\n" &
+"0x[0-9a-f]+  0x[0-9a-f]+  \\[AddUnitI \\+ 0x[0-9a-f]+ in RTLinker.m3\\]\n" &
+"0x[0-9a-f]+  0x[0-9a-f]+  \\[AddUnit \\+ 0x[0-9a-f]+ in RTLinker.m3\\]\n" &
+"0x[0-9a-f]+  0x[0-9a-f]+  \\[\\]\n" &
+"";
+
+VAR regex := RegEx.Compile (regexText);
+
+BEGIN
+  REPEAT
+    RTIO.Write := Write;
+    F1();
+
+    IF buffers [ConfigType.Unwind] # buffers [ConfigType.Stack] THEN
+      IO.Put ("buffers are not equal\n");
+	  INC (failures);
+	END;
+
+    (* Empirically, require at least 500 characters of output. *)
+    IF buffers [ConfigType.Unwind].i < 500 THEN
+      IO.Put ("buffers seem too short:");
+      IO.PutInt (buffers [ConfigType.Unwind].i);
+      IO.Put ("\n");
+	  INC (failures);
+	END;
+
+    IF NOT (RTStack.Has_walker () AND RTUnwind.Present ()) THEN
+      INC (failures, 1);
+      RTIO.PutText ("The test can only check itself, if RTUnwind and RTStack are both available.\n");
+      RTIO.Flush ();
+    END;
+
+    IF -1 = RegEx.Execute (regex, M3toC.StoT (ADR (buffers [ConfigType.Unwind].buf))) THEN
+      INC (failures, 1);
+      RTIO.PutText ("Buffer does not match regex.\n");
+      RTIO.Flush ();
+    END;
+
+    IF failures = 0 THEN IO.Put ("ok\n"); END;
+
+    repeat := (failures # 0 AND NOT debug);
+    debug := TRUE;
+    IF repeat THEN
+      RTIO.PutText ("\n\n--- again verbose upon failure ---\n\n");
+      RTIO.Flush ();
+    END;
+  UNTIL NOT repeat;
+END Main.

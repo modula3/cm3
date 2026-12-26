@@ -712,6 +712,17 @@ p_test ("p3", "p463", "allocation-site tracing (RTAllocStats) while the program 
 p_test ("p3", "p464", "RTStack walks of stacks 1 to 2000 frames deep, on several threads at once and with allocation-site tracing on: every frame, the same in place and interleaved")
 p_test ("p3", "p466", "weak refs and final cleanups with top-level cleanup procedures: each called once, with the right arguments, for unreachable objects only")
 p_test ("p3", "p429", "RTStack/libunwind")
+% Unix systems all have RTUnwind and RTStack.
+% NT for now only has RTStack. This will maybe change.
+% RTStack is not so bad, on NT and Darwin, but on other systems
+% it is either slow or requires complicated caching to speed up.
+if not equal (TARGET_OS, "NT")
+  p_test ("p3", "p441", "Unwind.Backtrace")
+  p_test ("p3", "p451", "RTUnwind.Backtrace")
+  p_test ("p3", "p452", "RTAllocStats using RTStack vs. RTUnwind")
+  p_test ("p3", "p453", "RTHeapStats using RTStack vs. RTUnwind")
+  p_test ("p3", "p454", "RTException.PrintStack using RTStack vs. RTUnwind")
+end
 p_test ("p3", "p379", "array constructors of elements a byte or more wide that are addressed by bit")
 p_test ("p3", "p472", "uninitialised locals hold a fixed value, zero, unoptimized and optimized: scalars, a record, an array, up-level variables, a block's on each entry")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
