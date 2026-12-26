@@ -1,0 +1,5 @@
+depth 0: sum 21, calls 16
+depth 1: sum 96, calls 32
+depth 2: sum 96, calls 32
+depth 3: sum 96, calls 32
+ok

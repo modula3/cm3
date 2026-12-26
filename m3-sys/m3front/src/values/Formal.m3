@@ -236,9 +236,11 @@ PROCEDURE HasClosure (formal: Value.T): BOOLEAN =
   BEGIN
     TYPECASE formal OF
     | NULL => RETURN FALSE;
-    | T(t) => RETURN (t.mode # Mode.mVAR)
-                 AND ((t.kind = Type.Class.Procedure)
-                      OR ProcType.Is (Type.Base (TypeOf (t))));
+    | T(t) => (* A VAR formal too: a value formal holding a closure is a
+                 writable designator, so it can be passed by VAR, and the
+                 VAR formal then holds the closure. *)
+              RETURN (t.kind = Type.Class.Procedure)
+                      OR ProcType.Is (Type.Base (TypeOf (t)));
     ELSE      RETURN FALSE;
     END;
   END HasClosure;
