@@ -1833,6 +1833,7 @@ class MakeBootstrapCommand(ConciergeCommand):
 
         # Copy generated C files to bootstrap.
         package_dirs = []
+        cxx_sources = False
         for package_path in self.get_package_paths(packages):
             cmakelists = self.source() / Path(package_path) / "CMakeLists.txt"
             if not cmakelists.is_file():
@@ -1850,6 +1851,7 @@ class MakeBootstrapCommand(ConciergeCommand):
                     if file.suffix in [".c", ".cpp", ".h"]:
                         self.cp(file, package_dir)
                         package_sources.append(file.name)
+                        cxx_sources = cxx_sources or file.suffix == ".cpp"
 
                 with open(Path(package_dir) / "sources.lst", "w") as sources:
                     sources.write("set(cm3_SOURCES\n")
@@ -1857,10 +1859,14 @@ class MakeBootstrapCommand(ConciergeCommand):
                         sources.write(f"{filename}\n")
                     sources.write(")\n")
 
-        # Generate CMakeLists.txt
+        # Generate CMakeLists.txt.  A plain C build (ex_frame through
+        # MSIRToC, MSIR-design O24 step 7d) has no C++ source, M3C's units
+        # and _m3main being .c, and needs only a C compiler; with any .cpp
+        # (M3C's units, m3core's ex_stack runtime) CMake needs C++ too.
+        languages = "C CXX" if cxx_sources or self.no_action() else "C"
         cmake_install_prefix = f"/opt/cm3-{self.version()}" if self.version() else "/opt/cm3"
         cmake_header = f"""cmake_minimum_required(VERSION 3.10)
-project(cm3 LANGUAGES C CXX)
+project(cm3 LANGUAGES {languages})
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
    set(CMAKE_INSTALL_PREFIX "{cmake_install_prefix}" CACHE PATH "..." FORCE)
 endif()
