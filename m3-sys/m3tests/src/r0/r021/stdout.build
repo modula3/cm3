@@ -1,0 +1,2 @@
+"../Main.m3", line 11: warning: Nested procedure not LOOPHOLEable to a non-procedure type at runtime (2.3.1). (Nested)
+1 warning encountered

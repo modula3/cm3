@@ -72,6 +72,16 @@ PROCEDURE New (a: Expr.T;  t: Type.T): Expr.T =
     RETURN p;
   END New;
 
+(*EXPORTED:*)
+PROCEDURE Operand (e: Expr.T): Expr.T =
+  BEGIN
+    TYPECASE e OF
+    | NULL => RETURN NIL;
+    | P(p) => RETURN p.expr;
+    ELSE      RETURN e;
+    END;
+  END Operand;
+
 (* Dynamically dispatched-to: *)
 PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
   VAR
