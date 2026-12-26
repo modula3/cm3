@@ -34,6 +34,28 @@ if not defined("EXTENDED_FORMAT") EXTENDED_FORMAT = "binary64" end
 % m3-sys/msir/test/check-llvm-target.sh checks: the string can change between
 % LLVM versions.  Only 64-bit targets: MSIR's LLVM lowering is not 32-bit yet.
 %-------------------------------------------------------------------
+% Plain C (MSIR-design O24 step 7d).  cm3 defines M3_PLAIN_C as "TRUE" when
+% the build's C is plain C: the C back end under ex_frame with MSIRToC,
+% strictly (M3_MSIRC, or @M3msircstrict).  MSIRToC's units and the generated
+% main program are then named .c, and compile as C, as does hand-written C,
+% and programs and shared libraries link with the C driver, so that no C++
+% runtime is linked.  A unit @M3nomsirc sends to M3C is still named .cpp and
+% compiles as C++ by its name; M3C's ex_frame C++ needs nothing from the C++
+% runtime (no exceptions, no constructors).  A configuration whose SYSTEM_CC
+% or SYSTEM_LD is a C++ driver, or says -x c++, names the C driver for this
+% as SYSTEM_CC_PLAIN and SYSTEM_LD_PLAIN, which compile_c, m3_link and
+% make_lib use when PlainC() holds.  cm3 defines M3_PLAIN_C as "" otherwise,
+% and a cm3 from before step 7d not at all: the C then compiles and links as
+% before, for each configuration.
+
+proc PlainC() is
+  if defined("M3_PLAIN_C")
+    return equal(M3_PLAIN_C, "TRUE")
+  end
+  return FALSE
+end
+
+%-------------------------------------------------------------------
 
 if not defined("USE_C_BACKEND_VIA_M3CGCAT")
   USE_C_BACKEND_VIA_M3CGCAT = FALSE

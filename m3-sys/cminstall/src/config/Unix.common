@@ -306,14 +306,20 @@ proc compile_c(source, object, options, optimize, debug) is
         args += "-O0"
     end
 
-    local ret_code = try_exec ("@" & SYSTEM_CC, args, "-c", source, "-o", object)
+    % A plain C build compiles with the C driver (PlainC, cm3cfg.common).
+    local cc = SYSTEM_CC
+    if PlainC() and defined("SYSTEM_CC_PLAIN")
+      cc = SYSTEM_CC_PLAIN
+    end
+
+    local ret_code = try_exec ("@" & cc, args, "-c", source, "-o", object)
 
     % Try with -gstabs sometimes also.
     % This is required for caltech-other/newuoa.
     %
     if not equal(ret_code, 0) and equal(pn_lastext(source), "s")
       args += "-gstabs"
-      ret_code = try_exec (SYSTEM_CC, args, "-c", source, "-o", object)
+      ret_code = try_exec (cc, args, "-c", source, "-o", object)
     end
 
     return ret_code
@@ -399,6 +405,15 @@ proc make_lib_delete_outputs(lib) is
 end
 end
 
+% The linker driver: SYSTEM_LD, or in a plain C build the C driver
+% (PlainC, cm3cfg.common).
+proc PlainLD() is
+    if PlainC() and defined("SYSTEM_LD_PLAIN")
+        return SYSTEM_LD_PLAIN
+    end
+    return SYSTEM_LD
+end
+
 if not defined("make_lib")
 
 proc make_lib(lib, options, objects, imported_libs, shared) is
@@ -470,10 +485,11 @@ proc make_lib(lib, options, objects, imported_libs, shared) is
             pg = "-pg"
         end
         configure_linker()
+        local ld = PlainLD()
         if IsInterix()
-          ret_code = try_exec( "@" & SYSTEM_LD, pg, "-shared", soname_opt, "-o", lib_sox, "--whole-archive", lib0_file, "--no-whole-archive", imported_libs, expfile)
+          ret_code = try_exec( "@" & ld, pg, "-shared", soname_opt, "-o", lib_sox, "--whole-archive", lib0_file, "--no-whole-archive", imported_libs, expfile)
         else
-          ret_code = try_exec( "@" & SYSTEM_LD, pg, "-shared", soname_opt, "-o", lib_sox, objects, imported_libs)
+          ret_code = try_exec( "@" & ld, pg, "-shared", soname_opt, "-o", lib_sox, objects, imported_libs)
         end
         if not equal(ret_code, 0)
             make_lib_delete_outputs(lib)
@@ -547,7 +563,7 @@ proc m3_link(prog, options, objects, imported_libs, shared) is
         args += LINK_STATIC
     end
     configure_linker()
-    return try_exec("@" & SYSTEM_LD, args)
+    return try_exec("@" & PlainLD(), args)
 end
 
 end

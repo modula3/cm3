@@ -11,6 +11,9 @@ if defined("M3_USE_OVERRIDES")
       if defined("SYSTEM_LD")
         SYSTEM_LD = SYSTEM_LD & GNU_LD_APPEND
       end
+      if defined("SYSTEM_LD_PLAIN")
+        SYSTEM_LD_PLAIN = SYSTEM_LD_PLAIN & GNU_LD_APPEND
+      end
     end
   end
 else

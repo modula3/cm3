@@ -9,8 +9,18 @@ LLVM_DATALAYOUT = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:
 SYSTEM_CC = "gcc -fPIC" % C compiler
 readonly SYSTEM_ASM = "as" % Assembler
 
-% C++ EH requires linking with g++
-M3_USE_STACK_WALKER = TRUE
+% C++ EH (ex_stack) requires linking with g++.  -DM3_EX_FRAME, or
+% M3_EX_FRAME set non-empty in the environment, selects ex_frame
+% (setjmp/longjmp) instead, for MSIRToC (MSIR-design O24), as on
+% AMD64_LINUX; m3core and every library a program links must be built with
+% it too (#1681).  With MSIRToC as well (-DM3_MSIRC, or @M3msircstrict) the
+% build is plain C (M3_PLAIN_C, see cm3cfg.common), linked with gcc
+% (SYSTEM_LD_PLAIN, from Linux.common).
+if defined("M3_EX_FRAME") or not equal($M3_EX_FRAME, "")
+  % ex_frame
+else
+  M3_USE_STACK_WALKER = TRUE
+end
 M3_BACKEND_MODE = "C"
 
 % 3X for linking, not compiling (part of SYSTEM_LD); defaults to SYSTEM_CC if not set.

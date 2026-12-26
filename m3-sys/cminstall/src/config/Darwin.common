@@ -125,6 +125,10 @@ proc configure_c_compiler() is
   SYSTEM_CC_LD = SYSTEM_CC
   SYSTEM_CC = SYSTEM_CC & " -x c++"
   configure_c_compiler_common()
+  % The C driver, with SYSTEM_CC's flags but -x c++, for a plain C build
+  % (M3_PLAIN_C, see cm3cfg.common; MSIR-design O24 step 7d): it compiles .c
+  % as C and .cpp as C++, and links without the C++ runtime.
+  SYSTEM_CC_PLAIN = "cc" & subst(sub(SYSTEM_CC, 3, len(SYSTEM_CC)), " -x c++", "", 1)
   %write("SYSTEM_CC is " & SYSTEM_CC)
 end
 
@@ -283,6 +287,16 @@ SYSTEM_LIBORDER =
 % "make_lib" is called to combine a collection of object modules into
 % a library.
 
+% The linker driver: SYSTEM_CC_LD (g++, so libc++), or in a plain C build
+% (PlainC, cm3cfg.common) the C driver, SYSTEM_CC_PLAIN, without the C++
+% runtime.  After configure_c_compiler.
+proc DarwinLD() is
+  if PlainC() and defined("SYSTEM_CC_PLAIN")
+    return SYSTEM_CC_PLAIN
+  end
+  return SYSTEM_CC_LD
+end
+
 proc make_lib (lib, options, objects, imported_libs, shared) is
   shared = AdjustShared(shared)
   local vmaj     = "5"
@@ -309,7 +323,7 @@ proc make_lib (lib, options, objects, imported_libs, shared) is
     configure_c_compiler()
     % build the shared library
     ret_code = try_exec (
-        "@" & SYSTEM_CC_LD, "-dynamiclib",
+        "@" & DarwinLD(), "-dynamiclib",
         %"-multiply_defined error",
         "-twolevel_namespace",
         "-compatibility_version", vmaj,
@@ -403,7 +417,7 @@ proc m3_link (prog, options, objects, imported_libs, shared) is
     "-Wl,-rpath," & LIB_USE ]
   if M3_PROFILING args += "-pg" end
   configure_c_compiler()
-  return try_exec ("@" & SYSTEM_CC_LD, args)
+  return try_exec ("@" & DarwinLD(), args)
 end
 
 %-------------------------------------------------------------------

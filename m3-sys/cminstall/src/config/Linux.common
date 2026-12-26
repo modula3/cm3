@@ -22,8 +22,7 @@ if not defined ("LD_PREF")
   end
 end
 
-SYSTEM_LD = SYSTEM_CXXXC
-  & LD_PREF
+LINUX_LD_APPEND = LD_PREF
   & " -Wl,-z,now"
   & " -Wl,-z,origin"
   & " -Bsymbolic"
@@ -31,6 +30,15 @@ SYSTEM_LD = SYSTEM_CXXXC
   & " -Wl,-rpath,\\$ORIGIN"
   & " -Wl,-rpath,\\$ORIGIN/../lib"
   & " -Wl,--warn-common"
+SYSTEM_LD = SYSTEM_CXXXC & LINUX_LD_APPEND
+
+% A plain C build links with the C driver (PlainC, cm3cfg.common): the C
+% compiler, SYSTEM_CC_PLAIN where SYSTEM_CC is g++, not SYSTEM_CXXXC.
+if defined ("SYSTEM_CC_PLAIN")
+  SYSTEM_LD_PLAIN = SYSTEM_CC_PLAIN & LINUX_LD_APPEND
+else
+  SYSTEM_LD_PLAIN = SYSTEM_CC & LINUX_LD_APPEND
+end
 
 include("Unix.common")
 include("gnuld.common")
