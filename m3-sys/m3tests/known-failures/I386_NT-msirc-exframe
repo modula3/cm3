@@ -1,0 +1,4 @@
+# I386_NT, ex_frame C install (M3_EX_FRAME) with MSIRToC strictly
+# (-DM3_MSIRC: plain C, compiled as C by cl), every test with -DM3_MSIRC
+# (msir CI job I386_NT-msirc, advisory).  ex_frame has none of #1637's
+# failures.

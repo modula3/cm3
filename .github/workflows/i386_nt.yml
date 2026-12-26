@@ -18,6 +18,15 @@ on:
         default: false
         required: false
         type: boolean
+      msirc:
+        description: >-
+          ex_frame with MSIRToC strictly (M3_EX_FRAME, -DM3_MSIRC; msir only,
+          MSIR-design O24 step 7b): every unit through MSIRToC, plain C, the
+          C back end only.  The upgrade's first pass, by the bootstrap's cm3,
+          is M3C's ex_frame C; its second and everything after are MSIRToC's.
+        default: false
+        required: false
+        type: boolean
       os:
         default: windows-latest
         required: false
@@ -40,13 +49,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [c, integrated]
+        backend: ${{ fromJSON(inputs.msirc && '["c"]' || '["c", "integrated"]') }}
 
     defaults:
       run: {shell: cmd}
 
     env:
       CM3_TARGET: I386_NT
+      M3_EX_FRAME: ${{ inputs.msirc && '1' || '' }}
+      MSIRC_OPT: ${{ inputs.msirc && '-DM3_MSIRC' || '' }}
+      MSIRC_TESTS: ${{ inputs.msirc && '-DM3TESTS_OPT=-DM3_MSIRC' || '' }}
       KNOWN_FAILURES: I386_NT-${{ inputs.known-failures && (matrix.backend == 'c' && inputs.known-failures || format('{0}-{1}', inputs.known-failures, matrix.backend)) || matrix.backend }}
 
     steps:
@@ -80,18 +92,18 @@ jobs:
 
     - name: Build everything
       run: |
-        python3 scripts/ci-watchdog.py -- python3 scripts/concierge.py full-upgrade --backend "${{ matrix.backend }}" all -caltech-other -caltech-parser -m3-scheme
+        python3 scripts/ci-watchdog.py -- python3 scripts/concierge.py full-upgrade --backend "${{ matrix.backend }}" all -caltech-other -caltech-parser -m3-scheme %MSIRC_OPT%
 
     - name: Run compiler validation suite
       continue-on-error: true
       run: |
-        python3 ../../scripts/ci-watchdog.py --dumps ../../dumps -- python3 ../../scripts/m3tests-shard.py
+        python3 ../../scripts/ci-watchdog.py --dumps ../../dumps -- python3 ../../scripts/m3tests-shard.py %MSIRC_TESTS%
       working-directory: m3-sys/m3tests
 
     - name: Generate test report
       uses: dorny/test-reporter@v3
       with:
-        name: ${{ format('m3tests ({0}, {1})', env.CM3_TARGET, matrix.backend) }}
+        name: ${{ format('m3tests ({0}, {1}{2})', env.CM3_TARGET, matrix.backend, inputs.msirc && ', MSIRToC ex_frame' || '') }}
         fail-on-error: false
         max-annotations: 49
         path: m3-sys/m3tests/m3tests-results.xml
@@ -106,7 +118,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v6
       with:
-        name: hang-dumps-I386_NT-${{ matrix.backend }}
+        name: hang-dumps-I386_NT-${{ matrix.backend }}${{ inputs.msirc && '-msirc' || '' }}
         path: dumps
         if-no-files-found: ignore
         retention-days: 14
