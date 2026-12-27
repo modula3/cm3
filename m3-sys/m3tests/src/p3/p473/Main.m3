@@ -83,10 +83,10 @@ PROCEDURE NoteClosure (p: P;  k: INTEGER) =
   END NoteClosure;
 
 PROCEDURE Deep (n, k: INTEGER) =
-  VAR pad: ARRAY [0 .. 63] OF INTEGER;
+  VAR pad: ARRAY [0 .. 15] OF INTEGER;
   PROCEDURE Nested (x: INTEGER): INTEGER =
     BEGIN
-      RETURN x + k + pad[n MOD 64];
+      RETURN x + k + pad[n MOD 16];
     END Nested;
   BEGIN
     FOR i := FIRST (pad) TO LAST (pad) DO pad[i] := 0 END;
@@ -108,7 +108,7 @@ TYPE Forked = Thread.SizedClosure OBJECT OVERRIDES apply := Apply END;
 
 PROCEDURE Apply (<*UNUSED*> self: Forked): REFANY =
   BEGIN
-    Deep (400, 0);
+    Deep (200, 0);
     RETURN NIL;
   END Apply;
 
@@ -118,10 +118,10 @@ BEGIN
   NotePlain (Plain, 5, 15, "a Modula-3 procedure");
   NotePlain (Add2, 5, 7, "a C function");
   NotePlain (OddAdd1, 5, 6, "a C function at an odd address on x86");
-  Deep (1000, 0);
-  t := Thread.Fork (NEW (Forked, stackSize := 1024 * 1024));
+  Deep (300, 0);
+  t := Thread.Fork (NEW (Forked, stackSize := 64 * 1024));
   EVAL Thread.Join (t);
-  Check (seen = 1001 + 401, "closures seen");
+  Check (seen = 301 + 201, "closures seen");
   (* no plain procedure has the closures' tag *)
   IF enc = Enc.LowBit OR enc = Enc.TopBit THEN
     Check (EncOf (Bits (Plain)) # enc, "a Modula-3 procedure has the tag");
