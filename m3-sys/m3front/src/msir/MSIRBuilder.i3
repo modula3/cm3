@@ -345,20 +345,23 @@ PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
                            READONLY args: ARRAY OF MSIR.Value;
                            cc := MSIR.CallingConvention.M3;
                            modes: REF ARRAY OF MSIR.ParamMode := NIL): MSIR.Value;
-(* Like EmitCallIndirect but emits a runtime CL_marker check so the call
-   works whether fn is a plain function pointer or a fat-pointer closure.
-   If the first word of fn equals M3RT.CL_marker_value (-1), the closure
-   path loads CL_frame (env) and CL_proc (shim) and calls
+(* Like EmitCallIndirect but emits a run-time closure test so the call
+   works whether fn is a plain function pointer or a closure.  The test is
+   by Target.Closure_encoding (O18): a tag bit of fn as an integer, or on
+   the marker targets fn aligned, not NIL, and its first word
+   M3RT.CL_marker_value.  For a closure, the closure path loads CL_frame
+   (env) and CL_proc (shim) from its record and calls
    shim([result,] env, args…).  Otherwise calls fn([result,] args…)
-   directly.  Used for calls through a procedure-typed variable or
-   expression. *)
+   directly.  Used for calls through a procedure-typed formal, or a
+   LOOPHOLE of one (UserProc.CouldBeClosure). *)
 
 (* Construct a stack-allocated fat-pointer closure for a nested procedure
    value.  msirProc is its MSIR procedure (Procedure.CGName), resultT and
    formals its result's type and its formals' parameters
    (MSIRType.TranslateResult, MSIRType.Params), for its closure shim, made
-   once per msirProc.  Returns a ptr-typed MSIR.Value pointing to the
-   closure struct {CL_marker=-1, CL_proc=shim, CL_frame=env}.  caps is its
+   once per msirProc.  Returns a ptr-typed MSIR.Value, the closure
+   record {CL_marker=-1, CL_proc=shim, CL_frame=env}'s address encoded by
+   Target.Closure_encoding (plus 1, the top bit set, or as it is).  caps is its
    capture list (Procedure.CapturesMSIR); frame the frame variable of the
    scope it is declared in (Procedure.FrameVar), whose address is the
    environment's first word, or NIL if it has none (NIL is that word).  Abandons and returns NIL if
@@ -506,7 +509,7 @@ PROCEDURE EmitFault(errCode: INTEGER);
 
 (* As CG.If_closure followed by CG.Abort: fault with errCode, at the
    current line, if the procedure value fn is a closure, that is, a nested
-   procedure.  NIL is not one. *)
+   procedure.  NIL is not one.  The test is EmitClosureCall's. *)
 PROCEDURE EmitClosureFault(fn: MSIR.Value;  errCode: INTEGER);
 
 (* subscript_check idx, bound (D32): fault with errCode unless

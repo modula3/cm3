@@ -129,7 +129,7 @@ PROCEDURE Compile (p: CallExpr.T): MSIR.Value =
          Only a formal of procedure type can hold a closure (a nested
          procedure passed as an actual), or in UNSAFE code a LOOPHOLE of one
          to a procedure type, so only a call through one of those needs
-         EmitClosureCall's CL_marker dispatch, as on master (CouldBeClosure,
+         EmitClosureCall's closure test, as on master (CouldBeClosure,
          GenClosureCall).  Any other value, a constant (NIL included), a
          variable, a field or an element, is a plain procedure pointer. *)
       VAR
@@ -197,11 +197,12 @@ PROCEDURE Compile (p: CallExpr.T): MSIR.Value =
 
 (* A nested procedure can be passed as an actual but not assigned (2.3.1),
    so in safe code only a formal of procedure type can hold a closure
-   (Variable.HasClosure): a pointer to the CL_marker word, then the
-   procedure and its static link.  A value or READONLY formal, and a VAR
+   (Variable.HasClosure): a record of a marker word, the procedure and its
+   static link, whose address the value holds encoded as
+   Target.Closure_encoding says (O18).  A value or READONLY formal, and a VAR
    formal too, since a value formal holding a closure can be passed by
    VAR.  A call through such a formal tests for
-   the marker (EmitClosureCall, as master's GenClosureCall); a call
+   a closure (EmitClosureCall, as master's GenClosureCall); a call
    through any other expression -- a variable, a field, an element, a
    call's result -- is a plain indirect call; and assigning the formal
    tests it too, faulting if it is a closure.
@@ -236,7 +237,7 @@ PROCEDURE ClosureSource (e: Expr.T): Expr.T =
 
 PROCEDURE CouldBeClosure (proc: Expr.T): BOOLEAN =
   (* TRUE if proc could hold a closure: a call through it must test for
-     the CL_marker word before calling. *)
+     one before calling. *)
   VAR name: M3ID.T;  value: Value.T;
   BEGIN
     proc := ClosureSource (proc);

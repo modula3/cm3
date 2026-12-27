@@ -1311,7 +1311,7 @@ PROCEDURE BuildClosureValue(msirProc: MSIR.Proc;
     intT     := MSIR.TI(Target.Integer.size);
     IP       := Target.Integer.bytes;
     AP       := Target.Address.bytes;
-    clSize   := IP + AP + AP;
+    clSize   := M3RT.CL_SIZE DIV Target.Byte;
     b        : MSIR.Block;
     nCaps    : INTEGER;
     shim     : MSIR.Proc;
@@ -1392,35 +1392,146 @@ PROCEDURE BuildClosureValue(msirProc: MSIR.Proc;
       END;
     END;
 
-    (* Allocate closure struct as [clSize x i8]. *)
-    clAlloca := MSIR.BuildAlloca(b, "", TFixedArrayI(clSize, MSIR.TI(8)));
+    (* Allocate the closure record as words, [n x iIP], so that it is
+       aligned to INTEGER's alignment: a tag or the marker test depends on
+       it (O18).  As bytes it was aligned to 1. *)
+    <* ASSERT clSize MOD IP = 0 *>
+    clAlloca := MSIR.BuildAlloca(b, "", TFixedArrayI(clSize DIV IP, intT));
 
-    (* Store CL_marker = -1 at byte offset 0. Use BuildPtrAdd(…,0) to get a
-       TPtr(TVoid()) destination so the verifier's type-match check is skipped. *)
+    (* Store CL_marker = -1. Use BuildPtrAdd(…) to get a TPtr(TVoid())
+       destination so the verifier's type-match check is skipped. *)
     markerV := MSIR.ConstInt(intT, M3RT.CL_marker_value);
-    MSIR.BuildStore(b, markerV, MSIR.BuildPtrAdd(b, "", clAlloca, 0));
+    MSIR.BuildStore(b, markerV, MSIR.BuildPtrAdd(b, "", clAlloca,
+                                  M3RT.CL_marker DIV Target.Byte));
 
-    (* Store CL_proc = shim at byte offset IP. *)
+    (* Store CL_proc = shim. *)
     MSIR.BuildStore(b, MSIR.ConstProcRef(shim),
-                    MSIR.BuildPtrAdd(b, "", clAlloca, IP));
+                    MSIR.BuildPtrAdd(b, "", clAlloca,
+                                     M3RT.CL_proc DIV Target.Byte));
 
-    (* Store CL_frame = envAlloca at byte offset IP+AP. *)
+    (* Store CL_frame = envAlloca. *)
     MSIR.BuildStore(b, envAlloca,
-                    MSIR.BuildPtrAdd(b, "", clAlloca, IP + AP));
+                    MSIR.BuildPtrAdd(b, "", clAlloca,
+                                     M3RT.CL_frame DIV Target.Byte));
 
-    RETURN clAlloca;
+    RETURN ClosureValue(b, clAlloca);
   END BuildClosureValue;
+
+(*----------------------------------------- closure encoding (O18) *)
+
+(* A closure is a record, M3RT's CL_* layout (marker word, procedure,
+   frame), and a procedure value that is one is that record's address
+   encoded as Target.Closure_encoding says: plus 1 (LowBit), with its top
+   bit set (TopBit), or as it is (Marker).  These are the only places that
+   make or take one apart; ClosureValue's inverse is ClosureRecord, and
+   BranchIfClosure tells one from a plain procedure. *)
+
+PROCEDURE TopBit(b: MSIR.Block;  intT: MSIR.T): MSIR.Value =
+  (* INTEGER with only its top bit set, made by a shift so that no
+     constant wider than the host's INTEGER is needed *)
+  BEGIN
+    RETURN MSIR.BuildIShl(b, "", MSIR.ConstInt(intT, 1),
+                          MSIR.ConstInt(intT, Target.Integer.size - 1));
+  END TopBit;
+
+PROCEDURE ClosureValue(b: MSIR.Block;  rec: MSIR.Value): MSIR.Value =
+  (* the procedure value of the closure record at rec *)
+  VAR ptrT := MSIR.TPtr(MSIR.TVoid());
+      intT := MSIR.TI(Target.Integer.size);
+  BEGIN
+    CASE Target.Closure_encoding OF
+    | Target.ClosureEncoding.Marker =>
+        RETURN rec;
+    | Target.ClosureEncoding.LowBit =>
+        (* within the record, so it keeps the record's provenance *)
+        RETURN MSIR.BuildPtrAdd(b, "", rec, 1);
+    | Target.ClosureEncoding.TopBit =>
+        RETURN MSIR.BuildConvert(b, "",
+                 MSIR.BuildIOr(b, "", MSIR.BuildConvert(b, "", rec, intT),
+                               TopBit(b, intT)),
+                 ptrT);
+    END;
+  END ClosureValue;
+
+PROCEDURE ClosureRecord(b: MSIR.Block;  fn: MSIR.Value): MSIR.Value =
+  (* the address of the closure record of fn, a procedure value known to
+     be a closure (BranchIfClosure) *)
+  VAR ptrT := MSIR.TPtr(MSIR.TVoid());
+      intT := MSIR.TI(Target.Integer.size);
+  BEGIN
+    CASE Target.Closure_encoding OF
+    | Target.ClosureEncoding.Marker =>
+        RETURN fn;
+    | Target.ClosureEncoding.LowBit =>
+        RETURN MSIR.BuildPtrAdd(b, "", fn, -1);
+    | Target.ClosureEncoding.TopBit =>
+        (* the top bit is set: clear it *)
+        RETURN MSIR.BuildConvert(b, "",
+                 MSIR.BuildIXor(b, "", MSIR.BuildConvert(b, "", fn, intT),
+                                TopBit(b, intT)),
+                 ptrT);
+    END;
+  END ClosureRecord;
+
+PROCEDURE BranchIfClosure(fn: MSIR.Value;  closure, other: MSIR.Block) =
+  (* End the current block with a branch to closure if the procedure
+     value fn is a closure, else to other.  NIL is no closure.  With a tag
+     the test is on fn as an integer: no memory is read, and nothing in it
+     is undefined in C.  With the marker it is master's CG.If_closure: a
+     value that is not aligned to INTEGER's alignment, or is NIL, is a
+     plain procedure; otherwise its first word is read and compared with
+     the marker. *)
+  VAR intT  := MSIR.TI(Target.Integer.size);
+      none  := ARRAY [0 .. -1] OF MSIR.Value {};
+      b     := CurrentBlock();
+      bits, isClosure: MSIR.Value;
+      aligned, notNil: MSIR.Block;
+  BEGIN
+    IF NOT MSIR.Equal(MSIR.ValueType(fn), MSIR.TPtr(MSIR.TVoid())) THEN
+      fn := MSIR.RetypeValue(fn, MSIR.TPtr(MSIR.TVoid()));
+    END;
+    bits := MSIR.BuildConvert(b, "", fn, intT);
+    CASE Target.Closure_encoding OF
+    | Target.ClosureEncoding.LowBit =>
+        isClosure := MSIR.BuildICmp(b, "", MSIR.CmpPred.Ne,
+                       MSIR.BuildIAnd(b, "", bits, MSIR.ConstInt(intT, 1)),
+                       MSIR.ConstInt(intT, 0));
+    | Target.ClosureEncoding.TopBit =>
+        isClosure := MSIR.BuildICmp(b, "", MSIR.CmpPred.Slt, bits,
+                                    MSIR.ConstInt(intT, 0));
+    | Target.ClosureEncoding.Marker =>
+        aligned := NewBlock("cl.aligned");
+        notNil  := NewBlock("cl.notnil");
+        MSIR.BuildCondBr(b,
+          MSIR.BuildICmp(b, "", MSIR.CmpPred.Ne,
+            MSIR.BuildIAnd(b, "", bits,
+              MSIR.ConstInt(intT, Target.Integer.align DIV Target.Byte - 1)),
+            MSIR.ConstInt(intT, 0)),
+          other, none, aligned, none);
+        SetCurrentBlock(aligned);
+        b := CurrentBlock();
+        MSIR.BuildCondBr(b,
+          MSIR.BuildICmp(b, "", MSIR.CmpPred.Eq, fn,
+                         MSIR.ConstNil(MSIR.ValueType(fn))),
+          other, none, notNil, none);
+        SetCurrentBlock(notNil);
+        b := CurrentBlock();
+        isClosure := MSIR.BuildICmp(b, "", MSIR.CmpPred.Eq,
+                       MSIR.BuildLoad(b, "", intT,
+                         MSIR.BuildPtrAdd(b, "", fn,
+                                          M3RT.CL_marker DIV Target.Byte)),
+                       MSIR.ConstInt(intT, M3RT.CL_marker_value));
+    END;
+    MSIR.BuildCondBr(b, isClosure, closure, none, other, none);
+  END BranchIfClosure;
 
 PROCEDURE ProcIdentity(v: MSIR.Value;  VAR code, frame: MSIR.Value) =
   VAR
     ptrT  := MSIR.TPtr(MSIR.TVoid());
-    intT  := MSIR.TI(Target.Integer.size);
-    IP    := Target.Integer.bytes;
-    AP    := Target.Address.bytes;
     none  := ARRAY [0 .. -1] OF MSIR.Value {};
     b     : MSIR.Block;
-    codeSlot, frameSlot, frameAt, shim, env, tag: MSIR.Value;
-    chk, cl, join: MSIR.Block;
+    codeSlot, frameSlot, frameAt, shim, env, rec: MSIR.Value;
+    cl, join: MSIR.Block;
   BEGIN
     IF NOT MSIR.Equal(MSIR.ValueType(v), ptrT) THEN
       v := MSIR.RetypeValue(v, ptrT);
@@ -1438,24 +1549,17 @@ PROCEDURE ProcIdentity(v: MSIR.Value;  VAR code, frame: MSIR.Value) =
     frameAt   := MSIR.BuildPtrAdd(b, "", frameSlot, 0);  (* as ptr void *)
     MSIR.BuildStore(b, v, MSIR.BuildPtrAdd(b, "", codeSlot, 0));
     MSIR.BuildStore(b, MSIR.ConstNil(ptrT), frameAt);
-    chk  := NewBlock("pid.chk");
     cl   := NewBlock("pid.closure");
     join := NewBlock("pid.join");
-    MSIR.BuildCondBr(b, MSIR.BuildICmp(b, "", MSIR.CmpPred.Eq, v,
-                                       MSIR.ConstNil(ptrT)),
-                     join, none, chk, none);
-    (* Not NIL: a closure if its first word is the marker (as a call
-       tells, EmitClosureCall). *)
-    SetCurrentBlock(chk);
-    b := CurrentBlock();
-    tag := MSIR.BuildLoad(b, "", intT, v);
-    MSIR.BuildCondBr(b, MSIR.BuildICmp(b, "", MSIR.CmpPred.Eq, tag,
-                          MSIR.ConstInt(intT, M3RT.CL_marker_value)),
-                     cl, none, join, none);
+    (* as a call tells (EmitClosureCall); NIL is no closure *)
+    BranchIfClosure(v, cl, join);
     SetCurrentBlock(cl);
     b := CurrentBlock();
-    shim := MSIR.BuildLoad(b, "", ptrT, MSIR.BuildPtrAdd(b, "", v, IP));
-    env  := MSIR.BuildLoad(b, "", ptrT, MSIR.BuildPtrAdd(b, "", v, IP + AP));
+    rec  := ClosureRecord(b, v);
+    shim := MSIR.BuildLoad(b, "", ptrT,
+              MSIR.BuildPtrAdd(b, "", rec, M3RT.CL_proc DIV Target.Byte));
+    env  := MSIR.BuildLoad(b, "", ptrT,
+              MSIR.BuildPtrAdd(b, "", rec, M3RT.CL_frame DIV Target.Byte));
     MSIR.BuildStore(b, shim, MSIR.BuildPtrAdd(b, "", codeSlot, 0));
     (* Slot 0 of the environment (BuildClosureValue).  An environment that
        is NIL (a closure from a unit compiled before environments held
@@ -1594,19 +1698,16 @@ PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
                            READONLY args: ARRAY OF MSIR.Value;
                            cc := MSIR.CallingConvention.M3;
                            modes: REF ARRAY OF MSIR.ParamMode := NIL): MSIR.Value =
-  (* Runtime CL_marker check: if *fn == -1 it's a closure, else a direct ptr.
-     Uses an alloca slot to merge a small result across the two paths, since
-     MSIRToLLVM does not yet lower block-param values to phi nodes.  A large
+  (* A run-time test (BranchIfClosure, by Target.Closure_encoding): a
+     closure is called through its shim with its environment, anything
+     else directly.  Uses an alloca slot to merge a small result across the
+     two paths, since MSIRToLLVM does not yet lower block-param values to phi nodes.  A large
      result goes to one temporary from either path: the shim passes its
      result pointer on to the lifted procedure. *)
   VAR
     ptrT       := MSIR.TPtr(MSIR.TVoid());
-    intT       := MSIR.TI(Target.Integer.size);
-    IP         := Target.Integer.bytes;
-    AP         := Target.Address.bytes;
     b          := CurrentBlock();
-    markerVal  : MSIR.Value;
-    isClosure  : MSIR.Value;
+    rec        : MSIR.Value;
     closureBlk : MSIR.Block;
     directBlk  : MSIR.Block;
     mergeBlk   : MSIR.Block;
@@ -1619,7 +1720,7 @@ PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
     ca         : CallArgs;
   BEGIN
     (* A NIL procedure is no closure; its call faults (CG.If_closure, then
-       CG.Gen_Call_indirect's check).  Check before reading the marker. *)
+       CG.Gen_Call_indirect's check).  Check before the closure test. *)
     CheckCallee(fn);
     ca := IndirectArgs(rtype, args, modes);
     b := CurrentBlock();
@@ -1629,25 +1730,22 @@ PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
       resultSlot := MSIR.BuildAlloca(b, "", rtype);
     END;
 
-    markerVal := MSIR.BuildLoad(b, "", intT, fn);
-    isClosure := MSIR.BuildICmp(b, "", MSIR.CmpPred.Eq, markerVal,
-                                MSIR.ConstInt(intT, M3RT.CL_marker_value));
-
     closureBlk := NewBlock("cl.closure");
     directBlk  := NewBlock("cl.direct");
     mergeBlk   := NewBlock("cl.merge");
 
-    MSIR.BuildCondBr(b, isClosure,
-      closureBlk, ARRAY OF MSIR.Value{},
-      directBlk,  ARRAY OF MSIR.Value{});
+    BranchIfClosure(fn, closureBlk, directBlk);
 
     (* Closure path: unpack CL_proc (shim) and CL_frame (env), call
        shim([result,] env, formals…). *)
     SetCurrentBlock(closureBlk);
+    rec     := ClosureRecord(CurrentBlock(), fn);
     shimPtr := MSIR.BuildLoad(CurrentBlock(), "", ptrT,
-                 MSIR.BuildPtrAdd(CurrentBlock(), "", fn, IP));
+                 MSIR.BuildPtrAdd(CurrentBlock(), "", rec,
+                                  M3RT.CL_proc DIV Target.Byte));
     envPtr  := MSIR.BuildLoad(CurrentBlock(), "", ptrT,
-                 MSIR.BuildPtrAdd(CurrentBlock(), "", fn, IP + AP));
+                 MSIR.BuildPtrAdd(CurrentBlock(), "", rec,
+                                  M3RT.CL_frame DIV Target.Byte));
     (* fn was checked above; the shim of a closure is never NIL *)
     closureRes := CallIndirectWith(name, shimPtr, ca, envPtr, cc);
     IF NOT isVoid THEN
@@ -1753,30 +1851,17 @@ PROCEDURE EmitFault(errCode: INTEGER) =
   END EmitFault;
 
 PROCEDURE EmitClosureFault(fn: MSIR.Value;  errCode: INTEGER) =
-  VAR intT := MSIR.TI(Target.Integer.size);
-      b: MSIR.Block;  test, fail, ok: MSIR.Block;
-      isNil, marker, isClosure: MSIR.Value;
+  VAR fail, ok: MSIR.Block;
       k: MSIR.TypeKind;
   BEGIN
     IF NOT InProc() OR fn = NIL THEN RETURN END;
     k := MSIR.Kind(MSIR.ValueType(fn));
     IF k # MSIR.TypeKind.Ptr AND k # MSIR.TypeKind.GcRef THEN RETURN END;
     IF MSIR.GetValueKind(fn) = MSIR.ValueKind.ConstNil THEN RETURN END;
-    test := NewBlock("clchk.test");
     fail := NewBlock("clchk.fail");
     ok   := NewBlock("clchk.ok");
-    b := CurrentBlock();
-    isNil := MSIR.BuildICmp(b, "", MSIR.CmpPred.Eq, fn,
-                            MSIR.ConstNil(MSIR.ValueType(fn)));
-    MSIR.BuildCondBr(b, isNil, ok, ARRAY OF MSIR.Value{},
-                     test, ARRAY OF MSIR.Value{});
-    SetCurrentBlock(test);
-    (* the marker, as EmitClosureCall reads it *)
-    marker := MSIR.BuildLoad(test, "", intT, fn);
-    isClosure := MSIR.BuildICmp(test, "", MSIR.CmpPred.Eq, marker,
-                                MSIR.ConstInt(intT, M3RT.CL_marker_value));
-    MSIR.BuildCondBr(test, isClosure, fail, ARRAY OF MSIR.Value{},
-                     ok, ARRAY OF MSIR.Value{});
+    (* as EmitClosureCall tells; NIL is no closure *)
+    BranchIfClosure(fn, fail, ok);
     SetCurrentBlock(fail);
     EmitFault(errCode);
     SetCurrentBlock(ok);
