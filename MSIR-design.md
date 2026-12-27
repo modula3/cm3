@@ -2213,9 +2213,10 @@ tags the top bit instead (below).
   nested procedure passed to a formal, whose value is read through
   `ADR (p)` and compared with the address of a local of the same frame
   (odd: LowBit; near: Marker; near once the top bit is cleared: TopBit;
-  the record's marker word is asserted).  Checked on ARM64_DARWIN: LowBit
-  with the new compiler (C and MSIRObj), Marker with the msir compiler
-  before O18.  Only master's front end makes `FinallyProc` frames, so in
+  the record's marker word is asserted).  Checked with a copy of it:
+  LowBit on ARM64_DARWIN with the new compiler (C and MSIRObj), Marker
+  there with msir's compiler before O18, TopBit on AMD64_LINUX and Marker
+  on I386_LINUX with the new one.  Only master's front end makes `FinallyProc` frames, so in
   practice this runs in a bootstrap's first stage on an ex_frame target
   and finds the marker.  No hand-written C in m3core knows the layout
   (ContextC's `Closure` is another thing); m3gdb is not built.
