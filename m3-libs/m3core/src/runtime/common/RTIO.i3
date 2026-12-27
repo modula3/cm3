@@ -14,6 +14,9 @@
 *)
 
 INTERFACE RTIO;
+IMPORT RTOS;
+
+VAR Write := RTOS.Write;
 
 PROCEDURE PutChar (c: CHAR);
 (* Write "c". *)
