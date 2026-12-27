@@ -1,1 +1,6 @@
 # I386_LINUX through MSIRToM3CG and the gcc backend (m3cc); as I386_LINUX-gcc
+# r023: the gcc backend's configuration does not pass -check_procs
+# (cm3cfg.common), as on master, so a call of a NIL procedure faults at
+# the call and the runtime reports the SIGSEGV ("Segmentation violation -
+# possible attempt to dereference NIL"), not the checked error at its line.
+r023

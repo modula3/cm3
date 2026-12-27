@@ -1,3 +1,8 @@
 # AMD64_LINUX through MSIRToM3CG and the gcc backend (m3cc).  p313 and p331,
 # failures of the CG walk through m3cc (AMD64_LINUX-gcc), pass this way
 # (magpie, 2026-11-30, at B72); p411 and p426 pass since master's #1663.
+# r023: the gcc backend's configuration does not pass -check_procs
+# (cm3cfg.common), as on master, so a call of a NIL procedure faults at
+# the call and the runtime reports the SIGSEGV ("Segmentation violation -
+# possible attempt to dereference NIL"), not the checked error at its line.
+r023
