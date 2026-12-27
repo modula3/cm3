@@ -5,7 +5,7 @@
 UNSAFE MODULE RTExFrame EXPORTS RTException;
 
 IMPORT RT0, RTError, RTIO, RTParams, RTOS, RTThread;
-IMPORT Thread, Csetjmp;
+IMPORT Thread, Csetjmp, Word;
 
 (*----------------------------------------- compiler generated descriptors --*)
 
@@ -222,8 +222,68 @@ PROCEDURE InvokeFinallyHandler (f: Frame;  VAR a: RT0.RaiseActivation) RAISES AN
     cl.frame  := p.frame;
     
     RTThread.SetCurrentHandlers (f.next); (* cut to the new handler *)
-    CallProc (LOOPHOLE (ADR (cl), FinallyProc), a);
+    CallProc (LOOPHOLE (ClosureValue (ADR (cl)), FinallyProc), a);
   END InvokeFinallyHandler;
+
+(* A procedure value that is a closure holds its record's address encoded
+   as the target's closure encoding says (RT0.ProcedureClosure,
+   MSIR-design O18): plus 1, with the top bit set, or as it is.  The
+   encoding is the one of the compiler that compiled this module, which
+   need not be the one this source was written for (a new compiler is
+   first compiled by an older one), so it is learned from a closure that
+   compiler made, once: Probe passes a nested procedure, and Classify sees
+   the value its formal holds and compares it with the address of a local
+   of Probe's, whose frame holds the closure record too. *)
+
+TYPE Encoding = {Unknown, Marker, LowBit, TopBit};
+
+VAR encoding := Encoding.Unknown;
+  (* zero, so set before this module's body runs: InvokeFinallyHandler
+     may run before it does *)
+
+CONST
+  TopBit = Word.LeftShift (1, BITSIZE (ADDRESS) - 1);
+  Near   = 16_10000; (* bytes between two variables of a frame, at most *)
+
+PROCEDURE ClosureValue (cl: ADDRESS): ADDRESS =
+  BEGIN
+    IF encoding = Encoding.Unknown THEN encoding := Probe () END;
+    CASE encoding OF
+    | Encoding.LowBit => RETURN cl + 1;
+    | Encoding.TopBit =>
+        RETURN LOOPHOLE (Word.Or (LOOPHOLE (cl, Word.T), TopBit), ADDRESS);
+    ELSE RETURN cl;
+    END;
+  END ClosureValue;
+
+PROCEDURE Probe (): Encoding =
+  VAR here: INTEGER;
+  PROCEDURE Nested (<*UNUSED*> VAR a: RT0.RaiseActivation) =
+    BEGIN
+    END Nested;
+  BEGIN
+    RETURN Classify (Nested, ADR (here));
+  END Probe;
+
+PROCEDURE Classify (p: FinallyProc;  here: ADDRESS): Encoding =
+  VAR
+    bits := LOOPHOLE (ADR (p), UNTRACED REF Word.T)^;  (* p's value *)
+    h    := LOOPHOLE (here, Word.T);
+    e    : Encoding;
+    rec  : Word.T;
+  BEGIN
+    IF Word.And (bits, 1) # 0 THEN
+      (* the record is aligned, so this is the tag *)
+      e := Encoding.LowBit;  rec := Word.Minus (bits, 1);
+    ELSIF ABS (LOOPHOLE (Word.Minus (bits, h), INTEGER)) < Near THEN
+      e := Encoding.Marker;  rec := bits;
+    ELSE
+      e := Encoding.TopBit;  rec := Word.Xor (bits, TopBit);
+      <* ASSERT ABS (LOOPHOLE (Word.Minus (rec, h), INTEGER)) < Near *>
+    END;
+    <* ASSERT LOOPHOLE (rec, UNTRACED REF INTEGER)^ = RT0.ClosureMarker *>
+    RETURN e;
+  END Classify;
 
 PROCEDURE CallProc (p: FinallyProc;  VAR a: RT0.RaiseActivation) RAISES ANY =
   (* we need to fool the compiler into generating a call

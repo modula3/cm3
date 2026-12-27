@@ -215,6 +215,16 @@ TYPE
 
 (*--------------------------------- compiler generated procedure closures ---*)
 
+(* A nested procedure passed as an actual is a closure: a ProcedureClosure,
+   and the procedure value holds its address encoded as the target's
+   closure encoding says (MSIR-design O18; the compiler's
+   Target.Closure_encoding): plus 1 where every code address is even
+   (AArch64, RISC-V, S390X, PowerPC, SPARC, MIPS), with the top bit set on
+   AMD64, and as it is elsewhere (I386, ARM32, Wasm, ...), where a value is
+   a closure if it is aligned, not NIL and its first word is ClosureMarker.
+   Every unit of a program must be compiled with the same encoding.  The
+   record keeps the marker word on every target. *)
+
 CONST
   ClosureMarker = -1;
 
