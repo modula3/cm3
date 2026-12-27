@@ -45,7 +45,15 @@ IMPORT Expr, Error, Scanner, Target, TInt, M3RT, Fmt;
      Alloca_jmpbuf         Target.Alloca_jmpbuf
 
    RTExFrame is compiled only for targets that use ex_frame, so its frames
-   are checked when such a target builds m3core.  RTException, which once
+   are checked when such a target builds m3core.
+
+   ProcedureClosure's layout is the same on every target; how a procedure
+   value holds a closure's address is not (Target.Closure_encoding,
+   MSIR-design O18), and the runtime declares no encoding to check: the
+   one place it makes a closure, RTExFrame.InvokeFinallyHandler, learns
+   the encoding at run time from a closure made by the compiler that
+   compiled it, since that need not be the compiler the source was written
+   for (a new compiler is first compiled by an older one).  RTException, which once
    declared the activation, now uses RT0.RaiseActivation.
 
    What is not checked, and why.
