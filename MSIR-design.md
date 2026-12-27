@@ -2273,7 +2273,15 @@ tags the top bit instead (below).
   | I386_LINUX | marker + guards | magpie: d5.12.3, full-upgrade C, m3tests | 629/633 (known only) |
   | I386_LINUX | marker + guards | magpie: d5.12.3, `ci-msirc-exframe.sh` (plain C) | EH test passes; 633/633 strict |
 
-  CI: CI_RESULT
+  CI (msir.yml, default jobs): run 52106305775 at 7bc3b23eda passed
+  every job but three, fixed in 353fe1e626: r023 with the gcc backend on
+  AMD64_LINUX and I386_LINUX (above), and p473's 1001 frames overflowing
+  AMD64_NT's main thread stack under ex_seh (now 301 and 201); its
+  ARM64_DARWIN ladder was cancelled by the runner.  AMD64_DARWIN, C and
+  the MSIRObj ladder, passed there (the top bit on Darwin).  Run
+  52113480749 at 0e5c8f6a9a: every job that has finished passes,
+  those three included; the AMD64_DARWIN pair and ARM64_DARWIN's C job
+  were still running when this was written.
 - *Choices for Tony.*
   1. RTExFrame's probe, or simply the marker there: only master's front
      end makes `FinallyProc` frames, and a compiler that makes them uses
