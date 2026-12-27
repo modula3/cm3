@@ -1,0 +1,6 @@
+
+Interface ("Unwind") % binding to gcc _Unwind_Backtrace using (register)context and Unwind.ReasonCode
+module ("UnwindInternal")
+c_source ("UnwindC")
+
+Module ("RTUnwind") % public wrapper over _Unwind_Backtrace providing like RTStack.Frame

@@ -18,6 +18,7 @@ h_source("m3core")
 
 %----------------------------------------------- machine dependent packages ---
 
+include_dir ("unwind")
 include_dir ("Csupport")
 include_dir ("runtime")
 include_dir ("thread")
