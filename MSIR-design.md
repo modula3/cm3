@@ -193,7 +193,8 @@ Every back end on a target meets these six items.
 3. **Procedure closures and the static link.**
    - *What the contract fixes:*
      - the representation of a procedure value: a plain code pointer,
-       or a closure `{CL_marker = -1, CL_proc, CL_frame}`;
+       or a closure `{CL_marker = -1, CL_proc, CL_frame}`, its address
+       encoded by `Target.Closure_encoding` (O18);
      - how an indirect call tells them apart (O18);
      - how a nested procedure receives its environment.
    - *The two routes differ* (D15, "Static links on the C path"):
@@ -1469,8 +1470,9 @@ lowerings therefore receive lifted procedures, and the MSIR route to C
 - Costs: a procedure gains one parameter per capture.  LLVM removes most
   of that after inlining; a C compiler may recover less, not yet measured.
   O16 (grouping captures into a frame struct) is the fallback for hot
-  paths that are not inlined.  Indirect calls keep the `CL_marker` test,
-  which reads a code word (O18).
+  paths that are not inlined.  Indirect calls test for a closure by the
+  target's encoding (O18): a tag bit of the value, or on I386 and ARM32
+  the `CL_marker` word behind master's guards.
 
 ### D14. Module descriptors are first-class MSIR entities.
 
@@ -2047,7 +2049,9 @@ walks.  At D25 step 6 the C halves go and the driver is unchanged.
 
 ### O18. Closure-call lowering reads the procedure's first word.
 
-**Planned (2026-12-26, revised 2026-12-27); not started.**  `MSIRBuilder.EmitClosureCall` tells a closure from a plain
+**Implemented on msir-o18 (2026-12-27); not yet on msir.**  See *Done*
+below.  Planned 2026-12-26, revised 2026-12-27.  Until then
+`MSIRBuilder.EmitClosureCall` told a closure from a plain
 procedure by loading the first word of the procedure value and comparing
 it with `CL_marker` (-1), as the CG path does.
 
@@ -2152,6 +2156,144 @@ tags the top bit instead (below).
   #1837 is on msir) on ARM64_DARWIN, ARM64_LINUX and S390X_LINUX (qemu)
   through C and MSIRObj; AMD64_LINUX and AMD64_DARWIN for the top-bit
   tag; and I386_LINUX for the restored guards.
+
+**Done (msir-o18, 2026-12-27).**
+
+- *Target.*  `Target.ClosureEncoding = {Marker, LowBit, TopBit}` and
+  `Target.Closure_encoding`, set in `Target.Init` from the target name
+  (`ClosureEncodingOf`): `AMD64*` TopBit; `ARM64*`, `AARCH64*`, `RISCV*`,
+  `S390X*`, `PPC*`, `SPARC*`, `SOLsun`/`SOLgnu`, `MIPS*` LowBit;
+  everything else Marker (I386 and the old x86 names, ARM32 and ARMEL,
+  Wasm32, Alpha, IA64, PA-RISC, and any name not listed).  Not a
+  configuration variable.
+- *Front end.*  `MSIRBuilder` is the one place a closure is made or taken
+  apart: `ClosureValue` encodes the record's address (`PtrAdd 1`, which
+  keeps the record's provenance in LLVM; the top bit set by
+  `ptrtoint`/`or`/`inttoptr`, the bit made by a shift so that no constant
+  wider than the host's INTEGER is needed), `ClosureRecord` undoes it
+  (`PtrAdd -1`; `xor` with the top bit), and `BranchIfClosure` is the one
+  test, used by `EmitClosureCall`, `EmitClosureFault` (assignment and
+  LOOPHOLE checks) and `ProcIdentity` (procedure `=`).  Tagged: `(v AND 1)
+  # 0` or `v < 0` signed, on the value converted to INTEGER, no load.
+  Marker: master's guards restored (unaligned or NIL is a plain procedure,
+  then the first word is read).  The closure record is now allocated as
+  words (`[3 x iN]`); as `[24 x i8]` it was aligned to 1, so neither the
+  tag nor the alignment guard could rely on it (MSIRToC declared it
+  `UINT8[24]` with no alignment).  Offsets come from `M3RT.CL_*`.
+  `EmitClosureCall` still runs `CheckCallee` (NIL check, with
+  `-check_procs`) before the test.
+- *Lowerings.*  None changed: the test and the encoding are `Convert`,
+  `IAnd`/`IOr`/`IXor`/`IShl`, `ICmp` and `PtrAdd`, which MSIRToC,
+  MSIRToLLVM and MSIRToM3CG (with M3C, m3cc, M3x86 and M3CG_LLVM under
+  it) already lower.  MSIRToC's test on ARM64_LINUX (p473's `Call`, plain
+  C, ex_frame), with no read through the code pointer:
+
+  ```c
+  if (_t1 == 0) m3_fault(1476);           /* CheckCallee */
+  _t4 = ((INT64)(size_t)_t1);
+  _t5 = ((INT64)(((UINT64)_t4) & ((UINT64)((INT64)1))));
+  _t6 = ((UINT8)(((UINT64)((UINT64)_t5)) != ((UINT64)((UINT64)((INT64)0)))));
+  if (!_t6) goto L_cl_direct_2;
+  _t7 = ((ADDRESS)((size_t)_t1 - 1));     /* the record */
+  _t9 = m3_ld_ADDRESS((ADDRESS)((size_t)_t7 + 8));   /* CL_proc  */
+  _t11 = m3_ld_ADDRESS((ADDRESS)((size_t)_t7 + 16)); /* CL_frame */
+  ```
+
+  and the record `M3_ALIGNED(8) UINT8 _t18[24]`, its value
+  `(ADDRESS)((size_t)_t18 + 1)`.  LLVM (ARM64_DARWIN, MSIRObj): `ptrtoint`,
+  `and i64 %t4, 1`, `icmp ne`, and `getelementptr i8, ptr %t1, i64 -1` in
+  the closure arm.
+- *Runtime.*  The record keeps its layout everywhere (`RT0.ProcedureClosure`,
+  marker word included), so `M3RTCheck`'s layout check is unchanged; RT0
+  says how a value encodes it.  RTExFrame's `InvokeFinallyHandler`, the
+  one closure made by hand, must encode it as the compiler that compiled
+  RTExFrame does, which during a bootstrap is an older compiler (the
+  marker) and afterwards the new one, so the source cannot fix the
+  encoding: it learns it once at run time (`Probe`, `Classify`), from a
+  nested procedure passed to a formal, whose value is read through
+  `ADR (p)` and compared with the address of a local of the same frame
+  (odd: LowBit; near: Marker; near once the top bit is cleared: TopBit;
+  the record's marker word is asserted).  Checked on ARM64_DARWIN: LowBit
+  with the new compiler (C and MSIRObj), Marker with the msir compiler
+  before O18.  Only master's front end makes `FinallyProc` frames, so in
+  practice this runs in a bootstrap's first stage on an ex_frame target
+  and finds the marker.  No hand-written C in m3core knows the layout
+  (ContextC's `Closure` is another thing); m3gdb is not built.
+- *Bootstrap.*  The encoding is chosen by the compiler that compiles a
+  unit, so a build is consistent exactly when one compiler compiled every
+  unit, as `concierge upgrade` already arranges: its first stage builds
+  the front packages (m3core first) with the installed compiler, whose
+  encoding they all get (the release compilers', and msir's before O18,
+  is the marker), and installs the new cm3 (standalone, so no shared
+  m3core is loaded into it later); its second stage rebuilds them, m3core
+  first, with the new cm3, which tags; `full-upgrade` then rebuilds
+  everything else with it.  Checked from release bootstraps (d5.12.2 for
+  AMD64_LINUX, d5.12.3 for I386_LINUX and S390X_LINUX, d5.12.4 for
+  ARM64_LINUX) and from msir's pre-O18 compiler on ARM64_DARWIN.  A
+  bootstrap tarball made by the new compiler should be consistent too
+  (every unit is compiled by it, and `make-bootstrap --target` takes the
+  target's encoding from `Target`), but none was made here.
+- *Mixing.*  An m3core or library compiled before the switch, linked with
+  code compiled after it, breaks where a closure crosses between them
+  through a procedure-typed formal: new code takes an old (marker)
+  closure for a plain procedure and calls its record; old code takes a
+  tagged value for a plain procedure (master's alignment guard, on LowBit)
+  or reads through it (msir's pre-O18 test; on TopBit a non-canonical
+  address) and crashes.  Neither `M3RTCheck` (it compares RT0's source
+  with the compiler compiling it, and the layout is unchanged) nor the
+  linker (no interface changes) notices.  RTExFrame's FINALLY closures are
+  made and called inside m3core, so they are consistent either way.
+- *Tests.*  p473: plain procedures (a Modula-3 one; C functions, one
+  placed at an odd address on x86 with gcc or clang) through value and
+  VAR formals and `=` are never closures; closures at 301 depths on the
+  main stack and 201 on a forked thread's are, all with one encoding, and
+  no plain procedure has the closures' tag.  r023: a NIL procedure called
+  through a formal is the checked runtime error ("Attempt to reference an
+  illegal memory location", its line) on every encoding; a known failure
+  with the gcc backend, whose configuration (as on master) does not pass
+  `-check_procs`, so the call itself faults and the SIGSEGV handler
+  reports it.  Boundaries: on TopBit no user address, so no closure
+  record, lies at or above 2^47 (2^56 with five-level paging), so no
+  closure's record can have bit 63 set; on LowBit the record is
+  word-aligned, so `+1` neither carries nor crosses a page.
+- *Results* (msir-o18):
+
+  | Target | Encoding | Run | Result |
+  |---|---|---|---|
+  | ARM64_DARWIN | low bit | full-upgrade from msir's pre-O18 cm3; m3tests C, MSIRObj; LLVM link test | C 629/633, MSIRObj 632/633 (known only); link test passes |
+  | ARM64_DARWIN | low bit | ex_frame (`M3_EX_FRAME`) full-upgrade, m3tests (M3C) | 633/633 |
+  | ARM64_DARWIN | low bit | plain C (`-DM3_MSIRC`, ex_frame) full-upgrade, m3tests | 633/633 (995 test units through MSIRToC, none fell back) |
+  | ARM64_LINUX | low bit | ermine: d5.12.4, full-upgrade C, m3tests | 629/633 (known only) |
+  | ARM64_LINUX | low bit | ermine: d5.12.4, `ci-msirc-exframe.sh` (plain C) | EH test passes; 633/633 strict |
+  | S390X_LINUX | low bit | magpie: `ci-s390x-qemu.sh` (MSIRObj, qemu-user) | 623/633 (the 10 known qemu failures) |
+  | AMD64_LINUX | top bit | magpie: d5.12.2, `ci-msirc-exframe.sh` (plain C) | EH test passes; 633/633 strict |
+  | AMD64_LINUX | top bit | magpie: d5.12.2, full-upgrade C, m3tests | 629/633 (known only) |
+  | AMD64_LINUX | top bit | magpie: d5.12.2, `ci-ladder.sh` (MSIRObj) | passes (stages, fixpoint); MSIRObj 632/633 (p453, known) |
+  | I386_LINUX | marker + guards | magpie: d5.12.3, full-upgrade C, m3tests | 629/633 (known only) |
+  | I386_LINUX | marker + guards | magpie: d5.12.3, `ci-msirc-exframe.sh` (plain C) | EH test passes; 633/633 strict |
+
+  CI: CI_RESULT
+- *Choices for Tony.*
+  1. RTExFrame's probe, or simply the marker there: only master's front
+     end makes `FinallyProc` frames, and a compiler that makes them uses
+     the marker, so `InvokeFinallyHandler` could keep building `ADR (cl)`
+     with a comment; the probe keeps it right for any compiler, at forty
+     lines.
+  2. Catching a mixed build: the link information already records the EH
+     model (`MxIn.ReadEHModel`: "Compiling for ex_frame, but linking to
+     ex_stack"); a line for the closure encoding, absent meaning the
+     marker, would refuse an old library on a tagged target in the same
+     way.
+  3. The marker word on tagged targets: nothing reads it there now but
+     the probe's assertion.  Dropping it saves a store and a word per
+     closure but makes the record's layout depend on the target (M3RT,
+     RT0, M3RTCheck and RTExFrame's record); I would keep it until the
+     marker targets or the `FinallyProc` frames go.
+- *What remains.*  Wasm (#1513) is Marker by default, where the marker
+  read loads linear memory at a table index; a size test (an index is
+  small, a record's address is not) would be a fourth encoding.  I386
+  and ARM32 keep the marker read of code (now behind the alignment and
+  NIL guards).  r023 with the gcc backend (above).
 
 ### O19. Target triple and data layout are hard-coded.
 
