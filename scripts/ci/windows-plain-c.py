@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 """Check that a Windows build whose C is plain C has no C++ in it.
 
-Run after a full upgrade, with the installed cm3 first on PATH and the
-Visual C++ environment set (cl, dumpbin), on a Windows build whose C is
-MSIRToC's plain C (MSIR-design O24 step 7c): ex_seh (AMD64_NT or ARM64_NT
-with M3_EX_SEH), or ex_frame with MSIRToC strictly (I386_NT with
-M3_EX_FRAME and -DM3_MSIRC, given here as an argument, passed to cm3).
+Run after a full upgrade, with the installed cm3 first on PATH, on a
+Windows build whose C is MSIRToC's plain C (MSIR-design O24 step 7c):
+ex_seh (AMD64_NT or ARM64_NT with M3_EX_SEH), ex_frame with MSIRToC
+strictly (I386_NT with M3_EX_FRAME and -DM3_MSIRC, given here as an
+argument, passed to cm3), or AMD64_MINGW (M3_MSIRC in its configuration).
+Visual C++'s environment (cl, dumpbin) for the first two, MSYS2's (gcc,
+objdump) for MinGW.
 
   1. A small program (TRY EXCEPT, TRY FINALLY, RAISE) builds, and every C
      file of it, the generated main program's included, is .c, none .cpp.
-  2. cl compiles them as C11: -std:c11 on its command line, and none of
-     -EHs, -EHsc, -TP (C++ exception handling, compiling as C++).
+  2. The C compiler compiles them as C: cl as C11, -std:c11 on its command
+     line, and none of -EHs, -EHsc, -TP (C++ exception handling, compiling
+     as C++); MinGW's gcc, not g++, and without -xc++.
   3. The program runs and exits 0.
   4. Neither it nor any .exe or .dll of the installation imports the C++
-     runtime: no MSVCP*.dll or CONCRT*.dll, and no C++ exception-handling
-     entry (__CxxFrameHandler*, _CxxThrowException) from VCRUNTIME.
+     runtime: under Visual C++ no MSVCP*.dll or CONCRT*.dll, and no C++
+     exception-handling entry (__CxxFrameHandler*, _CxxThrowException)
+     from VCRUNTIME; under MinGW no libstdc++ and no __cxa_* or
+     __gxx_personality_* entry.
 
 Exit status: 0 if every step passes, 1 if any fails, 2 if it cannot run.
 """
@@ -47,15 +52,21 @@ def write(path, text):
         f.write(text)
 
 
-CXX_DLL = re.compile(r"^\s*(MSVCP\S*|CONCRT\S*)\.dll\s*$", re.I | re.M)
-CXX_SYM = re.compile(r"\b(__CxxFrameHandler\w*|_CxxThrowException)\b")
+CXX_DLL = re.compile(r"\b(MSVCP\w*|CONCRT\w*|libstdc\+\+[-\w]*)\.dll\b", re.I)
+CXX_SYM = re.compile(r"\b(__CxxFrameHandler\w*|_CxxThrowException"
+                     r"|__cxa_\w+|__gxx_personality_\w+)\b")
+mingw = False
 
 
 def cxx_imports(path):
     """The C++ runtime DLLs and entries path imports, or None if dumpbin
-    fails."""
-    r = subprocess.run(["dumpbin", "/nologo", "/imports", path],
-                       capture_output=True, text=True, errors="replace")
+    (objdump under MinGW) fails."""
+    if mingw:
+        command = ["objdump", "-p", path]
+    else:
+        command = ["dumpbin", "/nologo", "/imports", path]
+    r = subprocess.run(command, capture_output=True, text=True,
+                       errors="replace")
     if r.returncode != 0:
         return None
     return sorted(set(m.group(1) for m in CXX_DLL.finditer(r.stdout))
@@ -67,9 +78,6 @@ def main():
     if cm3 is None:
         print("cm3 not on PATH")
         return 2
-    if shutil.which("dumpbin") is None:
-        print("dumpbin not on PATH (the Visual C++ environment)")
-        return 2
     version = subprocess.run([cm3, "-version"], capture_output=True,
                              text=True).stdout
     m = re.search(r"^\s*target:\s*(\S+)", version, re.M)
@@ -77,6 +85,12 @@ def main():
         print("cannot tell the target from cm3 -version")
         return 2
     target = m.group(1)
+    global mingw
+    mingw = target.endswith("_MINGW")
+    tool = "objdump" if mingw else "dumpbin"
+    if shutil.which(tool) is None:
+        print(tool + " not on PATH")
+        return 2
     with tempfile.TemporaryDirectory(prefix="windows-plain-c.") as w:
         run(w, cm3, target, sys.argv[1:])
     install = os.path.dirname(os.path.dirname(cm3))
@@ -135,18 +149,26 @@ def run(w, cm3, target, args):
         bad("1. C files: .c %s, .cpp %s" % (cfiles, cppfiles))
     else:
         ok("1. the program's C files are all .c: " + " ".join(cfiles))
-    cl = [l for l in text.splitlines()
-          if re.search(r"(^|[\\/\s\"])cl(\.exe)?\"?\s", l, re.I)]
-    if not cl:
-        bad("2. no cl command in the build's output", text)
-    for line in cl:
+    if mingw:
+        cc = [l for l in text.splitlines()
+              if re.search(r"(^|[\\/\s\"])[\w-]*(gcc|g\+\+)(\.exe)?\"?\s.*\s-c\s", l)]
+    else:
+        cc = [l for l in text.splitlines()
+              if re.search(r"(^|[\\/\s\"])cl(\.exe)?\"?\s", l, re.I)]
+    if not cc:
+        bad("2. no C compiler command in the build's output", text)
+    for line in cc:
         flags = line.split()
-        wrong = [f for f in flags
-                 if re.fullmatch(r"[-/](EHs\w*|TP)", f, re.I)]
-        if wrong or not any(re.fullmatch(r"[-/]std:c11", f) for f in flags):
-            bad("2. cl not compiling C11 without C++ flags: " + line)
+        if mingw:
+            right = not re.search(r"g\+\+", flags[0]) and "-xc++" not in flags
         else:
+            right = (not any(re.fullmatch(r"[-/](EHs\w*|TP)", f, re.I)
+                             for f in flags)
+                     and any(re.fullmatch(r"[-/]std:c11", f) for f in flags))
+        if right:
             ok("2. " + line.strip())
+        else:
+            bad("2. not compiling plain C without C++ flags: " + line)
     exe = os.path.join(build, "plainc.exe")
     r = subprocess.run([exe], capture_output=True, text=True,
                        errors="replace")

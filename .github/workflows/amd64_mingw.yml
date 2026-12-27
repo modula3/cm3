@@ -84,6 +84,13 @@ jobs:
       run: |
         python3 scripts/concierge.py full-upgrade all -caltech-other -caltech-parser -m3-scheme
 
+    # On msir AMD64_MINGW's C back end is MSIRToC (M3_MSIRC, O24 step 7i), so
+    # its C is plain C (step 7d): gcc, not g++, and no C++ runtime (step 7c).
+    - name: Check that the build is plain C
+      run: |
+        export PATH="${CM3_INSTALL}/bin:${PATH}"
+        python3 scripts/ci/windows-plain-c.py
+
     - name: Run compiler validation suite
       continue-on-error: true
       run: |
