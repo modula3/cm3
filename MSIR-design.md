@@ -2047,7 +2047,7 @@ walks.  At D25 step 6 the C halves go and the driver is unchanged.
 
 ### O18. Closure-call lowering reads the procedure's first word.
 
-**Planned (2026-12-26); not started.**  `MSIRBuilder.EmitClosureCall` tells a closure from a plain
+**Planned (2026-12-26, revised 2026-12-27); not started.**  `MSIRBuilder.EmitClosureCall` tells a closure from a plain
 procedure by loading the first word of the procedure value and comparing
 it with `CL_marker` (-1), as the CG path does.
 
@@ -2072,7 +2072,8 @@ three primary targets; that is not so for AMD64_DARWIN and AMD64_LINUX,
 see below.)
 
 **Plan (Tony, 2026-12-26): (b) where the architecture allows it, (a)
-elsewhere.**
+elsewhere.**  Revised 2026-12-27 after Jay's comments on #1837: AMD64
+tags the top bit instead (below).
 
 - *Why not (b) everywhere.*  The tag is a bit of the procedure value, so
   every plain procedure's address must have it clear.  That holds only
@@ -2083,9 +2084,10 @@ elsewhere.**
   | AArch64 | 0 (4-byte instructions) | yes |
   | RISC-V, S390X | 0 (instructions 2-byte aligned) | yes |
   | PowerPC, SPARC, MIPS (not microMIPS) | 0 (4-byte aligned) | yes |
-  | x86 (I386, AMD64) | not fixed: compilers usually align functions to 16, but gcc `-Os` uses 1, and a C function used as a procedure value (an `EXTERNAL` procedure) can be anywhere | no |
+  | x86 (I386, AMD64) | not fixed: compilers usually align functions to 16, but gcc `-Os` uses 1, and a C function used as a procedure value (an `EXTERNAL` procedure) can be anywhere | no; AMD64 tags the top bit instead |
   | ARM32 (Thumb) | 1 for every Thumb function (the mode bit) | no |
   | Wasm | a function value is a table index, half of them odd | no |
+  | C compilers whose function pointers are indices (e.g. ftlc) | as Wasm | no |
 
   Aligning every Modula-3 procedure on x86 (`-falign-functions`, LLVM's
   function alignment) would not cover C functions passed through a
@@ -2100,20 +2102,39 @@ elsewhere.**
   nothing that is undefined in C (MSIRToC does the AND on the value as an
   integer).  The closure arm reads `CL_proc` and `CL_frame` at offsets
   less 1.
-- *Untagged targets* (x86, ARM32): keep the marker, and restore master's
+- *AMD64: the top bit.*  Every user-mode address on AMD64 is below 2^47
+  (2^56 with five-level paging), on NT, Linux, Darwin and FreeBSD alike;
+  addresses with bit 63 set belong to the kernel.  So bit 63 of a plain
+  procedure's address is always 0, whatever the function's alignment,
+  C functions included.  A closure value is the closure record's address
+  with bit 63 set; the test is `v < 0` taken as a signed integer (no
+  memory access, nothing undefined in C), and the closure arm clears the
+  bit before reading `CL_proc` and `CL_frame`.  A call is only made after
+  the test, to a real function (a closure's shim on msir), so NT's
+  Control Flow Guard sees a valid target.  (Suggested by Jay on #1837.)
+- *Untagged targets* (I386, ARM32): keep the marker, and restore master's
   guards in `EmitClosureCall` and the other MSIR tests (option (a), as
   `CG.If_closure` does): an unaligned or NIL value is a plain procedure;
-  otherwise read the first word and compare it with `CL_marker`.
+  otherwise read the first word and compare it with `CL_marker`.  The
+  top bit does not serve I386: user space can extend past 2 GB (to 3 GB
+  on Linux, and on NT for a `/LARGEADDRESSAWARE` program, to 3 GB or,
+  under 64-bit Windows, 4 GB).
 - *Wasm*: open, for the WebAssembly port (#1513).  Neither scheme fits:
   the marker read loads linear memory at an address equal to a table
-  index.
+  index.  C compilers whose function pointers are indices (ftlc, which
+  Jay cited on #1837) are the same case.  What could work there is
+  telling the two apart by size, since an index is small and a closure
+  record's address is not.
 - *Fallback, not planned*: 2.3.1 keeps every closure record on the stack
   (RTExFrame's hand-built one too), so "v lies within the current
-  thread's stack" tells a closure from a procedure on every target.  It
-  costs a thread-local load and two comparisons per call, more than the
-  marker read it would replace.
-- *Mechanics.*  A per-target `Target` constant (the encoding: tagged or
-  marker), set with the other per-architecture facts, not by
+  thread's stack" tells a closure from a procedure on every target.  The
+  collector already keeps each thread's stack bounds (Jay's point on
+  #1837), so it needs no new machinery: a load of the current thread's
+  bounds and two comparisons per call through a formal, plus the
+  alternate signal stack where one is in use.  That is more than the
+  tests above.
+- *Mechanics.*  A per-target `Target` constant (the encoding: low-bit
+  tag, top-bit tag or marker), set with the other per-architecture facts, not by
   configuration, since it is part of the target's ABI and units of
   different targets never link.  Every place that makes or tests a
   closure follows it:
@@ -2129,7 +2150,8 @@ elsewhere.**
   release: a new compiler, then m3core, as in a two-phase bootstrap.
   Test: m3tests' nested-procedure tests (with p465 and r018 to r022 once
   #1837 is on msir) on ARM64_DARWIN, ARM64_LINUX and S390X_LINUX (qemu)
-  through C and MSIRObj, and on an x86 target for the restored guards.
+  through C and MSIRObj; AMD64_LINUX and AMD64_DARWIN for the top-bit
+  tag; and I386_LINUX for the restored guards.
 
 ### O19. Target triple and data layout are hard-coded.
 
