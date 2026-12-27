@@ -9,11 +9,9 @@
 UNSAFE MODULE Main;
 
 IMPORT IO, Word, Thread;
+FROM Procs IMPORT OddAdd1, Add2;
 
 TYPE P = PROCEDURE (x: INTEGER): INTEGER;
-
-<*EXTERNAL o18_odd_add1*> PROCEDURE OddAdd1 (x: INTEGER): INTEGER;
-<*EXTERNAL o18_add2*>     PROCEDURE Add2 (x: INTEGER): INTEGER;
 
 TYPE Enc = {Unknown, LowBit, TopBit, Even};
 

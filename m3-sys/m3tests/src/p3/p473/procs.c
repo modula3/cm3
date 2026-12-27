@@ -6,6 +6,10 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #if (defined(__x86_64__) || defined(__i386__)) \
     && (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 #ifdef __APPLE__
@@ -26,3 +30,7 @@ intptr_t o18_odd_add1 (intptr_t x) { return x + 1; }
 #endif
 
 intptr_t o18_add2 (intptr_t x) { return x + 2; }
+
+#ifdef __cplusplus
+}
+#endif
