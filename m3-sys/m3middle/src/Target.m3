@@ -164,6 +164,27 @@ PROCEDURE Align64On32 (system: TEXT; backend_mode: M3BackendMode_t): CARDINAL =
     END;
   END Align64On32;
 
+PROCEDURE ClosureEncodingOf (system: TEXT): ClosureEncoding =
+(* The closure encoding of the target "system" (uppercased), by its
+ * architecture: see ClosureEncoding and MSIR-design O18.  A low-bit tag
+ * where the instruction set keeps the low bit of every code address
+ * clear; the top bit on AMD64; the marker elsewhere (I386, ARM32, Wasm,
+ * Alpha, IA64, PA-RISC, and any architecture not named here). *)
+  CONST
+    LowBit = ARRAY OF TEXT {"ARM64", "AARCH64", "RISCV", "S390X",
+                            "PPC", "SPARC", "SOLSUN", "SOLGNU", "MIPS"};
+  BEGIN
+    IF TextUtils.StartsWith (system, "AMD64") THEN
+      RETURN ClosureEncoding.TopBit;
+    END;
+    FOR i := FIRST (LowBit) TO LAST (LowBit) DO
+      IF TextUtils.StartsWith (system, LowBit[i]) THEN
+        RETURN ClosureEncoding.LowBit;
+      END;
+    END;
+    RETURN ClosureEncoding.Marker;
+  END ClosureEncodingOf;
+
 PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): BOOLEAN =
   VAR sys := 0;  max_align := 128;
       casePreservedSystem := system;
@@ -274,6 +295,8 @@ PROCEDURE Init (system: TEXT; in_OS_name: TEXT; backend_mode: M3BackendMode_t): 
         OR TextUtils.StartsWith(system, "S390X") THEN
       endian := Endian.Big;
     END;
+
+    Closure_encoding := ClosureEncodingOf (system);
 
     (* NT/x86 is the only system with multiple calling conventions,
      * ignoring little-used vectorcall of NT/amd64 and NT/x86.

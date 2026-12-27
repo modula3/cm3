@@ -556,6 +556,32 @@ VAR (*CONST*)
      test for nested procedures passed as parameters must be more
      elaborate (e.g. HPPA). *)
 
+TYPE
+  ClosureEncoding = {Marker, LowBit, TopBit};
+  (* How a procedure value that is a closure (a nested procedure passed as
+     an actual, M3RT's CL_* record: marker word, procedure, frame) is told
+     from a plain procedure (MSIR-design O18):
+
+     LowBit: the value is the record's address plus 1.  Every code address
+       has its low bit clear on the instruction set (AArch64, RISC-V,
+       S390X, PowerPC, SPARC, MIPS), C functions included, so a value is a
+       closure if its low bit is set: a test on the value as an integer.
+     TopBit: the value is the record's address with its top bit set.  On
+       AMD64 every user-mode address is below 2^47 (2^56 with five-level
+       paging), so a value is a closure if it is negative as a signed
+       integer, whatever the alignment of code.
+     Marker: the value is the record's address.  Code alignment is not
+       fixed (I386, Thumb's mode bit on ARM32, Wasm's table indices), so a
+       value is a closure if it is aligned to Integer.align, not NIL, and
+       its first word is M3RT.CL_marker_value, as master's CG.If_closure.
+
+     It is part of the target's ABI: every unit of a program, and m3core,
+     must be compiled with the same encoding. *)
+
+VAR (*CONST*)
+  Closure_encoding: ClosureEncoding;
+  (* Set by Init from the architecture, not by the configuration. *)
+
 (* Backend uses contextual typenames. i.e. on declare_param, etc.
  * These are expensive? to produce so optional. *)
 VAR Typenames := FALSE;
