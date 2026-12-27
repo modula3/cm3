@@ -67,6 +67,23 @@ typedef int BOOL;
 #define M3_NO_INLINE /* nothing */
 #endif
 
+#define GCC_ATTRIBUTE_NO_OPT
+#define CLANG_ATTRIBUTE_NO_OPT
+
+#if defined(__clang__)
+#undef CLANG_ATTRIBUTE_NO_OPT
+#define CLANG_ATTRIBUTE_NO_OPT __attribute__((optnone))
+
+#elif defined(__GNUC__)
+#undef GCC_ATTRIBUTE_NO_OPT
+#define GCC_ATTRIBUTE_NO_OPT __attribute__((optimize("O0")))
+
+#endif
+
+/* For example:
+ * M3_NO_INLINE INTEGER GCC_ATTRIBUTE_NO_OPT UnwindTest_NoOpt (ADDRESS a) CLANG_ATTRIBUTE_NO_OPT { return *(volatile unsigned char*)&a; }
+ */
+
 #ifdef __osf__
 /* To get struct tm.tm_gmtoff, tm_zone. Would be good to autoconf this? */
 #ifndef _OSF_SOURCE
