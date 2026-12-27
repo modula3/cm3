@@ -4434,6 +4434,120 @@ discipline; nothing below is duplicated between back ends):
    C, and AMD64_NT/ARM64_NT.  The redundant unsigned `< 0` half of a range
    check could be dropped in MSIRToC.
 
+7c. *Windows compiles MSIRToC's output as C11* (the step 7 plan's step
+   7c; no default changes).  *Done (2026-12-27, branch `msirc-7c`; not on
+   msir):*
+   - *Already done before 7c*: the `.c` naming (7o for ex_seh's units,
+     7d for plain C's units and `_m3main`), so `cl` compiled the C as C
+     by the suffix; `-std:c11` without `-EHs` under ex_seh (7o);
+     MinGW's plain C with `gcc`, not `g++ -xc++` (7d); MSVC's C for
+     atomics (`CTarget.AtomicsHelper`'s `_Interlocked` branch) and for
+     `setjmp`, which 7b and 7o ran.  NT.common links with `link` and
+     names only the C runtime (`msvcrt`/`vcruntime`/`ucrt`, or the
+     static ones), so no C++ library was ever linked by name.
+   - *`-std:c11`, not `-EHs`, for plain C too* (NT.common): I386_NT
+     under ex_frame with MSIRToC strictly compiled its C in `cl`'s
+     default dialect with `-EHs`.  Keyed on `PlainC()` (cm3's
+     `M3_PLAIN_C`, 7d) beside 7o's `M3_EH_MODEL`, so a cm3 from before
+     7d, and every default build, gets `-EHs` as before.  A `.cpp` in
+     such a build (a unit `@M3nomsirc` sends to M3C) is still C++ by its
+     name: `cl` ignores `-std:c11` there, silently (checked), and M3C's
+     ex_frame C++ throws nothing.
+   - *ex_seh's `_m3main` is `.c`* (Builder, `cMain`), as plain C's is,
+     so nothing in an ex_seh program is C++ and an ex_seh bootstrap is
+     C only.  Its C is MxGen's, valid C (7d).
+   - *A C-only bootstrap compiles as C11 under MSVC* (bootstrap.cmake:
+     `/std:c11` when CXX is not enabled, MSVC 16.8 or later); one with
+     C++ compiles its C as before.
+   - *NT.common's GNU driver* (`C_COMPILER`/`LINKER` "GNU", which no
+     configuration selects) is `gcc` under plain C, `g++` otherwise.
+   - *CI*: `scripts/ci/windows-plain-c.py` builds a small program
+     (RAISE, TRY EXCEPT, TRY FINALLY) and checks that its C files are
+     all `.c`, that `cl` has `-std:c11` and none of `-EHs`/`-EHsc`/`-TP`
+     (MinGW: `gcc`, not `g++`, no `-xc++`), that it runs, and that
+     neither it nor any `.exe`/`.dll` of the installation imports the
+     C++ runtime (MSVCP, CONCRT, `__CxxFrameHandler*`,
+     `_CxxThrowException`; MinGW: libstdc++, `__cxa_*`,
+     `__gxx_personality_*`).  Run by I386_NT-msirc, AMD64_NT-seh,
+     AMD64_MINGW (MSIRToC by its configuration on msir) and a new
+     advisory ARM64_NT-seh leg (arm64_nt.yml's `seh` input, as
+     amd64_nt.yml's; `known-failures/ARM64_NT-seh` empty).
+
+   Verified (2026-12-27, the Windows VM, MSVC 14.44, and msir CI):
+   - *I386_NT* (ex_frame, `-DM3_MSIRC`, from the d5.12.3 install):
+     upgrade and tcp; m3core 290 and libm3 293 units `.c`, none `.cpp`;
+     `cl ... -Oy- -std:c11 -wd4717 -MD` (no `-EHs`); 620 units lowered,
+     none fallen back; no cl warning; the EH test (strict, -O) passes;
+     windows-plain-c.py passes (11 images); cm3.exe imports VCRUNTIME140
+     and the UCRT only.  m3tests (shard, `-DM3TESTS_OPT=-DM3_MSIRC`)
+     630, one failing: p466 hung (below).  `make-bootstrap -DM3_MSIRC`:
+     `project(cm3 LANGUAGES C)`, 1,396 `.c`, no `.cpp`; CMake builds it
+     with `cl /std:c11 /TC` (13 compiler runs, no exception handling in
+     the `.vcxproj`), and the bootstrap's cm3 runs, importing no C++
+     runtime.
+   - *AMD64_NT* (ex_seh, `M3_EX_SEH=1`, from #1772's ex_stack install,
+     three passes): m3core 287 and libm3 293 units `.c`; `-std:c11`, no
+     `-EHs`; 617 lowered, none fallen back; the program's `_m3main` now
+     `.c`; EH test passes; m3tests 630/630.  windows-plain-c.py fails on
+     the VM only for the copied install's old ex_stack programs and DLLs
+     (`__CxxFrameHandler4`), which the upgrade does not rebuild: the
+     check catches C++ where it is.  `make-bootstrap`: C only (1,393
+     `.c`, `_m3main.c` included), built with `/std:c11`, its cm3 runs.
+   - *AMD64_MINGW* (MSYS2 gcc, `M3_MSIRC` by its configuration, from a
+     master install): upgrade and tcp; m3core 633 and libm3 606 `gcc -c`
+     runs, no `g++`, no `-xc++`; windows-plain-c.py passes; cm3.exe
+     imports msvcrt and system DLLs only; m3tests 630/630.
+   - *Default builds unchanged*: on I386_NT (from d5.12.3) and AMD64_NT
+     (from #1772), each upgraded with this branch and then with msir
+     63682c9764, m3core, libm3 and a program built with `-keep
+     -commands`: the generated C byte-identical (586 files each, `.cpp`),
+     the commands identical (`-EHs`, no `-std:c11`) but for quake's
+     temporary file names and the order of the two bulk `cl` groups.
+   - *msir CI* (run 52109785933 on `msirc-7c` 2a4d479b3a): I386_NT-msirc,
+     AMD64_NT-seh and AMD64_MINGW pass the new check (146, 146 and 55
+     images, none importing the C++ runtime) and m3tests (630, none
+     failing); ARM64_NT-seh fails (below); every other job as on msir.
+   - *ARM64_NT* (CI only, ex_seh's first run): the upgrade's first pass
+     (the d5.12.3 cm3, ex_frame) and the second pass's m3core (ex_seh,
+     ARM64 MSVC's C11, atomics included) build; libm3 stops at
+     ProcessWin32.m3 208 and 211, `error C2702: __except may not appear
+     in termination block`: a TRY EXCEPT inside a FINALLY becomes
+     `__try`/`__except` inside a `__finally`, which x64's `cl` accepts
+     and ARM64's does not.  A 7o matter (MSIRToC's SEH lowering).
+   - *p466 hangs on I386_NT* (#1840's test, the first m3tests run on the
+     VM to have it): a deadlock in ThreadWin32's lazy initialisation,
+     seen with `cdb -pv` on the hung program: the main thread, in
+     UnlockHeap's `Broadcast (HeapWaitCondition)`, holds `initLock`
+     (InitCondition) and waits for the heap lock (RegisterFinalCleanup,
+     LockHeap); the WeakCleaner thread, in WaitHeap, holds the heap lock
+     and waits for `initLock` (`LOCK HeapWaitMutex`, InitMutex).  A lock
+     order inversion in m3core's Win32 threads, not in the C (CI's
+     I386_NT-msirc passed p466).  Its rate, 60 runs of each
+     program with a 30-second limit: I386_NT plain C with 7c's flags 5
+     hangs in 120, with the flags before 7c (`-EHs`, m3core and libm3
+     rebuilt with msir's NT.common) 3 in 60, so not the C dialect;
+     I386_NT's default (M3C, ex_stack) 0 in 60, AMD64_NT ex_seh 0 in 60:
+     the race's window, not the order, differs.
+
+   *Choices made (for Tony):*
+   - *Plain C's `-std:c11` from `PlainC()`*, not a new variable, as 7d
+     chose for the compiler and driver.
+   - *ex_seh's `_m3main` `.c`*, which 7o left `.cpp`.
+   - *MinGW keeps gcc's default dialect* (gnu17, a superset of C11), as
+     the Linux plain C configurations do; `-std=c11` would refuse GNU
+     extensions m3core's C may use, for nothing MSIRToC needs.
+   - *ARM64_NT-seh kept in msir CI, advisory and failing*, so that a fix
+     for C2702 is seen at once.
+   - *No AMD64_NT or ARM64_NT ex_frame option*: decision 13 makes their
+     C model SEH; their configurations offer only ex_seh and ex_stack.
+
+   *What remains*: C2702 on ARM64 (outline such FINALLY code, or lower
+   it as a handler there, at r014's price; Tony to choose), then
+   ARM64_NT-seh's m3tests; ThreadWin32's lock order (`initLock` and the
+   heap lock: initialise HeapWaitMutex and HeapWaitCondition eagerly, or
+   not under `initLock`), a master bug; the redundant `< 0` range check
+   half (7b).
+
 **Decisions (Tony, 2026-12-12):**
 1. *EH on the C path: `ex_frame` only.*  MSIRToC emits plain C
    everywhere, with no C++ compiler or runtime (O22, and A4's direction
