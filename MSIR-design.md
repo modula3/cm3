@@ -2206,19 +2206,16 @@ tags the top bit instead (below).
 - *Runtime.*  The record keeps its layout everywhere (`RT0.ProcedureClosure`,
   marker word included), so `M3RTCheck`'s layout check is unchanged; RT0
   says how a value encodes it.  RTExFrame's `InvokeFinallyHandler`, the
-  one closure made by hand, must encode it as the compiler that compiled
-  RTExFrame does, which during a bootstrap is an older compiler (the
-  marker) and afterwards the new one, so the source cannot fix the
-  encoding: it learns it once at run time (`Probe`, `Classify`), from a
-  nested procedure passed to a formal, whose value is read through
-  `ADR (p)` and compared with the address of a local of the same frame
-  (odd: LowBit; near: Marker; near once the top bit is cleared: TopBit;
-  the record's marker word is asserted).  Checked with a copy of it:
-  LowBit on ARM64_DARWIN with the new compiler (C and MSIRObj), Marker
-  there with msir's compiler before O18, TopBit on AMD64_LINUX and Marker
-  on I386_LINUX with the new one.  Only master's front end makes `FinallyProc` frames, so in
-  practice this runs in a bootstrap's first stage on an ex_frame target
-  and finds the marker.  No hand-written C in m3core knows the layout
+  one closure made by hand, keeps building it in the marker encoding
+  (Tony, 2026-12-28).  It serves only `FinallyProc` frames (a FINALLY
+  clause compiled as a nested procedure), which only master's front end
+  makes, and every compiler that makes them uses the marker; msir's front
+  end compiles every FINALLY inline.  So it runs only for code an older
+  compiler built, as in a bootstrap's first stage on an ex_frame target,
+  where that compiler also compiled RTExFrame.  (An earlier version of
+  this branch learned the encoding at run time instead, from a closure
+  the compiling compiler made; it found the marker in every such case.)
+  No hand-written C in m3core knows the layout
   (ContextC's `Closure` is another thing); m3gdb is not built.
 - *Bootstrap.*  The encoding is chosen by the compiler that compiles a
   unit, so a build is consistent exactly when one compiler compiled every
@@ -2283,18 +2280,14 @@ tags the top bit instead (below).
   those three included; the AMD64_DARWIN pair and ARM64_DARWIN's C job
   were still running when this was written.
 - *Choices for Tony.*
-  1. RTExFrame's probe, or simply the marker there: only master's front
-     end makes `FinallyProc` frames, and a compiler that makes them uses
-     the marker, so `InvokeFinallyHandler` could keep building `ADR (cl)`
-     with a comment; the probe keeps it right for any compiler, at forty
-     lines.
+  1. RTExFrame: decided (Tony, 2026-12-28), the marker there, with a
+     comment, not the run-time probe (see *Runtime* above).
   2. Catching a mixed build: the link information already records the EH
      model (`MxIn.ReadEHModel`: "Compiling for ex_frame, but linking to
      ex_stack"); a line for the closure encoding, absent meaning the
      marker, would refuse an old library on a tagged target in the same
      way.
-  3. The marker word on tagged targets: nothing reads it there now but
-     the probe's assertion.  Dropping it saves a store and a word per
+  3. The marker word on tagged targets: nothing reads it there now.  Dropping it saves a store and a word per
      closure but makes the record's layout depend on the target (M3RT,
      RT0, M3RTCheck and RTExFrame's record); I would keep it until the
      marker targets or the `FinallyProc` frames go.

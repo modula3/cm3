@@ -50,10 +50,9 @@ IMPORT Expr, Error, Scanner, Target, TInt, M3RT, Fmt;
    ProcedureClosure's layout is the same on every target; how a procedure
    value holds a closure's address is not (Target.Closure_encoding,
    MSIR-design O18), and the runtime declares no encoding to check: the
-   one place it makes a closure, RTExFrame.InvokeFinallyHandler, learns
-   the encoding at run time from a closure made by the compiler that
-   compiled it, since that need not be the compiler the source was written
-   for (a new compiler is first compiled by an older one).  RTException, which once
+   one place it makes a closure, RTExFrame.InvokeFinallyHandler, uses the
+   marker, since only compilers that encode closures with the marker make
+   the FinallyProc frames it serves.  RTException, which once
    declared the activation, now uses RT0.RaiseActivation.
 
    What is not checked, and why.
