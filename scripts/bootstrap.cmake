@@ -31,6 +31,15 @@ if(MSVC)
    endif()
 endif()
 
+# A plain C bootstrap (MSIRToC's C, under ex_frame or ex_seh; MSIR-design
+# O24 steps 7c and 7d) enables only C (concierge's make-bootstrap).  Compile
+# it as C11, as NT.common does (-std:c11), not in cl's default dialect.  A
+# bootstrap with C++ in it compiles its C as before.
+get_property(m3_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
+if(MSVC AND NOT "CXX" IN_LIST m3_languages AND NOT MSVC_VERSION LESS 1928)
+   string(APPEND CMAKE_C_FLAGS " /std:c11")
+endif()
+
 # The Windows targets require Windows 10.  The Windows SDK that Visual C++
 # uses defaults _WIN32_WINNT to the newest Windows, but mingw-w64's headers
 # default lower (MSYS2: Windows 7) and then hide newer declarations, such as

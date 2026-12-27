@@ -92,6 +92,13 @@ jobs:
       run: |
         python3 scripts/ci-watchdog.py -- python3 scripts/concierge.py full-upgrade all -caltech-other -caltech-parser -m3-scheme
 
+    # ex_seh's C is plain C (O24 step 7c): .c compiled as C11 by cl, no C++
+    # flags, no C++ runtime imported.
+    - name: Check that the build is plain C
+      if: ${{ inputs.seh }}
+      run: |
+        python3 scripts/ci/windows-plain-c.py
+
     # m3linker rejects a link that mixes ex_frame and ex_stack units (#1681).
     - name: Check that a link mixing exception-handling models is rejected
       if: ${{ !inputs.seh }}

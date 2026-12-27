@@ -369,6 +369,13 @@ jobs:
     uses: ./.github/workflows/arm64_nt.yml
     with: {known-failures: msircg}
 
+  # ex_seh on ARM64 (O24 steps 7o and 7c): its first run anywhere, as there
+  # is no ARM64 Windows machine here; advisory until adopted.
+  ARM64_NT-seh:
+    if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'
+    uses: ./.github/workflows/arm64_nt.yml
+    with: {known-failures: seh, advisory: true, seh: true}
+
   # c and integrated (M3x86).
   I386_NT:
     if: github.event_name != 'workflow_dispatch' || inputs.jobs == 'default' || inputs.jobs == 'all'

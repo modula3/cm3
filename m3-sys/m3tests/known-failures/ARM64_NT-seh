@@ -1,0 +1,3 @@
+# ARM64_NT under ex_seh (M3_EX_SEH: SEH in C, every unit through MSIRToC;
+# MSIR-design O24 steps 7o and 7c), as AMD64_NT-seh: none known.  Its first
+# runs are msir CI's (no ARM64 Windows machine here).

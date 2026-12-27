@@ -736,17 +736,28 @@ proc compile_c_ms_internal (options, optimize, debug) is
     % cpp_source handles this, wrapping it in RTExStackCpp.cpp.
     %
     % args += ["-TP"] % compile as C++
-    % ex_seh (AMD64_NT, ARM64_NT with M3_EX_SEH; MSIR-design O24):
-    % MSIRToC's units are C, with Microsoft's structured exception
-    % handling, and nothing needs C++'s.  C11, for _Static_assert.
+    % ex_seh (AMD64_NT, ARM64_NT with M3_EX_SEH; MSIR-design O24 step 7o)
+    % and plain C (ex_frame with MSIRToC strictly, PlainC(), cm3cfg.common;
+    % I386_NT with M3_EX_FRAME and M3_MSIRC; step 7c): MSIRToC's units and
+    % the generated main program are .c, which cl compiles as C by the
+    % name, and nothing needs C++'s exception handling.  C11 (-std:c11,
+    % which also selects the conforming preprocessor), for _Static_assert
+    % and so that the dialect is the standard's, not cl's default.  A .cpp
+    % in such a build (a unit @M3nomsirc sends to M3C) still compiles as
+    % C++, -std:c11 not applying to it, and needs no exception handling:
+    % M3C's ex_frame C++ throws nothing.
     % M3_EH_MODEL, not M3_EX_SEH: a cm3 from before ex_seh compiles
     % ex_frame C++ whatever M3_EX_SEH says (AMD64_NT), and an older cm3
-    % defines no M3_EH_MODEL (Quake's "and" evaluates both operands).
+    % defines no M3_EH_MODEL (Quake's "and" evaluates both operands); nor
+    % M3_PLAIN_C, before step 7d, so that PlainC() is FALSE.
     local eh_flag = "-EHs" % with exception handling support
     if defined ("M3_EH_MODEL")
         if equal (M3_EH_MODEL, "ex_seh")
             eh_flag = "-std:c11"
         end
+    end
+    if PlainC()
+        eh_flag = "-std:c11"
     end
     args += [eh_flag]
 
@@ -852,6 +863,17 @@ end
 
 %------------------------------------------------------------------------------
 
+% The GNU driver of C_COMPILER and LINKER "GNU": g++, or gcc for a plain C
+% build (PlainC(), cm3cfg.common; MSIR-design O24 step 7c), which compiles
+% .c as C and links no C++ runtime.  No configuration here selects "GNU"
+% (the *_MINGW ones are MinGW.common's).
+proc GnuDriver() is
+    if PlainC()
+        return "@gcc"
+    end
+    return "@g++"
+end
+
 proc compile_c_gnu(source, object, options, optimize, debug) is
     local args = options
     %
@@ -870,7 +892,7 @@ proc compile_c_gnu(source, object, options, optimize, debug) is
     end
     % Windows 10 or later; mingw-w64's headers default lower.
     % scripts/bootstrap.cmake sets the same for the bootstrap.
-    return try_exec("@g++", "-D_WIN32_WINNT=0x0A00", escape(subst_chars(args, "\\", "/")), "-c", subst_chars(source, "\\", "/"), "-o", object)
+    return try_exec(GnuDriver(), "-D_WIN32_WINNT=0x0A00", escape(subst_chars(args, "\\", "/")), "-c", subst_chars(source, "\\", "/"), "-o", object)
 end
 
 proc compile_c(source, object, options, optimize, debug) is
@@ -1102,7 +1124,7 @@ proc make_dll_gnu(options, objects, imported_libs, lib_file, def_file, dll_file,
     end
 
     return try_exec(
-            "@g++",
+            GnuDriver(),
             "-g",
             %"-v",
             "-shared", % must be visible to compiler
@@ -1420,7 +1442,7 @@ proc m3_link_gnu(prog, options, objects, imported_libs, shared, pgm_file, LinkRe
     % end
 
     return try_exec(
-            "@g++",
+            GnuDriver(),
             "-g",
             %"-v",
             "-Wl,"

@@ -71,6 +71,13 @@ VAR plainC := FALSE;
    M3C writes C++.  SetupEHModel decides it and tells quake (M3_PLAIN_C), so
    that compile_c compiles .c as C and programs link with the C driver. *)
 
+VAR cMain := FALSE;
+(* The generated main program is named .c, and compiles as C: in a plain C
+   build (plainC), and under ex_seh, whose units are all MSIRToC's C too
+   (MSIR-design O24 step 7c), so that nothing in the program is C++.  Its
+   C is MxGen's, valid C as well as C++.  Otherwise .cpp, as before.
+   SetupEHModel decides it. *)
+
 PROCEDURE CleanUp () =
   VAR s := current_state;
   BEGIN
@@ -342,6 +349,7 @@ PROCEDURE SetupEHModel (mach : Quake.Machine) =
     END;
     plainC := mode = Target.M3BackendMode_t.C AND NOT walker AND NOT seh
                 AND (msirc OR RTParams.IsPresent ("msircstrict"));
+    cMain := plainC OR seh AND mode = Target.M3BackendMode_t.C;
     TRY
       Quake.Define (mach, "M3_EH_MODEL", Mx.EHModel);
       Quake.Define (mach, "M3_PLAIN_C", ARRAY BOOLEAN OF TEXT {"", "TRUE"}[plainC]);
@@ -2839,7 +2847,7 @@ PROCEDURE MainDebug (s: State): BOOLEAN =
 
 PROCEDURE GenerateCMain (s: State;  Main_O: TEXT) =
   VAR
-    Main_CPP := M3Path.Join (NIL, M3Main, ARRAY BOOLEAN OF UK {UK.CPP, UK.C}[plainC]);
+    Main_CPP := M3Path.Join (NIL, M3Main, ARRAY BOOLEAN OF UK {UK.CPP, UK.C}[cMain]);
     Main_XX  := M3Main & ".new";
     init_code: TEXT := NIL;
     time_O   := 0;
@@ -3333,7 +3341,7 @@ PROCEDURE BuildBootProgram (s: State) =
 
     (* produce the module init list *)
     ETimer.Push (M3Timers.genMain);
-    Main_CPP := M3Path.Join (NIL, "_m3main", ARRAY BOOLEAN OF UK {UK.CPP, UK.C}[plainC]);
+    Main_CPP := M3Path.Join (NIL, "_m3main", ARRAY BOOLEAN OF UK {UK.CPP, UK.C}[cMain]);
     Msg.Commands ("generate ", Main_CPP);
     Utils.WriteFile (Main_CPP, EmitMain, append := FALSE);
     ETimer.Pop ();
