@@ -233,7 +233,12 @@ PROCEDURE InvokeFinallyHandler (f: Frame;  VAR a: RT0.RaiseActivation) RAISES AN
    first compiled by an older one), so it is learned from a closure that
    compiler made, once: Probe passes a nested procedure, and Classify sees
    the value its formal holds and compares it with the address of a local
-   of Probe's, whose frame holds the closure record too. *)
+   of Probe's, whose frame holds the closure record too.
+
+   Only master's front end makes FinallyProc frames (a FINALLY clause
+   compiled as a nested procedure); msir's does not.  So in practice this
+   runs when a release compiler compiles m3core, in the first stage of a
+   bootstrap on an ex_frame target, and Classify finds the marker. *)
 
 TYPE Encoding = {Unknown, Marker, LowBit, TopBit};
 
