@@ -4685,12 +4685,25 @@ discipline; nothing below is duplicated between back ends):
    - *No AMD64_NT or ARM64_NT ex_frame option*: decision 13 makes their
      C model SEH; their configurations offer only ex_seh and ex_stack.
 
-   *What remains*: C2702 on ARM64 (outline such FINALLY code, or lower
-   it as a handler there, at r014's price; Tony to choose), then
-   ARM64_NT-seh's m3tests; ThreadWin32's lock order (`initLock` and the
-   heap lock: initialise HeapWaitMutex and HeapWaitCondition eagerly, or
-   not under `initLock`), a master bug; the redundant `< 0` range check
-   half (7b).
+   *What remains*: C2702 on ARM64, then ARM64_NT-seh's m3tests;
+   ThreadWin32's lock order, a master bug, now #1854 (HeapWaitMutex and
+   HeapWaitCondition get static critical sections; p466 on I386_NT hung
+   8 times in 750 runs before, none in 750 after); the redundant `< 0`
+   range check half (7b).
+
+   *Decision (Tony, 2026-12-29): C2702 is fixed by outlining.*  Where a
+   FINALLY clause contains a TRY EXCEPT, so
+   that MSIRToC would put an `__except` inside a `__finally`, the
+   FINALLY code is moved into a function of its own, called from the
+   `__finally` block, so that no `__except` is lexically inside a
+   termination block.  FINALLY keeps its meaning exactly: lowering that
+   FINALLY as a handler instead would bring back #1637's deviation
+   (r014), and is rejected.  The outlined function reaches the
+   enclosing procedure's locals as other lifted code does (MSIR's
+   lambda-lifting: a shim and an environment).  It is needed only where
+   the C compiler refuses the nesting (ARM64's `cl`; x64's accepts it),
+   whether to outline on every SEH target, for one lowering, is left to
+   the implementation.
 
 **Decisions (Tony, 2026-12-12):**
 1. *EH on the C path: `ex_frame` only.*  MSIRToC emits plain C
