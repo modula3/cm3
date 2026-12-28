@@ -4700,10 +4700,9 @@ discipline; nothing below is duplicated between back ends):
    FINALLY as a handler instead would bring back #1637's deviation
    (r014), and is rejected.  The outlined function reaches the
    enclosing procedure's locals as other lifted code does (MSIR's
-   lambda-lifting: a shim and an environment).  It is needed only where
-   the C compiler refuses the nesting (ARM64's `cl`; x64's accepts it),
-   whether to outline on every SEH target, for one lowering, is left to
-   the implementation.
+   lambda-lifting: a shim and an environment).  Only ARM64's `cl`
+   refuses the nesting (x64's accepts it), but the outlining is done on
+   every SEH target, for one lowering (Tony, 2026-12-29).
 
 **Decisions (Tony, 2026-12-12):**
 1. *EH on the C path: `ex_frame` only.*  MSIRToC emits plain C
