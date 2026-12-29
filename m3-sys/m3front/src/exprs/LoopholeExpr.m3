@@ -355,14 +355,24 @@ PROCEDURE CompileWide (p: P): MSIR.Value =
     RETURN MSIRBuilder.CoerceToMSIR (blk, v, zt);
   END CompileWide;
 
-PROCEDURE StructBits (p: P;  dstT: MSIR.T): MSIR.Value =
-(* p.expr is a structure and dstT a scalar type of its size: the
-   structure's bits as a dstT, loaded from where it is, or from a
-   temporary if it has no address. *)
+(* Reading p.expr reads traced references from outside the frame, which need
+   the read barrier (D30, #1388).  Loaded at the destination's type they do
+   not look like references, and a consumer of the LOOPHOLE that sees only
+   that type gives them none: so the operand is compiled as a value, which
+   its own node loads with the barrier it needs. *)
+PROCEDURE NeedsBarrier (p: P): BOOLEAN =
+  BEGIN
+    RETURN Expr.LoadNeedsBarrier (p.expr, Expr.TypeOf (p.expr))
+        OR Expr.CopyNeedsBarrier (p.expr);
+  END NeedsBarrier;
+
+PROCEDURE OperandBits (p: P;  dstT: MSIR.T): MSIR.Value =
+(* The bits of p.expr as a dstT, a type of its size: loaded from where it
+   is, or from a temporary if it has no address or needs a barrier. *)
   VAR blk: MSIR.Block;  addr, v, slot: MSIR.Value;
   BEGIN
     IF dstT = NIL THEN RETURN NIL END;
-    IF Expr.IsDesignator (p.expr) THEN
+    IF Expr.IsDesignator (p.expr) AND NOT NeedsBarrier (p) THEN
       addr := Expr.CompileLValue (p.expr);
       IF addr = NIL THEN RETURN NIL END;
       (* the operand's checks or calls may have moved emission on *)
@@ -370,14 +380,14 @@ PROCEDURE StructBits (p: P;  dstT: MSIR.T): MSIR.Value =
       RETURN MSIR.BuildLoad (blk, "", dstT,
                              MSIR.RetypeValue (addr, MSIR.TPtr (dstT)));
     END;
-    v := Expr.Compile (p.expr);
+    v := SourceValue (p, Expr.Compile (p.expr));
     IF v = NIL THEN RETURN NIL END;
     blk  := MSIRBuilder.CurrentBlock ();
     slot := MSIR.BuildAlloca (blk, "", MSIR.ValueType (v));
     MSIR.BuildStore (blk, v, slot);
     RETURN MSIR.BuildLoad (blk, "", dstT,
                            MSIR.RetypeValue (slot, MSIR.TPtr (dstT)));
-  END StructBits;
+  END OperandBits;
 
 (* The value v of p.expr at its type's storage width, to be stored in a
    temporary and seen as another type, as CG stores it there (Prep, at
@@ -409,36 +419,13 @@ PROCEDURE Compile (p: P): MSIR.Value =
         IF dstT # NIL AND
            (MSIR.Kind (dstT) = MSIR.TypeKind.Struct OR
             MSIR.Kind (dstT) = MSIR.TypeKind.FixedArray) THEN
-          IF Expr.IsDesignator (p.expr) THEN
-            VAR addr := Expr.CompileLValue (p.expr); BEGIN
-              IF addr = NIL THEN RETURN NIL END;
-              blk := MSIRBuilder.CurrentBlock ();  (* re-fetch after potential invoke *)
-              VAR typedAddr := MSIR.RetypeValue (addr, MSIR.TPtr (dstT)); BEGIN
-                RETURN MSIR.BuildLoad (blk, "", dstT, typedAddr);
-              END;
-            END;
-          ELSE
-            VAR v := Expr.Compile (p.expr); BEGIN
-              IF v = NIL THEN RETURN NIL END;
-              (* Re-fetch current block: an invoke inside p.expr may have moved us
-                 to a new basic block; blk from before Compile is stale. *)
-              blk := MSIRBuilder.CurrentBlock ();
-              VAR srcT := MSIR.ValueType (v);
-                  slot := MSIR.BuildAlloca (blk, "", srcT);
-              BEGIN
-                MSIR.BuildStore (blk, v, slot);
-                VAR dstSlot := MSIR.RetypeValue (slot, MSIR.TPtr (dstT)); BEGIN
-                  RETURN MSIR.BuildLoad (blk, "", dstT, dstSlot);
-                END;
-              END;
-            END;
-          END;
+          RETURN OperandBits (p, dstT);
         ELSIF Type.IsStructured (Expr.TypeOf (p.expr)) THEN
           (* A structure seen as a scalar of its size (a one-word record as
              an ADDRESS): CG holds both as addresses, so this is its Noop,
              and it yields the structure's address.  The value is the
              structure's bits. *)
-          RETURN StructBits (p, dstT);
+          RETURN OperandBits (p, dstT);
         ELSE
           VAR v := Expr.Compile (p.expr); BEGIN
             IF v = NIL THEN RETURN NIL END;
@@ -468,6 +455,14 @@ PROCEDURE Compile (p: P): MSIR.Value =
            This keeps MSIR type-consistent.  If srcT is a struct/array that
            cannot be represented as a register value, fall back to a direct
            load of dstT (memory reinterpretation; MSIR verify may flag it). *)
+        IF NeedsBarrier (p) THEN
+          (* a traced reference, seen as a number *)
+          VAR v := Expr.Compile (p.expr);
+          BEGIN
+            IF v = NIL THEN RETURN NIL END;
+            RETURN MSIR.BuildConvert (MSIRBuilder.CurrentBlock (), "", v, dstT);
+          END;
+        END;
         VAR addr := Expr.CompileLValue (p.expr); BEGIN
           IF addr = NIL THEN RETURN NIL END;
           blk := MSIRBuilder.CurrentBlock ();
@@ -495,7 +490,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
           END;
         END;
     | Kind.S_to_V =>
-        RETURN StructBits (p, dstT);
+        RETURN OperandBits (p, dstT);
     | Kind.V_to_V =>
         (* Different stk_types, same size: emit ptrtoint/inttoptr/bitcast. *)
         VAR v := Expr.Compile (p.expr); BEGIN
@@ -503,53 +498,13 @@ PROCEDURE Compile (p: P): MSIR.Value =
           blk := MSIRBuilder.CurrentBlock ();
           RETURN MSIR.BuildConvert (blk, "", v, dstT);
         END;
-    | Kind.D_to_S =>
-        (* Designator reinterpreted as struct: load dstT from address.
-           Retype addr to ptr(dstT) so the verifier sees a matching element type. *)
+    | Kind.D_to_S, Kind.S_to_S, Kind.V_to_S =>
+        (* Seen as a structure. *)
         IF dstT = NIL THEN
-          MSIRBuilder.Abandon ("LOOPHOLE D_to_S: dest type not translatable in MSIR");
+          MSIRBuilder.Abandon ("LOOPHOLE to a structure: dest type not translatable in MSIR");
           RETURN NIL;
         END;
-        VAR addr := Expr.CompileLValue (p.expr); BEGIN
-          IF addr = NIL THEN RETURN NIL END;
-          blk := MSIRBuilder.CurrentBlock ();
-          VAR typedAddr := MSIR.RetypeValue (addr, MSIR.TPtr (dstT)); BEGIN
-            RETURN MSIR.BuildLoad (blk, "", dstT, typedAddr);
-          END;
-        END;
-    | Kind.S_to_S =>
-        (* Struct rvalue reinterpreted as different struct: get address, load dstT.
-           Retype addr to ptr(dstT) so the verifier sees a matching element type. *)
-        IF dstT = NIL THEN
-          MSIRBuilder.Abandon ("LOOPHOLE S_to_S: dest type not translatable in MSIR");
-          RETURN NIL;
-        END;
-        VAR addr := Expr.CompileLValue (p.expr); BEGIN
-          IF addr = NIL THEN RETURN NIL END;
-          blk := MSIRBuilder.CurrentBlock ();
-          VAR typedAddr := MSIR.RetypeValue (addr, MSIR.TPtr (dstT)); BEGIN
-            RETURN MSIR.BuildLoad (blk, "", dstT, typedAddr);
-          END;
-        END;
-    | Kind.V_to_S =>
-        (* Scalar value reinterpreted as struct: store to a srcT alloca,
-           then load dstT from the same memory (bit-cast via stack slot). *)
-        IF dstT = NIL THEN
-          MSIRBuilder.Abandon ("LOOPHOLE V_to_S: dest type not translatable in MSIR");
-          RETURN NIL;
-        END;
-        VAR v := SourceValue (p, Expr.Compile (p.expr)); BEGIN
-          IF v = NIL THEN RETURN NIL END;
-          blk := MSIRBuilder.CurrentBlock ();
-          VAR srcT := MSIR.ValueType (v);
-              slot := MSIR.BuildAlloca (blk, "", srcT);
-          BEGIN
-            MSIR.BuildStore (blk, v, slot);
-            VAR dstSlot := MSIR.RetypeValue (slot, MSIR.TPtr (dstT)); BEGIN
-              RETURN MSIR.BuildLoad (blk, "", dstT, dstSlot);
-            END;
-          END;
-        END;
+        RETURN OperandBits (p, dstT);
     | Kind.D_to_A, Kind.S_to_A, Kind.V_to_A =>
         (* As an open array value: the dope CompileLV builds over the
            operand's storage. *)
