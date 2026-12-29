@@ -1515,7 +1515,7 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
              AND Expr.CopyNeedsBarrier (arg) THEN
             blk := MSIRBuilder.CurrentBlock ();
             MSIRBuilder.EmitLoadBlock (
-              dstI, MSIRType.BlockMap (Type.Base (deepest)),
+              dstI, MSIRType.BlockMap (OpenArrayType.NonopenEltType (innerT)),
               MSIR.BuildIDiv (blk, "", elemBytes,
                 MSIR.ConstInt (intT, packBits DIV Target.Byte)),
               packBits DIV Target.Byte);
@@ -1610,6 +1610,28 @@ PROCEDURE StaticEltsOf (p: T;  arg: Expr.T;  src: MSIR.Value;
                                           M3RT.OA_elt_ptr DIV Target.Byte));
   END StaticEltsOf;
 
+(* The block read barrier (#1388) on addr, a copy of an element of a
+   constructor.  The element has the open array type open, and in the copy
+   is laid out flat, of MSIR type flatT: its non-open elements, one after
+   another. *)
+PROCEDURE LoadRefs (addr: MSIR.Value;  flatT: MSIR.T;  open: Type.T) =
+  VAR n := 1;  pack := OpenArrayType.EltPack (open);
+  BEGIN
+    IF pack <= 0 OR pack MOD Target.Byte # 0 THEN RETURN END;
+    FOR i := 1 TO OpenArrayType.OpenDepth (open) DO
+      IF MSIR.Kind (flatT) # MSIR.TypeKind.FixedArray THEN
+        MSIRBuilder.Abandon ("open constructor: element shallower than its type");
+        RETURN;
+      END;
+      n     := n * MSIR.FixedArrayLen (flatT);
+      flatT := MSIR.FixedArrayElt (flatT);
+    END;
+    IF n = 0 THEN RETURN END;
+    MSIRBuilder.EmitLoadBlock (
+      addr, MSIRType.BlockMap (OpenArrayType.NonopenEltType (open)),
+      MSIR.ConstInt (MSIR.TI (Target.Integer.size), n), pack DIV Target.Byte);
+  END LoadRefs;
+
 (* The constructor that p is, or is nested in, has a statically detected
    runtime error: its use faults (CheckUseFailure), and the CG walk
    compiles no element of it, so no check of one, nor that check's
@@ -1687,17 +1709,18 @@ BEGIN
                 oIntT   := MSIR.TI (Target.Integer.size);
             BEGIN
               FOR i := 0 TO nOuter - 1 DO
-                VAR bb  := MSIRBuilder.CurrentBlock ();
+                VAR arg := p.args^[MIN (i, LAST (p.args^))];
+                    bb  := MSIRBuilder.CurrentBlock ();
                     ea  := MSIR.BuildArrayElemAddr (bb, "", oAlloca,
                              MSIR.ConstInt (oIntT, i));
                     src : MSIR.Value;
                 BEGIN
-                  IF i = 0 THEN src := e0
-                  ELSE src := Expr.CompileLValue (p.args^[MIN (i, LAST (p.args^))]);
+                  IF i = 0
+                    THEN src := e0;
+                    ELSE src := Expr.CompileLValue (arg);
                   END;
                   IF src # NIL AND i > 0 THEN
-                    src := StaticEltsOf (p, p.args^[MIN (i, LAST (p.args^))],
-                                             src, ceT);
+                    src := StaticEltsOf (p, arg, src, ceT);
                   END;
                   IF src = NIL THEN
                     MSIRBuilder.Abandon
@@ -1705,7 +1728,12 @@ BEGIN
                     RETURN NIL;
                   END;
                   bb := MSIRBuilder.CurrentBlock ();
-                  MSIR.BuildStore (bb, MSIR.BuildLoad (bb, "", ceT, src), ea);
+                  IF Expr.CopyNeedsBarrier (arg) THEN
+                    MSIR.BuildStore (bb, MSIRBuilder.LoadCopied (src, ceT), ea);
+                    LoadRefs (ea, ceT, innerT);
+                  ELSE
+                    MSIR.BuildStore (bb, MSIR.BuildLoad (bb, "", ceT, src), ea);
+                  END;
                 END;
               END;
               RETURN oAlloca;
@@ -1882,11 +1910,10 @@ BEGIN
             IF eltBytes > 0 THEN
               MSIRBuilder.EmitMemcpy (elemAddr, src, eltBytes);
               (* The block read barrier on the element's copy where the
-                 front end decides (#1388). *)
-              IF NOT OpenArrayType.Is (Expr.TypeOf (arg))
-                 AND Expr.CopyNeedsBarrier (arg) THEN
-                MSIRBuilder.EmitLoadBlock (elemAddr,
-                                          MSIRType.BlockMap (Expr.TypeOf (arg)));
+                 front end decides (#1388).  The copy is of the element's
+                 type, whatever arg is (an open array, say). *)
+              IF Expr.CopyNeedsBarrier (arg) THEN
+                MSIRBuilder.EmitLoadBlock (elemAddr, MSIRType.BlockMap (innerT));
               END;
             END;
             fillAddr := elemAddr;

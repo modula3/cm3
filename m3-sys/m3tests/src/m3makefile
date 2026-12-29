@@ -775,6 +775,7 @@ p_test ("p3", "p475", "set constructor elements range checked before they are na
 p_test ("p3", "p476", "NUMBER, LAST, BITSIZE and subscripts of non-constant open constructors of elements under a byte")
 p_test ("p3", "p477", "the results of AtomicInteger.CompareSwap and IsLockFree used as BOOLEANs of every kind")
 p_test ("p3", "p478", "LOOPHOLE of a traced reference to an untraced type gives it the read barrier, during a collection")
+p_test ("p3", "p479", "traced references copied from open arrays into constructors get the read barrier, during a collection")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
 p_test ("p3", "p423", "RAISES clauses are checked at run time on every target")
 p_test ("p3", "p342", "record and array constants with a SET field wider than a word")
