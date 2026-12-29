@@ -384,6 +384,8 @@ CRITICAL_SECTION ThreadWin32__heapLock;
 CRITICAL_SECTION ThreadWin32__perfLock;
 CRITICAL_SECTION ThreadWin32__initLock;
 CRITICAL_SECTION ThreadWin32__joinLock;     /* the lock of every T's join Condition */
+CRITICAL_SECTION ThreadWin32__heapWaitMutexLock;     /* the lock of HeapWaitMutex */
+CRITICAL_SECTION ThreadWin32__heapWaitConditionLock; /* the lock of HeapWaitCondition */
 
 EXTERN_CONST m3_uint32_t ThreadWin32__TLS_OUT_OF_INDEXES = (m3_uint32_t)TLS_OUT_OF_INDEXES;
 EXTERN_CONST m3_uint32_t ThreadWin32__WAIT_OBJECT_0 = (m3_uint32_t)WAIT_OBJECT_0;

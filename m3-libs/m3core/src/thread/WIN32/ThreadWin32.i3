@@ -45,6 +45,11 @@ FROM WinBaseTypes IMPORT const_UINT32;
 
 <*EXTERNAL ThreadWin32__heapLock*> VAR heapLock: CRITICAL_SECTION;
 
+<*EXTERNAL ThreadWin32__heapWaitMutexLock*> VAR heapWaitMutexLock: CRITICAL_SECTION;
+<*EXTERNAL ThreadWin32__heapWaitConditionLock*> VAR heapWaitConditionLock: CRITICAL_SECTION;
+    (* The locks of HeapWaitMutex and HeapWaitCondition, which WaitHeap
+       uses with the heap lock held, so they are never initialised lazily *)
+
 (*---------------------------------------------------------------------------*)
 
 <*EXTERNAL "ThreadWin32__ProcessLive"*>

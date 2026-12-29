@@ -1109,6 +1109,8 @@ PROCEDURE Init() =
     WinBase.InitializeCriticalSection(ADR(slotLock));
     WinBase.InitializeCriticalSection(ADR(initLock));
     WinBase.InitializeCriticalSection(ADR(joinLock));
+    WinBase.InitializeCriticalSection(ADR(heapWaitMutexLock));
+    WinBase.InitializeCriticalSection(ADR(heapWaitConditionLock));
 
     (* This CAN fail under low resources. *)
     threadIndex := TlsAlloc();
@@ -1136,8 +1138,15 @@ PROCEDURE Init() =
 
     joinMu := NEW(MUTEX);
 
-    HeapWaitMutex := NEW(MUTEX);
-    HeapWaitCondition := NEW(Condition);
+    (* HeapWaitMutex and HeapWaitCondition have static locks, as the join
+       Condition has, so that they are never initialised lazily.  WaitHeap
+       locks HeapWaitMutex with the heap lock held, and InitMutex and
+       InitCondition hold initLock while RegisterFinalCleanup takes the heap
+       lock: lazy initialisation there takes the two in the opposite order,
+       and deadlocks with any other thread initialising a mutex or a
+       condition.  They last as long as the process, so need no cleanup. *)
+    HeapWaitMutex := NEW(MUTEX, lock := ADR(heapWaitMutexLock));
+    HeapWaitCondition := NEW(Condition, lock := ADR(heapWaitConditionLock));
 
     GetStackBounds(me.stackStart, me.stackEnd);
     IF me.stackStart = NIL OR me.stackEnd = NIL THEN Choke(ThisLine()); END;
