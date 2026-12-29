@@ -1,0 +1,4 @@
+"../Main.m3", line 57: warning: file name (Main.m3) doesn't match module name (t)
+"../Main.m3", line 35: Method default must be compatible with method signature  (2.2.9). (fooMethod)
+1 error and 1 warning encountered
+Fatal Error: package build failed
