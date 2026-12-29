@@ -8,7 +8,7 @@
 
 MODULE NilChkExpr;
 
-IMPORT M3CG, Expr, ExprRep, Type, AddressExpr;
+IMPORT M3CG, Expr, ExprRep, Type, AddressExpr, CallExpr, LoopholeExpr;
 IMPORT Target, TInt, RefType, Host, OpenArrayType, M3RT;
 IMPORT MSIR, MSIRBuilder;
 
@@ -97,23 +97,49 @@ PROCEDURE NoteWrites (p: P) =
     Expr.NoteWrite (p.a);
   END NoteWrites;
 
-(* An explicit NIL check where the reference's use is at an unknown offset
-   or beyond the first readable page, so dereferencing NIL would not
-   reliably fault in hardware. *)
 PROCEDURE Compile (p: P): MSIR.Value =
-  VAR EasyCheck := Target.First_readable_addr * Target.Char.size;
-      v := Expr.Compile (p.a);
-      k: MSIR.TypeKind;
+  VAR v := Expr.Compile (p.a);
   BEGIN
-    IF v = NIL THEN RETURN NIL END;
-    IF (p.offset < 0) OR (EasyCheck <= p.offset) THEN
-      k := MSIR.Kind (MSIR.ValueType (v));
-      IF k = MSIR.TypeKind.Ptr OR k = MSIR.TypeKind.GcRef THEN
-        MSIRBuilder.EmitNilCheck (v, ORD (M3CG.RuntimeError.BadMemoryReference));
-      END;
-    END;
+    IF v # NIL THEN Emit (v, p.a, p.offset) END;
     RETURN v;
   END Compile;
+
+(* The dereference is an error if v is NIL, whether or not anything uses
+   what it reaches (2.6.3).  A test is needed where the use is at an unknown
+   offset or beyond the first readable page, so that it would not reliably
+   fault in hardware; elsewhere, only if no access is sure to be made, which
+   MSIRNil decides once the procedure is complete.  An address made a
+   reference by LOOPHOLE, only to dereference it, is the unsafe idiom for
+   passing C an address that may be NIL (LOOPHOLE (a, UNTRACED REF T)^ as a
+   VAR actual), so nothing is checked where it is not read or written. *)
+PROCEDURE Emit (v: MSIR.Value;  e: Expr.T;  offset: INTEGER) =
+  VAR EasyCheck := Target.First_readable_addr * Target.Char.size;
+      need := MSIR.NilNeed.Deref;
+  BEGIN
+    IF NOT Host.doNilChk
+       OR NOT MSIR.Kind (MSIR.ValueType (v)) IN
+                SET OF MSIR.TypeKind {MSIR.TypeKind.Ptr, MSIR.TypeKind.GcRef} THEN
+      RETURN;
+    END;
+    IF (offset < 0) OR (EasyCheck <= offset) THEN
+      need := MSIR.NilNeed.Always;
+    ELSIF IsLoophole (e) THEN
+      need := MSIR.NilNeed.Access;
+    END;
+    MSIRBuilder.EmitNilCheck (v, ORD (M3CG.RuntimeError.BadMemoryReference),
+                              need);
+  END Emit;
+
+PROCEDURE IsLoophole (e: Expr.T): BOOLEAN =
+  BEGIN
+    TYPECASE e OF
+    | NULL => RETURN FALSE;
+    | CallExpr.T (ce) =>
+        RETURN ce.args # NIL AND NUMBER (ce.args^) > 0
+           AND LoopholeExpr.Operand (ce.args[0]) # ce.args[0];
+    ELSE RETURN FALSE;
+    END;
+  END IsLoophole;
 
 PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN

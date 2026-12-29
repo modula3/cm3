@@ -1,7 +1,7 @@
 MODULE MSIREmit;
 
 IMPORT MSIR, MSIRPrinter, MSIRVerifier, MSIRToLLVM, MSIRBuilder, M3ID, RTParams, Target, Text, FileWr, Stdio, Wr, Thread, OSError;
-IMPORT RunTyme, Error, Fmt, Host, MSIRRuntime, MSIRType;
+IMPORT RunTyme, Error, Fmt, Host, MSIRRuntime, MSIRNil, MSIRType;
 
 <*FATAL Thread.Alerted, Wr.Failure*>
 
@@ -162,6 +162,21 @@ PROCEDURE EndUnit() =
                OR Target.MSIRC;
   BEGIN
     IF curModule = NIL THEN RETURN END;
+    (* Which NIL checks the hardware makes: here, before anything reads the
+       unit's code, so that the lowerings and the hooks below see only the
+       tests to be made.  The other policies, to compare: @M3nomsirnil,
+       @M3msirnilloads and @M3msirnilall. *)
+    VAR policy := MSIRNil.Policy.Derefs;
+    BEGIN
+      IF RTParams.IsPresent("msirnilall") THEN
+        policy := MSIRNil.Policy.All;
+      ELSIF RTParams.IsPresent("msirnilloads") THEN
+        policy := MSIRNil.Policy.Loads;
+      ELSIF RTParams.IsPresent("nomsirnil") THEN
+        policy := MSIRNil.Policy.None;
+      END;
+      MSIRNil.Resolve(curModule, policy);
+    END;
     (* Register hook procs now — RTHooks is available after full compilation
        of the unit (imports resolved).  BeginUnit is too early: the Assert
        in RunTyme.LookUpProc fires if hooks = NIL (RTHooks not yet seen).

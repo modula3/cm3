@@ -165,6 +165,7 @@ proc configure_c_compiler() is
     % Studio cc takes no GNU flags; by default (-xalias_level=any) it does
     % not optimize on type-based aliasing (see Unix.common).
     m3back_c_semantics = [ ]
+    m3back_c_nil = [ ]
   end
 
   % SYSTEM_LD = "/usr/ccs/bin/ld"

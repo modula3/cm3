@@ -613,6 +613,11 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
     | MSIR.Op.NilCheck =>
         Wr.PutText(wr, " ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
+        CASE MSIR.InsnNilNeed(i) OF
+        | MSIR.NilNeed.Always =>
+        | MSIR.NilNeed.Deref  => Wr.PutText(wr, ", deref");
+        | MSIR.NilNeed.Access => Wr.PutText(wr, ", access");
+        END;
         Wr.PutText(wr, ", code " & Fmt.Int(MSIR.InsnCheckCode(i)));
     | MSIR.Op.RangeCheck =>
         Wr.PutText(wr, " ");

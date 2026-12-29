@@ -9124,6 +9124,37 @@ its inventory).  Rules first, where one was decided:
   against a bound that did not fit; they are target integers (p484), as
   are a LONGINT variable's initial value and a FOR step.  CASE labels are
   still the host's INTEGER.
+- **B113. A dereference of NIL whose value is unused.**  `r^` is a checked
+  runtime error if r is NIL (2.6.3), whatever becomes of the value: EVAL
+  evaluates its expression (2.3.3), and so does an assignment to a
+  variable that is never read.  MSIR left the check of a small offset to
+  the hardware, but MSIRToM3CG drops a load whose value is not used, and so
+  do the C and LLVM optimizers.  The front end now states every
+  dereference as a `nil_check` with what it needs (`MSIR.NilNeed`):
+  *Always* a test (offset unknown, or beyond the first readable page),
+  *Deref*, or *Access* (the reference is itself a LOOPHOLE).
+  `MSIRNil.Resolve`, run once in `EndUnit` before any lowering, removes
+  those the hardware is sure to make: before anything the program could
+  observe there is a store, or a load whose value is used on every path.
+  So the lowerings agree, and a used load still costs nothing.
+  - A C or LLVM optimizer takes a load to show that its pointer is not
+    null, deletes a check that follows, and then deletes the load too.  C
+    is therefore compiled with `-fno-delete-null-pointer-checks`
+    (`m3back_c_nil`, for MSIRToC's typed C as well), and MSIRToLLVM's
+    procedures are `null_pointer_is_valid`.
+  - The policy is `Derefs`: also tested is a dereference that reads
+    nothing before something the program could observe (WITH, a VAR or
+    READONLY actual, ADR, SUBARRAY, a value of no size), so that the error
+    is reported there (m3test p490).  Not reported: a value only an
+    optimizer finds unused, after inlining or constant propagation, or
+    because a later store overwrites it; `All` (`@M3msirnilall`) reports
+    that too.  `Loads` (`@M3msirnilloads`) tests only references that have
+    a load that may be unused; `None` (`@M3nomsirnil`) is as before.
+  - The address of a field through a LOOPHOLE, `ADR (LOOPHOLE (a, T).f)`,
+    is never tested when nothing is read, under any policy: unsafe code
+    computes offsets and passes C possibly null addresses so.  A reading of
+    "as on master", not of the report.
+  m3tests p489, p490.
 
 - **The CG walk's own bugs the probes found**, on master.  Fixed there:
   B77 (#1477), B76 (#1478), B80 (#1479); `NUMBER` and `LAST` of a

@@ -572,6 +572,7 @@ REVEAL Insn = BRANDED "MSIR.Insn" REF RECORD
   atomicBarrier := BarrierDecision.Undecided; (* AtomicLoad, AtomicRMW *)
   checkCode:   INTEGER := 0;      (* check ops: M3CG.RuntimeError code *)
   checkUnsigned: BOOLEAN := FALSE; (* range_check: unsigned compare *)
+  nilNeed:   NilNeed := NilNeed.Always;  (* nil_check *)
   typeTest:    TypeTest := TypeTest.Exact; (* istype, narrow *)
   typeUid:     INTEGER := 0;                (* istype, narrow, new, method *)
   methodOff:   INTEGER := 0;                (* method: suite byte offset *)
@@ -3114,12 +3115,17 @@ PROCEDURE BuildCovRegister(b: Block;  table: Value) =
     addInsn(b, i);
   END BuildCovRegister;
 
-PROCEDURE BuildNilCheck(b: Block;  ref: Value;  code, line: INTEGER) =
+PROCEDURE InsnNilNeed(i: Insn): NilNeed =
+  BEGIN RETURN i.nilNeed END InsnNilNeed;
+
+PROCEDURE BuildNilCheck(b: Block;  ref: Value;  code, line: INTEGER;
+                        need := NilNeed.Always) =
   VAR
     i := NEW(Insn);
     ops := NEW(REF ARRAY OF Value, 1);
   BEGIN
     i.op := Op.NilCheck;
+    i.nilNeed := need;
     i.checkCode := code;  i.srcLine := line;
     ops[0] := ref;
     i.operands := ops;
