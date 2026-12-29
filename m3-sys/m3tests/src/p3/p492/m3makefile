@@ -1,0 +1,9 @@
+% RTIO.PutE, PutF and PutG are not available on Windows.
+interface ("Floats")
+if equal (OS_TYPE, "POSIX")
+  implementation ("FloatsC")
+else
+  implementation ("FloatsNone")
+end
+implementation ("Main")
+include ("../../Test.common")
