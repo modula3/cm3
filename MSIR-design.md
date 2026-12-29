@@ -4015,7 +4015,7 @@ discipline; nothing below is duplicated between back ends):
 7i. *MSIRToC as the C back end of the targets already `ex_frame`*:
    AMD64_FREEBSD, AMD64_MINGW and S390X_LINUX (the step 7 plan's step 7i;
    no EH model changes, so no link breaks).  *Done (2026-12-25, branch
-   `msirc-7i`; not on msir):*
+   `msirc-7i`; on msir):*
    - *Selection: `M3_MSIRC`,* a configuration variable inside
      `M3_BACKEND_MODE = "C"` (the plan's decision 6: no new mode name, so
      the previous release's cm3 reads the configuration), after 7o's
@@ -4362,7 +4362,7 @@ discipline; nothing below is duplicated between back ends):
 
 7d. *Plain C for `ex_frame` MSIRToC* (the step 7 plan's step 7d and
    decisions 7 and 8; no default changes).  *Done (2026-12-26, branch
-   `msirc-7d`; not on msir):*
+   `msirc-7d`; on msir):*
    - *Selection: from the model, not a new variable.*  A build is plain
      C when the back end is C, the model `ex_frame` (no stack walker, no
      SEH), and MSIRToC strict: `M3_MSIRC` (7i) or `@M3msircstrict`.  Then
@@ -4491,7 +4491,7 @@ discipline; nothing below is duplicated between back ends):
    valid C++ once nothing compiles it as C++ (plan decision 7).
 
 7b. *MSIRToC on 32-bit targets, strictly* (the step 7 plan's step 7b; no
-   default changes).  *Done (2026-12-26, branch `msirc-7b`; not on msir):*
+   default changes).  *Done (2026-12-26, branch `msirc-7b`; on msir):*
    - *Nothing left to remove.*  The plan's 7b ("remove the refusal and
      `IntC`") was written before 6a landed: `Lowerable` has taken 32-bit
      targets since 6a (`IntC`/`WordC` from `Target`, `CAlign`, counts,
@@ -4580,7 +4580,7 @@ discipline; nothing below is duplicated between back ends):
    check could be dropped in MSIRToC.
 
 7c. *Windows compiles MSIRToC's output as C11* (the step 7 plan's step
-   7c; no default changes).  *Done (2026-12-27, branch `msirc-7c`; not on
+   7c; no default changes).  *Done (2026-12-27, branch `msirc-7c`; on
    msir):*
    - *Already done before 7c*: the `.c` naming (7o for ex_seh's units,
      7d for plain C's units and `_m3main`), so `cl` compiled the C as C
@@ -4706,7 +4706,7 @@ discipline; nothing below is duplicated between back ends):
    refuses the nesting (x64's accepts it), but the outlining is done on
    every SEH target, for one lowering (Tony, 2026-12-29).
 
-   *Done (2026-12-29, branch `msirc-c2702`; not on msir):*
+   *Done (2026-12-29, branch `msirc-c2702`; on msir):*
    - *Where: an MSIR-to-MSIR pass, `msir/MSIROutline`, that MSIRToC runs
      under ex_seh.*  `MSIRToC.Lower`, after `MSIRRuntime.Expand` and before
      anything is planned or laid out, calls `OutlineSEH`: in each
@@ -4806,13 +4806,13 @@ discipline; nothing below is duplicated between back ends):
      ladders on ARM64_DARWIN, AMD64_DARWIN, AMD64_LINUX and ARM64_LINUX,
      the ex_frame MSIRToC jobs, AMD64_NT, I386_NT and I386_NT-msirc).
 
-   *Left for Tony*: the RETURN or EXIT out of FINALLY code during an
+   *Accepted as is* (Tony, 2026-12-29): the RETURN or EXIT out of FINALLY code during an
    exception is still a `return` or `goto` out of the `__finally` (C4532,
    7o's choice), now on ARM64 too, where CI's m3tests pass with it
    (p474's `RetDiscard`, `ExitDiscard`; r014).
 
 7f. *The std packages through MSIRToC in plain C on two targets* (the
-   step 7 plan's step 7f).  *Done (2026-12-29, branch `msirc-7f`; not on
+   step 7 plan's step 7f).  *Done (2026-12-29, branch `msirc-7f`; on
    msir):*
    - *What was built.*  The std set (`do-cm3-std`, concierge's `all`
      less `m3cc`: every package of `pkginfo.txt` the target is offered,
@@ -4910,17 +4910,15 @@ discipline; nothing below is duplicated between back ends):
      p453 (known) and r024, which then passes there (the -O3 inlining
      above); AMD64_LINUX plain C strict 633/633 and M3C 629/633 (p452,
      p453, r014, r015, known).
-   - *Decision for Tony: the unoptimised cost of correct fault reports.*
-     (a) Keep `M3_INLINE` (on the branch): reports, stack dumps and
-     debuggers see the procedure; unoptimised `.text` +13% to +18%.
-     (b) Under gcc and clang write an untyped access as a `may_alias`
-     dereference (`*(T __attribute__((may_alias))*)p`), one instruction
-     at -O0 and the same code as `memcpy` optimised, with the helpers
-     kept for other compilers; that gives up decision 2's "one form on
-     every compiler", and assumes the access is aligned.  (c) Accept
-     the misattribution unoptimised (the old helpers).  Also open: MSVC
-     ignores `__forceinline` under `/Od` (`/Ob0`), so there a helper
-     stays a call.
+   - *Decided (Tony, 2026-12-29): the helpers stay `M3_INLINE`.*  Reports,
+     stack dumps and debuggers see the procedure that faulted; the cost is
+     unoptimised `.text` 13% to 18% larger, and optimised code is
+     unchanged.  Not chosen: under gcc and clang, writing an untyped access
+     as a `may_alias` dereference (`*(T __attribute__((may_alias))*)p`),
+     one instruction at -O0, which gives up decision 2's "one form on every
+     compiler" and assumes the access is aligned; and accepting the
+     misattribution.  Open: MSVC ignores `__forceinline` under `/Od`
+     (`/Ob0`), so there a helper stays a call.
 
 **Decisions (Tony, 2026-12-12):**
 1. *EH on the C path: `ex_frame` only.*  MSIRToC emits plain C
