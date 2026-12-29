@@ -213,6 +213,30 @@ proc StripCompilerEcho (Path) is
   end
 end
 
+% A runtime error's pc line, "***    pc = 0x<pc> = <procedure> + 0x<offset>
+% in <file>", without the addresses, which vary from build to build: the
+% procedure and the file are what a test can check (r024).  A pc the
+% runtime could not place keeps only "*** pc".
+proc NormalizePCLines (text) is
+  if not tcontains (text, "pc = 0x")
+    return text
+  end
+  local res = ""
+  foreach line in split (text, "\n")
+    local norm = line
+    if tcontains (line, "pc = 0x")
+      norm = ""
+      foreach tok in split (line, " ")
+        if not equal (tok, "=") and not equal (tok, "+") and not equal (sub (tok, 0, 2), "0x")
+          norm = norm & tok & " "
+        end
+      end
+    end
+    res = res & norm & "\n"
+  end
+  return res
+end
+
 proc cmp_file (dir, file, ignoreLinesWith, ignoreTexts, probeForTargetSpecificFile) is
   local ExpectedPath = dir & "/" & file
   local OutputPath = dir & "/" & BUILD_DIR & "/" & file
@@ -247,6 +271,8 @@ proc cmp_file (dir, file, ignoreLinesWith, ignoreTexts, probeForTargetSpecificFi
   % Windows checkout can give the expected files CRLF (git's autocrlf).
   local OutputContents = del_chars (fs_contents (OutputPath), "\r")
   local ExpectedContents = del_chars (fs_contents (ExpectedPath), "\r")
+  OutputContents = NormalizePCLines (OutputContents)
+  ExpectedContents = NormalizePCLines (ExpectedContents)
 
   if not empty (ignoreLinesWith)
     local ocLines = split (OutputContents, "\n")
@@ -1166,6 +1192,10 @@ r_test ("r0", "r020", "assigning LOOPHOLE (p, P), p a nested procedure passed as
 r_test ("r0", "r021", "a nested procedure LOOPHOLEd to ADDRESS: a static warning and a checked runtime error")
 r_test ("r0", "r022", "assigning a VAR formal bound to a value formal that holds a nested procedure is a checked runtime error")
 r_test ("r0", "r023", "calling a NIL procedure value through a formal is a checked runtime error on every closure encoding (O18)")
+if equal (OS_TYPE, "POSIX")
+  % Windows reports an access violation differently (RTWinExc).
+  r_test ("r0", "r024", "a NIL dereference by a method call is reported in the procedure that makes it, unoptimised")
+end
 r_test ("r0", "r009", "sub-byte field assigned a value outside its range")
 r_test ("r0", "r008", "INC past the upper bound of a subrange variable")
 r_test ("r0", "r007", "VALUE argument outside its formal's subrange")

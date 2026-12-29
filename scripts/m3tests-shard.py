@@ -27,8 +27,9 @@ import subprocess
 import sys
 import time
 
-# Every top-level test call in src/m3makefile.
-TESTCALL = re.compile(r"^(p_test|c_test|e_test|r_test|x_test|build_flags_test"
+# Every test call in src/m3makefile, indented if it is inside an "if" (r024,
+# POSIX only).
+TESTCALL = re.compile(r"^\s*(p_test|c_test|e_test|r_test|x_test|build_flags_test"
                       r"|p_run_flags_test|mixed_portability_test)\s*\(")
 
 
