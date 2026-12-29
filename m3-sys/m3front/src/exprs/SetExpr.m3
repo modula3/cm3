@@ -736,6 +736,20 @@ PROCEDURE Capture (p: P;  ca: CaptureAnalysis.T) =
     END;
   END Capture;
 
+PROCEDURE MemberIndex (p: P;  e: Expr.T): MSIR.Value =
+(* The bit index in the set of e, an element or a bound of a range, at INTEGER
+   width; or NIL.  e must lie in the set's domain (a bound too, whether or not
+   its range is empty), and is checked at its own width, before anything
+   narrows it to the set's. *)
+  VAR v := Expr.Compile (e);
+  BEGIN
+    IF v = NIL THEN RETURN NIL END;
+    v := CheckExpr.EmitChecks (v, e, p.minT, p.maxT,
+                               M3CG.RuntimeError.ValueOutOfRange);
+    IF v = NIL THEN RETURN NIL END;
+    RETURN MSIRBuilder.SetIndex (MSIRBuilder.CurrentBlock (), v, p.minI);
+  END MemberIndex;
+
 (*EXPORTED:*)
 PROCEDURE Compile (p: P): MSIR.Value =
   VAR
@@ -744,8 +758,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
     blk    : MSIR.Block;
     minOrd : INTEGER;
     result : MSIR.Value;
-    elt    : MSIR.Value;
-    bit    : MSIR.Value;
+    elt, loV, hiV, ones, mask : MSIR.Value;
     lo, hi : Expr.T;
   BEGIN
     EVAL Type.CheckInfo (p.type, info);
@@ -807,104 +820,42 @@ PROCEDURE Compile (p: P): MSIR.Value =
     END;
 
     (* OR in non-constant members from p.others (single elements and ranges). *)
-    IF p.nOthers > 0 THEN
-      blk := MSIRBuilder.CurrentBlock ();
-      FOR i := 0 TO p.nOthers - 1 DO
-        IF RangeExpr.Split (p.others[i], lo, hi) THEN
-          (* Runtime range lo..hi: set bits [lo-minOrd .. hi-minOrd].
-             mask = lshr(ones, (size-1) - hi_bit) AND shl(ones, lo_bit)
-             This naturally yields 0 for empty ranges (lo > hi). *)
-          VAR loV, hiV, ones, upper, lower, rng : MSIR.Value;
-          BEGIN
-            (* Each bound must lie in the set's domain, whether or not the
-               range is empty. *)
-            loV := Expr.Compile (lo);  IF loV = NIL THEN RETURN NIL END;
-            loV := CheckExpr.EmitChecks (loV, lo, p.minT, p.maxT,
-                                             M3CG.RuntimeError.ValueOutOfRange);
-            IF loV = NIL THEN RETURN NIL END;
-            hiV := Expr.Compile (hi);  IF hiV = NIL THEN RETURN NIL END;
-            hiV := CheckExpr.EmitChecks (hiV, hi, p.minT, p.maxT,
-                                             M3CG.RuntimeError.ValueOutOfRange);
-            IF hiV = NIL THEN RETURN NIL END;
-            blk := MSIRBuilder.CurrentBlock ();
-            IF MSIRBuilder.IsWideSet (ti) THEN
-              (* set_range on the bounds' bit indices; empty if lo > hi *)
-              rng := MSIR.BuildSetRange (blk, "", ti,
-                       MSIRBuilder.SetIndex (blk, loV, minOrd),
-                       MSIRBuilder.SetIndex (blk, hiV, minOrd));
-              result := MSIR.BuildSetUnion (blk, "", result, rng);
-            ELSE
-            IF MSIR.BitWidth (MSIR.ValueType (loV)) < info.size THEN
-              loV := MSIR.BuildZExt (blk, "", loV, ti);
-            ELSIF MSIR.BitWidth (MSIR.ValueType (loV)) > info.size THEN
-              loV := MSIR.BuildINarrow (blk, "", loV, ti);
-            END;
-            IF MSIR.BitWidth (MSIR.ValueType (hiV)) < info.size THEN
-              hiV := MSIR.BuildZExt (blk, "", hiV, ti);
-            ELSIF MSIR.BitWidth (MSIR.ValueType (hiV)) > info.size THEN
-              hiV := MSIR.BuildINarrow (blk, "", hiV, ti);
-            END;
-            IF minOrd # 0 THEN
-              VAR m := MSIR.ConstInt (ti, minOrd);
-              BEGIN
-                loV := MSIR.BuildISub (blk, "", loV, m);
-                hiV := MSIR.BuildISub (blk, "", hiV, m);
-              END;
-            END;
-            ones  := MSIR.ConstInt (ti, -1);
-            (* Upper mask {0..hi}: a logical shift right of all ones, so
-               zeros come in from the top (M3CG's shift_right, which
-               CG.Set_range uses; an arithmetic shift keeps every bit and
-               the range runs to the top of the set). *)
-            upper := MSIR.BuildILShr (blk, "", ones,
-                       MSIR.BuildISub (blk, "", MSIR.ConstInt (ti, info.size - 1), hiV));
-            lower := MSIR.BuildIShl (blk, "", ones, loV);
-            rng   := MSIR.BuildIAnd (blk, "", upper, lower);
-            result := MSIR.BuildIOr (blk, "", result, rng);
-            END;
-          END;
+    FOR i := 0 TO p.nOthers - 1 DO
+      IF RangeExpr.Split (p.others[i], lo, hi) THEN
+        loV := MemberIndex (p, lo);  IF loV = NIL THEN RETURN NIL END;
+        hiV := MemberIndex (p, hi);  IF hiV = NIL THEN RETURN NIL END;
+        blk := MSIRBuilder.CurrentBlock ();
+        IF MSIRBuilder.IsWideSet (ti) THEN
+          (* set_range on the bounds' bit indices; empty if lo > hi *)
+          mask := MSIR.BuildSetRange (blk, "", ti, loV, hiV);
         ELSE
-          elt := Expr.Compile (p.others[i]);
-          IF elt = NIL THEN RETURN NIL END;
-          blk := MSIRBuilder.CurrentBlock ();
-          IF MSIRBuilder.IsWideSet (ti) THEN
-            (* set_singleton of the element's bit index, after the same
-               domain check as below, done on the INTEGER value *)
-            VAR iT := MSIR.TI (Target.Integer.size);
-                e  := MSIRBuilder.SetIndex (blk, elt, 0);
-            BEGIN
-              MSIRBuilder.EmitRangeCheck (e, MSIR.ConstInt (iT, p.minI),
-                                          MSIR.ConstInt (iT, p.maxI), FALSE,
-                                          ORD (M3CG.RuntimeError.ValueOutOfRange));
-              blk := MSIRBuilder.CurrentBlock ();
-              IF minOrd # 0 THEN
-                e := MSIR.BuildISub (blk, "", e, MSIR.ConstInt (iT, minOrd));
-              END;
-              result := MSIR.BuildSetUnion (blk, "", result,
-                          MSIR.BuildSetSingleton (blk, "", ti, e));
-            END;
-          ELSE
-          IF MSIR.BitWidth (MSIR.ValueType (elt)) < info.size THEN
-            elt := MSIR.BuildZExt (blk, "", elt, ti);
-          ELSIF MSIR.BitWidth (MSIR.ValueType (elt)) > info.size THEN
-            elt := MSIR.BuildINarrow (blk, "", elt, ti);
-          END;
-          (* A runtime element must lie in the set's domain [minI..maxI];
-             otherwise it is a checked ValueOutOfRange error (the C backend
-             checks this — e.g. BigSet{0, LAST(BigRng)+1}, where the element is
-             a computed value not folded at compile time). *)
-          MSIRBuilder.EmitRangeCheck (elt, MSIR.ConstInt (ti, p.minI),
-                                      MSIR.ConstInt (ti, p.maxI), FALSE,
-                                      ORD (M3CG.RuntimeError.ValueOutOfRange));
-          blk := MSIRBuilder.CurrentBlock ();
-          IF minOrd # 0 THEN
-            elt := MSIR.BuildISub (blk, "", elt,
-                                   MSIR.ConstInt (ti, minOrd));
-          END;
-          bit    := MSIR.BuildIShl (blk, "", MSIR.ConstInt (ti, 1), elt);
-          result := MSIR.BuildIOr  (blk, "", result, bit);
-          END;
+          (* The masks {0..hi} and {lo..}, whose intersection is empty if
+             lo > hi.  The first is a logical shift right of all ones, so
+             zeros come in from the top (M3CG's shift_right, which
+             CG.Set_range uses; an arithmetic shift keeps every bit and the
+             range runs to the top of the set). *)
+          loV  := MSIRBuilder.CoerceToMSIR (blk, loV, ti);
+          hiV  := MSIRBuilder.CoerceToMSIR (blk, hiV, ti);
+          ones := MSIR.ConstInt (ti, -1);
+          mask := MSIR.BuildIAnd (blk, "",
+                    MSIR.BuildILShr (blk, "", ones,
+                      MSIR.BuildISub (blk, "",
+                                      MSIR.ConstInt (ti, info.size - 1), hiV)),
+                    MSIR.BuildIShl (blk, "", ones, loV));
         END;
+      ELSE
+        elt := MemberIndex (p, p.others[i]);  IF elt = NIL THEN RETURN NIL END;
+        blk := MSIRBuilder.CurrentBlock ();
+        IF MSIRBuilder.IsWideSet (ti) THEN
+          mask := MSIR.BuildSetSingleton (blk, "", ti, elt);
+        ELSE
+          mask := MSIR.BuildIShl (blk, "", MSIR.ConstInt (ti, 1),
+                                  MSIRBuilder.CoerceToMSIR (blk, elt, ti));
+        END;
+      END;
+      IF MSIRBuilder.IsWideSet (ti)
+        THEN result := MSIR.BuildSetUnion (blk, "", result, mask);
+        ELSE result := MSIR.BuildIOr (blk, "", result, mask);
       END;
     END;
     RETURN result;

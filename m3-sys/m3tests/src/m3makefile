@@ -771,6 +771,7 @@ p_test ("p3", "p379", "array constructors of elements a byte or more wide that a
 p_test ("p3", "p472", "uninitialised locals hold a fixed value, zero, unoptimized and optimized: scalars, a record, an array, up-level variables, a block's on each entry")
 p_test ("p3", "p473", "closures and plain procedures, C functions included, told apart through formals by the target's closure encoding (O18)")
 p_test ("p3", "p474", "FINALLY code holding a TRY EXCEPT: exits, exceptions, nesting, up-level variables (outlined under ex_seh, C2702)")
+p_test ("p3", "p475", "set constructor elements range checked before they are narrowed to an index into the set")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
 p_test ("p3", "p423", "RAISES clauses are checked at run time on every target")
 p_test ("p3", "p342", "record and array constants with a SET field wider than a word")

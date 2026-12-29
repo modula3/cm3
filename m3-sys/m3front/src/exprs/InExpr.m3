@@ -121,15 +121,26 @@ PROCEDURE CompileRaw (p: P): MSIR.Value =
     IF MSIRBuilder.IsWideSet (MSIR.ValueType (setVal)) THEN
       (* A multi-word set: set_member on the element's bit index, which
          must lie in the set's domain (D19); outside it the answer is FALSE. *)
-      VAR iT  := MSIR.TI (Target.Integer.size);
-          adj := MSIRBuilder.SetIndex (blk, elt, minOrd);
-          inRange, member: MSIR.Value;
+      VAR iT := MSIR.TI (Target.Integer.size);
+          et := iT;
+          adj, inRange, member: MSIR.Value;
       BEGIN
         IF NOT needRangeCheck THEN
-          RETURN MSIR.BuildSetMember (blk, "", setVal, adj);
+          RETURN MSIR.BuildSetMember (blk, "", setVal,
+                                      MSIRBuilder.SetIndex (blk, elt, minOrd));
+        END;
+        (* compared at the element's own width, before a LONGINT is narrowed
+           to an INTEGER *)
+        IF MSIR.BitWidth (MSIR.ValueType (elt)) > Target.Integer.size THEN
+          et := MSIR.TI (MSIR.BitWidth (MSIR.ValueType (elt)));
+        END;
+        adj := MSIRBuilder.CoerceToMSIR (blk, elt, et);
+        IF minOrd # 0 THEN
+          adj := MSIR.BuildISub (blk, "", adj, MSIR.ConstInt (et, minOrd));
         END;
         inRange := MSIR.BuildICmp (blk, "", MSIR.CmpPred.Ule, adj,
-                                   MSIR.ConstInt (iT, maxOrd - minOrd));
+                                   MSIR.ConstInt (et, maxOrd - minOrd));
+        adj := MSIRBuilder.CoerceToMSIR (blk, adj, iT);
         adj := MSIR.BuildSelect (blk, "", inRange, adj, MSIR.ConstZero (iT));
         member := MSIR.BuildSetMember (blk, "", setVal, adj);
         RETURN MSIR.BuildIAnd (blk, "", inRange, member);

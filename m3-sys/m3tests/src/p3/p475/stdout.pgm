@@ -1,0 +1,16 @@
+Small {257}: range fault
+Small {8}: range fault
+Small {-1}: range fault
+Small {1..258}: range fault
+Small {1, 3..5}: ok
+High {130}: ok
+High {126..132}: ok
+High {124}: range fault
+High {386}: range fault
+Neg {-3, 4}: ok
+Neg {253}: range fault
+Wide {1000}: range fault
+Wide {326}: range fault
+Wide {70, 60..65}: ok
+Short {65537}: range fault
+FALSE FALSE FALSE
