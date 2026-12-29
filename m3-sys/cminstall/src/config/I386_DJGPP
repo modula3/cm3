@@ -14,7 +14,6 @@ readonly NOPTHREAD = 1 % user threads
 SYSTEM_LIBS =
 {
   "LIBC"   : [ ],
-  "UNWIND" : [ ], % No libunwind, at least not needed, but to build m3core.
 }
 
 SYSTEM_LIBORDER = [ "LIBC" ]

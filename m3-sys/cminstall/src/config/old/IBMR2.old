@@ -229,7 +229,6 @@ SYSTEM_LIBS = {
                    END_CONFIG, "-lXaw", "-lXmu", "-lXext",
                                  "-lXt", "-lX11" ],
   "TCP"    : [ ],
-  "UNWIND" : [ ],
 }
 
 % SYSTEM_LIBORDER defines the order in which SYSTEM_LIBS should be

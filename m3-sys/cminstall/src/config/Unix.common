@@ -51,7 +51,6 @@ SYSTEM_LIBS =
 %    "READLINE"   : [ "-lreadline" ], % breaks CM3 compile in the github system?
     "MPFR"       : [ "-lmpfr" ],
     "EXPAT"      : [ "-lexpat" ],
-    "UNWIND"     : [ ],
 }
 
 end
@@ -62,7 +61,7 @@ end
 if not defined ("SYSTEM_LIBORDER")
     SYSTEM_LIBORDER = [ "OPENGL", "DECPEX", "MOTIF", "X11", "TCP", "MYSQL",
                         "ODBC", "POSTGRES95", "FLEX-BISON", "LEX-YACC",
-                        "READLINE", "EXPAT", "MPFR", "UNWIND", "LIBC" ]
+                        "READLINE", "EXPAT", "MPFR", "LIBC" ]
 end
 
 %--------------------------------------------------------- Modula-3 backend ---

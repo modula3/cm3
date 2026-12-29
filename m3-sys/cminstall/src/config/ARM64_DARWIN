@@ -22,7 +22,4 @@ include("Darwin.common")
 % Native ARM64 cm3 can safely increase this if desired.
 M3_PARALLEL_BACK = 1
 
-% libunwind is always available in libSystem.B.dylib on macOS — no extra link flags needed.
-SYSTEM_LIBS{"UNWIND"} = []
-
 % ODBC, X11 and OpenGL are configured in Darwin.common, if installed.

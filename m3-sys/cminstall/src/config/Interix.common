@@ -18,7 +18,6 @@ SYSTEM_LIBS =
 %   "MOTIF"      : [ "-lXm" ],
     "TCP"        : [ ],
 %   "X11"        : [  "-L/usr/X11R6/lib", "-lXaw", "-lXmu", "-lXext", "-lXt", "-lSM", "-lICE", "-lX11" ],
-    "UNWIND"     : [ ],
 }
 
 proc AdjustShared(shared) is % disable shared

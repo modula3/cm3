@@ -41,7 +41,6 @@ SYSTEM_LIBS = {
     "MOTIF"      : ["-lXm"],
     "X11"        : ["-lXext", "-lXt", "-lX11"],
     "TCP"        : [ ],
-    "UNWIND"     : [ ], % No libunwind, at least not needed, but to build m3core.
 }
 
 SYSTEM_LIBORDER = ["OPENGL", "MOTIF", "X11", "TCP", "LEX-YACC", "LIBC"]
