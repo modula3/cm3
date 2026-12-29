@@ -25,7 +25,7 @@ IMPORT Fmt, CaptureAnalysis;
 
 IMPORT M3, M3ID, M3CG, Expr, ExprRep, Error, Type, ArrayType, PackedType;
 
-IMPORT KeywordExpr, RangeExpr, NamedExpr, OpenArrayType, Module;
+IMPORT KeywordExpr, RangeExpr, NamedExpr, OpenArrayType, RefType, Module;
 IMPORT IntegerExpr, EnumExpr, ConsExpr, SubrangeType, Target, TInt, Int, M3Buf;
 IMPORT AssignStmt, M3RT, ErrType;
 IMPORT MSIR, MSIRBuilder, MSIRType, MSIREmit, RecordExpr, SetExpr, Value;
@@ -1358,6 +1358,24 @@ PROCEDURE CheckUseFailure (top: T): BOOLEAN =
     RETURN TRUE;
   END CheckUseFailure;
 
+PROCEDURE HeapTempType (p: T;  innerT: Type.T): Type.T =
+(* REF ARRAY OF innerT, the type of the heap temporary p is built in, with a
+   typecell in this module if no import has one.  Which constructors need
+   one is not known until they are compiled, too late for
+   Type.SetGlobals. *)
+  BEGIN
+    IF p.refType = NIL THEN
+      p.refType := Type.Check (RefType.New (OpenArrayType.New (innerT),
+                                            traced := TRUE, brand := NIL));
+      Type.Compile (p.refType);
+      IF NOT Type.OwnsCell (p.refType)
+         AND NOT Type.IsForeignCell (p.refType) THEN
+        Type.AddCell (p.refType);
+      END;
+    END;
+    RETURN p.refType;
+  END HeapTempType;
+
 PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
                               e0: MSIR.Value): MSIR.Value =
 (* An open-typed constructor whose elements are DYNAMIC open-array values —
@@ -1367,9 +1385,12 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
    fixes the constructor's element shape; every other element's logical
    dimensions are runtime-checked against it (IncompatibleArrayShape — this
    is what makes a wrong-shaped element like O5Changed^ fault), then each
-   element's data is copied into a dynamically-sized flat temp.  Returns a
-   pointer to a freshly built dope {data, nElts, dims...} — the same shape
-   every downstream open-array consumer already handles.
+   element's data is copied into a temporary.  The temporary is a traced
+   open array in the heap (CG's RKTempDyn), as a VALUE formal's copy of an
+   open array is (B31): its size is unbounded, and stack allocated for it in
+   a loop would not be freed until the procedure returned.  Returns a
+   pointer to its dope {data, nElts, dims...}, the shape every downstream
+   open-array consumer already handles.
    Static levels BELOW an element's dope rank (a rank-3 value used where a
    rank-5 open type is expected) come from the element's MSIR fixed levels;
    the deepest level of a sub-byte-packed element is a byte array, so its
@@ -1379,11 +1400,11 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
     elemDepth := OpenArrayType.OpenDepth (innerT);
     nOuter    := p.eltCt;
     intT      := MSIR.TI (Target.Integer.size);
-    shapeB       := M3RT.OA_sizes DIV Target.Byte;
-    ipB       := Target.Integer.size DIV Target.Byte;
     dims      : REF ARRAY OF MSIR.Value;
     elemBytes : MSIR.Value := NIL;
-    flat      : MSIR.Value := NIL;
+    heap      : MSIR.Value := NIL;  (* the temporary, *)
+    flat      : MSIR.Value := NIL;  (* and its elements *)
+    info      : Type.Info;
     packBits  : INTEGER;
     eltMsirT  : MSIR.T;
     deepest, idxT, sub : Type.T;
@@ -1409,6 +1430,8 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
     eltMsirT := MSIRType.Translate
                   (OpenArrayType.NonopenEltType (Type.Base (innerT)));
     IF eltMsirT = NIL THEN eltMsirT := MSIR.TI (Target.Byte) END;
+
+    EVAL Type.CheckInfo (innerT, info);
 
     FOR i := 0 TO nOuter - 1 DO
       VAR lvI, dopeI, dataI : MSIR.Value;
@@ -1480,8 +1503,11 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
           END;
         END;
         IF i = 0 THEN
-          (* elemBytes := (prod dims) * packBits / 8;  flat := alloca. *)
+          (* elemBytes := (prod dims) * packBits / 8;  allocate. *)
           VAR tot := dims[0];
+              ref := HeapTempType (p, innerT);
+              sizes := NEW (REF ARRAY OF MSIR.Value, elemDepth + 1);
+              cell: MSIR.Value;
           BEGIN
             blk := MSIRBuilder.CurrentBlock ();
             FOR k := 1 TO elemDepth - 1 DO
@@ -1496,10 +1522,22 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
                                MSIR.ConstInt (intT, packBits)),
                              MSIR.ConstInt (intT, 3));
             END;
-            flat := MSIR.BuildAllocaDyn (blk, "",
-                      MSIR.BuildIMul (blk, "", elemBytes,
-                        MSIR.ConstInt (intT, nOuter)));
+            sizes[0] := MSIR.ConstInt (intT, nOuter);
+            SUBARRAY (sizes^, 1, elemDepth) := dims^;
+            cell := MSIRBuilder.TypeLinkValueForRefArray (Type.GlobalUID (ref));
+            IF cell = NIL THEN RETURN NIL END;
+            heap := MSIR.BuildOpenArrayNew (MSIRBuilder.CurrentBlock (), "",
+                      cell, TRUE, Type.GlobalUID (ref), sizes^,
+                      MSIR.TGcRef (MSIR.TOpenArray (elemDepth + 1, eltMsirT)));
+            blk  := MSIRBuilder.CurrentBlock ();
+            flat := MSIR.BuildLoad (blk, "", MSIR.TPtr (MSIR.TVoid ()),
+                      MSIRBuilder.BuildPtrByteOff (blk, "", heap,
+                                          M3RT.OA_elt_ptr DIV Target.Byte));
           END;
+        ELSIF info.isTraced THEN
+          (* evaluating this element may have collected, and left the
+             temporary clean *)
+          MSIR.BuildGcDirty (MSIRBuilder.CurrentBlock (), heap);
         END;
         blk := MSIRBuilder.CurrentBlock ();
         VAR dstI := MSIR.BuildPtrAddDyn (blk, "", flat,
@@ -1524,22 +1562,8 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
       END;
     END;
 
-    (* Result dope: {data=flat, n0=nOuter, n1..=first element's dims}. *)
-    VAR resT    := MSIR.TOpenArray (elemDepth + 1, eltMsirT);
-        resDope : MSIR.Value;
-    BEGIN
-      blk     := MSIRBuilder.CurrentBlock ();
-      resDope := MSIR.BuildAlloca (blk, "", resT);
-      MSIR.BuildStore (blk, flat, MSIR.BuildPtrAdd (blk, "", resDope, 0));
-      MSIR.BuildStore (blk, MSIR.ConstInt (intT, nOuter),
-                       MSIR.BuildPtrAdd (blk, "", resDope, shapeB));
-      FOR k := 0 TO elemDepth - 1 DO
-        MSIR.BuildStore (blk, dims[k],
-                         MSIR.BuildPtrAdd (blk, "", resDope,
-                                           shapeB + (k + 1) * ipB));
-      END;
-      RETURN resDope;
-    END;
+    RETURN MSIR.RetypeValue
+             (heap, MSIR.TPtr (MSIR.TOpenArray (elemDepth + 1, eltMsirT)));
   END DynOpenConstructor;
 
 (* An argument of constructor p whose shape an earlier argument fixed (made
