@@ -85,10 +85,10 @@ VAR allVolatile := FALSE;
    volatile, as M3C does, instead of the ones a longjmp could find changed
    (@M3msircallvolatile; for bisecting a miss of that analysis). *)
 
-VAR outlineAll := FALSE;
+VAR outlineFinally := FALSE;
 (* If TRUE, Lower moves FINALLY code that holds a TRY EXCEPT into a
    procedure of its own (MSIROutline) on every target, as it does on the
-   SEH targets (@M3msircoutline; for testing the outlining under
+   SEH targets (@M3msircoutlinefinally; for testing the outlining under
    ex_frame, where m3tests run on any host). *)
 
 END MSIRToC.

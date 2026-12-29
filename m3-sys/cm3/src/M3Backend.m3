@@ -55,9 +55,9 @@ VAR
      fallback on stderr; @M3msircverbose=FILE appends them to FILE.
      @M3msircallvolatile makes every local of a procedure that calls
      setjmp volatile (MSIRToC.allVolatile).
-     @M3msircoutline moves FINALLY code that holds a TRY EXCEPT into a
+     @M3msircoutlinefinally moves FINALLY code that holds a TRY EXCEPT into a
      procedure of its own on every target, as under ex_seh
-     (MSIRToC.outlineAll), to test that under ex_frame.
+     (MSIRToC.outlineFinally), to test that under ex_frame.
      Under ex_seh (Target.Has_SEH: AMD64_NT and ARM64_NT with M3_EX_SEH;
      O24 decision 1 as amended) exceptions are structured exception
      handling in C, which only MSIRToC writes: every unit from the front
@@ -293,7 +293,7 @@ PROCEDURE LowerC (m: MSIR.Module): BOOLEAN =
     END;
     IF ok THEN
       MSIRToC.allVolatile := RTParams.IsPresent ("msircallvolatile");
-      MSIRToC.outlineAll := RTParams.IsPresent ("msircoutline");
+      MSIRToC.outlineFinally := RTParams.IsPresent ("msircoutlinefinally");
       MSIRToC.Lower (m, c_wr);
     END;
     RETURN ok;

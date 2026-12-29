@@ -4755,7 +4755,7 @@ discipline; nothing below is duplicated between back ends):
      `ProcRemoveBlock`, `ProcMoveScope`, `ScopeSetParent`,
      `ProcInheritNames` (the new procedure's fresh names continue the old
      one's, since MSIRToC keys values by name).
-   - *`@M3msircoutline`* (`MSIRToC.outlineAll`) outlines the same FINALLY
+   - *`@M3msircoutlinefinally`* (`MSIRToC.outlineFinally`) outlines the same FINALLY
      code on every target, so that the pass is tested by m3tests under
      ex_frame on any host.
    - *Test: m3tests p474*: FINALLY code holding a TRY EXCEPT on the normal
@@ -4792,7 +4792,7 @@ discipline; nothing below is duplicated between back ends):
    - *I386_NT plain C (ex_frame, `-DM3_MSIRC`), the VM*: m3tests 633, p474
      failing only for its first version's compiler warnings (fixed;
      the fixed p474 run alone passes).
-   - *Outlining forced under ex_frame* (`@M3msircoutline`, strict
+   - *Outlining forced under ex_frame* (`@M3msircoutlinefinally`, strict
      MSIRToC, magpie): AMD64_LINUX 633/634 and I386_LINUX 633/634, the
      one failure p474's first version's warnings; p474's C has 20
      outlined procedures; ARM64_DARWIN (plain C, strict MSIRToC) 634/634,
