@@ -200,50 +200,33 @@ PROCEDURE Compile (p: P): MSIR.Value =
 PROCEDURE FixedSideExtents (e: Expr.T;  v: MSIR.Value;  openRank: INTEGER;
                             VAR (*OUT*) totElts: INTEGER): REF ARRAY OF INTEGER =
 (* Per-dimension element counts for the NON-dope side of an open-array
-   equality (a fixed array, or an open-TYPED constant materialised as flat
-   fixed data).  Prefer the static index count from the M3 type; when a level
-   of the M3 type is OPEN (idxT = NIL — e.g. CONST c = ARRAY OF ARRAY OF
-   INTEGER {...}), fall back to the MSIR value's FixedArray length at that
-   level (p280: the extents defaulted to 1, so every shape check against an
-   open-typed constant failed and `a # openTypedConst` was always TRUE).
-   totElts is the product of the extents — the M3 Type.Info size is the DOPE
-   size for open types and must not be used to count elements. *)
+   equality: a fixed array, whose type gives them, or an expression of open
+   array type laid out flat (e.g. CONST c = ARRAY OF ARRAY OF INTEGER {...}),
+   for which ArrayExpr knows them.  NIL if abandoned.  totElts is the product
+   of the extents; the M3 Type.Info size is the DOPE size for open types and
+   must not be used to count elements. *)
   VAR
     exts := NEW (REF ARRAY OF INTEGER, openRank);
     curr := Type.Base (Expr.TypeOf (e));
-    mT   : MSIR.T := NIL;
     idxT, eltT2 : Type.T;
-    nTi  : Target.Int;
     ni   : INTEGER;
   BEGIN
-    IF v # NIL THEN
-      mT := MSIR.ValueType (v);
-      IF MSIR.Kind (mT) = MSIR.TypeKind.Ptr
-         OR MSIR.Kind (mT) = MSIR.TypeKind.GcRef THEN
-        mT := MSIR.EltType (mT);
+    IF OpenArrayType.Is (curr) THEN
+      IF NOT ArrayExpr.FlatSizes (v, e, 0, OpenArrayType.EltPack (curr),
+                                  exts^) THEN
+        RETURN NIL;
+      END;
+    ELSE
+      FOR d := 0 TO openRank - 1 DO
+        exts[d] := 1;
+        IF ArrayType.Split (curr, idxT, eltT2) THEN
+          IF TInt.ToInt (Type.Number (idxT), ni) THEN exts[d] := ni END;
+          curr := eltT2;
+        END;
       END;
     END;
     totElts := 1;
-    FOR d := 0 TO openRank - 1 DO
-      exts[d] := 1;
-      IF curr # NIL AND ArrayType.Split (curr, idxT, eltT2) THEN
-        IF idxT # NIL THEN
-          nTi := Type.Number (idxT);
-          IF TInt.ToInt (nTi, ni) THEN exts[d] := ni END;
-        ELSIF mT # NIL AND MSIR.Kind (mT) = MSIR.TypeKind.FixedArray THEN
-          exts[d] := MSIR.FixedArrayLen (mT);
-        END;
-        curr := eltT2;
-      ELSIF mT # NIL AND MSIR.Kind (mT) = MSIR.TypeKind.FixedArray THEN
-        exts[d] := MSIR.FixedArrayLen (mT);
-        curr := NIL;
-      END;
-      IF mT # NIL AND MSIR.Kind (mT) = MSIR.TypeKind.FixedArray
-        THEN mT := MSIR.FixedArrayElt (mT);
-        ELSE mT := NIL;
-      END;
-      totElts := totElts * exts[d];
-    END;
+    FOR d := 0 TO openRank - 1 DO totElts := totElts * exts[d] END;
     RETURN exts;
   END FixedSideExtents;
 
@@ -645,6 +628,7 @@ PROCEDURE CompileRaw (p: P): MSIR.Value =
             IF NOT lvIsOA THEN
               (* Derive static per-dim extents from the fixed array side. *)
               tbDimExtents := FixedSideExtents (p.a, lv, openRank, tbElts);
+              IF tbDimExtents = NIL THEN RETURN NIL END;
             END;
             IF NOT rvIsOA THEN
               (* the rhs's own extents: with both sides fixed they may still
@@ -653,7 +637,7 @@ PROCEDURE CompileRaw (p: P): MSIR.Value =
                  compares the two; tbElts is the rhs's, and the loop runs only
                  if the shapes agree *)
               rvDimExtents := FixedSideExtents (p.b, rv, openRank, tbElts);
-              <* ASSERT rvDimExtents # NIL *>
+              IF rvDimExtents = NIL THEN RETURN NIL END;
               IF tbDimExtents = NIL THEN tbDimExtents := rvDimExtents END;
             END;
 
