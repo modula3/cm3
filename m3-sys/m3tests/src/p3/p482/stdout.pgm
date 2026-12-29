@@ -1,0 +1,12 @@
+tree 15 0 0
+INC 101 0 0
+DEC 99 0 0
+a[i] 1 0 0
+a[i] -1 0 0
+packed field 51 0 0
+packed element 10 0 0
+subrange 199 0 0
+LONGINT 71 0 0
+ref^ 6 1000 0
+ADDRESS 17 0 0
+designator evaluated 1 0 0

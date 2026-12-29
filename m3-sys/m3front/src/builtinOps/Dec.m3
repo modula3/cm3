@@ -64,6 +64,10 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   END Compile;
 
 PROCEDURE Update (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
+  (* INC (v, n) is WITH x = v DO x := x + n END, with n evaluated before x
+     is read: v is located once, first; then n is evaluated; then the
+     variable is loaded.  So what n's evaluation stores in v is kept, and
+     what it does to a subscript in v does not move the update. *)
   VAR
     lhsExpr := ce.args[0];
     name    := ARRAY BOOLEAN OF TEXT {"INC", "DEC"}[dec];
@@ -76,9 +80,10 @@ PROCEDURE Update (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
     IF Expr.BitLoc (lhsExpr, loc) THEN
       (* Packed sub-byte field or element: read-modify-write at its bit
          location, whose base is evaluated once (B8). *)
+      IF NOT Delta (ce, delta) THEN RETURN NIL END;
       old := MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type));
       IF old = NIL THEN RETURN NIL END;
-      updated := Arith (ce, old, dec);
+      updated := Arith (ce, old, delta, dec);
       IF updated = NIL THEN RETURN NIL END;
       MSIRBuilder.InsertBitLoc (loc, updated);
       Expr.NoteWrite (lhsExpr);
@@ -111,7 +116,8 @@ PROCEDURE Update (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
         mt := MSIR.EltType (addrT);
       END;
     END;
-    blk := MSIRBuilder.CurrentBlock ();
+    IF NOT Delta (ce, delta) THEN RETURN NIL END;
+    blk := MSIRBuilder.CurrentBlock ();  (* delta may have emitted an invoke *)
     old := MSIR.BuildLoad (blk, "", mt, addr);
     IF MSIR.Kind (mt) = MSIR.TypeKind.Ptr THEN
       (* ADDRESS arithmetic: the delta is a byte count at Integer width (so
@@ -119,13 +125,9 @@ PROCEDURE Update (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
          of DEC (adr, aByte)).  No range check, as on the CG path. *)
       VAR intT := MSIR.TI (Target.Integer.size);
       BEGIN
-        IF NUMBER (ce.args^) > 1 THEN
-          delta := Expr.Compile (ce.args[1]);
-          IF delta = NIL THEN RETURN NIL END;
-          blk := MSIRBuilder.CurrentBlock ();
-          delta := MSIRBuilder.CoerceToMSIR (blk, delta, intT);
-        ELSE
-          delta := MSIR.ConstInt (intT, 1);
+        IF delta = NIL
+          THEN delta := MSIR.ConstInt (intT, 1);
+          ELSE delta := MSIRBuilder.CoerceToMSIR (blk, delta, intT);
         END;
         IF dec THEN
           delta := MSIR.BuildISub (blk, "", MSIR.ConstInt (intT, 0), delta);
@@ -133,7 +135,7 @@ PROCEDURE Update (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
         updated := MSIRBuilder.BuildAddrAdd (blk, old, delta);
       END;
     ELSE
-      updated := Arith (ce, old, dec);
+      updated := Arith (ce, old, delta, dec);
       IF updated = NIL THEN RETURN NIL END;
       blk := MSIRBuilder.CurrentBlock ();
       updated := ToType (blk, updated, mt);
@@ -142,6 +144,16 @@ PROCEDURE Update (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
     Expr.NoteWrite (lhsExpr);
     RETURN NIL;
   END Update;
+
+PROCEDURE Delta (ce: CallExpr.T;  VAR delta: MSIR.Value): BOOLEAN =
+(* Evaluate the second argument; delta is NIL if there is none.  FALSE if it
+   has no value. *)
+  BEGIN
+    delta := NIL;
+    IF NUMBER (ce.args^) <= 1 THEN RETURN TRUE END;
+    delta := Expr.Compile (ce.args[1]);
+    RETURN delta # NIL;
+  END Delta;
 
 PROCEDURE ToType (blk: MSIR.Block;  v: MSIR.Value;  t: MSIR.T): MSIR.Value =
 (* v as an integer of type t: extended by v's own signedness, truncated, or
@@ -155,8 +167,9 @@ PROCEDURE ToType (blk: MSIR.Block;  v: MSIR.Value;  t: MSIR.T): MSIR.Value =
     RETURN v;
   END ToType;
 
-PROCEDURE Arith (ce: CallExpr.T;  old: MSIR.Value;  dec: BOOLEAN): MSIR.Value =
-(* old +/- the delta, computed at INTEGER (or LONGINT) width, and checked
+PROCEDURE Arith (ce: CallExpr.T;  old, delta: MSIR.Value;
+                 dec: BOOLEAN): MSIR.Value =
+(* old +/- delta (1 if it is NIL), computed at INTEGER (or LONGINT) width, and checked
    against the designator's bounds where they are narrower than that type,
    as the CG path does.  old is widened by the designator's sign, not by its
    MSIR storage type, which can be a signed i8 for a [0..255] field. *)
@@ -165,7 +178,7 @@ PROCEDURE Arith (ce: CallExpr.T;  old: MSIR.Value;  dec: BOOLEAN): MSIR.Value =
     long    := Type.IsSubtype (Expr.TypeOf (lhsExpr), LInt.T);
     wt      : MSIR.T;
     blk     := MSIRBuilder.CurrentBlock ();
-    delta, r: MSIR.Value;
+    r       : MSIR.Value;
     bmin, bmax: Target.Int;
     oldBits : INTEGER;
   BEGIN
@@ -182,13 +195,9 @@ PROCEDURE Arith (ce: CallExpr.T;  old: MSIR.Value;  dec: BOOLEAN): MSIR.Value =
       END;
     END;
     old := ToType (blk, old, wt);
-    IF NUMBER (ce.args^) > 1 THEN
-      delta := Expr.Compile (ce.args[1]);
-      IF delta = NIL THEN RETURN NIL END;
-      blk := MSIRBuilder.CurrentBlock ();  (* delta may have emitted an invoke *)
-      delta := ToType (blk, delta, wt);
-    ELSE
-      delta := MSIR.ConstInt (wt, 1);
+    IF delta = NIL
+      THEN delta := MSIR.ConstInt (wt, 1);
+      ELSE delta := ToType (blk, delta, wt);
     END;
     IF Host.doOverflowChk
       AND MSIR.Kind (wt) IN SET OF MSIR.TypeKind {MSIR.TypeKind.I32,
