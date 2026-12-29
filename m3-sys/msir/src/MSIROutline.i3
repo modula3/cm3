@@ -30,9 +30,9 @@
      with them.
    q returns with ret_through_envelope when it leaves EH scopes of its own,
    so that their FINALLY code runs first, as before.  An exception leaves
-   q as it left the FINALLY code.  If the FINALLY code has no way out but
-   its end, q returns nothing; if it has none at all, p's call is followed
-   by unreachable. *)
+   q as it left the FINALLY code.  If the FINALLY code has only one way
+   out, q returns nothing and p continues it; if it has none at all, p's
+   call is followed by unreachable. *)
 
 INTERFACE MSIROutline;
 

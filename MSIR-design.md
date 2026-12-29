@@ -4353,8 +4353,9 @@ discipline; nothing below is duplicated between back ends):
    - *Still C++ in the program*: M3C's `_m3main.cpp` (7a's last choice),
      compiled without exception handling.
 
-   *What remains of 7o*: ARM64_NT built
-   and tested (no ARM64 Windows machine here); the RAISES `__try`'s
+   *What remains of 7o*: (ARM64_NT built and tested: done 2026-12-29 on
+   branch `msirc-c2702`, msir CI's ARM64_NT-seh passing m3tests, C2702
+   fixed by outlining, 7c notes); the RAISES `__try`'s
    effect on inlining, if it matters, by a RAISES check only where the
    front end cannot prove the clause; and the C4532 warnings, which
    MSIRToC could silence with a `#pragma` around the unit.
@@ -4685,7 +4686,8 @@ discipline; nothing below is duplicated between back ends):
    - *No AMD64_NT or ARM64_NT ex_frame option*: decision 13 makes their
      C model SEH; their configurations offer only ex_seh and ex_stack.
 
-   *What remains*: C2702 on ARM64, then ARM64_NT-seh's m3tests;
+   *What remains*: C2702 on ARM64, then ARM64_NT-seh's m3tests (both
+   done 2026-12-29 on branch `msirc-c2702`, below);
    ThreadWin32's lock order, a master bug, now #1854 (HeapWaitMutex and
    HeapWaitCondition get static critical sections; p466 on I386_NT hung
    8 times in 750 runs before, none in 750 after); the redundant `< 0`
@@ -4703,6 +4705,111 @@ discipline; nothing below is duplicated between back ends):
    lambda-lifting: a shim and an environment).  Only ARM64's `cl`
    refuses the nesting (x64's accepts it), but the outlining is done on
    every SEH target, for one lowering (Tony, 2026-12-29).
+
+   *Done (2026-12-29, branch `msirc-c2702`; not on msir):*
+   - *Where: an MSIR-to-MSIR pass, `msir/MSIROutline`, that MSIRToC runs
+     under ex_seh.*  `MSIRToC.Lower`, after `MSIRRuntime.Expand` and before
+     anything is planned or laid out, calls `OutlineSEH`: in each
+     procedure, the outermost FinallyCode scope that is a `__finally` (its
+     owner not lowered as a handler, `IsCorner`) and holds an `__except`
+     (an Except scope, or a FINALLY lowered as a handler) is given to
+     `MSIROutline.Finally`, until none is left; the procedures it makes are
+     visited in turn, so FINALLY code nested in moved FINALLY code is
+     outlined again (p474's `Nested` makes `Main__Nested__finally2__finally1`).
+     The transformation knows nothing of C or of a target, and MSIRToC's SEH
+     lowering is unchanged: the `__finally` now holds a call and the
+     continuation.  Not in the front end: m3front would have to compile
+     the FINALLY clause as a nested procedure (master's `viaProc`, which
+     takes only FINALLY clauses that do not RETURN or EXIT) and carry
+     RETURN and EXIT out of it through Marker, front-end machinery for one
+     back end's need; in MSIR every use of the procedure's state is an SSA
+     value, so the lifting is mechanical.
+   - *Lambda-lifted as D15 lifts a nested procedure.*  Every value of the
+     procedure's that the FINALLY code uses is a parameter of the new
+     procedure, by value: a variable is an alloca, so its address is
+     passed and the FINALLY code reads and writes the procedure's
+     variable itself (captures by pointer); a formal, a handler's
+     argument or another SSA value is passed by value.  An alloca only the
+     FINALLY code uses (its own variables and temporaries, which the
+     builder hoists to the entry) moves into the new procedure.  No
+     closure or shim is needed: the call is direct.  The new procedure is
+     internal, named `<procedure>__finally<n>`, with the FINALLY's source
+     line, and is in the unit's procedure table (stack dumps name it).
+   - *How its exits are carried back.*  Each way out of the FINALLY code is
+     a code the new procedure returns (`INT32`), and the caller's
+     FinallyCode scope continues it: 0, the end of the FINALLY code,
+     `end_finally` as before; a RETURN stores its value in a slot of the
+     caller's (an alloca whose address is passed) and the caller returns it
+     with `ret_through_envelope`; an EXIT, or any `unwind_to` out of the
+     FINALLY code, stores the branch's arguments, if any, in slots and the
+     caller unwinds to the target.  Inside the new procedure an exit
+     returns with `ret_through_envelope` when it leaves scopes of its own,
+     so their FINALLY code runs first.  An exception leaves the new
+     procedure as it left the FINALLY code.  With one exit the procedure
+     returns nothing; with none, the call is followed by `unreachable`.
+     So a RETURN or EXIT out of the FINALLY code while an exception is in
+     flight is still a `return` or `goto` out of the caller's `__finally`
+     (C4532), as 7o chose.
+   - *MSIR primitives for passes* (MSIR.i3's rewriting section):
+     `ValueBlock`, `InsnUseCount`/`InsnUse`/`InsnSetUse`,
+     `ProcRemoveBlock`, `ProcMoveScope`, `ScopeSetParent`,
+     `ProcInheritNames` (the new procedure's fresh names continue the old
+     one's, since MSIRToC keys values by name).
+   - *`@M3msircoutline`* (`MSIRToC.outlineAll`) outlines the same FINALLY
+     code on every target, so that the pass is tested by m3tests under
+     ex_frame on any host.
+   - *Test: m3tests p474*: FINALLY code holding a TRY EXCEPT on the normal
+     path and for an exception; an exception raised and handled inside
+     it, one propagating out of it, one replacing the exception that
+     entered it; RETURN out of it from its own code, from a handler and from
+     the protected part of its TRY EXCEPT, of an INTEGER, a record and a
+     new reference, with and without an exception in flight; EXIT out of it
+     from its code (discarding an exception, through an enclosing TRY
+     EXCEPT) and from a handler; nested FINALLYs; FINALLY code in a
+     handler reading the handler's argument; a variable declared in it,
+     initialised on each entry; up-level access to the procedure's VAR and
+     VALUE formals, variables, a record and an array, and a nested
+     procedure's FINALLY updating its parent's variables; FINALLY code
+     holding only a FINALLY that reads the exception (lowered as a
+     handler); ProcessWin32.Wait's two `TRY EXCEPT ELSE`s.
+
+   Verified (2026-12-29):
+   - *ARM64_NT, msir CI* (run 52466997581 on 5bd132c68e, ARM64_NT-seh):
+     the build passes libm3 and everything else, the plain C check
+     passes (146 images, no C++ runtime), m3tests 633, none failing.
+   - *AMD64_NT ex_seh, the Windows VM* (MSVC 14.44, from #1772's install,
+     three passes): m3core and libm3 617 units lowered, none fallen back,
+     no `__except` lexically inside a `__finally` in their 580 generated
+     C files (a checker; libm3's ProcessWin32 outlined), and all 580
+     compile with ARM64's `cl` (the cross compiler, `-std:c11`) with no
+     error or warning, where a hand-written `__except` inside a
+     `__finally` gives C2702; the EH test passes; m3tests 633, p474
+     failing only for its first version's compiler warnings (fixed); the
+     fixed p474 run alone passes, and its C with m3core's and libm3's (582
+     files, 63 calls of outlined procedures) has no `__except` inside a
+     `__finally` and compiles with ARM64's `cl`, whose only warnings are
+     p474's two C4532s.  msir CI's AMD64_NT-seh passes.
+   - *I386_NT plain C (ex_frame, `-DM3_MSIRC`), the VM*: m3tests 633, p474
+     failing only for its first version's compiler warnings (fixed;
+     the fixed p474 run alone passes).
+   - *Outlining forced under ex_frame* (`@M3msircoutline`, strict
+     MSIRToC, magpie): AMD64_LINUX 633/634 and I386_LINUX 633/634, the
+     one failure p474's first version's warnings; p474's C has 20
+     outlined procedures; ARM64_DARWIN (plain C, strict MSIRToC) 634/634,
+     p453, r014 and r015 passing as everywhere under ex_frame.
+   - *The other targets unchanged* (no outlining off SEH without the
+     flag): ARM64_DARWIN C (MSIRToM3CG and M3C) 630/634, the known p452,
+     p453, r014, r015; ARM64_DARWIN MSIRObj 633/634, the known p453; the LLVM link test passes; AMD64_LINUX on
+     magpie: strict MSIRToC under ex_frame 633/634 (p474's warnings), C
+     (MSIRToM3CG and M3C) the known four and p474's warnings; msir CI
+     (run 52466997581): every job passes (25, among them the MSIRObj
+     ladders on ARM64_DARWIN, AMD64_DARWIN, AMD64_LINUX and ARM64_LINUX,
+     the ex_frame MSIRToC jobs, AMD64_NT, I386_NT and I386_NT-msirc).
+
+   *Left for Tony*: the RETURN or EXIT out of FINALLY code during an
+   exception is still a `return` or `goto` out of the `__finally` (C4532,
+   7o's choice), now on ARM64 too, where CI's m3tests pass with it
+   (p474's `RetDiscard`, `ExitDiscard`; r014).
 
 **Decisions (Tony, 2026-12-12):**
 1. *EH on the C path: `ex_frame` only.*  MSIRToC emits plain C
