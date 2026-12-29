@@ -1,0 +1,5 @@
+"../Main.m3", line 21: warning: potentially unhandled exception: OSError.E
+"../Main.m3", line 18: warning: potentially unhandled exception: Thread.Alerted
+"../Main.m3", line 16: warning: not used (DumpOne)
+"../Main.m3", line 15: warning: not used (DumpMatching)
+4 warnings encountered

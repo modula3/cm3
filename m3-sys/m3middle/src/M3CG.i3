@@ -91,7 +91,9 @@ CONST (*  A op B  ===  B SwappedCompare[op] A  *)
                      CompareOp.EQ, CompareOp.NE, CompareOp.LT,
                      CompareOp.LE, CompareOp.GT, CompareOp.GE };
 
-CONST (*  A op B  ===  NOT (A NotCompare[op] B)  *)
+CONST (*  A op B  ===  NOT (A NotCompare[op] B),
+          except for GT, GE, LT and LE of an RType: all four are FALSE
+          when A or B is a NaN.  *)
   NotCompare = ARRAY CompareOp OF CompareOp {
                      CompareOp.NE, CompareOp.EQ, CompareOp.LE,
                      CompareOp.LT, CompareOp.GE, CompareOp.GT };

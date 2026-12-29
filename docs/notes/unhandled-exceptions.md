@@ -57,10 +57,10 @@ handler of every exception, whatever it names, and so too a procedure that
 checks its RAISES clause.  So an exception that passes through one that does
 not handle it (or, for a RAISES clause, lets it through) runs the FINALLY
 and LOCK clauses inside it before it is reported there.  This includes the
-top-level handler of `RuntimeError.E` above (m3tests p453).  It goes when
+top-level handler of `RuntimeError.E` above (m3tests p495).  It goes when
 the search compares exceptions by identity: a Modula-3 personality
 (MSIR-design.md O22).
 
 Tests: m3tests r014 and r015 (reported at the RAISE), p452 (the backstop
-runs at the RAISE), p453 (a top-level handler of `RuntimeError.E`), p451
+runs at the RAISE), p495 (a top-level handler of `RuntimeError.E`), p451
 (FINALLY and LOCK on the way to a handler).

@@ -7,7 +7,7 @@
 
 UNSAFE MODULE RTIO;
 
-IMPORT RT0, RTOS, Text, Word;
+IMPORT Long, RT0, Text, Word;
 
 VAR
   len : INTEGER := 0;
@@ -15,9 +15,9 @@ VAR
 
 PROCEDURE PutChar (c: CHAR) =
   BEGIN
-    IF (len > LAST (buf)) THEN Flush (); END;
     buf [len] := c;
     INC (len);
+    IF (len > LAST (buf)) THEN Flush (); END;
   END PutChar;
 
 PROCEDURE PutChars (a: ADDRESS;  n: INTEGER) =
@@ -95,6 +95,35 @@ PROCEDURE PutRef (r: REFANY) =
     PutAddr (LOOPHOLE (r, ADDRESS), 0);
   END PutRef;
 
+PROCEDURE PutBytes (a: ADDRESS;  count: INTEGER) =
+  CONST Hex = ARRAY [0..15] OF CHAR {
+                   '0', '1', '2', '3', '4', '5', '6', '7',
+                   '8', '9', 'A', 'B', 'C', 'D', 'E', 'F' };
+  VAR p : RT0.String := a;
+  BEGIN
+    WHILE (count > 0) DO
+      PutChar (Hex [ORD (p^) DIV 16]);
+      PutChar (Hex [ORD (p^) MOD 16]);
+      INC (p, BYTESIZE (p^));
+      DEC (count);
+    END;
+  END PutBytes;
+
+PROCEDURE PutLong (i: LONGINT) =
+  BEGIN
+    IF (i < 0L)
+      THEN PutChar ('-');  PutUnsignedLong (Long.Minus (0L, i), 10L);
+      ELSE PutUnsignedLong (i, 10L);
+    END;
+  END PutLong;
+
+PROCEDURE PutLongHex (i: LONGINT) =
+  BEGIN
+    PutChar ('0');
+    PutChar ('x');
+    PutUnsignedLong (i, 16L);
+  END PutLongHex;
+
 PROCEDURE PutText (t: TEXT) =
   BEGIN
     FOR i := 0 TO Text.Length (t)-1 DO
@@ -105,7 +134,7 @@ PROCEDURE PutText (t: TEXT) =
 PROCEDURE Flush () =
   BEGIN
     IF (len > 0) THEN
-      RTOS.Write (ADR (buf[0]), len);
+      Write (ADR (buf[0]), len);
       len := 0;
     END;
   END Flush;
@@ -210,6 +239,19 @@ PROCEDURE FromUnsigned (buf    : UNTRACED REF CHAR;
 
     RETURN j;
   END FromUnsigned;
+
+PROCEDURE PutUnsignedLong (value: LONGINT;  base: LONGINT) =
+  VAR
+    num   : ARRAY [0..BITSIZE (LONGINT)] OF CHAR;
+    first : INTEGER := NUMBER (num);
+  BEGIN
+    REPEAT
+      DEC (first);
+      num [first] := Digits [VAL (Long.Mod (value, base), INTEGER)];
+      value := Long.Divide (value, base);
+    UNTIL (value = 0L);
+    PutChars (ADR (num[first]), NUMBER (num) - first);
+  END PutUnsignedLong;
 
 BEGIN
 END RTIO.

@@ -9,11 +9,16 @@
    runtime.  None of its routines do any locking or require
    any memory allocation.  Output is buffered internally
    until "Flush" is called or the internal buffer overflows.
+   All of it is written by "Write", which writes to stderr unless a
+   client changes it.
 
    Clients beware, this interface may change at any time.
 *)
 
 INTERFACE RTIO;
+IMPORT RTOS;
+
+VAR Write := RTOS.Write;
 
 PROCEDURE PutChar (c: CHAR);
 (* Write "c". *)
@@ -46,31 +51,28 @@ PROCEDURE PutAddr (a: ADDRESS;  width := 0);
 PROCEDURE PutRef (a: REFANY);
 (* == PutAddr (LOOPHOLE (a, ADDRESS)) *)
 
-(* Normally RTIO goes to stderr; however these go to stdout
-   in order to be agnostic between static and dynamic Windows C runtime *)
+PROCEDURE PutBytes (a: ADDRESS;  count: INTEGER);
+(* Write the "count" bytes at "a", each as two uppercase hexadecimal digits. *)
+
+PROCEDURE PutLong (i: LONGINT);
+(* Convert "i" to decimal digits and write it. *)
+
+PROCEDURE PutLongHex (i: LONGINT);
+(* Convert unsigned "i" to hexadecimal digits with a "0x" prefix and
+   write it. *)
+
+(* These three are written in C, and are not available on Windows. *)
 <* EXTERNAL RTIO__PutE *>
 PROCEDURE PutE (a: LONGREAL);
-(* == printf("%e", a) *)
+(* Write "a" as C's printf does for "%e". *)
 
 <* EXTERNAL RTIO__PutF *>
 PROCEDURE PutF (a: LONGREAL);
-(* == printf(%f", a) *)
+(* Write "a" as C's printf does for "%f". *)
 
 <* EXTERNAL RTIO__PutG *>
 PROCEDURE PutG (a: LONGREAL);
-(* == printf("%g", a) *)
-
-<* EXTERNAL RTIO__PutBytes *>
-PROCEDURE PutBytes(a: ADDRESS; count: INTEGER);
-(* hex *)
-
-<* EXTERNAL RTIO__PutLong *>
-PROCEDURE PutLong (i: LONGINT);
-(* == printf("%I64d" or "%lld", i) *)
-
-<* EXTERNAL RTIO__PutLongHex *>
-PROCEDURE PutLongHex (i: LONGINT);
-(* == printf("0x%I64x" or "%llx", i) *)
+(* Write "a" as C's printf does for "%g". *)
 
 PROCEDURE Flush ();
 (* Flush any buffered characters to the operating system. *)

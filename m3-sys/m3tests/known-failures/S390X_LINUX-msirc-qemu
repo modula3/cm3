@@ -13,3 +13,4 @@ p466  # qemu-user only: as p459 ("Thread client error: 22"); the WeakCleaner thr
 p478  # qemu-user only: as p459 ("Thread client error: 22"); it collects just after a second thread has allocated
 p479  # qemu-user only: as p478
 p488  # qemu-user only: as p478
+p266  # qemu-user only: as p459; its four test threads are alive when it collects

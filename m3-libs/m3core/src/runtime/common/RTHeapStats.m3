@@ -10,7 +10,7 @@
    for a stopped thread, its registers), so each area is reported on its own
    as "T.n", rather than grouped into threads. *)
 
-UNSAFE MODULE RTHeapStats;
+UNSAFE MODULE RTHeapStats EXPORTS RTHeapStats, RTHeapStatsInternal;
 
 IMPORT RT0, RTCollector, RTModule, RTIO, RTHeapMap, RTHeapRep, RTMisc;
 IMPORT RTOS, RTType, RTTypeSRC, RTProcedure, RTProcedureSRC; 
@@ -71,7 +71,7 @@ VAR
   n_threads   : INTEGER;
   threads     : ARRAY [0..199] OF ThreadInfo;
 
-PROCEDURE ReportReachable () =
+PROCEDURE ReportReachableInternal (onlyDumpCurrentStack: BOOLEAN) =
   CONST MByte = 1024 * 1024;
   BEGIN
     (* initialize the globals *)
@@ -115,15 +115,17 @@ PROCEDURE ReportReachable () =
     heap_max  := LOOPHOLE (RTHeapRep.p1 * RTHeapRep.BytesPerPage, ADDRESS);
     n_types   := RTType.MaxTypecode () + 1;
 
-    PutText ("\nHEAP: ");
-    PutAddr (heap_min);
-    PutText (" .. ");
-    PutAddr (heap_max);
-    PutText (" => ");
-    PutInt ((heap_max - heap_min) DIV MByte);
-    PutText (".");
-    PutInt ((heap_max - heap_min) * 10 DIV MByte MOD 10);
-    PutText (" Mbytes\n");
+    IF NOT onlyDumpCurrentStack THEN
+      PutText ("\nHEAP: ");
+      PutAddr (heap_min);
+      PutText (" .. ");
+      PutAddr (heap_max);
+      PutText (" => ");
+      PutInt ((heap_max - heap_min) DIV MByte);
+      PutText (".");
+      PutInt ((heap_max - heap_min) * 10 DIV MByte MOD 10);
+      PutText (" Mbytes\n");
+    END;
 
     (* capture the thread info *)
     GetThreads ();
@@ -134,7 +136,7 @@ PROCEDURE ReportReachable () =
     FOR i := 0 TO n_threads-1          DO GetThreadRootStats (threads[i]); END;
     FOR i := 0 TO n_threads-1          DO GetThreadPageStats (threads[i]); END;
 
-    IF (n_overflows > 0) THEN
+    IF NOT onlyDumpCurrentStack AND n_overflows > 0 THEN
       PutText ("  ** warning: ");
       PutInt (n_overflows);
       PutText (" paths, longer than ");
@@ -142,14 +144,16 @@ PROCEDURE ReportReachable () =
       PutText (" REFs, were truncated.\n");
     END;
 
-    ReportUnits ();
-    ReportUnitRoots ();
+    IF NOT onlyDumpCurrentStack THEN
+      ReportUnits ();
+      ReportUnitRoots ();
 
-    ReportStacks ();
-    ReportStackRoots ();
-    ReportStackPages ();
+      ReportStacks ();
+      ReportStackRoots ();
+      ReportStackPages ();
+    END;
 
-    DumpStacks ();
+    DumpStacks (onlyDumpCurrentStack);
     RTIO.Flush ();
 
     (* thaw the world *)
@@ -158,7 +162,12 @@ PROCEDURE ReportReachable () =
     DISPOSE (map);
     RTOS.UnlockHeap (); (* unfreeze the heap *)
     RTCollector.Enable ();
-  END ReportReachable;
+  END ReportReachableInternal;
+
+PROCEDURE ReportReachable () =
+BEGIN
+  ReportReachableInternal (FALSE);
+END ReportReachable;
 
 (*------------------------------------------------------------ REF visits ---*)
 
@@ -576,19 +585,28 @@ VAR
   conservative_cutoff : INTEGER;
   optimistic_cutoff   : INTEGER;
 
-PROCEDURE DumpStacks () =
+PROCEDURE DumpStacks (onlyDumpCurrentStack: BOOLEAN) =
   BEGIN
     conservative_cutoff := MAX (MinInfoBytes (stack_pages) DIV 2, 1024);
     optimistic_cutoff   := MAX (MinInfoBytes (stack_roots) DIV 2, 1024);
-    PutText ("\n-------------------------------------------------------\n");
-    PutText ("Thread stack dumps with references that reach\nat least:\n");
-    PutInt  (optimistic_cutoff, 10);
-    PutText (" bytes under the optimistic scan or\n");
-    PutInt  (conservative_cutoff, 10);
-    PutText (" bytes under the conservative scan.\n\n");
+
+    IF NOT onlyDumpCurrentStack THEN
+      PutText ("\n-------------------------------------------------------\n");
+      PutText ("Thread stack dumps with references that reach\nat least:\n");
+      PutInt  (optimistic_cutoff, 10);
+      PutText (" bytes under the optimistic scan or\n");
+      PutInt  (conservative_cutoff, 10);
+      PutText (" bytes under the conservative scan.\n\n");
+    END;
 
     FOR i := 0 TO n_threads-1 DO
-      IF threads[i].dump THEN DumpStack (threads[i]); END;
+      IF onlyDumpCurrentStack THEN
+        IF threads[i].id = self_id THEN
+          DumpStack (threads[i]);
+        END;
+      ELSE
+        IF threads[i].dump THEN DumpStack (threads[i]); END;
+      END;
     END;
   END DumpStacks;
 

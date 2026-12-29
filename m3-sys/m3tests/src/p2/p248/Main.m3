@@ -22,7 +22,7 @@ VAR t1:T1;
 BEGIN
 END F2;
 
-<*NOWARN*>PROCEDURE FR1(VAR r:R1; VAR t:T1) =
+<*NOWARN*>PROCEDURE FR1(VAR t:T1) =
 VAR c:Color;
 BEGIN
   c := Color.Red;
@@ -31,7 +31,7 @@ BEGIN
   c := Color.Blue;
   c := Color.Indigo;
   c := Color.Violet;
-  r := 2;
+  r1 := 2; (* not by VAR: cm3 does not allow a packed actual there *)
   t.r1 := 2;
   t.r2 := 3;
   t.r3 := 10;
@@ -136,7 +136,7 @@ TYPE E2REC = RECORD a,b:E2; END;
 TYPE E4REC = RECORD a,b:E4; END;
 
 BEGIN
-  FR1(r1, t1);
+  FR1(t1);
   
   RTIO.PutText("BREC:"); RTIO.PutInt(BITSIZE(BREC)); RTIO.PutText("\n");
   RTIO.PutText("E1REC:"); RTIO.PutInt(BITSIZE(E1REC)); RTIO.PutText("\n");
@@ -243,7 +243,7 @@ afa00,afa01,afa02,afa03,afa04,afa05,afa06,afa07,afa08,afa09,afa0a,afa0b,afa0c,af
 afde8,afde9,afdea,afdeb,afdec,afded,afdee,afdef,afdf0,afdf1,afdf2,afdf3,afdf4,afdf5,afdf6,afdf7,afdf8,afdf9,afdfa,afdfb,afdfc,afdfd,afdfe,afdff,afe00,afe01,afe02,afe03,afe04,afe05,afe06,afe07,afe08,afe09,afe0a,afe0b,afe0c,afe0d,afe0e,afe0f,afe10,afe11,afe12,afe13,afe14,afe15,afe16,afe17,afe18,afe19,afe1a,afe1b,afe1c,afe1d,afe1e,afe1f,afe20,afe21,afe22,afe23,afe24,afe25,afe26,afe27,afe28,afe29,afe2a,afe2b,afe2c,afe2d,afe2e,afe2f,afe30,afe31,afe32,afe33,afe34,afe35,afe36,afe37,afe38,afe39,afe3a,afe3b,afe3c,afe3d,afe3e,afe3f,afe40,afe41,afe42,afe43,afe44,afe45,afe46,afe47,afe48,afe49,afe4a,afe4b,afe4c,afe4d,afe4e,afe4f,afe50,afe51,afe52,afe53,afe54,afe55,afe56,afe57,afe58,afe59,afe5a,afe5b,afe5c,afe5d,afe5e,afe5f,afe60,afe61,afe62,afe63,afe64,afe65,afe66,afe67,afe68,afe69,afe6a,afe6b,afe6c,afe6d,afe6e,afe6f,afe70,afe71,afe72,afe73,afe74,afe75,afe76,afe77,afe78,afe79,afe7a,afe7b,afe7c,afe7d,afe7e,afe7f,afe80,afe81,afe82,afe83,afe84,afe85,afe86,afe87,afe88,afe89,afe8a,afe8b,afe8c,afe8d,afe8e,afe8f,afe90,afe91,afe92,afe93,afe94,afe95,afe96,afe97,afe98,afe99,afe9a,afe9b,afe9c,afe9d,afe9e,afe9f,afea0,afea1,afea2,afea3,afea4,afea5,afea6,afea7,afea8,afea9,afeaa,afeab,afeac,afead,afeae,afeaf,afeb0,afeb1,afeb2,afeb3,afeb4,afeb5,afeb6,afeb7,afeb8,afeb9,afeba,afebb,afebc,afebd,afebe,afebf,afec0,afec1,afec2,afec3,afec4,afec5,afec6,afec7,afec8,afec9,afeca,afecb,afecc,afecd,afece,afecf,afed0,afed1,afed2,afed3,afed4,afed5,afed6,afed7,afed8,afed9,afeda,afedb,afedc,afedd,afede,afedf,afee0,afee1,afee2,afee3,afee4,afee5,afee6,afee7,afee8,afee9,afeea,afeeb,afeec,afeed,afeee,afeef,afef0,afef1,afef2,afef3,afef4,afef5,afef6,afef7,afef8,afef9,afefa,afefb,afefc,afefd,afefe,afeff,aff00,aff01,aff02,aff03,aff04,aff05,aff06,aff07,aff08,aff09,aff0a,aff0b,aff0c,aff0d,aff0e,aff0f,aff10,aff11,aff12,aff13,aff14,aff15,aff16,aff17,aff18,aff19,aff1a,aff1b,aff1c,aff1d,aff1e,aff1f,aff20,aff21,aff22,aff23,aff24,aff25,aff26,aff27,aff28,aff29,aff2a,aff2b,aff2c,aff2d,aff2e,aff2f,aff30,aff31,aff32,aff33,aff34,aff35,aff36,aff37,aff38,aff39,aff3a,aff3b,aff3c,aff3d,aff3e,aff3f,aff40,aff41,aff42,aff43,aff44,aff45,aff46,aff47,aff48,aff49,aff4a,aff4b,aff4c,aff4d,aff4e,aff4f,aff50,aff51,aff52,aff53,aff54,aff55,aff56,aff57,aff58,aff59,aff5a,aff5b,aff5c,aff5d,aff5e,aff5f,aff60,aff61,aff62,aff63,aff64,aff65,aff66,aff67,aff68,aff69,aff6a,aff6b,aff6c,aff6d,aff6e,aff6f,aff70,aff71,aff72,aff73,aff74,aff75,aff76,aff77,aff78,aff79,aff7a,aff7b,aff7c,aff7d,aff7e,aff7f,aff80,aff81,aff82,aff83,aff84,aff85,aff86,aff87,aff88,aff89,aff8a,aff8b,aff8c,aff8d,aff8e,aff8f,aff90,aff91,aff92,aff93,aff94,aff95,aff96,aff97,aff98,aff99,aff9a,aff9b,aff9c,aff9d,aff9e,aff9f,affa0,affa1,affa2,affa3,affa4,affa5,affa6,affa7,affa8,affa9,affaa,affab,affac,affad,affae,affaf,affb0,affb1,affb2,affb3,affb4,affb5,affb6,affb7,affb8,affb9,affba,affbb,affbc,affbd,affbe,affbf,affc0,affc1,affc2,affc3,affc4,affc5,affc6,affc7,affc8,affc9,affca,affcb,affcc,affcd,affce,affcf,affd0,affd1,affd2,affd3,affd4,affd5,affd6,affd7,affd8,affd9,affda,affdb,affdc,affdd,affde,affdf,affe0,affe1,affe2,affe3,affe4,affe5,affe6,affe7,affe8,affe9,affea,affeb,affec,affed,affee,affef,afff0,afff1,afff2,afff3,afff4,afff5,afff6,afff7,afff8,afff9,afffa,afffb,afffc,afffd,afffe,affff,
 a10000})); RTIO.PutText("\n");
 
-  RTIO.PutAddr(ADR(A5)); RTIO.PutText("\n");
+  RTIO.PutInt(BITSIZE(A5)); RTIO.PutText("\n");
   RTIO.PutText("\n");
   RTIO.Flush();
 END Main.
