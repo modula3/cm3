@@ -1,0 +1,9 @@
+dynamic 2: 567 567
+three 3: 567 551 567
+static first 2: 551 567
+fixed 2: 567 589
+assigned 2: 567 551
+assigned 2: 571 023
+arrays 3: 100011110101 100011110101 100011110101
+whole bytes 2: 1234 1234
+shapes 2 by 4 and 2 by 3: fault

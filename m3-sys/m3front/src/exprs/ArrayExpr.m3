@@ -1392,16 +1392,19 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
    pointer to its dope {data, nElts, dims...}, the shape every downstream
    open-array consumer already handles.
    Static levels BELOW an element's dope rank (a rank-3 value used where a
-   rank-5 open type is expected) come from the element's MSIR fixed levels;
-   the deepest level of a sub-byte-packed element is a byte array, so its
-   logical count is len*8 DIV packBits, NOT FixedArrayLen (the byte-count
-   trap). *)
+   rank-5 open type is expected) are static, and come from its source where
+   that says them; the MSIR length of the deepest level is a number of
+   bytes for elements under a byte.  Elements that do not fill whole bytes
+   lie side by side, as a dope addresses them: each row starts at the bit
+   where the one before it ended. *)
   VAR
     elemDepth := OpenArrayType.OpenDepth (innerT);
     nOuter    := p.eltCt;
     intT      := MSIR.TI (Target.Integer.size);
     dims      : REF ARRAY OF MSIR.Value;
-    elemBytes : MSIR.Value := NIL;
+    tot       : MSIR.Value := NIL;  (* non-open elements in each element, *)
+    elemBytes : MSIR.Value := NIL;  (* and their bytes, if they fill bytes *)
+    fixed     := NEW (REF ARRAY OF INTEGER, elemDepth);
     heap      : MSIR.Value := NIL;  (* the temporary, *)
     flat      : MSIR.Value := NIL;  (* and its elements *)
     info      : Type.Info;
@@ -1434,7 +1437,8 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
     EVAL Type.CheckInfo (innerT, info);
 
     FOR i := 0 TO nOuter - 1 DO
-      VAR lvI, dopeI, dataI : MSIR.Value;
+      VAR arg := p.args^[MIN (i, LAST (p.args^))];
+          lvI, dopeI, dataI : MSIR.Value;
           lvK  : MSIR.TypeKind;
           eltK : MSIR.T;
           mRank: INTEGER := 0;
@@ -1442,7 +1446,7 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
       BEGIN
         IF i = 0 AND e0 # NIL
           THEN lvI := e0;
-          ELSE lvI := Expr.CompileLValue (p.args^[MIN (i, LAST (p.args^))]);
+          ELSE lvI := Expr.CompileLValue (arg);
         END;
         IF lvI = NIL THEN
           MSIRBuilder.Abandon ("open constructor: dynamic element has no lvalue");
@@ -1463,7 +1467,10 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
         ELSE
           (* A concrete (fixed) element mixed in among dynamics. *)
           dopeI := NIL;
-          dataI := MSIR.RetypeValue (lvI, MSIR.TPtr (MSIR.TVoid ()));
+          IF NOT FlatSizes (lvI, arg, 0, packBits, fixed^) THEN RETURN NIL END;
+          dataI := FlatData (lvI, fixed^, packBits);
+          IF dataI = NIL THEN RETURN NIL END;
+          dataI := MSIR.RetypeValue (dataI, MSIR.TPtr (MSIR.TVoid ()));
           mRank := 0;
           wt    := eltK;
         END;
@@ -1475,19 +1482,22 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
             IF k < mRank THEN
               blk := MSIRBuilder.CurrentBlock ();
               szK := MSIR.BuildOpenArraySize (blk, "", dopeI, k);
+            ELSIF dopeI = NIL THEN
+              szK := MSIR.ConstInt (intT, fixed[k]);
             ELSE
               IF wt = NIL OR MSIR.Kind (wt) # MSIR.TypeKind.FixedArray THEN
                 MSIRBuilder.Abandon
                   ("open constructor: element shallower than the element type");
                 RETURN NIL;
               END;
-              VAR len := MSIR.FixedArrayLen (wt);
+              VAR len: INTEGER;
               BEGIN
-                IF k = elemDepth - 1 AND 0 < packBits
-                   AND packBits < Target.Byte THEN
-                  (* Sub-byte-packed deepest level: the MSIR rep is a byte
-                     array, FixedArrayLen is the BYTE count. *)
-                  len := len * Target.Byte DIV packBits;
+                IF NOT FlatLevelLen (arg, k, len) THEN
+                  len := MSIR.FixedArrayLen (wt);
+                  IF k = elemDepth - 1 AND 0 < packBits
+                     AND packBits < Target.Byte THEN
+                    len := len * Target.Byte DIV packBits;
+                  END;
                 END;
                 szK := MSIR.ConstInt (intT, len);
                 wt  := MSIR.FixedArrayElt (wt);
@@ -1503,24 +1513,19 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
           END;
         END;
         IF i = 0 THEN
-          (* elemBytes := (prod dims) * packBits / 8;  allocate. *)
-          VAR tot := dims[0];
-              ref := HeapTempType (p, innerT);
+          (* tot := (prod dims);  allocate. *)
+          VAR ref := HeapTempType (p, innerT);
               sizes := NEW (REF ARRAY OF MSIR.Value, elemDepth + 1);
               cell: MSIR.Value;
           BEGIN
             blk := MSIRBuilder.CurrentBlock ();
+            tot := dims[0];
             FOR k := 1 TO elemDepth - 1 DO
               tot := MSIR.BuildIMul (blk, "", tot, dims[k]);
             END;
             IF packBits MOD Target.Byte = 0 THEN
               elemBytes := MSIR.BuildIMul (blk, "", tot,
                              MSIR.ConstInt (intT, packBits DIV Target.Byte));
-            ELSE
-              elemBytes := MSIR.BuildILShr (blk, "",
-                             MSIR.BuildIMul (blk, "", tot,
-                               MSIR.ConstInt (intT, packBits)),
-                             MSIR.ConstInt (intT, 3));
             END;
             sizes[0] := MSIR.ConstInt (intT, nOuter);
             SUBARRAY (sizes^, 1, elemDepth) := dims^;
@@ -1539,24 +1544,22 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
              temporary clean *)
           MSIR.BuildGcDirty (MSIRBuilder.CurrentBlock (), heap);
         END;
-        blk := MSIRBuilder.CurrentBlock ();
-        VAR dstI := MSIR.BuildPtrAddDyn (blk, "", flat,
-                      MSIR.BuildIMul (blk, "", MSIR.ConstInt (intT, i),
-                                      elemBytes));
-            arg  := p.args^[MIN (i, LAST (p.args^))];
-        BEGIN
-          MSIRBuilder.EmitMemcpyDyn (dstI, dataI, elemBytes);
-          (* The block read barrier on the element's copy where the front
-             end decides (#1388): its leaf elements, elemBytes apart in all
-             (packBits each). *)
-          IF packBits MOD Target.Byte = 0 AND packBits > 0
-             AND Expr.CopyNeedsBarrier (arg) THEN
-            blk := MSIRBuilder.CurrentBlock ();
-            MSIRBuilder.EmitLoadBlock (
-              dstI, MSIRType.BlockMap (OpenArrayType.NonopenEltType (innerT)),
-              MSIR.BuildIDiv (blk, "", elemBytes,
-                MSIR.ConstInt (intT, packBits DIV Target.Byte)),
-              packBits DIV Target.Byte);
+        IF elemBytes = NIL THEN
+          CopyElts (flat, dataI, MSIR.ConstInt (intT, i), tot, packBits);
+        ELSE
+          blk := MSIRBuilder.CurrentBlock ();
+          VAR dstI := MSIR.BuildPtrAddDyn (blk, "", flat,
+                        MSIR.BuildIMul (blk, "", MSIR.ConstInt (intT, i),
+                                        elemBytes));
+          BEGIN
+            MSIRBuilder.EmitMemcpyDyn (dstI, dataI, elemBytes);
+            (* The block read barrier on the element's copy where the front
+               end decides (#1388): its tot non-open elements. *)
+            IF packBits > 0 AND Expr.CopyNeedsBarrier (arg) THEN
+              MSIRBuilder.EmitLoadBlock (
+                dstI, MSIRType.BlockMap (OpenArrayType.NonopenEltType (innerT)),
+                tot, packBits DIV Target.Byte);
+            END;
           END;
         END;
       END;
@@ -1565,6 +1568,36 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
     RETURN MSIR.RetypeValue
              (heap, MSIR.TPtr (MSIR.TOpenArray (elemDepth + 1, eltMsirT)));
   END DynOpenConstructor;
+
+(* Copy the n elements of "pack" bits each at src to dst, i * n elements on.
+   Neither n nor pack need make whole bytes; dst's bits are 0. *)
+PROCEDURE CopyElts (dst, src, i, n: MSIR.Value;  pack: INTEGER) =
+  VAR
+    intT := MSIR.TI (Target.Integer.size);
+    l: MSIRBuilder.CountedLoop;  b: MSIR.Block;  c, from, to: MSIR.Value;
+    off := 0;  w: INTEGER;
+  PROCEDURE At (pos: MSIR.Value): MSIR.Value =
+    BEGIN
+      IF off = 0 THEN RETURN pos END;
+      RETURN MSIR.BuildIAdd (MSIRBuilder.CurrentBlock (), "", pos,
+                             MSIR.ConstInt (intT, off));
+    END At;
+  BEGIN
+    c := MSIRBuilder.BeginCountedLoop (n, l);
+    IF c = NIL THEN RETURN END;
+    b    := MSIRBuilder.CurrentBlock ();
+    from := MSIR.BuildIMul (b, "", c, MSIR.ConstInt (intT, pack));
+    to   := MSIR.BuildIMul (b, "",
+              MSIR.BuildIAdd (b, "", MSIR.BuildIMul (b, "", i, n), c),
+              MSIR.ConstInt (intT, pack));
+    WHILE off < pack DO
+      w := MIN (RowChunk, pack - off);
+      MSIRBuilder.InsertBitsAt (dst, At (to), w,
+        MSIRBuilder.ExtractRawAt (src, At (from), w));
+      INC (off, w);
+    END;
+    MSIRBuilder.EndCountedLoop (l);
+  END CopyElts;
 
 (* An argument of constructor p whose shape an earlier argument fixed (made
    static by context from the constructor): the address of arg's elements,
