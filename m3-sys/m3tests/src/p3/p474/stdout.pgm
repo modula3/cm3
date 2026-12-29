@@ -1,0 +1,21 @@
+ok normal
+ok through
+ok return
+ok return after handler
+ok return discards
+ok return in try
+ok no return in try
+ok exit
+ok exit discards
+ok propagate
+ok replace
+ok nested
+ok uplevel
+ok record
+ok reference
+ok local
+ok in handler
+ok activation
+ok wait
+ok wait raising
+fails: 0
