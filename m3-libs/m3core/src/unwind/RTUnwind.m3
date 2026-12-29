@@ -38,7 +38,7 @@ VAR first := TRUE;
   END Callback;
 
 BEGIN
-  RETURN Unwind.Backtrace(Callback);
+  Unwind.Backtrace(Callback);
 END Backtrace;
 
 BEGIN

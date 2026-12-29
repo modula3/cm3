@@ -1,5 +1,5 @@
 
-Module ("Unwind") % internal binding to gcc _Unwind_Backtrace
+Interface ("Unwind") % binding to gcc _Unwind_Backtrace using (register)context and Unwind.ReasonCode
 module ("UnwindInternal")
 c_source ("UnwindC")
 

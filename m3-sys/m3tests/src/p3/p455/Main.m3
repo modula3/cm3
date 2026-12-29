@@ -64,7 +64,9 @@ END Finally;
 PROCEDURE Walk (s: State):INTEGER=
   VAR
     f: RTUnwind.Frame;
-    n := 0;  i := s.depth;  found := 0;
+    n := 0;
+    i := s.depth;
+    found := 0;
     first := TRUE;
 
   PROCEDURE Visit (VAR g: RTUnwind.Frame):BOOLEAN=

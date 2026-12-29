@@ -33,6 +33,7 @@ TYPE TraceFunction = PROCEDURE (context: Context): ReasonCode;
 <*EXTERNAL "Unwind_IP"*>  PROCEDURE IP (context: Context): ADDRESS;
 <*EXTERNAL "Unwind_RegionStart"*> PROCEDURE RegionStart (context: Context): ADDRESS;
 
+<*EXTERNAL "Unwind_Backtrace"*>
 PROCEDURE Backtrace (traceFunction: TraceFunction): ReasonCode;
 
 (* This is an extension to the interface to allow a non-functioning version to be linked and detected.
