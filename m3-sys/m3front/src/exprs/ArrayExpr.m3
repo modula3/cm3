@@ -2333,11 +2333,14 @@ PROCEDURE FlatLevelLen (e: Expr.T;  level: INTEGER;  VAR n: INTEGER): BOOLEAN =
 PROCEDURE FlatSizes (flat: MSIR.Value;  e: Expr.T;  skip, eltPack: INTEGER;
                      VAR sizes: ARRAY OF INTEGER): BOOLEAN =
   VAR
-    inner := MSIR.EltType (MSIR.ValueType (flat));
+    inner := MSIR.ValueType (flat);
     total := 1;
     elt   : MSIR.T;
     n     : INTEGER;
   BEGIN
+    IF MSIR.Kind (inner) = MSIR.TypeKind.Ptr THEN
+      inner := MSIR.EltType (inner);
+    END;
     FOR k := 0 TO LAST (sizes) DO
       IF total = 0 THEN
         n := 0;  (* below an empty level: nothing to measure *)
@@ -2571,6 +2574,21 @@ PROCEDURE FlatLength (e: Expr.T;  flat: MSIR.Value;
     IF NOT FlatSizes (flat, e, 0, eltPack, sizes) THEN RETURN 0 END;
     RETURN sizes[0];
   END FlatLength;
+
+(* EXPORTED: *)
+PROCEDURE OpenSize (e: Expr.T;  v: MSIR.Value;  dim: INTEGER): MSIR.Value =
+  VAR sizes: REF ARRAY OF INTEGER;
+  BEGIN
+    IF MSIR.Kind (MSIR.ValueType (v)) # MSIR.TypeKind.FixedArray THEN
+      RETURN MSIR.BuildOpenArraySize (MSIRBuilder.CurrentBlock (), "", v, dim);
+    END;
+    sizes := NEW (REF ARRAY OF INTEGER, dim + 1);
+    IF NOT FlatSizes (v, e, 0, OpenArrayType.EltPack (Expr.TypeOf (e)),
+                      sizes^) THEN
+      RETURN NIL;
+    END;
+    RETURN MSIR.ConstInt (MSIR.TI (Target.Integer.size), sizes[dim]);
+  END OpenSize;
 
 (* EXPORTED: *)
 PROCEDURE ConstDope (key: Value.T;  constExpr: Expr.T): MSIR.Value =

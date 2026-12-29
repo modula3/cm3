@@ -92,17 +92,10 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
     IF NOT TypeExpr.Split (e, t) THEN t := Expr.TypeOf (e) END;
     IF ArrayType.Split (t, index, elt) THEN t := index END;
     IF t = NIL THEN
-      (* open array: emit OpenArraySize(oa, 0) *)
+      (* open array *)
       oa := Expr.Compile (e);
       IF oa = NIL THEN RETURN NIL END;
-      mt := MSIRType.Translate (Card.T);
-      IF mt = NIL THEN MSIRBuilder.Abandon ("NUMBER: cannot translate CARDINAL"); RETURN NIL END;
-      (* CONST open arrays (e.g. ARRAY OF TEXT {...}) compile to FixedArray in MSIR
-         since their size is known.  Extract the element count from the type directly. *)
-      IF MSIR.Kind (MSIR.ValueType (oa)) = MSIR.TypeKind.FixedArray THEN
-        RETURN MSIR.ConstInt (mt, MSIR.FixedArrayLen (MSIR.ValueType (oa)));
-      END;
-      RETURN MSIR.BuildOpenArraySize (MSIRBuilder.CurrentBlock (), "", oa, 0);
+      RETURN ArrayExpr.OpenSize (e, oa, 0);
     END;
     mt := MSIRType.Translate (Card.T);
     IF mt = NIL THEN MSIRBuilder.Abandon ("NUMBER: cannot translate CARDINAL"); RETURN NIL END;

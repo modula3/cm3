@@ -9,7 +9,7 @@
 MODULE BitSize;
 
 IMPORT CallExpr, Expr, ExprRep, Type, Procedure, IntegerExpr;
-IMPORT TypeExpr, OpenArrayType, Error, Card, Target, TInt, Int;
+IMPORT TypeExpr, OpenArrayType, ArrayExpr, Error, Card, Target, TInt, Int;
 IMPORT MSIR, MSIRBuilder;
 
 VAR Z: CallExpr.MethodList;
@@ -64,20 +64,13 @@ PROCEDURE DoCompile (e: Expr.T;  unit: INTEGER): MSIR.Value =
     (* Open array: compute total element count at runtime. *)
     oa := Expr.Compile (e);
     IF oa = NIL THEN RETURN NIL END;
-    blk   := MSIRBuilder.CurrentBlock ();
-    (* CONST open arrays compile to FixedArray in MSIR (size known at compile time).
-       Extract element count from the type and compute the result statically. *)
-    IF MSIR.Kind (MSIR.ValueType (oa)) = MSIR.TypeKind.FixedArray THEN
-      eltPack := OpenArrayType.EltPack (t);
-      VAR n := MSIR.FixedArrayLen (MSIR.ValueType (oa));
-      BEGIN
-        RETURN MSIR.ConstInt (iT, (n * eltPack + unit - 1) DIV unit);
-      END;
-    END;
     depth := OpenArrayType.OpenDepth (t);
-    total := MSIR.BuildOpenArraySize (blk, "", oa, 0);
+    total := ArrayExpr.OpenSize (e, oa, 0);
+    IF total = NIL THEN RETURN NIL END;
+    blk   := MSIRBuilder.CurrentBlock ();
     FOR i := 1 TO depth - 1 DO
-      dim   := MSIR.BuildOpenArraySize (blk, "", oa, i);
+      dim   := ArrayExpr.OpenSize (e, oa, i);
+      IF dim = NIL THEN RETURN NIL END;
       total := MSIR.BuildIMul (blk, "", total, dim);
     END;
     eltPack := OpenArrayType.EltPack (t);

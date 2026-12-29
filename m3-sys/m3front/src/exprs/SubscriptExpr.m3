@@ -358,20 +358,18 @@ PROCEDURE NoteWrites (p: P) =
 
 (* MSIR support: fixed (non-open) 1-D subscript only for v0. The index is
    already biased to 0..N-1 in p.biased_b. *)
-PROCEDURE CheckIndex (idx, oa: MSIR.Value) =
+PROCEDURE CheckIndex (p: P;  idx, oa: MSIR.Value) =
   (* With Host.doRangeChk, fault unless idx is below the length of
-     dimension 0 of oa, an open array (or a constant one compiled to a fixed
-     array).  Unsigned, so a negative idx faults too. *)
+     dimension 0 of oa, the value of p.a, an open array (or a constant one
+     compiled to a fixed array).  Unsigned, so a negative idx faults too. *)
   VAR blk := MSIRBuilder.CurrentBlock ();
-      intT := MSIR.TI (Target.Integer.size);
       len, i: MSIR.Value;
   BEGIN
     IF NOT Host.doRangeChk OR idx = NIL THEN RETURN END;
     CASE MSIR.Kind (MSIR.ValueType (oa)) OF
-    | MSIR.TypeKind.OpenArray =>
-        len := MSIR.BuildOpenArraySize (blk, "", oa, 0);
-    | MSIR.TypeKind.FixedArray =>
-        len := MSIR.ConstInt (intT, MSIR.FixedArrayLen (MSIR.ValueType (oa)));
+    | MSIR.TypeKind.OpenArray, MSIR.TypeKind.FixedArray =>
+        len := ArrayExpr.OpenSize (p.a, oa, 0);
+        IF len = NIL THEN RETURN END;
     ELSE
       RETURN;
     END;
@@ -491,7 +489,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
       IF oa = NIL THEN RETURN NIL END;
       blk := MSIRBuilder.CurrentBlock ();
       (* The subscript indexes dimension 0 of what is left of the array. *)
-      CheckIndex (idxVal, oa);
+      CheckIndex (p, idxVal, oa);
       blk := MSIRBuilder.CurrentBlock ();
       (* CONST open arrays may compile to FixedArray in MSIR (size known at
          compile time).  Spill to an alloca and use BuildArrayElemAddr so the
