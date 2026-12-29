@@ -1512,11 +1512,17 @@ PROCEDURE If_then (t: ZType;  op: Cmp;  true, false: Label;  f: Frequency) =
     IF ForceStacked2 ("If_compare", commute := TRUE) THEN
       op := M3CG.SwappedCompare [op];
     END;
-    IF (true = No_label) THEN
-      op := M3CG.NotCompare [op];
-      true := false;
+    IF (true # No_label) THEN
+      cg.if_compare (t, op, true, f);
+    ELSIF Target.FloatType [t] AND (op # Cmp.EQ) AND (op # Cmp.NE) THEN
+      (* When a or b is a NaN, a < b and a >= b are both FALSE, so the
+         opposite of an ordering is not another ordering.  Branch on the
+         comparison's value instead. *)
+      cg.compare (t, Target.Integer.cg_type, op);
+      cg.if_false (Target.Integer.cg_type, false, f);
+    ELSE
+      cg.if_compare (t, M3CG.NotCompare [op], false, f);
     END;
-    cg.if_compare (t, op, true, f);
   END If_then;
 
 PROCEDURE Case_jump (READONLY labels: ARRAY OF Label) =

@@ -1,0 +1,6 @@
+REAL, numbers: 0 wrong
+REAL, NaN: 0 wrong
+LONGREAL, numbers: 0 wrong
+LONGREAL, NaN: 0 wrong
+EXTENDED, numbers: 0 wrong
+EXTENDED, NaN: 0 wrong
