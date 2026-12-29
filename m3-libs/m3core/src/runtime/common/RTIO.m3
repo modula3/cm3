@@ -7,7 +7,7 @@
 
 UNSAFE MODULE RTIO;
 
-IMPORT RT0, RTOS, Text, Word;
+IMPORT RT0, Text, Word;
 
 VAR
   len : INTEGER := 0;
@@ -105,7 +105,7 @@ PROCEDURE PutText (t: TEXT) =
 PROCEDURE Flush () =
   BEGIN
     IF (len > 0) THEN
-      RTOS.Write (ADR (buf[0]), len);
+      Write (ADR (buf[0]), len);
       len := 0;
     END;
   END Flush;
