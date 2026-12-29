@@ -1,0 +1,7 @@
+"../Main.m3", line 5: warning: Open array passed by value. (b)
+"../Main.m3", line 5: warning: not used (b)
+"../Main.m3", line 6: warning: not used (b)
+"../Main.m3", line 18: warning: not used (a)
+"../Main.m3", line 26: warning: not used (a)
+"../Main.m3", line 31: warning: not used (a)
+6 warnings encountered
