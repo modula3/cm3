@@ -8,20 +8,20 @@ IMPORT Unwind, UnwindInternal;
 *)
 
 PROCEDURE Backtrace (traceFunction: TraceFunction)=
-VAR ignore := TRUE;
-    result := Unwind.Backtrace(Callback);
+VAR first := TRUE;
 
   PROCEDURE Callback (context: Unwind.Context):Unwind.ReasonCode=
-  VAR f := Frame{startIP := Unwind.RegionStart (context)};
+  VAR f := Frame{};
   BEGIN
 
-    (* Skip frames until we get to caller. *)
+    (* Skip one frame. *)
 
-    IF ignore THEN
-      ignore := (f.startIP # LOOPHOLE (Backtrace, ADDRESS));
+    IF first THEN
+      first := FALSE;
       RETURN Unwind.ReasonCode.None;
     END;
 
+    f.startIP := Unwind.RegionStart (context);
     f.pc := Unwind.IP (context);
     f.sp := Unwind.CFA (context);
     f.endIP := NIL;
@@ -38,8 +38,7 @@ VAR ignore := TRUE;
   END Callback;
 
 BEGIN
-  (* No tailcall, so that we can see this frame and know to return starting at the next. *)
-  UnwindInternal.NoTailcall (ADR (result));
+  RETURN Unwind.Backtrace(Callback);
 END Backtrace;
 
 BEGIN
