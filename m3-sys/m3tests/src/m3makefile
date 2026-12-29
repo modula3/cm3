@@ -785,6 +785,7 @@ p_test ("p3", "p486", "open arrays of elements under a byte compared with constr
 p_test ("p3", "p487", "open array constructors of run-time shape whose rows do not fill whole bytes")
 p_test ("p3", "p488", "traced references in an open array assigned to a fixed one get the read barrier, during a collection")
 p_test ("p3", "p489", "a dereference of NIL whose value is discarded or never read is reported, unoptimized and optimized")
+p_test ("p3", "p490", "a dereference of NIL that reads nothing (WITH, VAR and READONLY actuals, ADR, SUBARRAY, empty records and arrays) is reported there, unoptimized and optimized")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
 p_test ("p3", "p423", "RAISES clauses are checked at run time on every target")
 p_test ("p3", "p342", "record and array constants with a SET field wider than a word")

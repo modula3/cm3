@@ -26,7 +26,7 @@ TYPE Policy = {
                 nothing before something the program could observe *)
   All };     (* every one *)
 
-PROCEDURE Resolve (m: MSIR.Module;  policy := Policy.Loads);
+PROCEDURE Resolve (m: MSIR.Module;  policy := Policy.Derefs);
 (* Loads and Derefs judge a procedure by itself: they do not foresee what an
    optimiser finds unused by inlining a call or propagating a constant, nor
    a store that a later one overwrites.  All does not depend on that. *)

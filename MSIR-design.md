@@ -9142,18 +9142,19 @@ its inventory).  Rules first, where one was decided:
     is therefore compiled with `-fno-delete-null-pointer-checks`
     (`m3back_c_nil`, for MSIRToC's typed C as well), and MSIRToLLVM's
     procedures are `null_pointer_is_valid`.
-  - The policy is `Loads`: the reference must have a load that may be
-    unused.  Not reported, as on master: a dereference that reads nothing
-    (WITH, a VAR or READONLY actual, ADR, SUBARRAY, a value of no size),
-    and a value only an optimizer finds unused, after inlining or constant
-    propagation, or because a later store overwrites it.  `Derefs`
-    (`@M3msirnilderef`) reports the first kind, `All` (`@M3msirnilall`)
-    both; `None` (`@M3nomsirnil`) is as before.  Which to use is open.
+  - The policy is `Derefs`: also tested is a dereference that reads
+    nothing before something the program could observe (WITH, a VAR or
+    READONLY actual, ADR, SUBARRAY, a value of no size), so that the error
+    is reported there (m3test p490).  Not reported: a value only an
+    optimizer finds unused, after inlining or constant propagation, or
+    because a later store overwrites it; `All` (`@M3msirnilall`) reports
+    that too.  `Loads` (`@M3msirnilloads`) tests only references that have
+    a load that may be unused; `None` (`@M3nomsirnil`) is as before.
   - The address of a field through a LOOPHOLE, `ADR (LOOPHOLE (a, T).f)`,
     is never tested when nothing is read, under any policy: unsafe code
     computes offsets and passes C possibly null addresses so.  A reading of
     "as on master", not of the report.
-  m3test p489.
+  m3tests p489, p490.
 
 - **The CG walk's own bugs the probes found**, on master.  Fixed there:
   B77 (#1477), B76 (#1478), B80 (#1479); `NUMBER` and `LAST` of a

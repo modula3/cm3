@@ -1,0 +1,17 @@
+% A dereference of NIL is a checked runtime error (2.6.3), whether or not it
+% reads anything: a designator (WITH, a VAR or READONLY actual, ADR, SUBARRAY)
+% or a record of no size.  The error belongs to the dereference, so what
+% follows it must not happen ("late").  The same procedures (generic Cases)
+% unoptimized and optimized; m3_optimize applies to the units named after it.
+interface ("Child")
+implementation ("Child")
+generic_interface ("Cases")
+generic_implementation ("Cases")
+interface ("CasesO0")
+implementation ("CasesO0")
+m3_optimize (TRUE)
+interface ("CasesO2")
+implementation ("CasesO2")
+m3_optimize (FALSE)
+implementation ("Main")
+include ("../../Test.common")

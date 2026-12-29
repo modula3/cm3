@@ -165,13 +165,13 @@ PROCEDURE EndUnit() =
     (* Which NIL checks the hardware makes: here, before anything reads the
        unit's code, so that the lowerings and the hooks below see only the
        tests to be made.  The other policies, to compare: @M3nomsirnil,
-       @M3msirnilderef and @M3msirnilall. *)
-    VAR policy := MSIRNil.Policy.Loads;
+       @M3msirnilloads and @M3msirnilall. *)
+    VAR policy := MSIRNil.Policy.Derefs;
     BEGIN
       IF RTParams.IsPresent("msirnilall") THEN
         policy := MSIRNil.Policy.All;
-      ELSIF RTParams.IsPresent("msirnilderef") THEN
-        policy := MSIRNil.Policy.Derefs;
+      ELSIF RTParams.IsPresent("msirnilloads") THEN
+        policy := MSIRNil.Policy.Loads;
       ELSIF RTParams.IsPresent("nomsirnil") THEN
         policy := MSIRNil.Policy.None;
       END;
