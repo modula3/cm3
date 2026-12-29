@@ -15,9 +15,9 @@ VAR
 
 PROCEDURE PutChar (c: CHAR) =
   BEGIN
-    IF (len > LAST (buf)) THEN Flush (); END;
     buf [len] := c;
     INC (len);
+    IF (len > LAST (buf)) THEN Flush (); END;
   END PutChar;
 
 PROCEDURE PutChars (a: ADDRESS;  n: INTEGER) =
