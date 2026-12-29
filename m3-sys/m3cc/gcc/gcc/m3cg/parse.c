@@ -3017,9 +3017,8 @@ debug_struct (void)
 static PCSTR current_unit_name; /* not nul terminated */
 static size_t current_unit_name_length;
 
-/* the exported interfaces */
-static long exported_interfaces;
-static PCSTR exported_interfaces_names [100];
+/* the names of the exported interfaces, as IDENTIFIER_NODEs */
+static GTY(()) VEC(tree, gc) *exported_interfaces;
 
 /*================================= SUPPORT FOR INITIALIZED DATA CREATION ===*/
 
@@ -4256,15 +4255,15 @@ generate_fault (int code ATTRIBUTE_UNUSED)
 
 M3CG_HANDLER (BEGIN_UNIT)
 {
-  exported_interfaces = 0;
+  exported_interfaces = NULL;
 }
 
 M3CG_HANDLER (END_UNIT)
 {
   gcc_assert (current_block == NULL_TREE);
   debug_tag ('i', NO_UID, "_%.*s", sizet_to_int (current_unit_name_length), current_unit_name);
-  for (long j = 0; j < exported_interfaces; ++j)
-    debug_field_name (exported_interfaces_names [j]);
+  for (UINT j = 0; j < VEC_length (tree, exported_interfaces); ++j)
+    debug_field_name (IDENTIFIER_POINTER (VEC_index (tree, exported_interfaces, j)));
   debug_struct ();
   if (fault_proc != NULL_TREE)
     emit_fault_proc ();
@@ -4277,11 +4276,8 @@ M3CG_HANDLER (IMPORT_UNIT)
 
 M3CG_HANDLER (EXPORT_UNIT)
 {
-  name = IDENTIFIER_POINTER (get_identifier_with_length (name, name_length));
-  if (exported_interfaces == COUNT_OF (exported_interfaces_names))
-    fatal_error ("internal limit exporting more than 100 interfaces");
   /* remember the set of exported interfaces */
-  exported_interfaces_names [exported_interfaces++] = name;
+  VEC_safe_push (tree, gc, exported_interfaces, get_identifier_with_length (name, name_length));
 }
 
 M3CG_HANDLER (SET_SOURCE_FILE)
