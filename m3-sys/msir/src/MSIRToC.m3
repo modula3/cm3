@@ -899,6 +899,15 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
 (* MSIRToC's helpers, after the preamble: plain C, also valid C++.
    - M3_STATIC_ASSERT: a check at compile time, of a layout.
    - M3_UNUSED_FN, M3_NORETURN: function attributes.
+   - M3_INLINE: how every helper below is declared, static and inlined
+     at every optimisation level (always_inline, __forceinline).  A
+     helper is one operation of the procedure that uses it, so its
+     instructions must be the procedure's: a fault in an access (a NIL
+     dereference) then has its pc inside the procedure, where the
+     runtime's report (RTProcedureSRC.FromPC), stack dumps and debuggers
+     find it.  Unoptimised, a merely inline helper stays a function of
+     its own, laid out beside some other procedure, which the report
+     then named (O24 step 7f, r024).
    - m3_ld_T and m3_st_T: untyped loads and stores (O24 decision 2), which
      C allows on any memory and every compiler folds to one access.
    - m3_div_T and m3_mod_T: Modula-3's DIV and MOD, which round down, with
@@ -916,12 +925,15 @@ CONST HelperLines = ARRAY OF TEXT {
 "#if defined(__GNUC__) || defined(__clang__)",
 "#define M3_UNUSED_FN __attribute__((unused))",
 "#define M3_NORETURN __attribute__((noreturn))",
+"#define M3_INLINE static inline __attribute__((always_inline))",
 "#elif defined(_MSC_VER)",
 "#define M3_UNUSED_FN",
 "#define M3_NORETURN __declspec(noreturn)",
+"#define M3_INLINE static __forceinline",
 "#else",
 "#define M3_UNUSED_FN",
 "#define M3_NORETURN",
+"#define M3_INLINE static inline",
 "#endif",
 (* gcc's -Wclobbered (in -Wextra) warns of every non-volatile local of a
    function that calls setjmp; MSIRToC makes volatile the ones a longjmp
@@ -930,19 +942,19 @@ CONST HelperLines = ARRAY OF TEXT {
 "#pragma GCC diagnostic ignored \"-Wclobbered\"",
 "#endif",
 "#define M3_LDST(T) \\",
-"M3_UNUSED_FN static inline T m3_ld_##T(const void* p) { T v; m3_memcpy(&v, p, sizeof v); return v; } \\",
-"M3_UNUSED_FN static inline void m3_st_##T(void* p, T v) { m3_memcpy(p, &v, sizeof v); }",
+"M3_UNUSED_FN M3_INLINE T m3_ld_##T(const void* p) { T v; m3_memcpy(&v, p, sizeof v); return v; } \\",
+"M3_UNUSED_FN M3_INLINE void m3_st_##T(void* p, T v) { m3_memcpy(p, &v, sizeof v); }",
 "M3_LDST(INT8) M3_LDST(INT16) M3_LDST(INT32) M3_LDST(INT64)",
 "M3_LDST(UINT8) M3_LDST(UINT16) M3_LDST(UINT32) M3_LDST(UINT64)",
 "M3_LDST(REAL) M3_LDST(LONGREAL) M3_LDST(EXTENDED) M3_LDST(ADDRESS)",
 "#define M3_DIVMOD(T, U) \\",
-"M3_UNUSED_FN static inline T m3_div_##T(T a, T b) { \\",
+"M3_UNUSED_FN M3_INLINE T m3_div_##T(T a, T b) { \\",
 "  T q; \\",
 "  if (b == -1) return (T)(0 - (U)a); \\",
 "  q = (T)(a / b); \\",
 "  if ((T)(a % b) != 0 && ((a < 0) != (b < 0))) q = (T)(q - 1); \\",
 "  return q; } \\",
-"M3_UNUSED_FN static inline T m3_mod_##T(T a, T b) { \\",
+"M3_UNUSED_FN M3_INLINE T m3_mod_##T(T a, T b) { \\",
 "  T r; \\",
 "  if (b == -1) return 0; \\",
 "  r = (T)(a % b); \\",
@@ -952,10 +964,10 @@ CONST HelperLines = ARRAY OF TEXT {
 "M3_DIVMOD(INT32, UINT32) M3_DIVMOD(INT64, UINT64)",
 (* an odd-width integer of n bits in its container: sign-extended from n
    bits (its value), or its n bits (as unsigned) *)
-"M3_UNUSED_FN static inline INT32 m3_sext32(UINT32 x, int n) { UINT32 s = (UINT32)1 << (n - 1); return (INT32)(((x & ((s << 1) - 1)) ^ s) - s); }",
-"M3_UNUSED_FN static inline INT64 m3_sext64(UINT64 x, int n) { UINT64 s = (UINT64)1 << (n - 1); return (INT64)(((x & ((s << 1) - 1)) ^ s) - s); }",
-"M3_UNUSED_FN static inline UINT32 m3_zext32(UINT32 x, int n) { return x & (((UINT32)1 << n) - 1); }",
-"M3_UNUSED_FN static inline UINT64 m3_zext64(UINT64 x, int n) { return x & (((UINT64)1 << n) - 1); }",
+"M3_UNUSED_FN M3_INLINE INT32 m3_sext32(UINT32 x, int n) { UINT32 s = (UINT32)1 << (n - 1); return (INT32)(((x & ((s << 1) - 1)) ^ s) - s); }",
+"M3_UNUSED_FN M3_INLINE INT64 m3_sext64(UINT64 x, int n) { UINT64 s = (UINT64)1 << (n - 1); return (INT64)(((x & ((s << 1) - 1)) ^ s) - s); }",
+"M3_UNUSED_FN M3_INLINE UINT32 m3_zext32(UINT32 x, int n) { return x & (((UINT32)1 << n) - 1); }",
+"M3_UNUSED_FN M3_INLINE UINT64 m3_zext64(UINT64 x, int n) { return x & (((UINT64)1 << n) - 1); }",
 ""};
 
 (*------------------------------------------------------- prototypes *)

@@ -4811,6 +4811,117 @@ discipline; nothing below is duplicated between back ends):
    7o's choice), now on ARM64 too, where CI's m3tests pass with it
    (p474's `RetDiscard`, `ExitDiscard`; r014).
 
+7f. *The std packages through MSIRToC in plain C on two targets* (the
+   step 7 plan's step 7f).  *Done (2026-12-29, branch `msirc-7f`; not on
+   msir):*
+   - *What was built.*  The std set (`do-cm3-std`, concierge's `all`
+     less `m3cc`: every package of `pkginfo.txt` the target is offered,
+     231 on each; not offered: tcl, tapi, serial, m3gdb), package by
+     package past failures, four times from msir-sync1229 `2eb2163c6d`:
+     on AMD64_LINUX (magpie, msir CI's `cm3-ci-amd64` image, the d5.12.3
+     bootstrap) and on ARM64_DARWIN (this Mac, from d5.12.3), each with
+     the default C back end (M3C, `ex_stack`) and in plain C
+     (`M3_EX_FRAME=1`, `-DM3_MSIRC`: strict MSIRToC, so a unit MSIRToC
+     declined would fail the build).  Each install came from `concierge
+     upgrade` in the same mode.
+   - *Result: 229 of 231 build and ship in all four, the same 229.*
+     The two failures are the same in all four and are the environment:
+     `m3-sys/llvm/llvm22bindings` and `llvm22` want LLVM 22's
+     `llvm-config` (none in the image; the Mac has LLVM 23, off the
+     builds' PATH).  In plain C no unit fell back (strict), every unit
+     is MSIRToC's `.c` (no `.cpp` in either tree), and the trees have the
+     same unit objects as M3C's (6,844 on AMD64_LINUX, 6,836 on
+     ARM64_DARWIN).  No program or library of the plain C installs
+     links a C++ runtime (ARM64_DARWIN 191 Mach-O files, otool -L;
+     AMD64_LINUX 191 ELF files, of which ldd shows libstdc++ for two,
+     libanim3D and libobliqlib3D, only through the system's libGLU:
+     neither NEEDs it), against 191 of 191 and 189 of 191 in the M3C
+     installs.  The builds' only diagnostics are the front end's, the
+     same in both (297 on AMD64_LINUX); the C compilers warn of nothing.
+   - *Failures and fixes.*
+     1. `caltech-other/voronoi` failed in plain C on ARM64_DARWIN only:
+        its hand-written `output.c` defined the plot stubs `line`,
+        `circle` and `range` without prototypes in C (with `...` in
+        C++) and called them with arguments, which C23 and clang's
+        `-Werror` (`-Wdeprecated-non-prototype`, "too many arguments")
+        reject; M3C's Darwin build compiles hand-written C as C++ (`-x
+        c++`), and gcc 13 accepts it.  Not MSIRToC's: the library's C
+        was invalid C.  The stubs now have prototypes (valid C89 to C23
+        and C++), 7ebf399afa.  It was the July MSIRObj run's one failure
+        too (clang's C89 complaint, O23 item 5).
+     2. *A fault in an untyped access was reported in the wrong
+        procedure* (found by the programs below).  MSIRToC's helpers
+        (`m3_ld_T`, `m3_st_T`, decision 2; DIV, MOD, the odd-width
+        extensions) were `static inline`, which neither compiler
+        honours unoptimised, so each stayed a function of its own beside
+        some other procedure, and a fault in it had its pc outside the
+        procedure that made it; RTProcedureSRC.FromPC (the nearest
+        procedure below the pc) then named a neighbour or none.  libm3's
+        hash test (a NIL reader) reported `Rd__GetSub` through M3C and,
+        through MSIRToC, `Rd_I3 in Rd.i3` (gcc) or no procedure (clang):
+        the fault was in `m3_ld_ADDRESS`, loading the method suite for
+        `LOCK rd`.  A helper is one operation of its procedure, so they
+        are now `M3_INLINE`: `static inline
+        __attribute__((always_inline))` (gcc, clang), `static
+        __forceinline` (MSVC); 7e225d0fa9.  The report now names
+        `Rd__GetSub` on both targets, as M3C does.  Test r024 (POSIX
+        only: Windows reports access violations through RTWinExc,
+        unverified): a NIL method call in `Call`, after `First`, which
+        also loads a method suite; before the fix the report named
+        `Main__First` (ARM64_DARWIN) or nothing (AMD64_LINUX).  m3tests
+        now compares a report's pc line without its addresses
+        (`NormalizePCLines`); r024 says `m3_optimize (FALSE)`, as
+        MSIRObj's m3tests add -O3 and LLVM inlines `Call` into the main
+        body; `m3tests-shard.py` counts a test call indented in an `if`.
+        *Cost:* unoptimised code grows, because the inlined helper's
+        `memcpy` goes through a stack temporary at -O0 where the call was
+        two or three instructions: `__text`/`.text` +12.8% for libm3 on
+        ARM64_DARWIN (clang), +15% to +18% for m3core, libm3 and cm3 on
+        AMD64_LINUX (gcc), debug info more.  Optimised code is unchanged
+        (the helpers were inlined already).  GNU statement expressions
+        instead of functions save only 1.5% (tried, not kept).  See the
+        decision below.
+   - *Pre-existing* (the same in both builds, not fixed): the LLVM 22
+     packages (environment).  Among the programs: libm3's `sqrt` and
+     `fmtlex/lex` tests and libunicode's two tests do not build (their
+     m3makefiles: an error in sqrt, `undefined variable: libm3`, an
+     unshipped package's `.M3EXPORTS`); `hash` dies of its NIL reader,
+     `sortedtable` and `rw/autotest` of `Params.FatalError` (they want
+     arguments), and sortedtableextras' `leveltest` and `randtest` run
+     past the two-minute limit; obliq overflows its stack on `sum (5000,
+     0)` on AMD64_LINUX in both, and on the Mac usually stops first with
+     "Cannot create TCP port" in both (the sandbox).
+   - *Programs* (each built from its tree with its install, run under
+     both builds, outputs compared): the self-tests of arithmetic,
+     bitvector, m3crypto, binIO, slisp, libm3's arith, hash, random,
+     sequence, sortedtable, four pickle tests, fmt, scan, rw/autotest,
+     both heapsorts and os, sortedtableextras' rbtest, leveltest and
+     randtest, patternmatching's regex test, netobj's pkl and pklWide;
+     `m3pp` on three sources; obliq and mscheme on fixed scripts;
+     `m3totex`, `dirfp`, `cmpdir`; `m3tohtml` over libm3.  The outputs
+     are the same, and so are stubgen's and the generics' generated
+     sources, but for random seeds (heapsort, leveltest, randtest),
+     timings (m3tohtml), the trees' paths (dirfp; same fingerprints),
+     the environment (netobj's port when two builds ran at once; obliq
+     on the Mac) and the fault report above, which after the fix differs
+     only in the pc's offset.
+   - *m3tests* (`msirc-7f`): ARM64_DARWIN plain C strict 634/634 (r024
+     included), M3C 630/634 (p452, p453, r014, r015, known); MSIRObj 632/634 before r024's `m3_optimize`, failing
+     p453 (known) and r024, which then passes there (the -O3 inlining
+     above); AMD64_LINUX plain C strict 633/633 and M3C 629/633 (p452,
+     p453, r014, r015, known).
+   - *Decision for Tony: the unoptimised cost of correct fault reports.*
+     (a) Keep `M3_INLINE` (on the branch): reports, stack dumps and
+     debuggers see the procedure; unoptimised `.text` +13% to +18%.
+     (b) Under gcc and clang write an untyped access as a `may_alias`
+     dereference (`*(T __attribute__((may_alias))*)p`), one instruction
+     at -O0 and the same code as `memcpy` optimised, with the helpers
+     kept for other compilers; that gives up decision 2's "one form on
+     every compiler", and assumes the access is aligned.  (c) Accept
+     the misattribution unoptimised (the old helpers).  Also open: MSVC
+     ignores `__forceinline` under `/Od` (`/Ob0`), so there a helper
+     stays a call.
+
 **Decisions (Tony, 2026-12-12):**
 1. *EH on the C path: `ex_frame` only.*  MSIRToC emits plain C
    everywhere, with no C++ compiler or runtime (O22, and A4's direction
