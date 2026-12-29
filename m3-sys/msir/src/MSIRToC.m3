@@ -773,7 +773,7 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     (* D31-D36: the runtime ops become code, but for the checks MSIRToC
        writes itself; idempotent *)
     MSIRRuntime.Expand (m, KeepCheck);
-    IF Target.Has_SEH THEN OutlineSEH (m) END;
+    IF Target.Has_SEH OR outlineAll THEN OutlineSEH (m) END;
     (* Lowerable judged m before the expansion; its result must be what it
        judged.  If not, Lowerable is wrong: say why, and stop. *)
     VAR w := NewWhy (m, Stdio.stderr);
