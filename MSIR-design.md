@@ -7763,7 +7763,7 @@ most serious findings spot-checked against the code.  Nothing built.
 | B28 | `SubscriptExpr.LValueMSIR`, `BitLocElemMSIR`; `Subarray.LValueMSIR` | **Fixed.** Under `Host.doRangeChk`, C checks an open-array subscript against the dope's size (`Check_index`, SubscriptOutOfRange) and a SUBARRAY's start+len against the source's length (`Check_hi`, ValueOutOfRange). MSIR did neither, so out-of-range stores and loads went through. Found from the `ReportFault` differences in m3front's .m3x parity. `CheckIndexMSIR` now checks every open-array subscript (full, partial and packed, and constant open arrays held as fixed arrays); `CheckRangeMSIR` checks SUBARRAY of a fixed, open or constant open source. |
 | B29 | `AssignStmt.EmitRTCheckMSIR` | **Fixed.** C checks a value assigned to a typed location through one dispatcher (`AssignStmt.DoEmit`/`EmitRTCheck`): an ordinal's range, a reference's implicit NARROW, a nested procedure's assignability. MSIR hand-rolled the range check at some sites only, so it never narrowed on assignment, initialization, RETURN or RAISE, and skipped the range check on initializers and RAISE arguments. Found from m3front's missing `CheckIsType` imports (O17 parity). `EmitRTCheckMSIR` mirrors `EmitRTCheck`'s dispatch and is called where C calls it: AssignStmt, Variable initialization, ReturnStmt, RaiseStmt. VALUE arguments were already narrowed (Formal wraps them in a NarrowExpr). |
 | B30 | `builtinWord` Extract, Insert, LeftShift/RightShift, LeftRotate/RightRotate | **Fixed.** C range-checks the bit operands of these Word and Long builtins: Extract and Insert need CARDINAL `i` and `n` with `i + n` at most the word size, and the shifts and rotates need `n` in `[0..Size-1]` (ValueOutOfRange). MSIR emitted none of these checks, so an out-of-range operand returned garbage (the shifts masked `n` to its low bits). Found from the `ReportFault` imports of m3core's `Word` and `Long` (O17 parity). `CheckBitsMSIR` (Extract, Insert) and `EmitChecksMSIR` on `n` (shifts, rotates) now make C's checks. |
-| B31 | `Formal.GenValueOpenArgMSIR` | **Fixed** (decided by Tony, 2026-11-23: follow C).  A VALUE open-array argument of run-time size was copied with a dynamic `alloca` at the call site; C copies it to the traced heap (`Variable.CopyOpenArray`, `RTHooks.AllocateOpenArray`).  The stack copy could overflow a forked thread's small stack (4096 words by default), and a dynamic `alloca` is freed only when the caller returns, so a call in a loop grew the stack on every iteration.  `Variable.CopyOpenArrayMSIR` now makes C's heap copy; copies of static size stay on the stack, as in C.  It left one .m3x difference in m3front: C also took the heap path for an *empty* array constructor (`Formal.PrepArg` tested `actStaticSize > 0`), e.g. the default `methods := ARRAY OF TEXT{}` of `MSIR.NewTypeDesc`.  Fixed in C instead (#1342, also on msir): an empty actual is static.  m3front's .m3x now matches C's. |
+| B31 | `Formal.GenValueOpenArgMSIR` | **Fixed** (decided by Tony, 2026-11-23: follow C).  A VALUE open-array argument of run-time size was copied with a dynamic `alloca` at the call site; C copies it to the traced heap (`Variable.CopyOpenArray`, `RTHooks.AllocateOpenArray`).  The stack copy could overflow a forked thread's small stack (4096 words by default), and a dynamic `alloca` is freed only when the caller returns, so a call in a loop grew the stack on every iteration.  `Variable.CopyOpenArrayMSIR` now makes C's heap copy; copies of static size stay on the stack, as in C.  An array constructor of run-time shape follows the same rule (B109).  It left one .m3x difference in m3front: C also took the heap path for an *empty* array constructor (`Formal.PrepArg` tested `actStaticSize > 0`), e.g. the default `methods := ARRAY OF TEXT{}` of `MSIR.NewTypeDesc`.  Fixed in C instead (#1342, also on msir): an empty actual is static.  m3front's .m3x now matches C's. |
 | B32 | `MSIRBuilder.AggByteSize` | **Fixed.** Found by running MSIRObj m3tests at `-O3` (p280: records passed by value from misaligned and short packed fields came back as garbage).  Storing a record or array value into a wider packed field (`BITS 23 FOR RECORD c1, c2: CHAR END`) spills it and reassembles its bytes, clamped to the value's size; but `AggByteSize` added a struct's last field offset, which `MSIR.Field` gives in bits, as bytes, so the clamp never applied and the spill was read past its end.  Unoptimised the extra byte was whatever the stack held; at `-O3` LLVM treats the out-of-bounds read as undefined.  The offset is now converted from bits. |
 | B33 | `ArrayExpr.ConstEltMSIR` (m3-libs/sgml) | **Fixed.**  The compiler crashed (NIL dereference in `addInsn`) compiling sgml in MSIRObj mode.  Found by the std-package parity run (2026-11-26).  sgml's `SymSet` is a constant array of multi-word sets; its elements were compiled with `SetExpr.CompileMSIR`, which builds a multi-word set from set intrinsics, and a global's initializer has no block for them.  A set element now takes SetExpr's pure literal (`GenLiteralMSIR`, `[N x i64]` words), as `Constant.DeclareGlobalMSIR` already did for a single set constant; the array's element type is the literal's (M3's stride, where `i192` would pad to 32 bytes), and an element address is retyped to the set's wide integer.  m3test p319. |
 | B34 | nested procedure result as an lvalue (caltech-other/simplegrid `SimpleGrid.Rectify`; m3-libs/arithmetic `Interpolation.mg` `CubicHermite.InterpolatePiece`) | **Fixed.**  "lvalue of nested proc result not yet supported in MSIR": `UserProc.LValueMSIR` gave up on the address of a nested procedure's result, e.g. `Rect()` passed to a READONLY formal.  A nested call now takes the method and indirect path: `CompileMSIR` (which passes the captures) and a spill to an alloca.  Both packages build.  m3test p320. |
@@ -9064,6 +9064,66 @@ type, checked, so its upper bits are in fact its extension.  Further
 probes of the word operations at every shift count, of integer
 arithmetic at the ends of the range, and of sets of 64 and 200 elements
 agree between the two lowerings.
+
+**The review of step 8's expressions** (2026-12-29; findings X1 to X10 of
+its inventory).  Rules first, where one was decided:
+
+- **B107. INC and DEC (Tony, 2026-12-29).**  `INC (v, n)` locates `v` once,
+  first; then evaluates `n`; then reads `v`, adds and stores.  So what
+  `n`'s evaluation stores in `v` is kept (`INC (total, Sum (t))`, `Sum`
+  adding to `total` itself), and what it does to a subscript or pointer in
+  `v` does not move the update (`INC (a[i], F ())`, `F` changing `i`).
+  MSIR read `v` before evaluating `n`; the CG walk kept the first but
+  located `a[i]` after `F`.  `Dec.Update`, m3test p482.
+- **B108. A BOOLEAN is 0 or 1 (Tony, 2026-12-29).**  BOOLEAN is the
+  enumeration `{FALSE, TRUE}`, so MSIR gives it `i1` and nothing allows for
+  other values.  C's rule that any non-zero value is true has no place in
+  the front end: an EXTERNAL procedure, or C that stores through a
+  pointer, must supply 0 or 1 where the interface says BOOLEAN, and one
+  that may supply anything else is declared as an integer
+  (`Ctypes.int`, WinDef's `BOOL`) and compared with 0.
+- **B109. A constructor of run-time shape is built in the traced heap.**
+  B31's rule for a VALUE open array, for the same reasons: its size is
+  unbounded and it is often made in a loop.  `DynOpenConstructor` used a
+  dynamic `alloca`, freed when the procedure returned; nothing in the
+  front end uses one now.  The temporary is an ordinary `REF ARRAY OF`,
+  dirtied before each element after the first is copied in, as evaluating
+  the element may have collected.  m3test p480.  Its rows, if they do not
+  fill whole bytes, are copied by bits, side by side (p487; the CG walk
+  failed an assertion).
+- **B110. Read barriers that D30 calls for and MSIR did not make.**  A
+  traced reference seen through a LOOPHOLE as an untraced type was loaded
+  at that type, so that neither the load nor its consumer gave it the
+  barrier: such an operand is now compiled as a value, by its own node,
+  and then reinterpreted (`LoopholeExpr.NeedsBarrier`; also a record
+  holding references, which the CG walk missed).  An open array's
+  elements copied into a constructor whose first element fixes the shape
+  took no block barrier (`ArrayExpr.CompileLV`); nor did those of an open
+  array assigned to a fixed one as a record constructor's field, a result
+  or a new object's field (`AssignStmt.FixedArrayValue`, which every such
+  conversion now goes through).  m3tests p478, p479 and p488
+  look at the object's gray bit during a collection.  Left: a component
+  selected from a LOOPHOLE used as a designator (`LOOPHOLE (h.f, R).i`)
+  is a load of an untraced type and has no barrier, as in the CG walk.
+- **B111. Lengths of arrays of elements under a byte.**  Such an array is
+  bytes to MSIR, and its MSIR length a number of bytes.  NUMBER, LAST,
+  BITSIZE and the subscript check of a constructor that is not constant,
+  and `=` of open arrays, took it for the number of elements.
+  `ArrayExpr.OpenSize` and `FlatSizes` give the number of elements; the
+  front end must not take it from `MSIR.FixedArrayLen`.  m3tests p476,
+  p486.
+- **B112. Smaller ones.**  An element of a set constructor was narrowed to
+  the set's width before its range check, so `S {257}` was `S {1}`
+  (p475).  CompareSwap and IsLockFree yielded an `i1` where BOOLEAN
+  expressions yield machine width, as ISTYPE did (B46; p477).
+  `<*TRACE*>` did not see VAR actuals or atomic writes (p481).  ADR of a
+  variable, field or element holding a traced reference had the slot's
+  type, so `RETURN ADR (r.f)` did not compile: it is an ADDRESS (p485).
+  `CheckExpr.Guard` took bounds as the host's INTEGER: on a 32-bit
+  compiler a LONGINT was checked against 32-bit extremes, or not at all
+  against a bound that did not fit; they are target integers (p484), as
+  are a LONGINT variable's initial value and a FOR step.  CASE labels are
+  still the host's INTEGER.
 
 - **The CG walk's own bugs the probes found**, on master.  Fixed there:
   B77 (#1477), B76 (#1478), B80 (#1479); `NUMBER` and `LAST` of a
