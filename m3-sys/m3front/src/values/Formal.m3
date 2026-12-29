@@ -898,31 +898,11 @@ PROCEDURE ArgValue (formalValue: Value.T;  actual: Expr.T;
         BEGIN
           Split (form, formInfo);
           formT := MSIRType.TranslateVar (formInfo.type);
-          IF formT # NIL AND MSIR.Kind (formT) = MSIR.TypeKind.FixedArray
-            AND ArrayType.LayoutsDiffer (formInfo.type, Expr.TypeOf (actual)) THEN
-            (* rows of elements under a byte, padded in the formal and side
-               by side in the actual (#1522): checked, and repacked *)
-            RETURN AssignStmt.FixedArrayValue (formInfo.type, actual, actVal);
-          END;
           IF formT # NIL AND MSIR.Kind (formT) = MSIR.TypeKind.FixedArray THEN
-            (* Runtime shape check: the open actual's outer count must equal the
-               fixed formal's length, else IncompatibleArrayShape (mirrors the CG
-               path's CG.Check_eq).  Without it an oversized/undersized open
-               array is silently truncated/over-read (m3tests r003). *)
-            VAR chkBlk := MSIRBuilder.CurrentBlock ();
-                intT   := MSIR.TI (Target.Integer.size);
-                cnt    := MSIR.BuildOpenArraySize (chkBlk, "", actVal, 0);
-                wantN  := MSIR.ConstInt (intT, MSIR.FixedArrayLen (formT));
-            BEGIN
-              MSIRBuilder.EmitShapeCheck
-                (cnt, wantN, ORD (M3CG.RuntimeError.IncompatibleArrayShape));
-            END;
-            VAR blk2 := MSIRBuilder.CurrentBlock ();
-                dPtr := MSIRBuilder.OpenArrayDataPtr (blk2, actVal);
-                tPtr := MSIR.RetypeValue (dPtr, MSIR.TPtr (formT));
-            BEGIN
-              RETURN MSIR.BuildLoad (blk2, "", formT, tPtr);
-            END;
+            (* its shape checked (m3tests r003), its rows repacked if the
+               formal pads them (#1522), and its elements with the read
+               barrier *)
+            RETURN AssignStmt.FixedArrayValue (formInfo.type, actual, actVal);
           END;
         END;
       END;

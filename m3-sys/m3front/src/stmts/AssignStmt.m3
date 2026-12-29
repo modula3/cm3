@@ -478,6 +478,7 @@ PROCEDURE EmitShapeChecks (lhsRepType: Type.T;  rhsExpr: Expr.T;
 PROCEDURE FixedArrayValue (tlhs: Type.T;  rhs: Expr.T;
                            rhsVal: MSIR.Value): MSIR.Value =
   VAR lt: MSIR.T;  b: MSIR.Block;  dPtr: MSIR.Value;
+      map: MSIR.GcMapBytes := NIL;  bytes := 0;
   BEGIN
     IF rhsVal = NIL THEN RETURN NIL END;
     EmitShapeChecks (tlhs, rhs, NIL, rhsVal);
@@ -502,7 +503,14 @@ PROCEDURE FixedArrayValue (tlhs: Type.T;  rhs: Expr.T;
         RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "", lt, tmp);
       END;
     END;
-    RETURN MSIRBuilder.LoadCopied (MSIR.RetypeValue (dPtr, MSIR.TPtr (lt)), lt);
+    (* Elements read from outside the frame: the block read barrier on them
+       where the front end decides (#1388).  Expr.Compile (rhs) loaded only
+       the dope. *)
+    IF Expr.CopyNeedsBarrier (rhs) THEN
+      map := MSIRType.LoadBarrier (tlhs, bytes);
+    END;
+    RETURN MSIRBuilder.LoadBlock (MSIR.RetypeValue (dPtr, MSIR.TPtr (lt)), lt,
+                                  map, bytes);
   END FixedArrayValue;
 
 PROCEDURE Compile (p: P) =
