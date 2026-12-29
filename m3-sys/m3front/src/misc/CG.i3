@@ -733,7 +733,10 @@ PROCEDURE Load_static_link (p: Proc);
 
 (*------------------------------------------------ builtin type operations --*)
 
-PROCEDURE Ref_to_info (offset, size: INTEGER);
+PROCEDURE Ref_to_info (offset, size: INTEGER;  acquire := FALSE);
+(* s0.A := the field of 'size' bits at 'offset' in the header of the object
+   s0.A refers to.  With 'acquire', the header is loaded with acquire
+   ordering: whatever is loaded later, in the program, is loaded later. *)
 
 (*------------------------------------------------------------ open arrays --*)
 

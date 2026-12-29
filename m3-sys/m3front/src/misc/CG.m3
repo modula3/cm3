@@ -3962,9 +3962,15 @@ PROCEDURE Hdr_to_info (offset, size: INTEGER) =
     (* REVIEW: No updates to CG stack, whose properties have changed? *) 
   END Hdr_to_info;
 
-PROCEDURE Ref_to_info (offset, size: INTEGER) =
+PROCEDURE Ref_to_info (offset, size: INTEGER;  acquire := FALSE) =
   BEGIN
-    Ref_to_object_hdr ();
+    IF acquire THEN
+      Boost_addr_alignment (Target.Address.align);
+      Add_offset (-Target.Address.pack);
+      Load_ordered (Target.Integer.cg_type, MemoryOrder.Acquire);
+    ELSE
+      Ref_to_object_hdr ();
+    END;
     Hdr_to_info (offset, size);
   END Ref_to_info;
 

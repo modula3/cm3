@@ -127,7 +127,10 @@ PROCEDURE EmitCheckLoadTracedRef () =
     CG.And (Target.Integer.cg_type);
     CG.If_true (skip, CG.Maybe);
     CG.Push (ref);
-    CG.Ref_to_info (M3RT.RH_gray_offset, M3RT.RH_gray_size);
+    (* Acquire: a thread that finds the gray bit clear must go on to see the
+       object as the thread that cleaned it left it.  The collector stores the
+       header with release (RTCollector.StoreHeader). *)
+    CG.Ref_to_info (M3RT.RH_gray_offset, M3RT.RH_gray_size, acquire := TRUE);
     CG.If_false (skip, CG.Maybe);
     Procedure.StartCall (proc);
     CG.Push (ref);
