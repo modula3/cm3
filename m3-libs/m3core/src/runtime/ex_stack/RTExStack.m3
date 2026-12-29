@@ -2,10 +2,10 @@
 (* All rights reserved.                                        *)
 (* See the file COPYRIGHT for a full description.              *)
 
-UNSAFE MODULE RTExStack EXPORTS RTException;
+UNSAFE MODULE RTExStack EXPORTS RTException, RTExceptionInternal;
 
 IMPORT RT0, RTOS, RTIO, RTStack, RTParams, RTThread;
-IMPORT RTProcedure, RTProcedureSRC;
+IMPORT RTProcedure, RTProcedureSRC, RTUnwind;
 FROM RT0 IMPORT RaiseActivation;
 (*
 IMPORT Cstring;
@@ -106,24 +106,23 @@ PROCEDURE PrintStack (uid : INTEGER) =
   CONST CallInstructionSize = 8; (* was 4 - should be gotten from Target *)
   VAR
     here, f: RTStack.Frame;
-    name: RTProcedureSRC.Name;
+    config := RTStack.ResolveConfig (StackWalkConfig);
+    first := TRUE;
+
+  PROCEDURE VisitUnwind (VAR frame: RTUnwind.Frame):BOOLEAN=
   BEGIN
-    IF NOT RTStack.Has_walker () THEN
-      (* Raising needs no stack walker (a raise is a C++ throw); only this
-         dump does, and this target has none. *)
-      RTIO.PutText ("(no stack dump: this target has no stack walker)\n");
-      RTIO.Flush ();
-      RETURN;
+    RETURN PrintStackInner (frame.pc, frame. sp);
+  END VisitUnwind;
+
+  PROCEDURE PrintStackInner (pc, sp: ADDRESS):BOOLEAN=
+  VAR name: RTProcedureSRC.Name := NIL;
+  BEGIN
+    IF first THEN
+      first := FALSE;
+      RETURN TRUE;
     END;
-    RTOS.LockHeap (); (* disable thread switching... (you wish!) *)
 
-    RTIO.PutText ("------------------------- STACK DUMP ---------------------------\n");
-    RTIO.PutText ("----PC----      ----SP----      --------Procedure--------\n");
-
-    RTStack.CurrentFrame (here);
-    RTStack.PreviousFrame (here, f); (* skip self *)
-
-    WHILE (f.pc # NIL) DO
+    WHILE pc # NIL DO
 
       IF uid # 0 THEN
       (* fixme - scan and print the dwarf eh scopes found by the unwinder
@@ -135,11 +134,17 @@ PROCEDURE PrintStack (uid : INTEGER) =
       (* This is only approximate. The pc will be the one after the call that
          results in the chain leading to crash (which prints this trace).
          And call instructions can vary in size. *)
-      RTIO.PutAddr (f.pc - CallInstructionSize, 10);
+      RTIO.PutAddr (pc - CallInstructionSize, 10);
       RTIO.PutText ("  ");
-      RTIO.PutAddr (f.sp, 10);
+      RTIO.PutAddr (sp, 10);
 
-      name := RTStack.ProcName (f);
+      (* Unwind/RTUnwind provide no names, and RTStack does not in practise either.
+      * Names come from RTProcedureSRC.
+      *)
+      IF config = RTStack.ConfigType.Stack THEN
+        name := RTStack.ProcName (f);
+      END;
+
       RTIO.PutText ("  [");
       IF (name # NIL)
         (* not sure why they were checking for "static procedure" probably
@@ -148,18 +153,50 @@ PROCEDURE PrintStack (uid : INTEGER) =
         RTIO.PutString (name);
       ELSE
         (* The walker has no name for it (unwind_walker/ never does). *)
-        PutProcName (f.pc);
+        PutProcName (pc);
       END;
       RTIO.PutText ("]\n");
 
-      (* try the previous frame *)
-      RTStack.PreviousFrame (f, f);
+      IF config = RTStack.ConfigType.Stack THEN
+        (* try the previous frame *)
+        RTStack.PreviousFrame (f, f);
+        pc := f.pc;
+        sp := f.sp;
+      ELSE (* Yield to unwinder, which will call us back again. *)
+        RETURN TRUE;
+      END;
+    END;
+    RETURN FALSE;
+  END PrintStackInner;
+
+  BEGIN
+    IF config = RTStack.ConfigType.None THEN
+      (* Raising needs no stack walker (a raise is a C++ throw); only this
+         dump does, and this target has none. *)
+      RTIO.PutText ("(no stack dump: this target has no stack walker)\n");
+      RTIO.Flush ();
+      RETURN;
+    END;
+
+    RTOS.LockHeap (); (* disable thread switching... (you wish!) *)
+
+    RTIO.PutText ("------------------------- STACK DUMP ---------------------------\n");
+    RTIO.PutText ("----PC----      ----SP----      --------Procedure--------\n");
+
+    IF config = RTStack.ConfigType.Stack THEN
+      first := FALSE;
+      RTStack.CurrentFrame (here);
+      RTStack.PreviousFrame (here, f); (* skip self *)
+      EVAL PrintStackInner (f.pc, f.sp);
+    ELSE
+      RTUnwind.Backtrace (VisitUnwind);
     END;
 
     RTIO.PutText ("----------------------------------------------------------------\n");
     RTIO.Flush ();
 
     RTOS.UnlockHeap (); (* re-enable thread switching *)
+
   END PrintStack;
 
 PROCEDURE PutProcName (pc: ADDRESS) =
