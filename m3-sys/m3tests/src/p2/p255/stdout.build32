@@ -1,0 +1,3 @@
+"../HighlightVBT.m3", line 23: warning: Open array passed by value. (openArrayValue)
+"../HighlightVBT.m3", line 25: warning: Large parameter passed by value (132 bytes). (bigSetValue)
+2 warnings encountered
