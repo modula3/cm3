@@ -27,9 +27,9 @@ VAR
 
 (*----------------------------------------------------------------- WITH ---*)
 
-PROCEDURE WithField () = BEGIN WITH z = r.b DO Child.Passed () END END WithField;
-PROCEDURE WithDeref () = BEGIN WITH z = r^ DO Child.Passed () END END WithDeref;
-PROCEDURE WithObject () = BEGIN WITH z = o.f DO Child.Passed () END END WithObject;
+PROCEDURE WithField () = BEGIN <*NOWARN*> WITH z = r.b DO Child.Passed () END END WithField;
+PROCEDURE WithDeref () = BEGIN <*NOWARN*> WITH z = r^ DO Child.Passed () END END WithDeref;
+PROCEDURE WithObject () = BEGIN <*NOWARN*> WITH z = o.f DO Child.Passed () END END WithObject;
 PROCEDURE WithLater () =
   BEGIN WITH z = r.b DO Child.Passed ();  sum := sum + z END END WithLater;
 
@@ -55,9 +55,9 @@ PROCEDURE AdrField () = BEGIN a := ADR (r.b);  Child.Passed () END AdrField;
 PROCEDURE AdrDeref () = BEGIN a := ADR (r^);  Child.Passed () END AdrDeref;
 PROCEDURE AdrUntraced () = BEGIN a := ADR (u.b);  Child.Passed () END AdrUntraced;
 PROCEDURE Subarray () =
-  BEGIN WITH s = SUBARRAY (v^, 0, 0) DO Child.Passed () END END Subarray;
+  BEGIN <*NOWARN*> WITH s = SUBARRAY (v^, 0, 0) DO Child.Passed () END END Subarray;
 PROCEDURE SubarrayFixed () =
-  BEGIN WITH s = SUBARRAY (f^, 0, 0) DO Child.Passed () END END SubarrayFixed;
+  BEGIN <*NOWARN*> WITH s = SUBARRAY (f^, 0, 0) DO Child.Passed () END END SubarrayFixed;
 PROCEDURE ToNoFields () = BEGIN nf^ := nf1;  Child.Passed () END ToNoFields;
 PROCEDURE FromNoFields () = BEGIN nf1 := nf^;  Child.Passed () END FromNoFields;
 PROCEDURE ToNoElements () = BEGIN ne^ := ne1;  Child.Passed () END ToNoElements;
