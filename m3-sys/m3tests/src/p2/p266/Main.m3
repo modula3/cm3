@@ -11,9 +11,10 @@ MODULE Main
 ; IMPORT Fmt 
 ; IMPORT Stdio 
 ; IMPORT Thread 
+; IMPORT Time 
 ; IMPORT Wr
 
-; PROCEDURE W ( Msg : TEXT ) 
+; PROCEDURE Write ( Msg : TEXT ) 
 
   = <* FATAL Thread . Alerted *>
     <* FATAL Wr . Failure *>
@@ -21,6 +22,18 @@ MODULE Main
       Wr . PutText ( Stdio . stdout , Msg ) 
     ; Wr . PutText ( Stdio . stdout , Wr . EOL ) 
     ; Wr . Flush ( Stdio . stdout ) 
+    END Write 
+
+(* The order of the messages varies from run to run, so they are kept here,
+   and written only if the test fails. *) 
+; VAR TraceMutex := NEW ( MUTEX ) 
+; VAR Trace : TEXT := "" 
+      (* LL = TraceMutex *)
+
+; PROCEDURE W ( Msg : TEXT ) 
+
+  = BEGIN
+      LOCK TraceMutex DO Trace := Trace & Msg & Wr . EOL END 
     END W 
 
 ; TYPE ThreadNo = [ 0 .. 4 ] 
@@ -40,6 +53,8 @@ MODULE Main
 
 ; CONST BusyWaitInterval = 0.1D0 
 ; CONST QuiesceInterval = 3.0D0
+; CONST LostInterval = 60.0D0
+        (* A thread not awake this long after a Signal has missed it. *) 
  
 ; TYPE State = { Null , Idle , Acq , Rel , Wait , Wait2 , Sig } 
 ; TYPE StateSet = SET OF State 
@@ -160,6 +175,20 @@ MODULE Main
       WaitForStateSet ( ThN , StateSet { St } ) 
     END WaitForState 
 
+; PROCEDURE WaitForStateAtMost 
+    ( ThN : ThreadNo ; St : State ; Interval : LONGREAL ) 
+  (* Busy wait for thread number ThN to get into St, but no longer than
+     Interval. *) 
+  = VAR LDeadline := Time . Now ( ) + Interval 
+  ; VAR LState : State 
+  ; BEGIN 
+      LOOP 
+        LOCK StateMutex DO LState := States [ ThN ] END (* LOCK *)
+      ; IF LState = St OR Time . Now ( ) > LDeadline THEN EXIT END (* IF *) 
+      ; Thread . Pause ( BusyWaitInterval ) 
+      END (* LOOP *) 
+    END WaitForStateAtMost 
+
 ; PROCEDURE NoteWhetherStateSet 
     ( ThN : ThreadNo ; Sts : StateSet ; YesMsg , NoMsg := "" ) : BOOLEAN 
   (* Write whether thread number ThN is in one of Sts and return it. *)
@@ -249,7 +278,14 @@ MODULE Main
 
 ; PROCEDURE DoRel ( ThN : ThreadNo ) 
   = BEGIN 
-      LOCK StateMutex DO States [ ThN ] := State . Rel END 
+      LOCK StateMutex 
+      DO 
+        States [ ThN ] := State . Rel 
+      ; <* ASSERT Holder = ThN *>
+        Holder := ThreadNoNull 
+        (* ^Before the Release.  After it, another thread can acquire 
+            TestMutex and set Holder. *) 
+      END (* LOCK *) 
     ; W ( ThImage ( ThN ) & " Entering release of TestMutex." ) 
     ; Thread . Release ( TestMutex ) 
     ; W ( ThImage ( ThN ) & " Released TestMutex." ) 
@@ -258,8 +294,6 @@ MODULE Main
         DO 
           <* ASSERT WThN = State . Rel *>  
           WThN := State . Idle  
-        ; <* ASSERT Holder = ThN *>
-          Holder := ThreadNoNull 
         END (* WITH *) 
       END (* LOCK *) 
     END DoRel
@@ -391,21 +425,20 @@ MODULE Main
       ; WaitForState ( 3 , State . Idle ) 
 
       (* Give 4 time to reacquire TestMutex, if it was signalled *) 
-      ; Thread . Pause ( QuiesceInterval ) 
+      ; WaitForStateAtMost ( 4 , State . Idle , LostInterval ) 
 
       (* See whether 4 got signalled. *) 
-      ; WaitForStateSet ( 4 , StateSet { State . Wait2 , State . Idle } )  
       ; IF NoteWhetherState ( 4 , State . Idle ) 
         THEN 
           Action ( 4 , DoRel ) 
         ; WaitForState ( 4 , State . Idle ) 
-        ; W ( "SUCCESS: all as expected.") 
+        ; Write ( "SUCCESS: all as expected.") 
         ELSE 
           W ( "FAILURE: This is the \"twice used ticket\" bug we are testing for." )
         ; RAISE Failure  
         END (* IF *) 
       EXCEPT
-      | Failure => 
+      | Failure => LOCK TraceMutex DO Write ( Trace ) END 
       END (* EXCEPT *) 
     END TestSeq
 

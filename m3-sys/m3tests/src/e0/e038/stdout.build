@@ -1,0 +1,36 @@
+"../Main.m3", line 115: warning: file name (Main.m3) doesn't match module name (AsciiUtil)
+"../Main.m3", line 45: undefined (Error)
+"../Main.m3", line 45: undefined (Alerted)
+"../Main.m3", line 67: undefined (Error)
+"../Main.m3", line 67: undefined (Scan.BadFormat)
+"../Main.m3", line 76: undefined (Error)
+"../Main.m3", line 76: undefined (Scan.BadFormat)
+"../Main.m3", line 83: undefined (Error)
+"../Main.m3", line 83: undefined (Scan.BadFormat)
+"../Main.m3", line 90: undefined (Error)
+"../Main.m3", line 90: undefined (Scan.BadFormat)
+"../Main.m3", line 107: undefined (Error)
+"../Main.m3", line 51: warning: potentially unhandled exception: Thread.Alerted
+"../Main.m3", line 53: undefined (Error)
+"../Main.m3", line 57: undefined (Error)
+"../Main.m3", line 61: warning: exception is never raised: Thread.Alerted
+"../Main.m3", line 72: warning: potentially unhandled exceptions: FloatMode.Trap, Lex.Error
+"../Main.m3", line 67: warning: exception is never raised: Thread.Alerted
+"../Main.m3", line 79: warning: potentially unhandled exceptions: FloatMode.Trap, Lex.Error
+"../Main.m3", line 76: warning: exception is never raised: Thread.Alerted
+"../Main.m3", line 86: warning: potentially unhandled exceptions: FloatMode.Trap, Lex.Error
+"../Main.m3", line 83: warning: exception is never raised: Thread.Alerted
+"../Main.m3", line 93: warning: potentially unhandled exceptions: FloatMode.Trap, Lex.Error
+"../Main.m3", line 97: warning: potentially unhandled exceptions: FloatMode.Trap, Lex.Error
+"../Main.m3", line 99: warning: potentially unhandled exceptions: FloatMode.Trap, Lex.Error
+"../Main.m3", line 101: warning: potentially unhandled exceptions: FloatMode.Trap, Lex.Error
+"../Main.m3", line 90: warning: exception is never raised: Thread.Alerted
+"../Main.m3", line 107: warning: exception is never raised: Thread.Alerted
+"../Main.m3", line 61: warning: not used (ScanLine)
+"../Main.m3", line 66: warning: not used (ScanRInt)
+"../Main.m3", line 75: warning: not used (GetReal)
+"../Main.m3", line 82: warning: not used (GetInt)
+"../Main.m3", line 89: warning: not used (Get4Int)
+"../Main.m3", line 106: warning: not used (GetText)
+13 errors and 21 warnings encountered
+Fatal Error: package build failed
