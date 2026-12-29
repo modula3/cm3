@@ -10,6 +10,9 @@ p459  # qemu-user only: as p005 ("Thread client error: 22", pthread_kill's EINVA
 p461  # qemu-user only: as p459; threads allocate while VisitAllRefs stops them
 p464  # qemu-user only: as p459 ("Thread client error: 22"); a thread allocates, with allocation-site tracing, while others walk their stacks
 p466  # qemu-user only: as p459 ("Thread client error: 22"); the WeakCleaner thread is alive while it collects
+p478  # qemu-user only: as p459 ("Thread client error: 22"); it collects just after a second thread has allocated
+p479  # qemu-user only: as p478
+p488  # qemu-user only: as p478
 p453  # #1637: the search phase takes any TRY EXCEPT for a handler of every
       # exception, whatever it names, so the FINALLY and LOCK clauses inside
       # the top-level handler of RuntimeError.E run and the exception is then
