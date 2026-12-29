@@ -16,6 +16,8 @@ O0 AssignUnread: reported
 O0 RecordUnread: reported
 O0 SumUnread: reported
 O0 OnePath: reported
+O0 AfterFirst: reported
+O0 AfterSecond: reported
 O0 Used: reported
 O0 Stored: reported
 O2 EvalDeref: reported
@@ -36,5 +38,7 @@ O2 AssignUnread: reported
 O2 RecordUnread: reported
 O2 SumUnread: reported
 O2 OnePath: reported
+O2 AfterFirst: reported
+O2 AfterSecond: reported
 O2 Used: reported
 O2 Stored: reported

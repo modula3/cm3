@@ -63,6 +63,17 @@ PROCEDURE OnePath () =
   VAR x := r.b;
   BEGIN IF two = 3 THEN sum := x END END OnePath;
 
+(* An optimizer may take the first load to show that q is not NIL, delete the
+   check of the second, and then delete the load, as its value is lost. *)
+
+PROCEDURE AfterFirst () =
+  VAR q := r;
+  BEGIN sum := q.a;  sum := 0;  EVAL q.b END AfterFirst;
+
+PROCEDURE AfterSecond () =
+  VAR q := r;
+  BEGIN sum := q.b;  sum := 0;  EVAL q.a END AfterSecond;
+
 (*--------------------------------------------------------- for comparison ---*)
 
 PROCEDURE Used () = BEGIN sum := sum + r.b END Used;
@@ -88,6 +99,8 @@ PROCEDURE Run (n: TEXT) =
     Child.Case (n, "RecordUnread", RecordUnread);
     Child.Case (n, "SumUnread", SumUnread);
     Child.Case (n, "OnePath", OnePath);
+    Child.Case (n, "AfterFirst", AfterFirst);
+    Child.Case (n, "AfterSecond", AfterSecond);
     Child.Case (n, "Used", Used);
     Child.Case (n, "Stored", Stored);
   END Run;

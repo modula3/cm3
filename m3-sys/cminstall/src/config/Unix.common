@@ -223,6 +223,16 @@ if not defined ("m3back_c_semantics")
   m3back_c_semantics = [ "-fno-strict-aliasing", "-fwrapv", "-fno-strict-overflow" ]
 end
 
+% Not a stopgap, and for typed C too.  In C a pointer that has been
+% dereferenced is not null, so the C compiler deletes a NIL check that
+% follows a load through the same pointer; and it deletes the load as well
+% if nothing uses the value.  Then nothing reports the dereference of NIL,
+% a checked runtime error (m3test p489; MSIR-design B113).  MSIRToLLVM
+% says the same with null_pointer_is_valid.
+if not defined ("m3back_c_nil")
+  m3back_c_nil = [ "-fno-delete-null-pointer-checks" ]
+end
+
 % Keep only the flags this C compiler takes without complaint, each checked
 % together with those already kept, once, against SYSTEM_CC.  Clang before
 % 20 reads -fno-strict-overflow only when -fwrapv is absent (it is a synonym
@@ -258,8 +268,16 @@ proc check_c_semantics() is
     end
     DeleteFile(obj)
   end
-  DeleteFile(src)
   m3back_c_semantics = ok
+  ok = [ ]
+  foreach a in m3back_c_nil
+    if equal(try_exec("@" & SYSTEM_CC, "-Werror", a, "-c -x c", src, "-o", obj, quiet), 0)
+      ok += a
+    end
+    DeleteFile(obj)
+  end
+  m3back_c_nil = ok
+  DeleteFile(src)
 end
 
 if not defined ("compile_c")
@@ -292,6 +310,7 @@ proc compile_c(source, object, options, optimize, debug) is
     if not typed
       args += m3back_c_semantics
     end
+    args += m3back_c_nil
     if M3_PROFILING args += "-pg" end
 
     % Debugger information only when asked for (m3_debug, which -g0 turns

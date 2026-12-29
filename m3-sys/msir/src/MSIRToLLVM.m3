@@ -4569,6 +4569,10 @@ PROCEDURE EmitProc(wr: Wr.T;  p: MSIR.Proc) =
        nothing, and the binder has no DISubprogram: inlined there, the body
        and everything inlined into it would lose their debug information. *)
     IF IsModuleBody(p) THEN Wr.PutText(wr, " noinline") END;
+    (* Otherwise LLVM takes a load through a pointer to show that it is not
+       null, deletes a NIL check that follows, and then the load too if
+       nothing uses it (MSIR-design B113). *)
+    Wr.PutText(wr, " null_pointer_is_valid");
     (* Always emit personality so C++ exceptions can propagate through MSIR
        frames without triggering terminate() in nounwind functions. *)
     Wr.PutText(wr, " personality ptr @__gxx_personality_v0");
