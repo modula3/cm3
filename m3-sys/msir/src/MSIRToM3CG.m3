@@ -11,7 +11,7 @@
 
 MODULE MSIRToM3CG;
 
-IMPORT RTParams, Stdio, MSIR, MSIRPrinter, MSIRRuntime, M3CG, M3CG_Ops, M3ID, RefSeq, M3RT, Target, TargetMap, TInt, TWord, TextRefTbl, Fmt,
+IMPORT RTParams, Stdio, MSIR, MSIRPrinter, MSIRRuntime, M3CG, M3CG_Ops, M3ID, RefSeq, M3RT, Target, TargetMap, TFloat, TInt, TWord, TextRefTbl, Fmt,
        Text, Word, Wr, Thread, FileWr, OSError, TextSeq, TextArraySort, TextWr;
 
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
@@ -3086,6 +3086,7 @@ CONST
     Op.FPFloor, Op.FPCeil, Op.FPRound, Op.SIToFP, Op.FPToSI,
     Op.FPExt, Op.FPTrunc, Op.ZExt, Op.SExt, Op.INarrow, Op.Convert,
     Op.CondBr, Op.Select };
+  RoundOps = SET OF Op { Op.FPFloor, Op.FPCeil, Op.FPRound };
 
 (* Is i's result one that can be built at its use? *)
 PROCEDURE Deferrable (i: MSIR.Insn): BOOLEAN =
@@ -3383,6 +3384,9 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
             u := r;
             IF u.n = 1 AND u.blk = b AND u.idx > j AND u.k >= 0
                AND (NOT AggLoad (i) OR StoredBy (MSIR.BlockInsn (b, u.idx), u.k))
+               AND (NOT MSIR.InsnOp (i) IN RoundOps
+                    OR MSIR.InsnOp (MSIR.BlockInsn (b, u.idx)) = Op.FPToSI)
+                   (* otherwise its code has a branch: GenRound *)
                AND PushesOnce (MSIR.BlockInsn (b, u.idx), u.k, raises) THEN
               VAR e := at[u.idx];  (* where i would now be generated *)
               BEGIN
@@ -5371,6 +5375,97 @@ PROCEDURE GenAtomic (i: MSIR.Insn) =
     END;
   END GenAtomic;
 
+(* fpfloor, fpceil, fpround: a float rounded to an integral float of any
+   magnitude.  M3CG has only conversions to integers.  A value below 2^63 in
+   magnitude is converted to an Int64 and back.  Any other REAL, LONGREAL or
+   binary64 EXTENDED is an integer already, an infinity or a NaN, and is the
+   result itself.  (Most are integers from 2^52, but an x87 may hold a value
+   with more bits than its type has.)
+   A binary128 EXTENDED may have a fraction up to 2^112.  Below that, it is
+   split at bit 56 into two parts that an Int64 holds; the upper is a
+   multiple of 2^56, so it changes neither the lower's rounding nor its
+   parity. *)
+PROCEDURE GenRound (i: MSIR.Insn) =
+  CONST Split = 56;
+  VAR
+    res   := MSIR.InsnResult (i);
+    rt    := MSIR.ValueType (res);
+    z     := RType (rt);
+    pool  := ScalarPool (z);
+    x     := Scratch (pool);
+    high  : M3CG.Var := NIL;
+    skip  := cg.next_label ();
+    wide  := MSIR.BitWidth (rt) = 128;
+    limit := 63;
+
+  PROCEDURE Load (v: M3CG.Var) =
+    BEGIN
+      cg.load (v, 0, z, z);
+    END Load;
+
+  PROCEDURE Store (v: M3CG.Var) =
+    BEGIN
+      cg.store (v, 0, z, z);
+    END Store;
+
+  PROCEDURE LoadPower (n: INTEGER) =
+    BEGIN
+      cg.load_float (z, PowerOfTwo (n, z));
+    END LoadPower;
+
+  BEGIN
+    IF wide THEN limit := 2 * Split END;
+    Push (MSIR.InsnOperand (i, 0));
+    Store (x);
+    Load (x);
+    cg.abs (z);
+    LoadPower (limit);
+    cg.compare (z, Int, M3CG.CompareOp.LT);  (* FALSE for a NaN *)
+    cg.if_false (Int, skip, M3CG.Never);
+    IF wide THEN
+      (* high := the multiple of 2^56 next to x towards zero;  x := x - high.
+         Both are exact. *)
+      high := Scratch (pool);
+      Load (x);
+      LoadPower (Split);
+      cg.divide (z);
+      cg.cvt_int (z, Int64, M3CG.ConvertOp.Trunc);
+      cg.cvt_float (Int64, z);
+      LoadPower (Split);
+      cg.multiply (z);
+      Store (high);
+      Load (x);
+      Load (high);
+      cg.subtract (z);
+      Store (x);
+    END;
+    Load (x);
+    cg.cvt_int (z, Int64, RoundOp[MSIR.InsnOp (i)]);
+    cg.cvt_float (Int64, z);
+    IF wide THEN
+      Load (high);
+      cg.add (z);
+    END;
+    Store (x);
+    cg.set_label (skip);
+    Load (x);
+    Def (res);
+  END GenRound;
+
+PROCEDURE PowerOfTwo (n: INTEGER;  z: M3CG.RType): Target.Float =
+  VAR f: Target.Float;  pre := Target.Precision.Long;  ok: BOOLEAN;
+  BEGIN
+    CASE z OF
+    | M3CG.Type.Reel  => pre := Target.Precision.Short;
+    | M3CG.Type.LReel => pre := Target.Precision.Long;
+    | M3CG.Type.XReel => pre := Target.Precision.Extended;
+    END;
+    ok := TFloat.FloatI (TInt.One, pre, f);
+    FOR k := 1 TO n DO  ok := ok AND TFloat.Add (f, f, f);  END;
+    <*ASSERT ok*>
+    RETURN f;
+  END PowerOfTwo;
+
 PROCEDURE GenInsn (i: MSIR.Insn) =
   VAR op := MSIR.InsnOp (i);  res := MSIR.InsnResult (i);
       nOps := MSIR.InsnOperandCount (i);  rt: MSIR.T;  a: INTEGER;
@@ -5600,11 +5695,16 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
     | Op.FNeg => Push (MSIR.InsnOperand (i, 0));  cg.negate (RType (rt));  Def (res);
     | Op.FPAbs => Push (MSIR.InsnOperand (i, 0));  cg.abs (RType (rt));  Def (res);
     | Op.FPFloor, Op.FPCeil, Op.FPRound =>
-        (* Float to float, as the CG path does it: through an integer. *)
-        Push (MSIR.InsnOperand (i, 0));
-        cg.cvt_int (RType (rt), Int64, RoundOp[op]);
-        cg.cvt_float (Int64, RType (rt));
-        Def (res);
+        IF Inlining (res) THEN
+          (* The operand of an fptosi (ChooseDeferred), as FLOOR, CEILING
+             and ROUND give: the value is converted to an integer anyway. *)
+          Push (MSIR.InsnOperand (i, 0));
+          cg.cvt_int (RType (rt), Int64, RoundOp[op]);
+          cg.cvt_float (Int64, RType (rt));
+          Def (res);
+        ELSE
+          GenRound (i);
+        END;
 
     | Op.ICmp =>
       IF IsWideSet (MSIR.ValueType (MSIR.InsnOperand (i, 0))) THEN

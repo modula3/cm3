@@ -55,7 +55,8 @@ PROCEDURE Divide (READONLY a, b: Float;  VAR f: Float): BOOLEAN;
 (* returns 'a / b' unless there's an overflow *)
 
 PROCEDURE Mod (READONLY a, b: Float;  VAR f: Float): BOOLEAN;
-(* returns 'a MOD b' unless there's an overflow *)
+(* returns 'a MOD b', a - b * FLOOR (a / b) with the floor a
+   floating-point number, unless b is zero *)
 
 PROCEDURE EQ (READONLY a, b: Float): BOOLEAN;
 (* returns 'a = b' *)

@@ -7349,7 +7349,8 @@ their `.msir` and `.m3x`.
   compare chain to the clause blocks, ELSE last.  (Since B54, a
   `case_jump` on the hook's result, as `TypeCaseStmt` compiles it.)
 - `fpfloor`/`fpceil`/`fpround` (float to float): `cvt_int` with the matching
-  rounding then `cvt_float`, as the CG path computes real MOD.
+  rounding then `cvt_float`, as the CG path computes real MOD.  (Only
+  below 2^63 in magnitude since B114.)
 - Large globals (size > `Max_zero_global`, MSIR's standalone backing
   globals): their own zeroed `declare_global`, the module slot initialised
   to its address, as `Variable.Declare` does for CG (`t.bss_var`).
@@ -9142,7 +9143,7 @@ its inventory).  Rules first, where one was decided:
     is therefore compiled with `-fno-delete-null-pointer-checks`
     (`m3back_c_nil`, for MSIRToC's typed C as well), and MSIRToLLVM's
     procedures are `null_pointer_is_valid`.
-  - The policy is `Derefs`: also tested is a dereference that reads
+  - The policy is `Derefs` (Tony, 2026-12-29): also tested is a dereference that reads
     nothing before something the program could observe (WITH, a VAR or
     READONLY actual, ADR, SUBARRAY, a value of no size), so that the error
     is reported there (m3test p490).  Not reported: a value only an
@@ -9155,6 +9156,25 @@ its inventory).  Rules first, where one was decided:
     computes offsets and passes C possibly null addresses so.  A reading of
     "as on master", not of the report.
   m3tests p489, p490.
+- **B114. MOD of floating-point operands with a large quotient.**
+  `x MOD y` is `x - y * FLOOR (x / y)` (report, 2.6.10).  The front end
+  takes the floor with `fpfloor`, which LLVM does in floating point, but
+  MSIRToC and MSIRToM3CG went through an Int64: `1.0d30 MOD 7.0d0` was
+  0 through LLVM and 9.999999999354364d29 in C.  `fpfloor`, `fpceil` and
+  `fpround` now give a floating-point integer of any magnitude in every
+  lowering.  MSIRToC calls C's `floor`, `ceil` or `trunc`, as its FLOOR,
+  CEILING and ROUND did already.  MSIRToM3CG, whose target has only
+  conversions to integers, converts what is below 2^63 in magnitude and
+  leaves the rest, which is integral already, but for a binary128 EXTENDED
+  below 2^112, converted in two parts (`GenRound`).  Under an `fptosi`,
+  as FLOOR generates it, they are one conversion as before.  `ModExpr` adds
+  0.0 to the floor: FLOOR's result is an INTEGER, so its zero is not
+  -0.0.  `TFloat.Mod` folds constants the same way, for a quotient of any
+  size, each operation rounded to the operands' type; it computed REAL
+  in LONGREAL and rounded once, so constants and variables differed.  A
+  quotient that overflows to infinity still gives an infinity or a NaN,
+  which is the formula's value; the report allows a method that avoids
+  that, and none is used.  m3tests p491.
 
 - **The CG walk's own bugs the probes found**, on master.  Fixed there:
   B77 (#1477), B76 (#1478), B80 (#1479); `NUMBER` and `LAST` of a

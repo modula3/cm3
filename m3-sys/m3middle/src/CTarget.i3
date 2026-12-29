@@ -48,6 +48,11 @@ PROCEDURE CvtIntHelper (op: M3CG.ConvertOp): TEXT;
    converts an EXTENDED to INT64 by op, guarded so that it is defined once
    per unit. *)
 
+PROCEDURE RoundHelper (op: M3CG.ConvertOp): TEXT;
+(* The same (m3_fround, m3_ftrunc, m3_ffloor, m3_fceil) with an EXTENDED
+   result, so that it has no range to exceed.  It calls the same functions
+   of the C library: floor, ceil and trunc. *)
+
 PROCEDURE SetjmpLines (): TEXT;
 (* The C that declares setjmp (#include <setjmp.h>) and defines
    m3_setjmp (env), the setjmp that ex_frame calls, per C library (see

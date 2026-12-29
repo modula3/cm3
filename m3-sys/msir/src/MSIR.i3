@@ -1000,6 +1000,9 @@ TYPE Op = {
   FPFloor,    (* floor(x): round toward -inf; lowers to llvm.floor.* *)
   FPCeil,     (* ceil(x):  round toward +inf; lowers to llvm.ceil.* *)
   FPRound,    (* round-half-to-even (FloatMode.RoundDefault=NearestElseEven); lowers to llvm.roundeven.* *)
+              (* These three give a floating-point integer of any magnitude;
+                 infinities and NaNs give themselves.  Where the result is
+                 zero its sign may differ between lowerings. *)
   FPAbs,      (* fabs(x): floating-point absolute value; lowers to llvm.fabs.* *)
   (* sets (D19), on multi-word sets typed iN *)
   SetUnion, SetIntersect, SetDifference, SetMember,
