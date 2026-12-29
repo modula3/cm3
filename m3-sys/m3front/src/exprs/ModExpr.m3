@@ -9,13 +9,15 @@
 MODULE ModExpr;
 
 IMPORT Expr, ExprRep, Type, Int, LInt, IntegerExpr, Target;
-IMPORT Reel, LReel, EReel, ReelExpr, DivExpr, TInt;
+IMPORT Reel, LReel, EReel, ReelExpr, DivExpr, TInt, TFloat;
 IMPORT MSIR, MSIRBuilder;
 
 TYPE
   Class = { cINT, cLINT, cREAL, cLONG, cEXTND, cERR };
 
 CONST
+  FloatZero = ARRAY [Class.cREAL .. Class.cEXTND] OF Target.Float {
+                TFloat.ZeroR, TFloat.ZeroL, TFloat.ZeroX };
 
 TYPE
   P = ExprRep.Tab BRANDED "ModExpr.P" OBJECT
@@ -129,10 +131,14 @@ PROCEDURE Compile (p: P): MSIR.Value =
       END;
       RETURN MSIR.BuildIMod (blk, "", a, b);
     ELSE
-      (* Floating point: x MOD y == x - y * FLOOR (x / y), M3 MOD semantics
-         (result has sign of y). *)
+      (* Floating point: x MOD y == x - y * FLOOR (x / y).  The floor is
+         taken in floating point, so it does not overflow however large the
+         quotient.  FLOOR's result is an INTEGER, whose zero has no sign, but
+         fpfloor may give -0.0: adding 0.0 makes that 0.0, and changes
+         nothing else.  It decides the sign of -0.0 MOD y for a positive y. *)
       VAR q  := MSIR.BuildFDiv (blk, "", a, b);
-          fl := MSIR.BuildFPFloor (blk, "", q);
+          fl := MSIR.BuildFAdd (blk, "", MSIR.BuildFPFloor (blk, "", q),
+                  MSIR.ConstFloat (MSIR.ValueType (q), FloatZero[p.class]));
           pr := MSIR.BuildFMul (blk, "", b, fl);
       BEGIN
         RETURN MSIR.BuildFSub (blk, "", a, pr);

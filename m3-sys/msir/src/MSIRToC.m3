@@ -65,7 +65,8 @@ VAR
   protoWr  : TextWr.T;      (* the prototypes, in order *)
   bodyWr   : TextWr.T;      (* the procedures *)
   usesFault : BOOLEAN;      (* m3_fault is called *)
-  cvtUsed  : ARRAY M3CG.ConvertOp OF BOOLEAN;
+  truncUsed: BOOLEAN;                          (* CTarget.CvtIntHelper *)
+  roundUsed: ARRAY M3CG.ConvertOp OF BOOLEAN;  (* CTarget.RoundHelper *)
   rtUsed   : ARRAY RT OF BOOLEAN;
   nAsserts : INTEGER;
 
@@ -788,7 +789,8 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     usesFault := FALSE;  usesSetjmp := FALSE;  atomicsUsed := FALSE;
     usesSEH := FALSE;
     nAsserts := 0;
-    FOR op := FIRST (cvtUsed) TO LAST (cvtUsed) DO cvtUsed[op] := FALSE END;
+    truncUsed := FALSE;
+    FOR op := FIRST (roundUsed) TO LAST (roundUsed) DO roundUsed[op] := FALSE END;
     FOR r := FIRST (rtUsed) TO LAST (rtUsed) DO rtUsed[r] := FALSE END;
     protos := NEW (TextRefTbl.Default).init ();
 
@@ -850,8 +852,11 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     FOR k := FIRST (HelperLines) TO LAST (HelperLines) DO
       Wr.PutText (wr, HelperLines[k] & "\n");
     END;
-    FOR op := FIRST (cvtUsed) TO LAST (cvtUsed) DO
-      IF cvtUsed[op] THEN Wr.PutText (wr, CTarget.CvtIntHelper (op) & "\n") END;
+    FOR op := FIRST (roundUsed) TO LAST (roundUsed) DO
+      IF roundUsed[op] THEN Wr.PutText (wr, CTarget.RoundHelper (op) & "\n") END;
+    END;
+    IF truncUsed THEN
+      Wr.PutText (wr, CTarget.CvtIntHelper (M3CG.ConvertOp.Trunc) & "\n");
     END;
     IF atomicsUsed THEN
       WITH lines = CTarget.AtomicsHelper () DO
@@ -4895,11 +4900,13 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
         (* as M3C's abs: -0.0 stays -0.0 *)
         Def (res, "(" & Op0 () & " < 0 ? -" & Op0 () & " : " & Op0 () & ")");
     | Op.FPFloor, Op.FPCeil, Op.FPRound =>
-        (* through an INT64, as the CG path converts *)
+        (* Not through an integer, which could not hold every result.  The
+           helper calls floor, ceil or trunc of the C library, as FLOOR,
+           CEILING and TRUNC did before; C has no operator for it. *)
         VAR cop := RoundOp[op];
         BEGIN
-          cvtUsed[cop] := TRUE;
-          Def (res, Cast (ct, "m3_" & ConvertName[cop] & "(" & Op0 () & ")"));
+          roundUsed[cop] := TRUE;
+          Def (res, Cast (ct, "m3_f" & ConvertName[cop] & "(" & Op0 () & ")"));
         END;
 
     | Op.AtomicFence, Op.AtomicLoad, Op.AtomicStore, Op.AtomicRMW,
@@ -5121,7 +5128,7 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
         Def (res, Cast (ct, Cast (SType (IntBits (MSIR.ValueType (MSIR.InsnOperand (i, 0)))),
                                   Op0 ())));
     | Op.FPToSI =>
-        cvtUsed[M3CG.ConvertOp.Trunc] := TRUE;
+        truncUsed := TRUE;
         Def (res, Cast (ct, "m3_trunc(" & Op0 () & ")"));
     | Op.FPExt, Op.FPTrunc => Def (res, Cast (ct, Op0 ()));
     | Op.ZExt =>

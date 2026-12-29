@@ -647,72 +647,97 @@ PROCEDURE AbiGuard (): TEXT =
 (* ROUND breaks ties by FloatMode.RoundDefault, NearestElseEven on the
    targets the C backend serves, so halves go to the even neighbour; C's
    round() would take them away from zero.  f - trunc(f) and f / 2 are
-   exact, so the tie test is too. *)
-PROCEDURE CvtIntHelper (op: ConvertOp): TEXT =
+   exact, so the tie test is too.
+
+   The helper's name is prefix and op's, and result its result type. *)
+PROCEDURE RoundText (op: ConvertOp;  prefix, result: TEXT): TEXT =
 VAR text : ARRAY ConvertOp OF TEXT;
+
+  PROCEDURE Guard (name: TEXT): TEXT =
+    VAR n := prefix & name;
+    BEGIN
+      RETURN "#ifndef " & n & "\n#define " & n & " " & n & "\n";
+    END Guard;
+
+  PROCEDURE Head (name: TEXT): TEXT =
+    BEGIN
+      RETURN "static " & result & " __stdcall " & prefix & name
+             & "(EXTENDED f) {\n";
+    END Head;
+
 BEGIN
     IF ExtendedIsFloat128 () THEN
       text[ConvertOp.Round] :=
-        "#ifndef m3_round\n#define m3_round m3_round\n" &
+        Guard ("round") &
         "EXTENDED M3_EXTENDED_MATH(trunc)(EXTENDED);\n" &
-        "static INT64 __stdcall m3_round(EXTENDED f) {\n" &
+        Head ("round") &
         " EXTENDED t = M3_EXTENDED_MATH(trunc)(f), d = f - t;\n" &
         " int odd = t != 2 * M3_EXTENDED_MATH(trunc)(t / 2);\n" &
         " if (d > 0.5 || (d == 0.5 && odd)) t += 1;\n" &
         " else if (d < -0.5 || (d == -0.5 && odd)) t -= 1;\n" &
-        " return (INT64)t; }\n" &
+        " return (" & result & ")t; }\n" &
         "#endif";
       text[ConvertOp.Trunc] :=
-        "#ifndef m3_trunc\n#define m3_trunc m3_trunc\n" &
+        Guard ("trunc") &
         "EXTENDED M3_EXTENDED_MATH(trunc)(EXTENDED);\n" &
-        "static INT64 __stdcall m3_trunc(EXTENDED f) {\n" &
-        " return (INT64)M3_EXTENDED_MATH(trunc)(f); }\n" &
+        Head ("trunc") &
+        " return (" & result & ")M3_EXTENDED_MATH(trunc)(f); }\n" &
         "#endif";
       text[ConvertOp.Floor] :=
-        "#ifndef m3_floor\n#define m3_floor m3_floor\n" &
+        Guard ("floor") &
         "EXTENDED M3_EXTENDED_MATH(floor)(EXTENDED);\n" &
-        "static INT64 __stdcall m3_floor(EXTENDED f) {\n" &
-        " return (INT64)M3_EXTENDED_MATH(floor)(f); }\n" &
+        Head ("floor") &
+        " return (" & result & ")M3_EXTENDED_MATH(floor)(f); }\n" &
         "#endif";
       text[ConvertOp.Ceiling] :=
-        "#ifndef m3_ceil\n#define m3_ceil m3_ceil\n" &
+        Guard ("ceil") &
         "EXTENDED M3_EXTENDED_MATH(ceil)(EXTENDED);\n" &
-        "static INT64 __stdcall m3_ceil(EXTENDED f) {\n" &
-        " return (INT64)M3_EXTENDED_MATH(ceil)(f); }\n" &
+        Head ("ceil") &
+        " return (" & result & ")M3_EXTENDED_MATH(ceil)(f); }\n" &
         "#endif";
     ELSE
       text[ConvertOp.Round] :=
-        "#ifndef m3_round\n#define m3_round m3_round\n" &
+        Guard ("round") &
         "double trunc(double);\n" &
-        "static INT64 __stdcall m3_round(EXTENDED f) {\n" &
+        Head ("round") &
         " EXTENDED t = trunc(f), d = f - t;\n" &
         " int odd = t != 2 * trunc(t / 2);\n" &
         " if (d > 0.5 || (d == 0.5 && odd)) t += 1;\n" &
         " else if (d < -0.5 || (d == -0.5 && odd)) t -= 1;\n" &
-        " return (INT64)t; }\n" &
+        " return (" & result & ")t; }\n" &
         "#endif";
       text[ConvertOp.Trunc] :=
-        "#ifndef m3_trunc\n#define m3_trunc m3_trunc\n" &
+        Guard ("trunc") &
         "double trunc(double);\n" &
-        "static INT64 __stdcall m3_trunc(EXTENDED f) {\n" &
-        " return (INT64)trunc(f); }\n" &
+        Head ("trunc") &
+        " return (" & result & ")trunc(f); }\n" &
         "#endif";
       text[ConvertOp.Floor] :=
-        "#ifndef m3_floor\n#define m3_floor m3_floor\n" &
+        Guard ("floor") &
         "double floor(double);\n" &
-        "static INT64 __stdcall m3_floor(EXTENDED f) {\n" &
-        " return (INT64)floor(f); }\n" &
+        Head ("floor") &
+        " return (" & result & ")floor(f); }\n" &
         "#endif";
       text[ConvertOp.Ceiling] :=
-        "#ifndef m3_ceil\n#define m3_ceil m3_ceil\n" &
+        Guard ("ceil") &
         "double ceil(double);\n" &
-        "static INT64 __stdcall m3_ceil(EXTENDED f) {\n" &
-        " return (INT64)ceil(f); }\n" &
+        Head ("ceil") &
+        " return (" & result & ")ceil(f); }\n" &
         "#endif";
     END;
 
     RETURN text[op];
+  END RoundText;
+
+PROCEDURE CvtIntHelper (op: ConvertOp): TEXT =
+  BEGIN
+    RETURN RoundText (op, "m3_", "INT64");
   END CvtIntHelper;
+
+PROCEDURE RoundHelper (op: ConvertOp): TEXT =
+  BEGIN
+    RETURN RoundText (op, "m3_f", "EXTENDED");
+  END RoundHelper;
 
 (* The C for the atomic operations: GCC and clang have the __atomic builtins,
    which take a memory order; for MSVC, the _Interlocked intrinsics, which are
