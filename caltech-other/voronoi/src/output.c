@@ -7,17 +7,12 @@
 extern "C" {
 #endif
 
-/* for those who don't have Cherry's plot */
+/* for those who don't have Cherry's plot: stubs, with prototypes, so
+   that this is valid C (C23 has no unprototyped functions) and C++ */
 void openpl(void){}
-#if __cplusplus
-void line(...){}
-void circle(...){}
-void range(...){}
-#else
-void line(){}
-void circle(){}
-void range(){}
-#endif
+void line(float x1, float y1, float x2, float y2){}
+void circle(float x, float y, float radius){}
+void range(float x0, float y0, float x1, float y1){}
 
 static float pxmin, pxmax, pymin, pymax, cradius;
 
