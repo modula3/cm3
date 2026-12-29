@@ -262,6 +262,25 @@ PROCEDURE FromInt (READONLY i: TInt.Int;  f: Format;  VAR r: Bits) =
     END;
   END FromInt;
 
+PROCEDURE Floor (f: Format;  READONLY a: Bits;  VAR r: Bits) =
+  VAR x: Unpacked;  up: BOOLEAN;
+  BEGIN
+    Unpack (f, a, x);
+    CASE x.cls OF
+    | Class.NaN, Class.Inf => r := a;
+    | Class.Zero => PackZero (f, FALSE, r);
+    | Class.Finite =>
+        IF x.exp >= 0 THEN r := a;  RETURN;  END;
+        up := x.neg AND AnyBelow (x.sig, -x.exp);
+        ShiftRight (x.sig, -x.exp);
+        IF up THEN Increment (x.sig) END;
+        IF IsZeroL (x.sig)
+          THEN PackZero (f, FALSE, r);
+          ELSE Round (f, x.neg, 0, x.sig, r);
+        END;
+    END;
+  END Floor;
+
 PROCEDURE ToInt (f: Format;  READONLY a: Bits;  m: IntMode;
                  VAR i: TInt.Int): BOOLEAN =
   VAR x: Unpacked;  half, sticky, up: BOOLEAN;  s, n: INTEGER;

@@ -1,0 +1,18 @@
+REAL, small quotients: ok
+REAL, large quotients: ok
+REAL, 1.0d30 MOD 7: ok
+REAL, fractions: ok
+REAL, infinities and NaNs: ok
+REAL, in expressions: ok
+LONGREAL, small quotients: ok
+LONGREAL, large quotients: ok
+LONGREAL, 1.0d30 MOD 7: ok
+LONGREAL, fractions: ok
+LONGREAL, infinities and NaNs: ok
+LONGREAL, in expressions: ok
+EXTENDED, small quotients: ok
+EXTENDED, large quotients: ok
+EXTENDED, 1.0d30 MOD 7: ok
+EXTENDED, fractions: ok
+EXTENDED, infinities and NaNs: ok
+EXTENDED, in expressions: ok
