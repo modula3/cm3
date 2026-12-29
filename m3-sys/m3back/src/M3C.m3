@@ -5633,7 +5633,9 @@ END AllocateTemps_check_index;
 
 PROCEDURE AllocateTemps_load_ordered(self: AllocateTemps_t; <*UNUSED*>mtype: MType; ztype: ZType; <*UNUSED*>order: MemoryOrder) =
 BEGIN
-    AllocateTemps_common(self, ztype);
+    IF NOT OnlyTested(self.self) THEN
+        AllocateTemps_common(self, ztype);
+    END;
 END AllocateTemps_load_ordered;
 
 PROCEDURE AllocateTemps_exchange(self: AllocateTemps_t; <*UNUSED*>mtype: MType; ztype: ZType; <*UNUSED*>order: MemoryOrder) =
@@ -9150,6 +9152,22 @@ BEGIN
     self.load(t, 0, type, type);
 END AtomicResult;
 
+PROCEDURE OnlyTested(self: T): BOOLEAN =
+(* The next two operations extract a field of the value that this one leaves
+   on the stack, and branch on it, as the collector's read barrier does with
+   an object's header.  The value is then evaluated once, in the statement
+   that comes next, and needs no temporary. *)
+TYPE Op = M3CG_Binary.Op;
+VAR ops := self.multipass.data;
+    next := self.op_index + 1;
+BEGIN
+    RETURN next < LAST(ops^)
+       AND ops[next] # NIL
+       AND ops[next].op = Op.extract_mn
+       AND ops[next + 1] # NIL
+       AND (ops[next + 1].op = Op.if_true OR ops[next + 1].op = Op.if_false);
+END OnlyTested;
+
 PROCEDURE store_ordered(self: T; ztype: ZType; mtype: MType; order: MemoryOrder) =
 (* Mem [s1.A].mtype := s0.ztype;
    pop (2) *)
@@ -9168,14 +9186,18 @@ END store_ordered;
 PROCEDURE load_ordered(self: T; mtype: MType; ztype: ZType; order: MemoryOrder) =
 (* s0.ztype := Mem [s0.A].mtype  *)
 VAR s0 := get(self, 0);
+    call := "m3_atomic_load(" & AtomicSizeAndType(mtype) & "," & s0.CText() & "," & OrderText[order] & ")";
 BEGIN
     IF debug THEN
       self.comment("load_ordered");
     END;
     <* ASSERT CG_Bytes[ztype] >= CG_Bytes[mtype] *>
     pop(self);
-    AtomicResult(self, ztype, "m3_atomic_load(" & AtomicSizeAndType(mtype) & ","
-                              & s0.CText() & "," & OrderText[order] & ")");
+    IF OnlyTested(self) THEN
+        push(self, ztype, CTextToExpr(call));
+    ELSE
+        AtomicResult(self, ztype, call);
+    END;
 END load_ordered;
 
 PROCEDURE exchange(self: T; mtype: MType; ztype: ZType; order: MemoryOrder) =
