@@ -13,3 +13,4 @@ p425  # a VALUE parameter changed in a TRY is stale in the handler at -O2 (ex_fr
 p426  # records to and from C by value (EXTERNAL): this backend still passes records by address (#1539)
 p454  # records of floats in arrays to and from C by value (EXTERNAL): this backend still passes records by address (#1539)
 p471  # records of the s390x convention's classes to and from C by value (EXTERNAL): this backend still passes records by address (#1539)
+p489  # a dereference of NIL whose value is not used, after another through the same pointer, is not reported at -O2: this backend does not give its procedures null_pointer_is_valid, as MSIRToLLVM does
