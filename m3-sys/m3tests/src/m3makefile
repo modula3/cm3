@@ -777,6 +777,7 @@ p_test ("p3", "p477", "the results of AtomicInteger.CompareSwap and IsLockFree u
 p_test ("p3", "p478", "LOOPHOLE of a traced reference to an untraced type gives it the read barrier, during a collection")
 p_test ("p3", "p479", "traced references copied from open arrays into constructors get the read barrier, during a collection")
 p_test ("p3", "p480", "open array constructors of run-time shape in a loop use no stack; a collection while one is built")
+p_test ("p3", "p481", "<*TRACE*> after VAR actuals and atomic writes")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
 p_test ("p3", "p423", "RAISES clauses are checked at run time on every target")
 p_test ("p3", "p342", "record and array constants with a SET field wider than a word")

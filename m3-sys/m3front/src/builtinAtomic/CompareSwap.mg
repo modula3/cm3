@@ -87,6 +87,8 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
          barrier passes it at once. *)
       EVAL MSIRBuilder.LoadTracedRef (expPtr, elemT, barrier := TRUE);
     END;
+    Expr.NoteWrite (ce.args[0]);
+    Expr.NoteWrite (ce.args[1]);
     (* at machine width, as every BOOLEAN expression: the cmpxchg's result is
        an i1 *)
     RETURN MSIR.BuildZExt (MSIRBuilder.CurrentBlock (), "", ok,

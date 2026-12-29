@@ -57,6 +57,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
       THEN ord := VAL (z, MSIR.MemOrder);
       ELSE ord := MSIR.MemOrder.SeqCst;
     END;
+    Expr.NoteWrite (ce.args[0]);
     RETURN MSIRBuilder.AtomicUnword (b,
              MSIR.BuildAtomicRMW (b, "", MSIR.AtomicRMWOp.Or, ptr,
                                   MSIRBuilder.AtomicWord (b, val, wordT), ord),

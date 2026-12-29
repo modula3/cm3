@@ -800,7 +800,7 @@ PROCEDURE LargeValueArg (form: T;  READONLY formInfo: Info;
 
 PROCEDURE EmitArg (formalValue: Value.T;  actual: Expr.T;
                    proc: Expr.T := NIL): MSIR.Value =
-  VAR v := ArgValue (formalValue, actual, proc);
+  VAR v := ArgValue (formalValue, actual, proc);  form: T := formalValue;
   BEGIN
     (* No value, and no word of why: say so, or the call is dropped.  A
        proper procedure's call has no type, so Expr.Compile does not
@@ -808,6 +808,8 @@ PROCEDURE EmitArg (formalValue: Value.T;  actual: Expr.T;
     IF v = NIL AND MSIRBuilder.InProc () AND NOT MSIRBuilder.IsAbandoned () THEN
       MSIRBuilder.Abandon ("no MSIR value for an actual parameter");
     END;
+    (* the call can write a VAR actual: <*TRACE*> *)
+    IF form.mode = Mode.mVAR THEN Expr.NoteWrite (actual) END;
     RETURN v;
   END EmitArg;
 

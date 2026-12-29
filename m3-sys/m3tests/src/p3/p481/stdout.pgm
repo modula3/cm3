@@ -1,0 +1,36 @@
+assignment
+  Main.x = 1
+INC
+  Main.x = 2
+VAR actual
+  Main.x = 42
+VAR actual of a function
+  Main.x = 43
+READONLY actual
+record
+  Main.r = 7 0
+field
+  Main.r = 7 42
+open array
+  Main.a = 9 0
+element
+  Main.a = 9 42
+Store
+  Main.at written
+Load
+Swap
+  Main.at written
+FetchInc
+  Main.at written
+FetchDec
+  Main.at written
+FetchAnd
+  Main.at written
+FetchOr
+  Main.at written
+FetchXor
+  Main.at written
+CompareSwap
+  Main.exp = 2
+  Main.at written
+end

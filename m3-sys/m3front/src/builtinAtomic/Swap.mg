@@ -54,6 +54,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
                                container,
                  barrier := MSIR.Decided [
                               Expr.LoadNeedsBarrier (ce.args[0], Rep.T)]);
+    Expr.NoteWrite (ce.args[0]);
     RETURN MSIRBuilder.AtomicUnword (b, old, elemT,
                                      MSIRType.ComputeType (Rep.T));
   END Compile;

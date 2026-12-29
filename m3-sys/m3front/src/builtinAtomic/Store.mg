@@ -54,6 +54,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
       ELSE ord := MSIR.MemOrder.SeqCst;
     END;
     MSIR.BuildAtomicStore(b, val, ptr, ord, container);
+    Expr.NoteWrite (ce.args[0]);
     RETURN NIL;
   END Compile;
 
