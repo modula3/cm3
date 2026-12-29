@@ -41,6 +41,13 @@ PROCEDURE Check (what, want: TEXT) =
     trace := "";
   END Check;
 
+(* Trace s; F if it is empty (it is not: the handlers are not reached). *)
+PROCEDURE Maybe (s: TEXT) RAISES {F} =
+  BEGIN
+    T (s);
+    IF Text.Length (s) = 0 THEN RAISE F END;
+  END Maybe;
+
 PROCEDURE I (n: INTEGER): TEXT =
   BEGIN
     RETURN Fmt.Int (n);
@@ -67,7 +74,6 @@ PROCEDURE Through () RAISES {E} =
     FINALLY
       TRY T ("fin");  RAISE F EXCEPT F => T ("F") END;
     END;
-    T ("not");
   END Through;
 
 (* RETURN out of the FINALLY code, of the enclosing procedure's variable. *)
@@ -150,7 +156,7 @@ PROCEDURE Propagate () RAISES {G} =
       T ("body");
     FINALLY
       TRY RAISE F EXCEPT F => T ("F") END;
-      TRY T ("fin");  RAISE G EXCEPT F => T ("not") END;
+      TRY Maybe ("fin");  RAISE G EXCEPT F => T ("not") END;
     END;
   END Propagate;
 
@@ -160,7 +166,7 @@ PROCEDURE Replace () RAISES {E, G} =
     TRY
       RAISE E (1);
     FINALLY
-      TRY T ("fin") EXCEPT F => T ("not") END;
+      TRY Maybe ("fin") EXCEPT F => T ("not") END;
       RAISE G;
     END;
   END Replace;
@@ -184,7 +190,7 @@ PROCEDURE Nested (): INTEGER =
         INC (a, 100);
       END;
     FINALLY
-      TRY T ("outer") EXCEPT F => T ("not") END;
+      TRY Maybe ("outer") EXCEPT F => T ("not") END;
       a := a * 2;
     END;
     RETURN a;
@@ -247,7 +253,6 @@ PROCEDURE RetRef (n: INTEGER): Ref =
     FINALLY
       TRY RAISE E (n) EXCEPT E (k) => RETURN NEW (Ref, v := k * 2) END;
     END;
-    RETURN NIL;
   END RetRef;
 
 (* A variable declared in FINALLY code, initialized on each entry, in a
