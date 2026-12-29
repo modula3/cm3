@@ -8,8 +8,8 @@
 
 MODULE MSIRToC;
 
-IMPORT MSIR, MSIRPrinter, MSIRRuntime, MSIRLayout, MSIREHPlan, CTarget,
-       M3CG, M3ID, M3RT, Target, TInt, TWord, TextRefTbl, Text, Fmt, Wr,
+IMPORT MSIR, MSIRPrinter, MSIRRuntime, MSIRLayout, MSIREHPlan, MSIROutline,
+       CTarget, M3CG, M3ID, M3RT, Target, TInt, TWord, TextRefTbl, Text, Fmt, Wr,
        TextWr, Thread, Word, Stdio, RefSeq;
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
 FROM MSIRLayout IMPORT Seg, Item, Loc, CharsItem, BytesItem, ProcInfoItem,
@@ -773,6 +773,7 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     (* D31-D36: the runtime ops become code, but for the checks MSIRToC
        writes itself; idempotent *)
     MSIRRuntime.Expand (m, KeepCheck);
+    IF Target.Has_SEH THEN OutlineSEH (m) END;
     (* Lowerable judged m before the expansion; its result must be what it
        judged.  If not, Lowerable is wrong: say why, and stop. *)
     VAR w := NewWhy (m, Stdio.stderr);
@@ -3249,6 +3250,69 @@ PROCEDURE IsCorner (p: MSIR.Proc;  f: MSIR.Scope;  code: MSIR.Scope): BOOLEAN =
     END;
     RETURN FALSE;
   END IsCorner;
+
+(* Move each FINALLY code that would put an __except inside its __finally
+   into a procedure of its own (MSIROutline), called from the __finally,
+   so that no __except is lexically inside a termination block: ARM64's
+   MSVC refuses one (C2702), and the lowering is the same on every SEH
+   target (Tony, 2026-12-29).  Such FINALLY code holds a TRY EXCEPT, or a
+   FINALLY lowered as a handler (IsCorner).  The outermost first; the code
+   moved is outlined again in its new procedure if it holds more. *)
+PROCEDURE OutlineSEH (m: MSIR.Module) =
+  VAR p: MSIR.Proc;  fc: MSIR.Scope;  k := 0;
+  BEGIN
+    WHILE k < MSIR.ModuleProcCount (m) DO
+      p := MSIR.ModuleProc (m, k);
+      IF MSIR.ProcBlockCount (p) > 0 THEN
+        LOOP
+          fc := HoldingExcept (p);
+          IF fc = NIL THEN EXIT END;
+          EVAL MSIROutline.Finally (m, p, fc);
+        END;
+      END;
+      INC (k);
+    END;
+  END OutlineSEH;
+
+(* p's first FinallyCode scope that is a __finally (its owner is not
+   lowered as a handler) and holds an __except, or NIL.  A scope's parent
+   comes before it, so the first is outermost. *)
+PROCEDURE HoldingExcept (p: MSIR.Proc): MSIR.Scope =
+  VAR fc, s: MSIR.Scope;
+  BEGIN
+    FOR k := 1 TO MSIR.ProcScopeCount (p) - 1 DO
+      fc := MSIR.ProcScopeAt (p, k);
+      IF MSIR.ScopeKindOf (fc) = MSIR.ScopeKind.FinallyCode
+         AND NOT IsCorner (p, MSIR.ScopeOwner (fc), fc) THEN
+        FOR j := k + 1 TO MSIR.ProcScopeCount (p) - 1 DO
+          s := MSIR.ProcScopeAt (p, j);
+          IF MSIR.ScopeIsAncestor (fc, s) THEN
+            CASE MSIR.ScopeKindOf (s) OF
+            | MSIR.ScopeKind.Except => RETURN fc;
+            | MSIR.ScopeKind.Finally =>
+                IF IsCorner (p, s, CodeOf (p, s)) THEN RETURN fc END;
+            ELSE
+            END;
+          END;
+        END;
+      END;
+    END;
+    RETURN NIL;
+  END HoldingExcept;
+
+(* The FinallyCode scope of Finally scope f. *)
+PROCEDURE CodeOf (p: MSIR.Proc;  f: MSIR.Scope): MSIR.Scope =
+  VAR s: MSIR.Scope;
+  BEGIN
+    FOR k := 1 TO MSIR.ProcScopeCount (p) - 1 DO
+      s := MSIR.ProcScopeAt (p, k);
+      IF MSIR.ScopeKindOf (s) = MSIR.ScopeKind.FinallyCode
+         AND MSIR.ScopeOwner (s) = f THEN
+        RETURN s;
+      END;
+    END;
+    <* ASSERT FALSE *>
+  END CodeOf;
 
 PROCEDURE SetupSEH (p: MSIR.Proc) =
   VAR n := MSIR.ProcScopeCount (p);  plan: MSIREHPlan.T;  s: MSIR.Scope;

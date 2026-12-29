@@ -2884,6 +2884,89 @@ PROCEDURE BlockParamsToLoads(b: Block;  READONLY slots: ARRAY OF Value) =
     b.paramValues := NIL;
   END BlockParamsToLoads;
 
+PROCEDURE ValueBlock(v: Value): Block =
+  BEGIN
+    CASE v.vKind OF
+    | ValueKind.InsnResult => IF v.insn # NIL THEN RETURN v.insn.block END;
+    | ValueKind.BlockParam => RETURN v.block;
+    ELSE
+    END;
+    RETURN NIL;
+  END ValueBlock;
+
+PROCEDURE InsnUseCount(i: Insn): INTEGER =
+  VAR n := 0;
+  BEGIN
+    IF i.operands # NIL THEN INC(n, NUMBER(i.operands^)) END;
+    IF i.br0Args # NIL THEN INC(n, NUMBER(i.br0Args^)) END;
+    IF i.br1Args # NIL THEN INC(n, NUMBER(i.br1Args^)) END;
+    RETURN n;
+  END InsnUseCount;
+
+(* The array that holds i's use k, and k's index in it. *)
+PROCEDURE UseSlot(i: Insn;  VAR k: INTEGER): REF ARRAY OF Value =
+  BEGIN
+    IF i.operands # NIL THEN
+      IF k < NUMBER(i.operands^) THEN RETURN i.operands END;
+      DEC(k, NUMBER(i.operands^));
+    END;
+    IF i.br0Args # NIL THEN
+      IF k < NUMBER(i.br0Args^) THEN RETURN i.br0Args END;
+      DEC(k, NUMBER(i.br0Args^));
+    END;
+    <* ASSERT i.br1Args # NIL AND k < NUMBER(i.br1Args^) *>
+    RETURN i.br1Args;
+  END UseSlot;
+
+PROCEDURE InsnUse(i: Insn;  k: INTEGER): Value =
+  VAR a := UseSlot(i, k);
+  BEGIN
+    RETURN a[k];
+  END InsnUse;
+
+PROCEDURE InsnSetUse(i: Insn;  k: INTEGER;  v: Value) =
+  VAR a := UseSlot(i, k);
+  BEGIN
+    a[k] := v;
+  END InsnSetUse;
+
+PROCEDURE ProcRemoveBlock(p: Proc;  b: Block) =
+  VAR old := p.items;
+  BEGIN
+    <* ASSERT b.proc = p *>
+    p.items := NEW(RefSeq.T).init(old.size());
+    FOR k := 0 TO old.size() - 1 DO
+      IF old.get(k) # b THEN p.items.addhi(old.get(k)) END;
+    END;
+    b.proc := NIL;
+  END ProcRemoveBlock;
+
+PROCEDURE ProcMoveScope(s: Scope;  from, to: Proc) =
+  VAR old := from.scopes;  t: Scope;
+  BEGIN
+    <* ASSERT s.index > 0 AND old.get(s.index) = s *>
+    from.scopes := NEW(RefSeq.T).init(old.size());
+    FOR k := 0 TO old.size() - 1 DO
+      t := old.get(k);
+      IF t # s THEN
+        t.index := from.scopes.size();
+        from.scopes.addhi(t);
+      END;
+    END;
+    s.index := to.scopes.size();
+    to.scopes.addhi(s);
+  END ProcMoveScope;
+
+PROCEDURE ScopeSetParent(s, parent: Scope) =
+  BEGIN
+    s.parent := parent;
+  END ScopeSetParent;
+
+PROCEDURE ProcInheritNames(q, p: Proc) =
+  BEGIN
+    q.nameCounter := MAX(q.nameCounter, p.nameCounter);
+  END ProcInheritNames;
+
 PROCEDURE ProcClearScopes(p: Proc) =
   VAR root := ProcScope(p);
   BEGIN

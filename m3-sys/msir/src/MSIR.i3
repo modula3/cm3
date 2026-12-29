@@ -1423,6 +1423,27 @@ PROCEDURE ProcClearScopes(p: Proc);
    the loads' results, and b takes no parameters. *)
 PROCEDURE BlockParamsToLoads(b: Block;  READONLY slots: ARRAY OF Value);
 
+(* For passes that move code from one procedure into another (MSIROutline).
+   ValueBlock is the block that defines v: its instruction's, or for a
+   block parameter its own; NIL for a procedure's parameters, constants and
+   globals.  An instruction's uses are its operands, then its branches'
+   arguments (the first target's, then the second's), numbered from 0;
+   InsnSetUse replaces one.  ProcRemoveBlock takes b out of p (ProcAddBlock
+   puts it in another).  ProcMoveScope takes s out of from's scopes and
+   appends it to to's, renumbering both (ScopeIndex); its parent, owner,
+   entry and handlers are unchanged, and ScopeSetParent changes the
+   parent.  ProcInheritNames makes q's fresh value names (an instruction
+   built with the name "") continue after p's, so that they do not repeat
+   the names of values moved from p into q. *)
+PROCEDURE ValueBlock(v: Value): Block;
+PROCEDURE InsnUseCount(i: Insn): INTEGER;
+PROCEDURE InsnUse(i: Insn;  k: INTEGER): Value;
+PROCEDURE InsnSetUse(i: Insn;  k: INTEGER;  v: Value);
+PROCEDURE ProcRemoveBlock(p: Proc;  b: Block);
+PROCEDURE ProcMoveScope(s: Scope;  from, to: Proc);
+PROCEDURE ScopeSetParent(s, parent: Scope);
+PROCEDURE ProcInheritNames(q, p: Proc);
+
 (*-------------------------------------- Open arrays / runtime-check builders *)
 
 (* `openarray.size oa, k` — extract size at dimension k. Result: i64.
