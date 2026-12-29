@@ -1,2 +1,5 @@
+% Unoptimised in every mode (MSIRObj's m3tests add -O3): an optimiser may
+% inline Call into the main body, and the report then rightly names that.
+m3_optimize (FALSE)
 implementation ("Main")
 include ("../../Test.common")
