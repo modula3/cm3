@@ -26,12 +26,16 @@ PROCEDURE In (fc: MSIR.Scope;  b: MSIR.Block): BOOLEAN =
   END In;
 
 (* A value of p's own: a parameter, a block parameter or an instruction's
-   result, as against a constant or a global. *)
+   result, as against a constant or a global (a descriptor's or constant
+   array's address is an InsnResult made by no instruction). *)
 PROCEDURE Local (v: MSIR.Value): BOOLEAN =
   BEGIN
-    RETURN v # NIL AND MSIR.GetValueKind (v) IN SET OF MSIR.ValueKind {
-             MSIR.ValueKind.Param, MSIR.ValueKind.BlockParam,
-             MSIR.ValueKind.InsnResult };
+    IF v = NIL THEN RETURN FALSE END;
+    CASE MSIR.GetValueKind (v) OF
+    | MSIR.ValueKind.Param, MSIR.ValueKind.BlockParam => RETURN TRUE;
+    | MSIR.ValueKind.InsnResult => RETURN MSIR.ValueDefInsn (v) # NIL;
+    ELSE RETURN FALSE;
+    END;
   END Local;
 
 (* The blocks an instruction branches to (a terminator's successors). *)
