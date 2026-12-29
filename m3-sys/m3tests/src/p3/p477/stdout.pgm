@@ -1,0 +1,13 @@
+free = TRUE TRUE
+free # FALSE TRUE
+free = free TRUE
+ORD TRUE
+0 to 5 TRUE
+0 to 6 FALSE
+expected 5 TRUE
+and not FALSE
+call TRUE
+call FALSE
+index TRUE
+boolean FALSE
+expected TRUE TRUE

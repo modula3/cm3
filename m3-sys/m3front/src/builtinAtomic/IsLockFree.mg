@@ -26,12 +26,10 @@ PROCEDURE Fold (<*UNUSED*> ce: CallExpr.T): Expr.T =
   END Fold;
 
 PROCEDURE Compile (<*UNUSED*> ce: CallExpr.T): MSIR.Value =
+  (* at machine width, as every BOOLEAN expression *)
   VAR bool := Target.Atomic_lock_free[Type.CGType(Rep.T, in_memory := TRUE)];
   BEGIN
-    IF bool
-      THEN RETURN MSIR.ConstInt(MSIR.TI1(), 1);
-      ELSE RETURN MSIR.ConstInt(MSIR.TI1(), 0);
-    END;
+    RETURN MSIR.ConstInt (MSIR.TI (Target.Integer.size), ORD (bool));
   END Compile;
 
 PROCEDURE Initialize () =
