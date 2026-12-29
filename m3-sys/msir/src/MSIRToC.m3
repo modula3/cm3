@@ -985,7 +985,7 @@ PROCEDURE ProtoText (p: MSIR.Proc;  sym: TEXT): TEXT =
        AND MSIR.ProcGetLinkage (p) = MSIR.Linkage.Internal THEN
       Wr.PutText (wr, "M3_UNUSED_FN static ");
     END;
-    IF MSIR.ProcIsNoReturn (p) OR IsHook (p, MSIR.RtHook.ReportFault) THEN
+    IF NeverReturns (p) THEN
       Wr.PutText (wr, "M3_NORETURN ");
     END;
     Wr.PutText (wr, RetText (p) & " " & CallConv (MSIR.ProcGetCallingConvention (p))
@@ -1024,6 +1024,12 @@ PROCEDURE IsHook (p: MSIR.Proc;  h: MSIR.RtHook): BOOLEAN =
   BEGIN
     RETURN p # NIL AND MSIR.ModuleRtHook (mod, h) = p;
   END IsHook;
+
+(* Is p declared M3_NORETURN? *)
+PROCEDURE NeverReturns (p: MSIR.Proc): BOOLEAN =
+  BEGIN
+    RETURN MSIR.ProcIsNoReturn (p) OR IsHook (p, MSIR.RtHook.ReportFault);
+  END NeverReturns;
 
 (* Declare p, once; return its C name. *)
 PROCEDURE DeclareProc (p: MSIR.Proc): TEXT =
@@ -5045,7 +5051,12 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
         END;
     | Op.Ret =>
         PopRaisesFrame ();
-        IF nOps = 0 OR MSIR.InsnOperand (i, 0) = NIL THEN
+        IF NeverReturns (curProc) THEN
+          (* Control does not get here, but the C compiler cannot tell, and
+             clang rejects a return.  RTHooks, which defines ReportFault, has
+             NIL checks that call it. *)
+          Fault (M3CG.RuntimeError.UnhandledException, MSIR.InsnSrcLine (i));
+        ELSIF nOps = 0 OR MSIR.InsnOperand (i, 0) = NIL THEN
           Put ("return;");
         ELSE
           Put ("return " & Cast (RetText (curProc), Op0 ()) & ";");
