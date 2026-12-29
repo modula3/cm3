@@ -188,6 +188,9 @@ PROCEDURE ConstIntT(t: T;  READONLY v: Target.Int): Value;
    init_int take it, so a constant wider than the host's INTEGER (a LONGINT
    on a 32-bit host) is exact.  ConstInt is the shorthand for a value that
    fits a host INTEGER. *)
+PROCEDURE IntExtreme(w: [1..64];  lo, unsigned: BOOLEAN): Target.Int;
+(* The least (lo) or greatest value of w bits, unsigned or two's
+   complement. *)
 PROCEDURE ConstFloat(t: T;  READONLY v: Target.Float): Value;
 PROCEDURE GetFloatVal(v: Value;  VAR f: Target.Float);  (* ConstFloat only *)
 PROCEDURE ConstBool(v: BOOLEAN): Value;

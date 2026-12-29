@@ -1,6 +1,6 @@
 MODULE MSIRRuntime;
 
-IMPORT MSIR, Fmt, Target, Word, M3RT;
+IMPORT MSIR, Fmt, Target, TInt, Word, M3RT;
 FROM MSIR IMPORT Op;
 
 CONST
@@ -320,24 +320,10 @@ PROCEDURE NewBlk (p: MSIR.Proc;  like: MSIR.Block;  tag: TEXT): MSIR.Block =
    integers, so that comparing against it can never fail?  A non-constant
    bound, or one represented otherwise, just costs a compare. *)
 PROCEDURE Extreme (c: MSIR.Value;  lo, unsigned: BOOLEAN;  w: INTEGER): BOOLEAN =
-  VAR x, e: INTEGER;
   BEGIN
-    IF MSIR.GetValueKind (c) # MSIR.ValueKind.ConstInt
-       OR NOT MSIR.IntValFits (c)
-       OR w <= 0 OR w > BITSIZE (INTEGER) THEN RETURN FALSE END;
-    x := MSIR.GetIntVal (c);
-    IF unsigned THEN
-      IF lo THEN e := 0
-      ELSIF w = BITSIZE (INTEGER) THEN e := -1
-      ELSE e := Word.Minus (Word.LeftShift (1, w), 1)
-      END;
-    ELSIF w = BITSIZE (INTEGER) THEN
-      IF lo THEN e := FIRST (INTEGER) ELSE e := LAST (INTEGER) END;
-    ELSE
-      e := Word.LeftShift (1, w - 1);
-      IF lo THEN e := -e ELSE e := e - 1 END;
-    END;
-    RETURN x = e;
+    RETURN MSIR.GetValueKind (c) = MSIR.ValueKind.ConstInt
+       AND 1 <= w AND w <= 64
+       AND TInt.EQ (MSIR.GetTIntVal (c), MSIR.IntExtreme (w, lo, unsigned));
   END Extreme;
 
 (* Is the reference v of the type tested by i (istype or narrow)?  Built

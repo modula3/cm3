@@ -773,12 +773,7 @@ PROCEDURE StoreDefault (t: T;  b: MSIR.Block;  addr: MSIR.Value;
   BEGIN
     IF Type.GetBounds (t.type, lo, hi)
        AND (TInt.LT (TInt.Zero, lo) OR TInt.LT (hi, TInt.Zero)) THEN
-      VAR loI: INTEGER;
-      BEGIN
-        IF TInt.ToInt (lo, loI) THEN
-          initVal := MSIR.ConstInt (mt, loI);
-        END;
-      END;
+      initVal := MSIR.ConstIntT (mt, lo);
     END;
     IF initVal = NIL THEN initVal := MSIR.ConstZero (mt) END;
     IF initVal # NIL THEN MSIR.BuildStore (b, initVal, addr) END;

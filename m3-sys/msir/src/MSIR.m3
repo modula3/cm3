@@ -2,7 +2,7 @@
 
 MODULE MSIR;
 
-IMPORT RefSeq, Fmt, Text, Target, TFloat, M3RT, TextIntTbl, TInt;
+IMPORT RefSeq, Fmt, Text, Target, TFloat, M3RT, TextIntTbl, TInt, TWord;
 
 (*------------------------------------------------------------------- Types *)
 
@@ -345,6 +345,20 @@ PROCEDURE ConstIntT(t: T;  READONLY v: Target.Int): Value =
     val.name    := TInt.ToText(v);
     RETURN val;
   END ConstIntT;
+
+PROCEDURE IntExtreme(w: [1..64];  lo, unsigned: BOOLEAN): Target.Int =
+  VAR x: Target.Int;
+  BEGIN
+    IF unsigned THEN
+      IF lo THEN RETURN TInt.Zero END;
+      TWord.LeftShift(TInt.MOne, w, x);
+      TWord.Not(x, x);
+    ELSE
+      TWord.LeftShift(TInt.MOne, w - 1, x);
+      IF NOT lo THEN TWord.Not(x, x) END;
+    END;
+    RETURN x;
+  END IntExtreme;
 
 PROCEDURE ConstBool(v: BOOLEAN): Value =
   BEGIN

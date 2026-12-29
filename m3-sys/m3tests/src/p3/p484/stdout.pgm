@@ -1,0 +1,19 @@
+initial 4294967296
+card := 0
+card := 2147483647
+card := 2147483648
+card := 21474836480
+card := 9223372036854775807
+card := -1: range fault
+card := -4294967296: range fault
+low := 10
+low := 11: range fault
+low := -12884901888
+low := -9223372036854775808
+low := 4294967296: range fault
+high := 4294967296
+high := 4294967305
+high := 4294967306: range fault
+high := 4294967295: range fault
+high := 5: range fault
+steps 34

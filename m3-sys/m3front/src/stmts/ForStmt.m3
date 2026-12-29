@@ -188,7 +188,6 @@ PROCEDURE Compile (p: P) =
     stepVal:    Target.Int;
     step_min,
     step_max:   Target.Int;
-    stepI:      INTEGER;
     fromVal:    MSIR.Value;
     limitVal:   MSIR.Value;
     limitSlot:  MSIR.Value;
@@ -231,15 +230,11 @@ PROCEDURE Compile (p: P) =
 
     isConst := Reduce (p.step, stepVal);
     IF isConst THEN
-      IF NOT TInt.ToInt (stepVal, stepI) THEN
-        MSIRBuilder.Abandon ("FOR step out of INTEGER range");
-        RETURN;
-      END;
       (* A zero step counts as upward (0 <= step): the loop runs until it
          is left, if FROM is at most TO.  The checker has warned. *)
-      stepConst := MSIR.ConstInt (msirType, stepI);
-      alwaysPos := stepI >= 0;
-      alwaysNeg := stepI < 0;
+      stepConst := MSIR.ConstIntT (msirType, stepVal);
+      alwaysPos := TInt.LE (TInt.Zero, stepVal);
+      alwaysNeg := NOT alwaysPos;
     ELSE
       Expr.GetBounds (p.step, step_min, step_max);
       alwaysPos := TInt.LE (TInt.Zero, step_min);

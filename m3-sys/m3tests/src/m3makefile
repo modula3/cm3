@@ -779,6 +779,7 @@ p_test ("p3", "p479", "traced references copied from open arrays into constructo
 p_test ("p3", "p480", "open array constructors of run-time shape in a loop use no stack; a collection while one is built")
 p_test ("p3", "p481", "<*TRACE*> after VAR actuals and atomic writes")
 p_test ("p3", "p482", "INC and DEC locate the variable, evaluate the amount, then read the variable")
+p_test ("p3", "p484", "LONGINT range checks, initial values and FOR steps wider than 32 bits")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
 p_test ("p3", "p423", "RAISES clauses are checked at run time on every target")
 p_test ("p3", "p342", "record and array constants with a SET field wider than a word")

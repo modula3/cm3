@@ -9,7 +9,7 @@
 MODULE CheckExpr;
 
 IMPORT M3, M3CG, Expr, ExprRep, Type, IntegerExpr, EnumExpr, Host;
-IMPORT Target, TInt, Error, Word;
+IMPORT Target, TInt, Error;
 IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
 
 TYPE
@@ -166,30 +166,19 @@ PROCEDURE Guard (v: MSIR.Value;  READONLY min, max: Target.Int;
                  doLo, doHi: BOOLEAN;  err: M3CG.RuntimeError;
                  unsigned: BOOLEAN) =
   (* One range_check; a side not checked gets the type's extreme, which
-     the check's expansion omits. *)
+     the check's expansion omits.  In target integers: a LONGINT's bounds
+     need not fit the host's INTEGER. *)
   VAR
     vt := MSIR.ValueType (v);
     w  := MSIR.BitWidth (vt);
-    loI, hiI: INTEGER;
+    lo := min;
+    hi := max;
   BEGIN
-    doLo := doLo AND TInt.ToInt (min, loI);
-    doHi := doHi AND TInt.ToInt (max, hiI);
     IF NOT (doLo OR doHi) THEN RETURN END;
-    IF NOT doLo THEN
-      IF unsigned THEN loI := 0
-      ELSIF w >= BITSIZE (INTEGER) THEN loI := FIRST (INTEGER)
-      ELSE loI := -Word.LeftShift (1, w - 1)
-      END;
-    END;
-    IF NOT doHi THEN
-      IF w >= BITSIZE (INTEGER) THEN
-        IF unsigned THEN hiI := -1 ELSE hiI := LAST (INTEGER) END;
-      ELSIF unsigned THEN hiI := Word.LeftShift (1, w) - 1
-      ELSE hiI := Word.LeftShift (1, w - 1) - 1
-      END;
-    END;
-    MSIRBuilder.EmitRangeCheck (v, MSIR.ConstInt (vt, loI),
-                                MSIR.ConstInt (vt, hiI), unsigned, ORD (err));
+    IF NOT doLo THEN lo := MSIR.IntExtreme (w, TRUE, unsigned) END;
+    IF NOT doHi THEN hi := MSIR.IntExtreme (w, FALSE, unsigned) END;
+    MSIRBuilder.EmitRangeCheck (v, MSIR.ConstIntT (vt, lo),
+                                MSIR.ConstIntT (vt, hi), unsigned, ORD (err));
   END Guard;
 
 PROCEDURE Checkable (v: MSIR.Value): BOOLEAN =
