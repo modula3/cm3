@@ -1561,7 +1561,7 @@ def GetVisualCPlusPlusVersion():
 #
 # Can the C runtime use be removed? Mostly yes, but ultimately
 # not easily -- we need to use either setjmp/longjmp, or C++ exception
-# handling, or obscure platform-specific things like RtlUnwind / libunwind.
+# handling, or platform-specific things like RtlUnwind / libunwind.
 #
 # As well: malloc, free, open, read, write, close, assert, etc.
 #
