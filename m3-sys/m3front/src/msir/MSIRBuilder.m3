@@ -1815,12 +1815,13 @@ PROCEDURE CurrentModuleInfoRef(): MSIR.Value =
                                MSIR.TPtr(MSIR.TVoid()));
   END CurrentModuleInfoRef;
 
-PROCEDURE EmitNilCheck(ref: MSIR.Value;  errCode: INTEGER) =
+PROCEDURE EmitNilCheck(ref: MSIR.Value;  errCode: INTEGER;
+                       need := MSIR.NilNeed.Always) =
   VAR f: TEXT;  line: INTEGER;
   BEGIN
     IF NOT InProc() OR ref = NIL THEN RETURN END;
     Scanner.Here(f, line);
-    MSIR.BuildNilCheck(CurrentBlock(), ref, errCode, line);
+    MSIR.BuildNilCheck(CurrentBlock(), ref, errCode, line, need);
   END EmitNilCheck;
 
 PROCEDURE EmitNarrow(v, cell: MSIR.Value;  test: MSIR.TypeTest;

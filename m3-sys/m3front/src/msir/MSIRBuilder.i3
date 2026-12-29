@@ -492,7 +492,8 @@ PROCEDURE EmitMemcpy(dst, src: MSIR.Value; byteCount: INTEGER);
 
 (* nil_check ref (D32): fault with errCode (M3CG.RuntimeError) at the
    current line if ref is NIL. *)
-PROCEDURE EmitNilCheck(ref: MSIR.Value;  errCode: INTEGER);
+PROCEDURE EmitNilCheck(ref: MSIR.Value;  errCode: INTEGER;
+                       need := MSIR.NilNeed.Always);
 
 (* narrow v, cell (D33): v at type t, faulting with errCode at the current
    line unless the reference v passes the type test. *)

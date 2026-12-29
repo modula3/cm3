@@ -1485,8 +1485,17 @@ PROCEDURE BuildCovCount(b: Block;  table: Value;  off: INTEGER);
    the table's counts at exit; in the unit's initialization (D38). *)
 PROCEDURE BuildCovRegister(b: Block;  table: Value);
 
-(* `nil_check ref` — raises if ref is nil. *)
-PROCEDURE BuildNilCheck(b: Block;  ref: Value;  code, line: INTEGER);
+(* `nil_check ref` — raises if ref is nil.  need: what the check needs to
+   be sure of that.  Always: a test.  Deref: ref is dereferenced, and an
+   access that follows faults by itself if ref is nil; the test is needed
+   only if none is sure to be made.  Access: as Deref, but if no access
+   follows there is no error (an address that a LOOPHOLE made a reference,
+   whose dereference only passes it on).  MSIRNil.Resolve removes those that
+   need no test, for all the lowerings, which test every one left. *)
+TYPE NilNeed = {Always, Deref, Access};
+PROCEDURE BuildNilCheck(b: Block;  ref: Value;  code, line: INTEGER;
+                        need := NilNeed.Always);
+PROCEDURE InsnNilNeed(i: Insn): NilNeed;
 
 (* `range_check value, lo, hi` — faults if value not in [lo..hi],
    compared unsigned if `unsigned`.  lo and hi have value's type and are

@@ -1,0 +1,17 @@
+% A dereference of NIL is a checked runtime error (2.6.3), whether or not the
+% value it reaches is used.  The same procedures (generic Cases) unoptimized
+% and optimized: back ends, and the C or LLVM optimizer behind them, omit a
+% load whose value nothing uses, and with it the hardware fault that would
+% have reported the NIL.  m3_optimize applies to the units named after it.
+interface ("Child")
+implementation ("Child")
+generic_interface ("Cases")
+generic_implementation ("Cases")
+interface ("CasesO0")
+implementation ("CasesO0")
+m3_optimize (TRUE)
+interface ("CasesO2")
+implementation ("CasesO2")
+m3_optimize (FALSE)
+implementation ("Main")
+include ("../../Test.common")

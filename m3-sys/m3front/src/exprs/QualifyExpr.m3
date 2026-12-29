@@ -10,7 +10,7 @@ MODULE QualifyExpr;
 
 IMPORT M3, M3ID, M3CG, Expr, ExprRep, Value, Type, Module;
 IMPORT RecordType, ObjectType, OpaqueType, Variable, VarExpr, Scope;
-IMPORT EnumType, RefType, DerefExpr, NamedExpr, Error, ProcType;
+IMPORT EnumType, RefType, DerefExpr, NilChkExpr, NamedExpr, Error, ProcType;
 IMPORT ErrType, RecordExpr, TypeExpr, MethodExpr, ProcExpr;
 IMPORT Method, Field, Target, M3RT, Host, Constant;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis;
@@ -574,6 +574,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
     objOff:    INTEGER;
     objAlign:  INTEGER;
     byteOff:   INTEGER;
+    fieldSize: INTEGER;
   BEGIN
     Resolve (p);
     CASE p.class OF
@@ -660,6 +661,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
         VAR fti0: Type.Info; BEGIN
           EVAL Type.CheckInfo (fieldInfo.type, fti0);
           IF fti0.size MOD Target.Byte # 0 THEN RETURN NIL END;
+          fieldSize := fti0.size;
         END;
         baseAddr := Expr.Compile (p.lhsExpr);
         IF baseAddr = NIL THEN RETURN NIL END;
@@ -673,6 +675,8 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
               MSIRBuilder.Abandon ("sub-byte object field offset not supported in MSIR");
               RETURN NIL;
             END;
+            NilChkExpr.Emit (baseAddr, p.lhsExpr,
+                             objOff + fieldInfo.offset + fieldSize);
             byteOff := (objOff + fieldInfo.offset) DIV 8;
             slotAddr := MSIRBuilder.BuildFieldAddr (
                           MSIRBuilder.CurrentBlock (), baseAddr, byteOff,
@@ -899,6 +903,8 @@ PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
           loc := MSIRBitLoc.T {};
           loc.base := Expr.Compile (p.lhsExpr);
           IF loc.base = NIL THEN RETURN FALSE END;
+          NilChkExpr.Emit (loc.base, p.lhsExpr,
+                           objOff + fieldInfo.offset + fti.size);
           loc.bitOff := objOff + fieldInfo.offset;
           loc.width  := fti.size;
           loc.type   := fieldInfo.type;
