@@ -51,7 +51,15 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
   BEGIN
     IF ce.hasError THEN MSIRBuilder.Abandon ("ADR: hasError"); RETURN NIL END;
     lv := Expr.CompileLValue (ce.args[0]);
-    IF lv # NIL THEN RETURN lv END;
+    IF lv # NIL THEN
+      (* an ADDRESS, whatever kind of storage it points to: the address of a
+         traced field is not a gc_slot, nor that of a traced referent a
+         gc_ref *)
+      IF MSIR.Kind (MSIR.ValueType (lv)) # MSIR.TypeKind.Ptr THEN
+        lv := MSIR.RetypeValue (lv, MSIR.TPtr (MSIR.TVoid ()));
+      END;
+      RETURN lv;
+    END;
     (* A bit-packed field has no loadable lvalue, but when it starts on a
        byte boundary its ADDRESS is still well-defined (ADR(r.f) with
        f: BITS 23 FOR ...).  Returning NIL here silently dropped the whole
