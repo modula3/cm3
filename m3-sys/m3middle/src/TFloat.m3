@@ -164,29 +164,13 @@ PROCEDURE Divide (READONLY a, b: Float;  VAR f: Float): BOOLEAN =
   END Divide;
 
 PROCEDURE Mod (READONLY a, b: Float;  VAR f: Float): BOOLEAN =
-  (* a - b * FLOOR (a / b), FLOOR's result a LONGINT.  REAL, LONGREAL and a
-     binary64 EXTENDED in the host's LONGREAL, rounded to the type at the
-     end, as before; binary128 with each operation rounded, as a binary128
-     host did it. *)
-  VAR fmt := Fmt (a.pre);  q, t: Float;  i: TInt.Int;  x, y: LONGREAL;
+  (* a - b * FLOOR (a / b), each operation rounded to the type as at run
+     time, and the floor a floating-point number, whatever its magnitude. *)
+  VAR q, t: Float;
   BEGIN
-    IF (a.pre # b.pre) THEN RETURN FALSE END;
-    IF SoftFloat.IsZero (fmt, b.bits) THEN RETURN FALSE END;
-    IF fmt = Format.Binary128 THEN
-      IF NOT Divide (a, b, q) THEN RETURN FALSE END;
-      IF NOT Floor (q, i) THEN RETURN FALSE END;
-      IF NOT FloatI (i, a.pre, q) THEN RETURN FALSE END;
-      IF NOT Multiply (b, q, t) THEN RETURN FALSE END;
-      RETURN Subtract (a, t, f);
-    ELSE
-      x := ToLongreal (a);
-      y := ToLongreal (b);
-      SetLongreal (x / y, Precision.Long, q);
-      IF NOT Floor (q, i) THEN RETURN FALSE END;
-      SoftFloat.FromInt (i, Format.Binary64, q.bits);   (* exact *)
-      SetHost (x - y * HostLongreal (q.bits), a.pre, f);
-      RETURN TRUE;
-    END;
+    IF NOT Divide (a, b, q) THEN RETURN FALSE END;
+    SoftFloat.Floor (Fmt (q.pre), q.bits, q.bits);
+    RETURN Multiply (b, q, t) AND Subtract (a, t, f);
   END Mod;
 
 PROCEDURE Negate (READONLY a: Float;  VAR f: Float) =

@@ -9,7 +9,7 @@
 MODULE ModExpr;
 
 IMPORT CG, Expr, ExprRep, Type, Int, LInt, IntegerExpr, Target;
-IMPORT Reel, LReel, EReel, ReelExpr, DivExpr, TInt;
+IMPORT Reel, LReel, EReel, ReelExpr, DivExpr, TInt, TFloat;
 
 TYPE
   Class = { cINT, cLINT, cREAL, cLONG, cEXTND, cERR };
@@ -17,12 +17,16 @@ TYPE
 CONST
   CGType = ARRAY [Class.cREAL .. Class.cEXTND] OF CG.Type {
              CG.Type.Reel, CG.Type.LReel, CG.Type.XReel};
+  Precision = ARRAY [Class.cREAL .. Class.cEXTND] OF Target.Precision {
+             Target.Precision.Short, Target.Precision.Long,
+             Target.Precision.Extended };
 
 TYPE
   P = ExprRep.Tab BRANDED "ModExpr.P" OBJECT
         class: Class;
-        tmp1 : CG.Var;
-        tmp2 : CG.Var;
+        tmp1 : CG.Var;  (* floating point: x *)
+        tmp2 : CG.Var;  (* y *)
+        tmp3 : CG.Var;  (* FLOOR (x / y) *)
       OVERRIDES
         typeOf       := TypeOf;
         repTypeOf    := RepTypeOf;
@@ -57,6 +61,7 @@ PROCEDURE New (a, b: Expr.T): Expr.T =
     p.repType := Int.T (*May be changed by Check.*);
     p.tmp1    := NIL;
     p.tmp2    := NIL;
+    p.tmp3    := NIL;
     RETURN p;
   END New;
 
@@ -113,8 +118,90 @@ PROCEDURE Prep (p: P) =
       Expr.Compile (p.b);
       p.tmp2 := CG.Declare_temp (sz, align, cg_type, in_memory := FALSE);
       CG.Store (p.tmp2, 0, sz, align, cg_type);
+
+      p.tmp3 := CG.Declare_temp (sz, align, cg_type, in_memory := FALSE);
+      CG.Load (p.tmp1, 0, sz, align, info.addr_align, cg_type);
+      CG.Load (p.tmp2, 0, sz, align, info.addr_align, cg_type);
+      CG.Divide (cg_type);
+      CG.Store (p.tmp3, 0, sz, align, cg_type);
+      FloorTemp (p.tmp3, sz, align, info.addr_align, p.class);
     END;
   END Prep;
+
+PROCEDURE FloorTemp (q: CG.Var;  sz, align, addr_align: INTEGER;
+                     class: [Class.cREAL .. Class.cEXTND]) =
+  (* q := FLOOR (q) as a floating-point number, whatever q's magnitude.
+     M3CG has only conversions to integers, so convert to a LONGINT and back
+     if ABS (q) < 2^63.  Any other REAL, LONGREAL or binary64 EXTENDED is an
+     integer already, an infinity or a NaN, and stays as it is.  (Most are
+     integers from 2^52, but an x87 may hold q with more bits than its type
+     has.)
+     A binary128 EXTENDED may have a fraction up to 2^112.  Below that, split
+     it at bit 56 into two parts that a LONGINT holds. *)
+  CONST Split = 56;
+  VAR
+    t     := CGType [class];
+    int   := Target.Longint.cg_type;
+    wide  := (class = Class.cEXTND) AND (Target.Extended.size = 128);
+    limit := 63;
+    high  : CG.Var := NIL;
+    skip  := CG.Next_label ();
+
+  PROCEDURE Load (v: CG.Var) =
+    BEGIN
+      CG.Load (v, 0, sz, align, addr_align, t);
+    END Load;
+
+  PROCEDURE LoadPower (n: INTEGER) =
+    BEGIN
+      CG.Load_float (PowerOfTwo (n, Precision [class]));
+    END LoadPower;
+
+  BEGIN
+    IF wide THEN limit := 2 * Split END;
+    Load (q);
+    CG.Abs (t);
+    LoadPower (limit);
+    CG.Compare (t, CG.Cmp.LT);   (* FALSE for a NaN *)
+    CG.If_false (skip, CG.Never);
+
+    IF wide THEN
+      (* high := the multiple of 2^56 next to q towards zero;  q := q - high.
+         Both are exact. *)
+      high := CG.Declare_temp (sz, align, t, in_memory := FALSE);
+      Load (q);
+      LoadPower (Split);
+      CG.Divide (t);
+      CG.Cvt_int (t, int, CG.Cvt.Trunc);
+      CG.Cvt_float (int, t);
+      LoadPower (Split);
+      CG.Multiply (t);
+      CG.Store (high, 0, sz, align, t);
+      Load (q);
+      Load (high);
+      CG.Subtract (t);
+      CG.Store (q, 0, sz, align, t);
+    END;
+
+    Load (q);
+    CG.Cvt_int (t, int, CG.Cvt.Floor);
+    CG.Cvt_float (int, t);
+    IF wide THEN
+      Load (high);
+      CG.Add (t);
+      CG.Free_temp (high);
+    END;
+    CG.Store (q, 0, sz, align, t);
+    CG.Set_label (skip);
+  END FloorTemp;
+
+PROCEDURE PowerOfTwo (n: INTEGER;  pre: Target.Precision): Target.Float =
+  VAR f: Target.Float;  ok := TFloat.FloatI (TInt.One, pre, f);
+  BEGIN
+    FOR i := 1 TO n DO  ok := ok AND TFloat.Add (f, f, f);  END;
+    <*ASSERT ok*>
+    RETURN f;
+  END PowerOfTwo;
 
 PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
   VAR
@@ -168,19 +255,16 @@ PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
 
       CG.Load (p.tmp1, 0, sz, align, info.addr_align, cg_type);
       CG.Load (p.tmp2, 0, sz, align, info.addr_align, cg_type);
-      CG.Divide (cg_type);
-      CG.Cvt_int (cg_type, Target.Integer.cg_type, CG.Cvt.Floor);
-      CG.Cvt_float (Target.Integer.cg_type, cg_type);
-      CG.Load (p.tmp2, 0, sz, align, info.addr_align, cg_type);
+      CG.Load (p.tmp3, 0, sz, align, info.addr_align, cg_type);
       CG.Multiply (cg_type);
-      CG.Load (p.tmp1, 0, sz, align, info.addr_align, cg_type);
-      CG.Swap ();
       CG.Subtract (cg_type);
 
       CG.Free_temp (p.tmp1);
       CG.Free_temp (p.tmp2);
+      CG.Free_temp (p.tmp3);
       p.tmp1 := NIL;
       p.tmp2 := NIL;
+      p.tmp3 := NIL;
     END;
   END Compile;
 

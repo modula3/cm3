@@ -51,6 +51,11 @@ PROCEDURE Convert (from: Format;  READONLY a: Bits;  to: Format;
 PROCEDURE FromInt (READONLY i: TInt.Int;  f: Format;  VAR r: Bits);
 (* r := the target integer i, rounded once *)
 
+PROCEDURE Floor (f: Format;  READONLY a: Bits;  VAR r: Bits);
+(* r := the largest integer not above a, which is always exact.  A zero
+   gives +0, as a conversion to an integer and back does; an infinity or a
+   NaN gives itself. *)
+
 TYPE IntMode = { Trunc, Floor, Ceiling, Round };
 
 PROCEDURE ToInt (f: Format;  READONLY a: Bits;  m: IntMode;
