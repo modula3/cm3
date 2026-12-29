@@ -271,8 +271,6 @@ proc cmp_file (dir, file, ignoreLinesWith, ignoreTexts, probeForTargetSpecificFi
   % Windows checkout can give the expected files CRLF (git's autocrlf).
   local OutputContents = del_chars (fs_contents (OutputPath), "\r")
   local ExpectedContents = del_chars (fs_contents (ExpectedPath), "\r")
-  OutputContents = NormalizePCLines (OutputContents)
-  ExpectedContents = NormalizePCLines (ExpectedContents)
 
   if not empty (ignoreLinesWith)
     local ocLines = split (OutputContents, "\n")
@@ -302,6 +300,12 @@ proc cmp_file (dir, file, ignoreLinesWith, ignoreTexts, probeForTargetSpecificFi
       end
     end
   end
+
+  % After ignoreLinesWith, which matches the lines as the runtime writes
+  % them (r002's "pc = ").
+  OutputContents = NormalizePCLines (OutputContents)
+  ExpectedContents = NormalizePCLines (ExpectedContents)
+
   if not empty (ignoreTexts)
     res = OutputContents
     foreach ign in ignoreTexts
