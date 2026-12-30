@@ -62,6 +62,13 @@ at `-O2`:
 The atomic loops weren't vectorised.  Programs with no races would pay for a
 promise they don't need.
 
+The same goes for `LONGINT` on a 32-bit target, where an ordinary access is two
+loads or two stores, and a racy read can join halves of two values.  Most such
+machines can access 8 aligned bytes at once, but with slower instructions, and
+some C conventions, I386_LINUX's among them, align a `LONGINT` to only 4 bytes.
+Java and Go allow this for ordinary 64-bit variables too.  A program that needs
+whole values uses `AtomicLongint`.
+
 ## What the runtime does
 
 A safe program can pass a reference to another thread in a race, so whatever the
