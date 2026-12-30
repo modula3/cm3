@@ -1020,7 +1020,11 @@ PROCEDURE LLTypedVal(wr: Wr.T;  v: MSIR.Value) =
      slow path:        call RTHooks__CheckLoadTracedRef(ref)
 
    Header layout (RT0.RefHeader = Target.Address.bytes before object ptr):
-     gray bit: RH_mask (M3RT.RH_gray_offset, M3RT.RH_gray_size) *)
+     gray bit: RH_mask (M3RT.RH_gray_offset, M3RT.RH_gray_size)
+
+   The header is loaded with acquire: a thread that finds the gray bit clear
+   must go on to see the object as the thread that cleaned it left it.  The
+   collector stores the header with release (RTCollector.StoreHeader). *)
 PROCEDURE EmitGcReadBarrier(wr: Wr.T;  refName: TEXT;  locIdx: INTEGER := -1) =
   VAR
     n   : TEXT;
@@ -1047,7 +1051,8 @@ PROCEDURE EmitGcReadBarrier(wr: Wr.T;  refName: TEXT;  locIdx: INTEGER := -1) =
                    & " = getelementptr i8, ptr " & refName
                    & ", " & ap & " -" & Fmt.Int(Target.Address.bytes) & "\n");
     Wr.PutText(wr, "  %__gc_hdr."  & n
-                   & " = load " & ap & ", ptr %__gc_hptr." & n & "\n");
+                   & " = load atomic " & ap & ", ptr %__gc_hptr." & n
+                   & " acquire, align " & Fmt.Int(Target.Address.bytes) & "\n");
     Wr.PutText(wr, "  %__gc_gb."   & n
                    & " = and " & ap & " %__gc_hdr." & n
                    & ", " & Fmt.Int(RH_mask(M3RT.RH_gray_offset, M3RT.RH_gray_size)) & "\n");

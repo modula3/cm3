@@ -1198,7 +1198,7 @@ PROCEDURE GenLinkProcs () =
                       IF mname # NIL THEN
                         PushMethods (tp);
                         IF MSIR.TypeDescMethodInitBaseKnown (d, j) THEN
-                          AddOffset (MSIR.TypeDescMethodInitBase (d, j) + off);
+                          cg.add_offset (MSIR.TypeDescMethodInitBase (d, j) + off);
                         ELSE
                           (* + the declaring type's OTC_methodOffset *)
                           EVAL lay.syms.get ("tl_obj_" & Fmt.Int (
@@ -1207,7 +1207,7 @@ PROCEDURE GenLinkProcs () =
                           cg.load_indirect (0, Addr, Addr);
                           cg.load_indirect (B (M3RT.OTC_methodOffset), Int, Int);
                           cg.index_address (Int, 1);
-                          AddOffset (off);
+                          cg.add_offset (off);
                         END;
                         cg.load_procedure (ProcByName (mname));
                         cg.store_indirect (0, Addr, Addr);
@@ -1220,7 +1220,7 @@ PROCEDURE GenLinkProcs () =
                     BEGIN
                       IF mname # NIL THEN
                         PushMethods (tp);
-                        AddOffset (j * ptr);
+                        cg.add_offset (j * ptr);
                         cg.load_procedure (ProcByName (mname));
                         cg.store_indirect (0, Addr, Addr);
                       END;
@@ -1957,7 +1957,7 @@ PROCEDURE StoreConstAt (addr: MSIR.Value;  off: INTEGER;  v: MSIR.Value;
         BEGIN
           FOR k := 0 TO n - 1 DO
             Push (addr);
-            IF off # 0 THEN AddOffset (off) END;
+            IF off # 0 THEN cg.add_offset (off) END;
             Push (v);
             IF MSIRLayout.OddIntShift (k, n) # 0 THEN
               PushInt (MSIRLayout.OddIntShift (k, n));
@@ -1969,7 +1969,7 @@ PROCEDURE StoreConstAt (addr: MSIR.Value;  off: INTEGER;  v: MSIR.Value;
         RETURN;
       END;
       Push (addr);
-      IF off # 0 THEN AddOffset (off) END;
+      IF off # 0 THEN cg.add_offset (off) END;
       Push (v);
       cg.store_indirect (0, ZType (t), MType (t));
     END;
@@ -4923,7 +4923,11 @@ PROCEDURE BlockReadBarrier (i: MSIR.Insn) =
     cg.call_direct (q, M3CG.Type.Void);
   END BlockReadBarrier;
 
-(* The CM3 read barrier on a loaded reference v. *)
+(* The CM3 read barrier on a loaded reference v.  The header is loaded with
+   acquire: a thread that finds the gray bit clear must go on to see the
+   object as the thread that cleaned it left it.  The collector stores the
+   header with release (RTCollector.StoreHeader).  The bit is extracted, a
+   BOOLEAN, so that M3C needs no temporary for the load (M3C.OnlyTested). *)
 PROCEDURE ReadBarrier (v: MSIR.Value) =
   VAR skip := cg.next_label ();
   BEGIN
@@ -4935,11 +4939,13 @@ PROCEDURE ReadBarrier (v: MSIR.Value) =
     PushInt (1);
     cg.and (Int);
     IfNonZero (Int, skip, M3CG.Never);
-    PushHeader (v);
-    PushInt (Word.Shift (1, M3RT.RH_shift (M3RT.RH_gray_offset,
-                                         M3RT.RH_gray_size)));
-    cg.and (Int);
-    IfZero (Int, skip, M3CG.Likely);
+    Push (v);
+    cg.add_offset (-Target.Address.bytes);
+    cg.load_ordered (Int, Int, M3CG.MemoryOrder.Acquire);
+    cg.extract_mn (Int, FALSE, M3RT.RH_shift (M3RT.RH_gray_offset,
+                                              M3RT.RH_gray_size),
+                   M3RT.RH_gray_size);
+    cg.if_false (Int, skip, M3CG.Likely);
     HookCall (MSIR.RtHook.CheckLoadTracedRef, v);
     cg.set_label (skip);
   END ReadBarrier;
@@ -5014,20 +5020,6 @@ PROCEDURE IndexAddress (size: INTEGER) =
       ELSE cg.index_address (Int, size);
     END;
   END IndexAddress;
-
-(* s0.A := s0.A + n.  M3CG's add_offset takes an unsigned offset (cm3cg
-   reads it with get_uint and asserts it is not negative), so a negative
-   one, such as the -8 that reaches a heap object's header (TYPECODE), is
-   an index_address, as the CG walk would emit it. *)
-PROCEDURE AddOffset (n: INTEGER) =
-  BEGIN
-    IF n >= 0 THEN
-      cg.add_offset (n);
-    ELSE
-      PushInt (n, Int);
-      cg.index_address (Int, 1);
-    END;
-  END AddOffset;
 
 (* Pass the address of res's temp as the hidden result parameter. *)
 PROCEDURE PassResult (res: MSIR.Value) =
@@ -5595,7 +5587,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
     | Op.PtrAdd, Op.FieldAddr =>
         Push (MSIR.InsnOperand (i, 0));
         IF MSIR.InsnExtractIdx (i) # 0 THEN
-          AddOffset (MSIR.InsnExtractIdx (i));
+          cg.add_offset (MSIR.InsnExtractIdx (i));
         END;
         Def (res);
     | Op.PtrAddDyn =>

@@ -4560,15 +4560,24 @@ PROCEDURE HookSym (h: MSIR.RtHook): TEXT =
    M3RT.RH_shift in it (D24). *)
 PROCEDURE Header (e: TEXT): TEXT =
   BEGIN
-    RETURN "m3_ld_" & IntC & "((ADDRESS)((size_t)" & e & " - "
-           & Fmt.Int (Target.Address.bytes) & "))";
+    RETURN "m3_ld_" & IntC & "(" & HeaderAddr (e) & ")";
   END Header;
 
-(* The CM3 read barrier on the reference just loaded into local r. *)
+PROCEDURE HeaderAddr (e: TEXT): TEXT =
+  BEGIN
+    RETURN "(ADDRESS)((size_t)" & e & " - " & Fmt.Int (Target.Address.bytes) & ")";
+  END HeaderAddr;
+
+(* The CM3 read barrier on the reference just loaded into local r.  The
+   header is loaded with acquire: a thread that finds the gray bit clear
+   must go on to see the object as the thread that cleaned it left it.  The
+   collector stores the header with release (RTCollector.StoreHeader). *)
 PROCEDURE ReadBarrier (r: TEXT) =
   BEGIN
-    Put ("if (" & r & " != 0 && ((size_t)" & r & " & 1) == 0 && ("
-         & Header (r) & " & " & Lit64 (Word.Shift (1, M3RT.RH_shift (M3RT.RH_gray_offset,
+    atomicsUsed := TRUE;
+    Put ("if (" & r & " != 0 && ((size_t)" & r & " & 1) == 0 && (m3_atomic_load("
+         & Fmt.Int (Target.Integer.bytes) & ", " & IntC & ", " & HeaderAddr (r)
+         & ", m3_acquire) & " & Lit64 (Word.Shift (1, M3RT.RH_shift (M3RT.RH_gray_offset,
                                                         M3RT.RH_gray_size)))
          & ") != 0) " & HookSym (MSIR.RtHook.CheckLoadTracedRef) & "("
          & r & ");");

@@ -5170,6 +5170,10 @@ llvm18 did (#1661) (Tony, 2026-12-11).
   - **MSIRToLLVM expands it at once** (`EmitGcReadBarrier`): a nil test, a
     misaligned test, a load of the object header and a test of its gray
     bit, then a cold call to `RTHooks__CheckLoadTracedRef`.
+    The header load is an acquire (2026-12-30, #1863), in all three
+    lowerings: a thread that finds the gray bit clear must go on to see
+    the object as the thread that cleaned it left it.  The collector
+    stores the header with release.
   - **The cost.**  LLVM's optimiser never sees a barrier, only branches, a
     header load and a call that may write memory.  It can't merge two
     barriers on the same reference or hoist one out of a loop, and the
