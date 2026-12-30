@@ -720,6 +720,7 @@ p_test ("p3", "p379", "array constructors of elements a byte or more wide that a
 p_test ("p3", "p498", "floating-point literals outside their type's range: a warning, and an infinity or zero")
 p_test ("p3", "p493", "references to types of no size, collected: the objects after them in the heap are not damaged")
 p_test ("p3", "p492", "all of RTIO's output goes through RTIO.Write, in order")
+p_test ("p3", "p494", "two threads load references to objects the collector is still cleaning: each sees an object clean, on machines that reorder memory accesses too")
 p_test ("p3", "p472", "uninitialised locals hold a fixed value, zero, unoptimized and optimized: scalars, a record, an array, up-level variables, a block's on each entry")
 p_test ("p3", "p491", "MOD of floating-point operands whose quotient is too large for an INTEGER, for REAL, LONGREAL and EXTENDED, constants and variables")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
