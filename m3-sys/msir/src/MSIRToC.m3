@@ -3709,6 +3709,8 @@ TYPE
     struct: CStruct := NIL;    (* an Alloca of a record type's C struct *)
     volatile := FALSE;         (* a longjmp may find it changed *)
     scope: MSIR.Scope := NIL;  (* a value made in a block: its scope *)
+    from  : MSIR.Value := NIL; (* an aggregate its one store copies straight
+                                  from this address (MergeCopies) *)
   END;
 
 VAR
@@ -3885,6 +3887,40 @@ PROCEDURE MarkLive (p: MSIR.Proc) =
       END;
     END;
   END MarkLive;
+
+(* An aggregate that is loaded only to be stored, with nothing between that
+   could write its source, is copied once, by its store, not to a local and
+   from there: a record variable assigned to another may be larger than the
+   stack (p453's, of 1 Mb, on Windows).  The copy is a memmove, as the
+   source and the destination may overlap. *)
+PROCEDURE MergeCopies (p: MSIR.Proc) =
+  VAR b: MSIR.Block;  i, u: MSIR.Insn;  vi: VInfo;  k: INTEGER;
+  BEGIN
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, ii);
+        IF MSIR.InsnOp (i) = Op.Load THEN
+          vi := InfoOf (MSIR.InsnResult (i));
+          IF vi.kind = VKind.Agg AND vi.uses = 1 AND vi.bytes > 0 THEN
+            k := ii + 1;
+            WHILE k < MSIR.BlockInsnCount (b)
+              AND (MSIR.InsnOp (MSIR.BlockInsn (b, k)) IN Pure
+                   OR MSIR.InsnOp (MSIR.BlockInsn (b, k)) = Op.GcDirty) DO
+              INC (k);
+            END;
+            IF k < MSIR.BlockInsnCount (b) THEN
+              u := MSIR.BlockInsn (b, k);
+              IF MSIR.InsnOp (u) IN SET OF Op {Op.Store, Op.GcStore}
+                AND InfoOf (MSIR.InsnOperand (u, 0)) = vi THEN
+                vi.from := MSIR.InsnOperand (i, 0);  vi.uses := 0;
+              END;
+            END;
+          END;
+        END;
+      END;
+    END;
+  END MergeCopies;
 
 (* Name every value of p and count its uses. *)
 PROCEDURE Survey (p: MSIR.Proc) =
@@ -4196,6 +4232,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
     EVAL DeclareProc (p);
     ehOn := MSIR.ProcScopeCount (p) > 1 OR MSIR.ProcChecksRaises (p);
     Survey (p);
+    MergeCopies (p);
     SetupEH (p);
 
     (* the header *)
@@ -4662,6 +4699,7 @@ PROCEDURE GenAtomic (i: MSIR.Insn) =
 PROCEDURE GenLoad (res: MSIR.Value;  addr: MSIR.Value;  t: MSIR.T) =
   VAR lv := Lv (addr, t);  vi := InfoOf (res);  a: INTEGER;
   BEGIN
+    IF vi.from # NIL THEN RETURN END;  (* its store copies it *)
     IF vi.kind = VKind.Agg THEN
       IF vi.uses > 0 AND Size (t, a) = 0 THEN
         (* An empty record: nothing to copy.  A copy of no bytes would
@@ -4725,6 +4763,9 @@ PROCEDURE GenStore (val, addr: MSIR.Value) =
       ELSIF MSIR.GetValueKind (val) = ValueKind.ConstNil THEN
         Put ("m3_memset(" & Val (addr) & ", 0, " & Fmt.Int (Size (t, a)) & ");");
       ELSE
+        WITH vi = InfoOf (val) DO
+          IF vi # NIL AND vi.from # NIL THEN val := vi.from END;
+        END;
         Put ("m3_memmove(" & Val (addr) & ", " & Val (val) & ", "
              & Fmt.Int (Size (t, a)) & ");");
       END;
