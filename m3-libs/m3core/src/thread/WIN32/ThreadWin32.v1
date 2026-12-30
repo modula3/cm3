@@ -805,8 +805,7 @@ PROCEDURE ResumeOthers () =
 
 PROCEDURE ProcessStacks (p: PROCEDURE (start, stop: ADDRESS)) =
   (* LL=activeMu.  Only called within {SuspendOthers, ResumeOthers} *)
-  CONST UserRegs = Word.Or(ThreadContext.CONTEXT_CONTROL,
-                           ThreadContext.CONTEXT_INTEGER);
+  CONST UserRegs = Word.Or(CONTEXT_CONTROL, CONTEXT_INTEGER);
   VAR act := allThreads;  context: ThreadContext.CONTEXT;  fixed_SP: ADDRESS;
   BEGIN
     REPEAT
