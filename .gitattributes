@@ -6,3 +6,9 @@
 # Windows command scripts must keep CRLF.
 *.cmd text eol=crlf
 *.bat text eol=crlf
+
+# Templates built into ktok, klex, kyacc and kext, which expect LF.
+caltech-parser/parserlib/ktok/src/tokform.* text eol=lf
+caltech-parser/parserlib/klex/src/lexform.* text eol=lf
+caltech-parser/parserlib/kyacc/src/yaccform.* text eol=lf
+caltech-parser/parserlib/kext/src/extform.* text eol=lf

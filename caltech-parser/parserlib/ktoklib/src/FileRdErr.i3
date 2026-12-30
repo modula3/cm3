@@ -15,6 +15,7 @@ TYPE
 PROCEDURE Open(p: Pathname.T; searchDirs: TextList.T := NIL): T;
   (*  Like FileRd.Open, but if the file cannot be openned then
       print a meaningful error and exit. also see "E" below.
+      Lines may end with "\n", "\r\n" or "\r"; the reader gives "\n".
   
       if searchDirs=NIL then assume p is a full path
       otherwise try list of prefixes
