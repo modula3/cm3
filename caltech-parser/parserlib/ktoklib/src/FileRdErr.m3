@@ -30,8 +30,7 @@ PROCEDURE Error(message: TEXT; fatal := TRUE) =
   END Error;
 
 PROCEDURE Contents(p: Pathname.T): TEXT RAISES {OSError.E} =
-  (* The text of the file, with each line ended by '\n'.  A file from Windows
-     may end them with "\r\n", as git's checkouts there do. *)
+  (* The text of the file, with "\r\n" and '\r' as '\n'. *)
   VAR
     rd := FileRd.Open(p);
     wr := TextWr.New();
@@ -45,8 +44,9 @@ PROCEDURE Contents(p: Pathname.T): TEXT RAISES {OSError.E} =
     END;
     FOR i := 0 TO Text.Length(text) - 1 DO
       c := Text.GetChar(text, i);
-      IF c # '\r' OR i = Text.Length(text) - 1
-        OR Text.GetChar(text, i + 1) # '\n' THEN
+      IF c = '\r' THEN
+        Wr.PutChar(wr, '\n');
+      ELSIF c # '\n' OR i = 0 OR Text.GetChar(text, i - 1) # '\r' THEN
         Wr.PutChar(wr, c);
       END;
     END;
