@@ -14,7 +14,9 @@ that gap.
    access it, at least one of them writes it, and nothing orders the two
    accesses.  A mutex orders them (its release comes before the next acquire),
    and so do `Fork`, `Join` and the atomic interfaces.  Atomic operations don't
-   race with each other.
+   race with each other.  Packed fields that share a word count as one variable,
+   because writing one reads and writes back the whole word; C11 says the same of
+   adjacent bit-fields.
 2. **A program with no races behaves as if its threads' steps were interleaved
    in some order.** The orders weaker than `Sequential` in the atomic
    interfaces mean what they mean in C11.
@@ -91,9 +93,11 @@ need two barriers:
 - **Reading a checked value once.** The C that cm3 generates uses ordinary loads,
   and C lets a compiler load such a value again after the check.
 - **Whole words in copies.** Records and arrays may be copied with `memcpy`, and C
-  doesn't promise that it copies a word at a time.
+  doesn't promise that it copies a word at a time.  That matters for references,
+  and for subranges and enumerations wider than a byte, whose checks the compiler
+  drops because it trusts the type.
 - **`LONGINT` subranges on 32-bit targets.** They take two loads, so a racy read
   can give a value outside the subrange, and no check is made.
-- **Packed fields that share a word.** Writing one reads and writes back the
-  whole word, so two threads that write neighbouring fields can undo each
-  other's writes.  Treat such fields as one variable and lock them together.
+- **Unsafe code behind safe interfaces.** The unsafe modules of m3core and libm3
+  have to cope with whatever a racing safe program passes them.  Nobody has gone
+  through them with that in mind.
