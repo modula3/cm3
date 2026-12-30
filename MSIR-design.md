@@ -5295,6 +5295,39 @@ the question as it was open from 2026-12-13, with the measurements.
     initializers passed to the allocator and stored under the heap lock.
     It covers constructor-style initialization only.
 
+### O27. A value that is tested and then used is loaded once.
+
+**Asked for by Tony, 2026-12-30, with ordinary accesses staying ordinary.**
+Done 2026-12-30: `MSIROnce`.
+
+- **Why.**  In a safe module a race may give a wrong value, and nothing worse
+  (`docs/notes/memory-model.md`).  So a value that passed a check must be the
+  value that is then used.  In MSIR it is, being one SSA value.  But C and
+  LLVM may load an ordinary variable again in place of its value.  gcc 13 does
+  so for `switch (*p)` in C written by hand.  No such case was found in what
+  cm3 generates.
+- **What it does.**  `MSIROnce.Mark` runs in each lowering, after the runtime
+  ops are expanded.  It marks a load (`InsnOnce`) of an integer or a reference
+  from memory that another thread could write, if the value is tested, itself
+  or in a computation, and used again.
+- **How the lowerings keep the value.**  The load is an ordinary one.
+  MSIRToLLVM freezes its result: LLVM makes a racing load `undef`, which may
+  be a different value at each use, and `freeze` makes it one.  MSIRToC and
+  M3C write `m3_once (v)`, an empty asm that may change `v`
+  (`_ReadWriteBarrier` for MSVC).  MSIRToM3CG passes the mark on as a new M3CG
+  op, `once`, for which `cm3cg` makes the same asm.  The integrated x86 back
+  end needs nothing: it generates each load once.
+- **M3CG version 1.22.**  `once` comes after the existing ops, so readers still
+  accept 1.20 and 1.21.
+- **`LONGINT` on 32-bit targets.**  Two loads can make a value outside a
+  subrange, so `Type.CheckTorn` checks it where it is loaded, as master's
+  #1879.
+- **Cost.**  On ARM64_DARWIN at `-O`, m3core, libm3 and m3front change by
+  between -0.2% and +0.3% in size, and loops that load, check and use a shared
+  value in each iteration take the same time.  With the gcc back end on
+  AMD64_LINUX they grow by 0.1% to 0.6%, and a loop that only walks a list
+  is about 10% slower.  `@M3nomsironce` turns it off.
+
 ## Cross-references
 
 - `MSIR.md` — strategic narrative.
