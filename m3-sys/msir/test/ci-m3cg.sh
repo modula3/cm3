@@ -3,7 +3,8 @@
 # a 32-bit target, with ex_frame exceptions.  Run from the repository root
 # with the bootstrap release's cm3 on PATH and CM3_TARGET set.
 #
-#   Build    concierge upgrade with the C backend (or $BACKEND), and tcp (for p204).
+#   Build    concierge upgrade with the C backend (or $BACKEND), then tcp and
+#            patternmatching (for p204 and p453).
 #   Tests    m3tests with every cm3 run through the MSIR front end and
 #            MSIRToM3CG (@M3m3front-msir @M3msircg); a unit MSIRToM3CG cannot
 #            lower falls back to the C walk, and is counted.
@@ -30,8 +31,9 @@ case "$(uname -s)" in
     ;;
 esac
 $PY scripts/concierge.py upgrade --backend "${BACKEND:-c}" || { fail "upgrade failed"; exit 1; }
-# m3tests' p204 imports tcp, which upgrade does not build
-$PY scripts/concierge.py buildship --backend "${BACKEND:-c}" tcp || { fail "tcp failed"; exit 1; }
+# m3tests' p204 imports tcp and p453 patternmatching, which upgrade does
+# not build
+$PY scripts/concierge.py buildship --backend "${BACKEND:-c}" tcp patternmatching || { fail "tcp or patternmatching failed"; exit 1; }
 REAL=$(command -v cm3)
 
 # A cm3 that compiles through MSIRToM3CG and collects the per-unit

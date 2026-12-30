@@ -13,8 +13,8 @@
 #   Host     concierge upgrade with the C backend: an AMD64_LINUX cm3 from
 #            this tree (its MSIRToLLVM included).
 #   Target   a cross configuration for S390X_LINUX in MSIRObj mode (whose
-#            configuration then asks for ex_stack), m3core, libm3 and tcp
-#            built and shipped through it.
+#            configuration then asks for ex_stack), m3core, libm3, tcp and
+#            patternmatching built and shipped through it.
 #   Tests    m3tests through it, the programs run under qemu-user, judged
 #            against known-failures/S390X_LINUX-msir-qemu.
 #
@@ -58,7 +58,7 @@ include("$X/bin/config/S390X_LINUX")
 CFG
 export M3CONFIG=$X/bin/cm3.cfg
 
-for p in m3-libs/m3core m3-libs/libm3 m3-comm/tcp; do
+for p in m3-libs/m3core m3-libs/libm3 m3-comm/tcp m3-libs/patternmatching; do
   t=$(date +%s)
   log=$WORK/lib-$(basename $p).log
   (cd "$ROOT/$p" && rm -rf S390X_LINUX && cm3 -build && cm3 -ship) > "$log" 2>&1 ||

@@ -6,10 +6,11 @@
 # from the repository root with the bootstrap release's cm3 on PATH and
 # CM3_TARGET set.
 #
-#   Build    M3_EX_FRAME=1 concierge upgrade (C backend), tcp (for p204),
-#            with -DM3_MSIRC under @M3msircstrict: the release's cm3 builds
-#            M3C's ex_frame C, then the new cm3 MSIRToC's, plain C (O24
-#            step 7d), compiled as C and linked with the C driver.
+#   Build    M3_EX_FRAME=1 concierge upgrade (C backend), tcp and
+#            patternmatching (for p204 and p453), with -DM3_MSIRC
+#            under @M3msircstrict: the release's cm3 builds M3C's
+#            ex_frame C, then the new cm3 MSIRToC's, plain C (O24 step 7d),
+#            compiled as C and linked with the C driver.
 #   No C++   under @M3msircstrict, cm3, the install's other programs and
 #            shared libraries, and the EH test's program link no C++
 #            runtime (libstdc++, libc++; ldd or otool -L).
@@ -44,7 +45,7 @@ UP=()
 [ "$MSIRC" = @M3msircstrict ] && UP=(-DM3_MSIRC)
 log "Build: M3_EX_FRAME=1 concierge upgrade (C backend) ${UP[*]}"
 $PY scripts/concierge.py upgrade --backend c "${UP[@]}" || { fail "upgrade failed"; exit 1; }
-$PY scripts/concierge.py buildship --backend c tcp "${UP[@]}" || { fail "tcp failed"; exit 1; }
+$PY scripts/concierge.py buildship --backend c tcp patternmatching "${UP[@]}" || { fail "tcp or patternmatching failed"; exit 1; }
 REAL=$(command -v cm3)
 
 # The shared libraries a program loads that are a C++ runtime, if any.

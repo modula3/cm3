@@ -35,6 +35,7 @@ mkdir -p "$WORK"
 
 # Packages rebuilt through MSIR, in dependency order (scripts/pkginfo.txt).
 PKGS=(m3-libs/m3core m3-libs/libm3 m3-libs/set m3-libs/sysutils m3-comm/tcp
+      m3-libs/patternmatching
       m3-sys/m3middle m3-sys/m3objfile m3-sys/m3linker m3-sys/m3back
       m3-sys/msir m3-sys/m3quake m3-sys/m3front m3-sys/cm3)
 
@@ -61,8 +62,8 @@ install_cm3() {
 # build_through_msir OUTDIR: clean-build and ship PKGS with the installed
 # cm3, then copy every emitted LLVM IR file to OUTDIR/<package>/.
 # MSIRObj writes its textual LLVM IR as <unit>.mb / <unit>.ib and deletes
-# it after llc unless -keep is given.  tcp is included because p204
-# imports it.
+# it after llc unless -keep is given.  tcp and patternmatching are included
+# because p204 and p453 import them.
 build_through_msir() {
   local out=$1 p
   rm -rf "$out"; mkdir -p "$out"
