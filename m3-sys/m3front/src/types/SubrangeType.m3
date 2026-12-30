@@ -12,7 +12,7 @@ IMPORT M3, M3CG, Type, TypeRep, Int, LInt, Expr, Token, Card, M3Buf;
 IMPORT Error, IntegerExpr, EnumExpr, Word, TipeMap, TipeDesc;
 IMPORT Target, TInt, TWord, TargetMap, LCard;
 IMPORT Charr, WCharr; 
-IMPORT MSIR, MSIRBuilder;
+IMPORT MSIR, MSIRType;
 IMPORT WebInfo;
 FROM Scanner IMPORT Match;
 
@@ -351,15 +351,10 @@ PROCEDURE InitCoster (p: P;  zeroed: BOOLEAN): INTEGER =
 
 PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                    zeroed: BOOLEAN) =
-  VAR minI: INTEGER;
   BEGIN
     IF TInt.LT (TInt.Zero, p.min) OR TInt.LT (p.max, TInt.Zero) THEN
-      IF NOT TInt.ToInt (p.min, minI) THEN
-        MSIRBuilder.Abandon ("subrange initial value out of INTEGER range");
-        RETURN;
-      END;
       Type.StoreScalar (p, base, bitOff,
-        MSIR.ConstInt (MSIR.TI (Target.Integer.size), minI));
+                        MSIR.ConstIntT (MSIRType.ComputeType (p), p.min));
     ELSIF NOT zeroed THEN
       Type.Zero (p, base, bitOff);
     END;

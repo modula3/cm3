@@ -1,5 +1,6 @@
 (* Range checks of LONGINTs against bounds past the range of a 32-bit INTEGER:
-   low, high and both, at each bound and one past it. *)
+   low, high and both, at each bound and one past it.  And the initial value of
+   a variable whose type has no zero, packed or not. *)
 
 MODULE Main;
 IMPORT Fmt, IO, RuntimeError;
@@ -19,6 +20,21 @@ TYPE
   Sub = {A, B, C, D, E, F, G};
 
 VAR failures := 0;
+
+PROCEDURE Initial () =
+  VAR
+    b: B;  f: F;  x: BITS 64 FOR B;
+    r: RECORD y: BITS 24 FOR [70000 .. 70009];  z: BITS 8 FOR [3 .. 9] END;
+  BEGIN
+    IF b < FIRST (B) OR b > LAST (B) OR f > LAST (F)
+      OR x < FIRST (B) OR x > LAST (B)
+      OR r.y < 70000 OR r.y > 70009 OR r.z < 3 OR r.z > 9 THEN
+      INC (failures);
+      IO.Put ("initial " & Fmt.LongInt (b) & " " & Fmt.LongInt (f) & " "
+              & Fmt.LongInt (x) & " " & Fmt.Int (r.y) & " " & Fmt.Int (r.z)
+              & "\n");
+    END;
+  END Initial;
 
 PROCEDURE Assign (s: Sub;  x: LONGINT): LONGINT RAISES {RuntimeError.E} =
   VAR a: A;  b: B;  c: C;  d: D;  e: E;  f: F;  g: G;
@@ -67,5 +83,6 @@ BEGIN
   Try (Sub.A, 16_1FFFFFFFFL, FALSE);
   Try (Sub.A, 1L, TRUE);  Try (Sub.C, 0L, TRUE);  Try (Sub.D, 0L, TRUE);
   Try (Sub.G, Hi, FALSE);  Try (Sub.G, -Hi, FALSE);
+  Initial ();
   IF failures = 0 THEN IO.Put ("OK\n") END;
 END Main.

@@ -11,7 +11,7 @@ MODULE PackedType;
 IMPORT M3, WebInfo, Word, Type, TypeRep, Error, Expr, Target;
 IMPORT M3Buf, Token, IntegerExpr, Scanner, TipeDesc;
 IMPORT NamedType;
-IMPORT MSIR, MSIRBuilder, TInt;
+IMPORT MSIR, MSIRType, TInt;
 
 CONST
   NO_SIZE = -1;
@@ -257,17 +257,14 @@ PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                    zeroed: BOOLEAN) =
   (* Write only the packed width: a scalar base type's initial value is
      stored into p's BITS n, not the base type's size. *)
-  VAR min, max: Target.Int;  minI: INTEGER;
+  VAR min, max: Target.Int;
   BEGIN
     IF Type.IsOrdinal (p.baseType) THEN
       IF Type.GetBounds (p.baseType, min, max)
          AND (TInt.LT (TInt.Zero, min) OR TInt.LT (max, TInt.Zero)) THEN
-        IF NOT TInt.ToInt (min, minI) THEN
-          MSIRBuilder.Abandon ("packed initial value out of INTEGER range");
-          RETURN;
-        END;
         Type.StoreScalar (p, base, bitOff,
-          MSIR.ConstInt (MSIR.TI (Target.Integer.size), minI));
+                          MSIR.ConstIntT (MSIRType.ComputeType (p.baseType),
+                                          min));
       ELSIF NOT zeroed THEN
         Type.Zero (p, base, bitOff);
       END;

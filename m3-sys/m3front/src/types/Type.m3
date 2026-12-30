@@ -936,7 +936,10 @@ PROCEDURE StoreScalar (t: T;  base: MSIR.Value;  bitOff: INTEGER;
     IF base = NIL OR v = NIL THEN RETURN END;
     t := Check (t);
     size := t.info.size;
-    IF bitOff MOD Target.Byte # 0 OR size MOD Target.Byte # 0 THEN
+    IF bitOff MOD Target.Byte # 0 OR size MOD Target.Byte # 0
+      OR IsOrdinal (t) AND size # 8 AND size # 16 AND size # 32
+         AND size # 64 THEN
+      (* also whole bytes that no integer type has, as in BITS 40 FOR *)
       MSIRBuilder.InsertBitField (base, bitOff, size, v);
       RETURN;
     END;
