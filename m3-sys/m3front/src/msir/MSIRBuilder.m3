@@ -750,12 +750,18 @@ PROCEDURE UniqueLocalName(rawName: TEXT): TEXT =
 
 (* Whether the current procedure already has a slot named "%" & name: one
    out of scope now (an earlier WITH's or block's), or one no variable
-   names (a WITH alias), which no binding holds.  An LLVM function's
-   local names are one namespace. *)
+   names (a WITH alias), which no binding holds; or a parameter of that name
+   (a formal slot's is "a.slot", as a local a's slot is), whose binding may
+   be its own slot.  An LLVM function's local names are one namespace. *)
 PROCEDURE ProcHasSlot(name: TEXT): BOOLEAN =
   VAR b: MSIR.Block;  i: MSIR.Insn;  want := "%" & name;
   BEGIN
     IF curProc = NIL THEN RETURN FALSE END;
+    FOR k := 0 TO MSIR.ProcParamCount(curProc) - 1 DO
+      IF Text.Equal(MSIR.ValueName(MSIR.ProcParam(curProc, k)), name) THEN
+        RETURN TRUE;
+      END;
+    END;
     FOR bi := 0 TO MSIR.ProcBlockCount(curProc) - 1 DO
       b := MSIR.ProcBlock(curProc, bi);
       FOR j := 0 TO MSIR.BlockInsnCount(b) - 1 DO
