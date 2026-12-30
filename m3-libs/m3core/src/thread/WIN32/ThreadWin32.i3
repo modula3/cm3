@@ -9,7 +9,7 @@ UNSAFE INTERFACE ThreadWin32;
 
 FROM ThreadF IMPORT State;
 FROM ThreadContext IMPORT PCONTEXT;
-FROM WinBase IMPORT PCRITICAL_SECTION, CRITICAL_SECTION;
+FROM WinBase IMPORT SRWLOCK, CRITICAL_SECTION, PCRITICAL_SECTION;
 FROM WinNT IMPORT BOOL, HANDLE, UINT32;
 FROM WinBaseTypes IMPORT const_UINT32;
 
@@ -20,16 +20,16 @@ FROM WinBaseTypes IMPORT const_UINT32;
 (* static locks *)
 (* implementing variables in C greatly increase debuggability (symbols work) *)
 
-<*EXTERNAL ThreadWin32__activeLock*> VAR activeLock: CRITICAL_SECTION;
+<*EXTERNAL ThreadWin32__activeLock*> VAR activeLock: SRWLOCK;
     (* Global lock for list of active threads *)
     (* It is illegal to touch *any* traced references while
        holding activeLock because it is needed by SuspendOthers
        which is called by the collector's page fault handler. *)
 
-<*EXTERNAL ThreadWin32__slotLock*> VAR slotLock: CRITICAL_SECTION;
+<*EXTERNAL ThreadWin32__slotLock*> VAR slotLock: SRWLOCK;
     (* Global lock for thread slot table that maps untraced to traced *)
 
-<*EXTERNAL ThreadWin32__initLock*> VAR initLock: CRITICAL_SECTION;
+<*EXTERNAL ThreadWin32__initLock*> VAR initLock: SRWLOCK;
     (* Global lock for initializing locks *)
 
 <*EXTERNAL ThreadWin32__joinLock*> VAR joinLock: CRITICAL_SECTION;
@@ -38,12 +38,12 @@ FROM WinBaseTypes IMPORT const_UINT32;
 
 (*------------------------------------------------------ ShowThread hooks ---*)
 
-<*EXTERNAL ThreadWin32__perfLock*> VAR perfLock: CRITICAL_SECTION;
+<*EXTERNAL ThreadWin32__perfLock*> VAR perfLock: SRWLOCK;
 
 (*------------------------------------------------------------- collector ---*)
 (* synchronization for the allocator and collector *)
 
-<*EXTERNAL ThreadWin32__heapLock*> VAR heapLock: CRITICAL_SECTION;
+<*EXTERNAL ThreadWin32__heapLock*> VAR heapLock: CRITICAL_SECTION; (* thread reentrant, unlike SRWLOCK *)
 
 <*EXTERNAL ThreadWin32__heapWaitMutexLock*> VAR heapWaitMutexLock: CRITICAL_SECTION;
 <*EXTERNAL ThreadWin32__heapWaitConditionLock*> VAR heapWaitConditionLock: CRITICAL_SECTION;

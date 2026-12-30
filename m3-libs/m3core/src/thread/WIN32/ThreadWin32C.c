@@ -483,11 +483,11 @@ void ThreadWin32__ProcessLive(char *bottom, void (*p)(char *start, char *limit))
 #define threadIndex ThreadWin32__threadIndex
 
 m3_uint32_t threadIndex = (m3_uint32_t)TLS_OUT_OF_INDEXES;
-CRITICAL_SECTION ThreadWin32__activeLock;   /* global lock for list of active threads */
-CRITICAL_SECTION ThreadWin32__slotLock;     /* global lock for thread slots table which maps untraced to traced */
+SRWLOCK ThreadWin32__activeLock = SRWLOCK_INIT;   /* global lock for list of active threads */
+SRWLOCK ThreadWin32__slotLock = SRWLOCK_INIT;     /* global lock for thread slots table which maps untraced to traced */
 CRITICAL_SECTION ThreadWin32__heapLock;
-CRITICAL_SECTION ThreadWin32__perfLock;
-CRITICAL_SECTION ThreadWin32__initLock;
+SRWLOCK ThreadWin32__perfLock = SRWLOCK_INIT;
+SRWLOCK ThreadWin32__initLock = SRWLOCK_INIT;
 CRITICAL_SECTION ThreadWin32__joinLock;     /* the lock of every T's join Condition */
 CRITICAL_SECTION ThreadWin32__heapWaitMutexLock;     /* the lock of HeapWaitMutex */
 CRITICAL_SECTION ThreadWin32__heapWaitConditionLock; /* the lock of HeapWaitCondition */
@@ -499,14 +499,10 @@ EXTERN_CONST m3_uint32_t ThreadWin32__CREATE_SUSPENDED = (m3_uint32_t)CREATE_SUS
 EXTERN_CONST m3_uint32_t ThreadWin32__DUPLICATE_SAME_ACCESS = (m3_uint32_t)DUPLICATE_SAME_ACCESS;
 EXTERN_CONST m3_uint32_t ThreadWin32__INFINITE = (m3_uint32_t)INFINITE;
 
-#if 1
-
-/* Previously the size of CRITICAL_SECTION is exposed in Modula-3,
- * and paired with a boolean for on-demand initialization.
- * This was efficient, however required rewriting "windows.h"
- * in Modula-3 and is less abstracted than the pthread code.
+/* CRITICAL_SECTION size is not exposed to Modula-3 ("less rewriting of windows.h")
+ * and these need to be in untraced heap (do not move CRITICAL_SECTION or SRWLOCK
+ * when collecting garbage).
  */
-
 PCRITICAL_SECTION
 ThreadWin32__NewCriticalSection(void)
 {
@@ -529,8 +525,6 @@ ThreadWin32__DelCriticalSection(
     DeleteCriticalSection(b);
     HeapFree(GetProcessHeap(), 0, b);
 }
-
-#endif
 
 /* A thread that has made no GDI or USER call is not a GUI thread and has
  * no GDI batch to flush.  Calling GdiFlush would make it a GUI thread
