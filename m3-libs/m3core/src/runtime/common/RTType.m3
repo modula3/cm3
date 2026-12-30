@@ -316,7 +316,11 @@ PROCEDURE FinishTypecell (def: RT0.TypeDefn;  m: RT0.ModulePtr) =
     (* everybody gets a size that's a multiple of a header word *)
     (* See comments in RT0.i3, regarding dataAlignment. *)
 
-    def.dataSize := RTMisc.Upper (def.dataSize, BYTESIZE (RTHeapRep.Header));
+    (* At least a word, even for REF RECORD END: when the collector moves an
+       object, it leaves the new address in the old one's first word.  With no
+       word there, that would be the next object's header. *)
+    def.dataSize := RTMisc.Upper (MAX (def.dataSize, BYTESIZE (ADDRESS)),
+                                  BYTESIZE (RTHeapRep.Header));
 
     (* check that all data alignments are small powers of two so that
 |          "RTMisc.Align (addr, alignment)"

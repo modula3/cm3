@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 60
 
     env:
-      BOOTSTRAP: https://github.com/modula3/cm3/releases/download/d5.12.3/cm3-boot-AMD64_LINUX-d5.12.3.tar.xz
+      BOOTSTRAP: https://github.com/modula3/cm3/releases/download/d5.12.4/cm3-boot-AMD64_LINUX-d5.12.4.tar.xz
 
     steps:
     - name: Install prerequisites
@@ -79,7 +79,7 @@ jobs:
     timeout-minutes: 120
 
     env:
-      BOOTSTRAP: https://github.com/modula3/cm3/releases/download/d5.12.3/cm3-boot-ARM64_DARWIN-d5.12.3.tar.xz
+      BOOTSTRAP: https://github.com/modula3/cm3/releases/download/d5.12.4/cm3-boot-ARM64_DARWIN-d5.12.4.tar.xz
 
     steps:
     - name: Install prerequisites

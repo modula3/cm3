@@ -162,7 +162,7 @@ def Boot():
     # See BootAutoTools.
 
     LinkFlags = ({
-        "AMD64_LINUX"     : " -lunwind-x86_64 -lunwind -lquadmath ",
+        "AMD64_LINUX"     : " -lquadmath ",
         }.get(Config) or " ")
 
     if darwin:

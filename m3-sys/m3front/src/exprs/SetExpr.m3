@@ -418,7 +418,9 @@ PROCEDURE BuildMap (e: Expr.T;  VAR p: P): BOOLEAN =
           AddOther (p, elt);
         END;
       ELSE
-        <* ASSERT FALSE *>
+        (* A constant that is not ordinal, so the domain is erroneous.  That
+           has been reported already. *)
+        AddOther (p, elt);
       END;
     END (*FOR*);
     p.tree := NormalizeTree (p.tree);

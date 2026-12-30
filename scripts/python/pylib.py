@@ -1561,7 +1561,7 @@ def GetVisualCPlusPlusVersion():
 #
 # Can the C runtime use be removed? Mostly yes, but ultimately
 # not easily -- we need to use either setjmp/longjmp, or C++ exception
-# handling, or obscure platform-specific things like RtlUnwind / libunwind.
+# handling, or platform-specific things like RtlUnwind / libunwind.
 #
 # As well: malloc, free, open, read, write, close, assert, etc.
 #
@@ -1612,9 +1612,6 @@ def SetVisualCPlusPlus2015OrNewer():
             #sys.exit(2)
             os.environ["CM3_VS2015_OR_NEWER"] = "0"
         #sys.exit(3)
-
-def IsMinGWHostTarget():
-    return (Target == "NT386" and GCC_BACKEND and TargetOS == "WIN32") or Target.endswith("_MINGW")
 
 _HostIsNT = (os.environ.get("OS") == "Windows_NT")
 
@@ -1841,39 +1838,6 @@ def SetupEnvironment():
         if not SearchPath("msvcrt.lib", Lib):
             os.environ["USE_MSVCRT"] = "0"
             print("set USE_MSVCRT=0")
-
-    # some host/target confusion here..
-
-    if IsMinGWHostTarget():
-
-        _ClearEnvironmentVariable("LIB")
-        _ClearEnvironmentVariable("INCLUDE")
-
-        _SetupEnvironmentVariableAll(
-            "PATH",
-            ["gcc", "as", "ld"],
-            os.path.join(SystemDrive, "mingw", "bin"))
-
-        # need to probe for ld that accepts response files.
-        # For example, this version does not:
-        # C:\dev2\cm3\scripts\python>ld -v
-        # GNU ld version 2.15.91 20040904
-        # This comes with Qt I think (free Windows version)
-        #
-        # This version works:
-        # C:\dev2\cm3\scripts\python>ld -v
-        # GNU ld version 2.17.50 20060824
-
-        # Ensure msys make is ahead of mingwin make, by adding
-        # msys to the start of the path after adding mingw to the
-        # start of the path. Modula-3 does not generally use
-        # make, but this might matter when building m3cg, and
-        # is usually the right thing.
-
-        _SetupEnvironmentVariableAll(
-            "PATH",
-            ["sh", "sed", "gawk", "make"],
-            os.path.join(SystemDrive, "msys", "1.0", "bin"))
 
 #-----------------------------------------------------------------------------
 
