@@ -6435,9 +6435,23 @@ M3CG_HANDLER (ABORT)
   add_stmt (generate_fault (code));
 }
 
+/* The value of v, computed here, once.  A check needs it: the check and the
+   uses of the value after it must not each load it, or another thread could
+   change it after it was checked.  */
+static tree
+m3_compute_once (tree v)
+{
+  if (CONSTANT_CLASS_P (v))
+    return v;
+  tree type = TREE_TYPE (v);
+  tree temp = declare_temp (type);
+  add_stmt (build2 (MODIFY_EXPR, type, temp, v));
+  return temp;
+}
+
 M3CG_HANDLER (CHECK_NIL)
 {
-  EXPR_REF (-1) = m3_convert (t_addr, EXPR_REF (-1));
+  EXPR_REF (-1) = m3_compute_once (m3_convert (t_addr, EXPR_REF (-1)));
   add_stmt (build3 (COND_EXPR, t_void,
 		    m3_build2 (EQ_EXPR, boolean_type_node, EXPR_REF (-1), v_null),
 		    generate_fault (code),
@@ -6446,7 +6460,7 @@ M3CG_HANDLER (CHECK_NIL)
 
 M3CG_HANDLER (CHECK_LO)
 {
-  EXPR_REF (-1) = m3_convert (type, EXPR_REF (-1));
+  EXPR_REF (-1) = m3_compute_once (m3_convert (type, EXPR_REF (-1)));
   add_stmt (build3 (COND_EXPR, t_void,
                     m3_build2 (LT_EXPR,
                                boolean_type_node,
@@ -6458,7 +6472,7 @@ M3CG_HANDLER (CHECK_LO)
 
 M3CG_HANDLER (CHECK_HI)
 {
-  EXPR_REF (-1) = m3_convert (type, EXPR_REF (-1));
+  EXPR_REF (-1) = m3_compute_once (m3_convert (type, EXPR_REF (-1)));
   add_stmt (build3 (COND_EXPR, t_void,
                     m3_build2 (GT_EXPR,
                                boolean_type_node,
@@ -6470,7 +6484,7 @@ M3CG_HANDLER (CHECK_HI)
 
 M3CG_HANDLER (CHECK_RANGE)
 {
-  EXPR_REF (-1) = m3_convert (type, EXPR_REF (-1));
+  EXPR_REF (-1) = m3_compute_once (m3_convert (type, EXPR_REF (-1)));
   add_stmt (build3 (COND_EXPR, t_void,
                     m3_build2 (TRUTH_ORIF_EXPR, boolean_type_node,
                                m3_build2 (LT_EXPR,
@@ -6488,6 +6502,7 @@ M3CG_HANDLER (CHECK_RANGE)
 M3CG_HANDLER (CHECK_INDEX)
 {
   type = m3_unsigned_type (type);
+  EXPR_REF (-2) = m3_compute_once (EXPR_REF (-2));
   add_stmt (build3 (COND_EXPR, t_void,
                     m3_build2 (GE_EXPR, boolean_type_node,
                                m3_convert (type, EXPR_REF (-2)),
