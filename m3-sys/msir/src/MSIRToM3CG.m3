@@ -3552,7 +3552,7 @@ PROCEDURE FindRuns (p: MSIR.Proc) =
     (* the first and last blocks that branch to each *)
     lo := NEW (REF ARRAY OF INTEGER, n);
     hi := NEW (REF ARRAY OF INTEGER, n);
-    head := 0;  i: MSIR.Insn;  b: MSIR.Block;  s: MSIR.Scope;
+    head := 0;  b: MSIR.Block;  s: MSIR.Scope;  to: REF ARRAY OF MSIR.Block;
 
   PROCEDURE Edge (from: INTEGER;  to: MSIR.Block) =
     VAR k: INTEGER;
@@ -3587,25 +3587,8 @@ PROCEDURE FindRuns (p: MSIR.Proc) =
     IF noRuns THEN RETURN END;  (* @M3nomsirruns *)
     FOR k := 0 TO n - 1 DO
       b := MSIR.ProcBlock (p, k);
-      IF MSIR.BlockInsnCount (b) > 0 THEN
-        i := MSIR.BlockInsn (b, MSIR.BlockInsnCount (b) - 1);
-        CASE MSIR.InsnOp (i) OF
-        | Op.Br, Op.UnwindTo => Edge (k, MSIR.InsnBrTarget (i, 0));
-        | Op.CondBr =>
-            Edge (k, MSIR.InsnBrTarget (i, 0));
-            Edge (k, MSIR.InsnBrTarget (i, 1));
-        | Op.Typecase =>
-            FOR c := 0 TO MSIR.InsnTypecaseClauseCount (i) - 1 DO
-              Edge (k, MSIR.InsnTypecaseClause (i, c).block);
-            END;
-        | Op.Case =>
-            Edge (k, MSIR.InsnBrTarget (i, 0));
-            FOR c := 0 TO MSIR.InsnCaseLabelCount (i) - 1 DO
-              Edge (k, MSIR.InsnCaseLabel (i, c).block);
-            END;
-        ELSE
-        END;
-      END;
+      to := MSIR.BlockTargets (b);
+      FOR t := 0 TO LAST (to^) DO Edge (k, to[t]) END;
     END;
     FOR k := 1 TO n - 1 DO
       b := MSIR.ProcBlock (p, k);  s := MSIR.BlockScope (b);

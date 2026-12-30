@@ -2974,6 +2974,47 @@ PROCEDURE InsnSetUse(i: Insn;  k: INTEGER;  v: Value) =
     a[k] := v;
   END InsnSetUse;
 
+PROCEDURE BlockTargets(b: Block): REF ARRAY OF Block =
+  VAR n := b.insns.size();  i: Insn;  r: REF ARRAY OF Block;
+  BEGIN
+    IF n > 0 THEN
+      i := b.insns.get(n - 1);
+      CASE i.op OF
+      | Op.Br, Op.UnwindTo =>
+          r := NEW(REF ARRAY OF Block, 1);
+          r[0] := i.br0Tgt;
+          RETURN r;
+      | Op.CondBr, Op.Invoke, Op.InvokeIndirect =>
+          r := NEW(REF ARRAY OF Block, 2);
+          r[0] := i.br0Tgt;  r[1] := i.br1Tgt;
+          RETURN r;
+      | Op.Typecase =>
+          r := NEW(REF ARRAY OF Block, NUMBER(i.typecaseClauses^));
+          FOR k := 0 TO LAST(r^) DO r[k] := i.typecaseClauses[k].block END;
+          RETURN r;
+      | Op.Case =>
+          r := NEW(REF ARRAY OF Block, NUMBER(i.caseLabels^) + 1);
+          FOR k := 0 TO LAST(r^) - 1 DO r[k] := i.caseLabels[k].block END;
+          r[LAST(r^)] := i.br0Tgt;
+          RETURN r;
+      ELSE
+      END;
+    END;
+    RETURN NEW(REF ARRAY OF Block, 0);
+  END BlockTargets;
+
+PROCEDURE SameConst(u, v: Value): BOOLEAN =
+  BEGIN
+    IF u.vKind # v.vKind THEN RETURN FALSE END;
+    CASE u.vKind OF
+    | ValueKind.ConstInt => RETURN TInt.EQ(u.tVal, v.tVal);
+    | ValueKind.GlobalRef, ValueKind.StructFieldRef =>
+        RETURN u.structOff = v.structOff
+           AND u.name # NIL AND v.name # NIL AND Text.Equal(u.name, v.name);
+    ELSE RETURN FALSE;
+    END;
+  END SameConst;
+
 PROCEDURE ProcOrderBlocks(p: Proc;  READONLY order: ARRAY OF INTEGER) =
   VAR old := p.items;  seen := NEW(REF ARRAY OF BOOLEAN, old.size());
   BEGIN

@@ -5155,7 +5155,41 @@ llvm18 did (#1661) (Tony, 2026-12-11).
 
 ### O26. GC barriers that LLVM's optimiser can see.
 
-**Open (Tony, 2026-12-13); measured 2026-12-13: a contained step after O25, not urgent.**
+**Decided (Tony, 2026-12-30): MSIR expands `gc.load` itself, just before
+lowering, and removes redundant barriers before that.**  Done 2026-12-30:
+`MSIRRuntime.Expand` and `MSIRBarrier`.  What follows is
+the question as it was open from 2026-12-13, with the measurements.
+
+- **What was decided.**  One MSIR pass turns `gc.load` into operations that
+  every lowering has: the load, the tests, and the call.  Any removal of
+  barriers is an MSIR pass that runs before it, while each barrier is still
+  one instruction.
+- **Why.**  Each lowering wrote the barrier out
+  (`MSIRToLLVM.EmitGcReadBarrier`, and `ReadBarrier` in both MSIRToC and
+  MSIRToM3CG), where master has one copy, `RunTyme.EmitCheckLoadTracedRef`:
+  making the header load an acquire was a change in three places.
+- **The usual way falls through (Tony, 2026-12-30).**  The usual reference
+  is not NIL, not tagged and not to a gray object.  `cond_br` says which way
+  it usually goes (`InsnUsual`), and every lowering passes that on: `!prof`
+  to LLVM, `__builtin_expect` to C compilers, and M3CG's frequency, which
+  M3C and `cm3cg` now heed.  So an optimised build has the call out of line.
+  The integrated x86 back end places code in the order it is given, so there
+  the usual way still jumps over the call.
+- **Which barriers go.**  `MSIRBarrier` runs in `MSIREmit.EndUnit`, before
+  `MSIRNil`.  It uses a slot's first reading again where nothing the
+  procedure does can have changed the slot (within a block, and into blocks
+  entered only from it), and it makes a read whose result is only compared a
+  plain load.  In m3core, libm3 and m3front that is 13% of the static
+  barriers (904 and 675 of 12,229).  It also removes the NIL checks of a
+  reference whose object has already been reached.  `@M3nomsirbarrier` turns
+  it off; `@M3msirbarrierstats` counts.
+- **What it gives up.**  This is not the option below, where LLVM sees the
+  barrier.  LLVM gets the expanded form, as it does today.  The 18-20% of
+  barriers removed in the measurement below was LLVM's work, most of it in
+  loops and inlined code; the static same-block proxy found 3.5-6%.  An
+  MSIR pass has to find its own, and does not see what LLVM inlines.
+- **Still written out in the lowerings.**  `gc.load_block` and the write
+  barriers.
 
 - **Today.**
   - **The front end decides** whether a load needs a read barrier (D30:
@@ -5193,10 +5227,15 @@ llvm18 did (#1661) (Tony, 2026-12-11).
     around them.  This also removes barriers the front end must emit only
     because it cannot see dataflow, such as `g.f` read repeatedly in a loop
     with no call in it.
-- **The constraint: safepoints.**  A reference that is black now can be
-  gray again once the collector advances, at an allocation or at any call
-  that may allocate or poll.  "This reference already passed its barrier"
-  holds only between safepoints.
+- **The constraint: the reference must be held.**  A reference that has
+  passed its barrier stays good for as long as the thread holds it, across
+  safepoints too: a flip cleans every page that a thread's stack or
+  registers refer to before the thread goes on.  (An earlier version of this
+  paragraph said it held only between safepoints.)  What does not stay good
+  is the slot: read again after a safepoint, it may hold another reference,
+  or one that nothing held.  So a barrier may go only with its load, by
+  using the first reading's value again.  The two ways below are for an
+  optimiser that removes a barrier and keeps the load.
   - **Cheap and sound:** mark every call that may allocate or poll as
     also touching that inaccessible memory.  LLVM then never merges or
     moves a barrier across one.  This needs no statepoints.

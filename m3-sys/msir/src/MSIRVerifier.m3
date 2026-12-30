@@ -370,6 +370,14 @@ PROCEDURE CheckLoad(c: Ctx;  i: MSIR.Insn) =
       Err(c, "load address must be ptr, gc_ref, or gc_slot type"); RETURN;
     END;
     IF res = NIL THEN Err(c, "load must have a result"); RETURN END;
+    IF MSIR.Kind(addrT) = MSIR.TypeKind.GcSlot
+       AND MSIR.Kind(MSIR.ValueType(res)) = MSIR.TypeKind.GcRef THEN
+      (* a gc.load that needs no barrier (InsnDropReadBarrier) *)
+      IF NOT MSIR.Equal(MSIR.EltType(addrT), MSIR.EltType(MSIR.ValueType(res))) THEN
+        Err(c, "load result type does not match gc_slot element type");
+      END;
+      RETURN;
+    END;
     IF MSIR.Kind(MSIR.EltType(addrT)) # MSIR.TypeKind.Void AND
        NOT MSIR.Equal(MSIR.EltType(addrT), MSIR.ValueType(res)) THEN
       Err(c, "load result type does not match pointer element type");

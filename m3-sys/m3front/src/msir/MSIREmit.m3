@@ -1,7 +1,7 @@
 MODULE MSIREmit;
 
 IMPORT MSIR, MSIRPrinter, MSIRVerifier, MSIRToLLVM, MSIRBuilder, M3ID, RTParams, Target, Text, FileWr, Stdio, Wr, Thread, OSError;
-IMPORT RunTyme, Error, Fmt, Host, MSIRRuntime, MSIRNil, MSIRType;
+IMPORT RunTyme, Error, Fmt, Host, RTIO, MSIRRuntime, MSIRBarrier, MSIRNil, MSIRType;
 
 <*FATAL Thread.Alerted, Wr.Failure*>
 
@@ -162,6 +162,20 @@ PROCEDURE EndUnit() =
                OR Target.MSIRC;
   BEGIN
     IF curModule = NIL THEN RETURN END;
+    (* Which reads need no read barrier; not with @M3nomsirbarrier, to
+       compare.  Before the NIL checks are judged by the accesses left. *)
+    IF NOT RTParams.IsPresent("nomsirbarrier") THEN
+      MSIRBarrier.Resolve(curModule);
+      IF RTParams.IsPresent("msirbarrierstats") THEN
+        WITH c = MSIRBarrier.counts DO
+          RTIO.PutText("msir barriers: gc.loads " & Fmt.Int(c.loads)
+                       & ", reused " & Fmt.Int(c.reused)
+                       & ", only compared " & Fmt.Int(c.compared)
+                       & ", nil checks removed " & Fmt.Int(c.checks) & "\n");
+          RTIO.Flush();
+        END;
+      END;
+    END;
     (* Which NIL checks the hardware makes: here, before anything reads the
        unit's code, so that the lowerings and the hooks below see only the
        tests to be made.  The other policies, to compare: @M3nomsirnil,

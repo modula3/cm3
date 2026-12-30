@@ -1457,6 +1457,12 @@ PROCEDURE ValueBlock(v: Value): Block;
 PROCEDURE InsnUseCount(i: Insn): INTEGER;
 PROCEDURE InsnUse(i: Insn;  k: INTEGER): Value;
 PROCEDURE InsnSetUse(i: Insn;  k: INTEGER;  v: Value);
+(* The blocks that b's last instruction may go to, one for each edge.  Not
+   those an exception, or leaving a FINALLY's code, may. *)
+PROCEDURE BlockTargets(b: Block): REF ARRAY OF Block;
+(* Are u and v, of one kind (ConstInt, or GlobalRef or StructFieldRef), the
+   same constant? *)
+PROCEDURE SameConst(u, v: Value): BOOLEAN;
 PROCEDURE ProcRemoveBlock(p: Proc;  b: Block);
 (* Put p's blocks in a new order: order[k] is the present index of the block
    to go k-th.  The entry stays first. *)

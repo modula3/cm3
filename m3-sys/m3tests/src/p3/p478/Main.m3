@@ -3,7 +3,8 @@
    the program can hold a reference to it.  So it is where the reference is
    read through a LOOPHOLE to an untraced type.  Each case starts a
    collection, finds the object gray, has the reference read, and expects
-   the object not to be gray any more. *)
+   the object not to be gray any more.  Each uses the reference for more than
+   a comparison, which needs no barrier: the program does not hold it. *)
 
 UNSAFE MODULE Main;
 
@@ -17,11 +18,11 @@ TYPE
   P    = PROCEDURE (h: H);
   PA   = UNTRACED REF ADDRESS;
 VAR
-  gh: H;  gn: Node;  sink := 0;  tested := 0;
+  gh: H;  gn: Node;  adr: ADDRESS;  sink := 0;  tested := 0;
 
-PROCEDURE Plain    (h: H) = BEGIN IF h.f = NIL THEN INC (sink) END END Plain;
+PROCEDURE Plain    (h: H) = BEGIN INC (sink, h.f.x) END Plain;
 PROCEDURE ToInt    (h: H) = BEGIN INC (sink, ORD (LOOPHOLE (h.f, INTEGER) = 0)) END ToInt;
-PROCEDURE ToAdr    (h: H) = BEGIN INC (sink, ORD (LOOPHOLE (h.f, ADDRESS) = NIL)) END ToAdr;
+PROCEDURE ToAdr    (h: H) = BEGIN adr := LOOPHOLE (h.f, ADDRESS);  INC (sink, ORD (adr = NIL)) END ToAdr;
 PROCEDURE Global   (<*UNUSED*> h: H) = BEGIN INC (sink, ORD (LOOPHOLE (gn, INTEGER) = 0)) END Global;
 PROCEDURE ToRecord (h: H) = VAR n := LOOPHOLE (h.f, Num); BEGIN INC (sink, ORD (n.i = 0)) END ToRecord;
 PROCEDURE RecToInt (h: H) = BEGIN INC (sink, ORD (LOOPHOLE (h.s, INTEGER) = 0)) END RecToInt;
