@@ -75,8 +75,8 @@ jobs:
 
     env:
       CM3_TARGET: ${{ matrix.target }}
-      RELEASE: https://github.com/modula3/cm3/releases/download/d5.12.2
-      BOOTSTRAP: cm3-boot-${{ matrix.target }}-d5.12.2.tar.xz
+      RELEASE: https://github.com/modula3/cm3/releases/download/d5.12.4
+      BOOTSTRAP: cm3-boot-${{ matrix.target }}-d5.12.4.tar.xz
 
     steps:
     # Homebrew no longer ships Intel bottles, so on macos-15-intel it builds
@@ -195,8 +195,8 @@ jobs:
     continue-on-error: true
 
     env:
-      RELEASE: https://github.com/modula3/cm3/releases/download/d5.12.2
-      BOOTSTRAP: cm3-boot-AMD64_LINUX-d5.12.2.tar.xz
+      RELEASE: https://github.com/modula3/cm3/releases/download/d5.12.4
+      BOOTSTRAP: cm3-boot-AMD64_LINUX-d5.12.4.tar.xz
 
     steps:
     - name: Install prerequisites
@@ -261,11 +261,11 @@ jobs:
       matrix:
         include:
           - target: AMD64_LINUX
-            release: d5.12.2
+            release: d5.12.4
             packages: libunwind-dev
             toolchain: ''
           - target: I386_LINUX
-            release: d5.12.3
+            release: d5.12.4
             packages: g++-multilib g++-multilib-i686-linux-gnu
             toolchain: scripts/i686-linux-gnu.toolchain.cmake
 
