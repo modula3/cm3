@@ -2191,7 +2191,18 @@ PROCEDURE EmitMemcpy(dst, src: MSIR.Value; byteCount: INTEGER;
                      whole := FALSE) =
   BEGIN
     IF curBlock = NIL OR abandoned THEN RETURN END;
-    IF whole THEN
+    IF whole AND byteCount MOD Target.Word.bytes = 0 AND byteCount <= 64 THEN
+      (* a few words: loads and stores of them, in line *)
+      VAR t    := MSIR.TFixedArray(byteCount DIV Target.Word.bytes,
+                                   MSIR.TI(Target.Word.size));
+          ptrT := MSIR.TPtr(t);
+      BEGIN
+        MSIR.BuildStore(CurrentBlock(),
+          MSIR.BuildLoad(CurrentBlock(), "", t, MSIR.RetypeValue(src, ptrT)),
+          MSIR.RetypeValue(dst, ptrT));
+      END;
+      RETURN;
+    ELSIF whole THEN
       EmitCopyElements(dst, src,
                        MSIR.ConstInt(MSIR.TI(Target.Integer.size), byteCount));
       RETURN;

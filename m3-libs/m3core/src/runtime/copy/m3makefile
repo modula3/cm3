@@ -1,0 +1,8 @@
+% Copyright (C) 2026 The Modula-3 contributors.  See COPYRIGHT.
+
+% Compiled code calls this to copy arrays, so it is optimized even where the
+% rest of m3core is not.  m3_optimize applies to the sources named after it,
+% and there is no asking what it was: m3core's m3makefile includes this
+% directory last, so that nothing compiled with -O loses it.
+m3_optimize (TRUE)
+c_source ("RTCopyC")

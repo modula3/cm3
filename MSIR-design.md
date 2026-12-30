@@ -5328,6 +5328,34 @@ Done 2026-12-30: `MSIROnce`.
   AMD64_LINUX they grow by 0.1% to 0.6%, and a loop that only walks a list
   is about 10% slower.  `@M3nomsironce` turns it off.
 
+### O28. A copy moves each reference whole.
+
+**Follows from the memory model (`docs/notes/memory-model.md`).**
+
+- **Why.**  A copy of an array or a record that races with a store must not
+  make a value that neither thread wrote, if the language could not have made
+  it: half of one reference and half of another, or a number outside its
+  subrange.  `memmove` promises nothing about this.  macOS's copies the last
+  bytes of a short block one at a time, and glibc's splits a 2-byte copy.
+  LLVM copied records of flag bits and a reference by bytes, and so did the
+  integrated x86 back end for sizes not a multiple of 4.
+- **Which types.**  `MSIRType.CanMix (t)`: references, procedures, and
+  enumerations and subranges wider than a byte that do not use every value of
+  their bits, or anything containing one.  Copies of other types may still
+  tear, as a mixture of two `INTEGER`s or two `[0 .. 16_FFFF]`s is only a
+  wrong value.  They keep `memmove`.
+- **Arrays and large records.**  They are copied by `RTMisc.CopyElements`,
+  which has `memmove`'s meaning but makes only aligned accesses, each as wide
+  as the alignment of both blocks allows, up to 8 bytes.  Its loop for words
+  is written in assembly for ARM64 and x86-64.  m3core compiles it with
+  optimization even where the rest is not.
+- **Small records.**  Up to 64 bytes of whole words are loaded and stored in
+  line, as words.  MSIRToLLVM does the same for a record that it can only
+  describe as bytes, using units of the record's alignment.
+- **Not covered.**  A field of an odd width, such as `BITS 24`, takes several
+  accesses.  Copies made by the collector and by `RTMisc.Copy` are unchanged.
+- **Tests.**  p504.
+
 ## Cross-references
 
 - `MSIR.md` — strategic narrative.
