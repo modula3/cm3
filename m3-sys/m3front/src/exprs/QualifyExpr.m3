@@ -953,7 +953,9 @@ PROCEDURE LoadFieldValue (addr: MSIR.Value;  naturalT: MSIR.T;
     END;
     VAR loaded := MSIR.BuildLoad (blk, "", addrEltT, addr);
     BEGIN
-      RETURN MSIRBuilder.CoerceToMSIR (blk, loaded, zt);
+      loaded := MSIRBuilder.CoerceToMSIR (blk, loaded, zt);
+      Type.CheckTorn (rawFieldType, loaded);
+      RETURN loaded;
     END;
   END LoadFieldValue;
 

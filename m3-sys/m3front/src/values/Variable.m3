@@ -850,6 +850,7 @@ PROCEDURE LoadWide (t: T): MSIR.Value =
        AND NOT MSIR.Equal (zt, MSIR.ValueType (res)) THEN
       res := MSIRBuilder.CoerceToMSIR (MSIRBuilder.CurrentBlock (), res, zt);
     END;
+    IF NOT InFrame (t) THEN Type.CheckTorn (tt, res) END;
     RETURN res;
   END LoadWide;
 

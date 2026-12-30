@@ -92,6 +92,12 @@ PROCEDURE CGType (t: T;  in_memory: BOOLEAN := FALSE): M3CG.Type;
    depending on 'in_memory' *)
 
 PROCEDURE IsStructured (t: T): BOOLEAN;
+
+PROCEDURE CheckTorn (t: T;  v: MSIR.Value);
+(* v was loaded as a 't' from memory that another thread may write.  If 't'
+   is a subrange of LONGINT that takes two loads, and the halves of two of
+   its values can make a value outside it, check v.  Later checks are dropped
+   because 't' is trusted. *)
 (* Always represented as an address on the CG stack (record, array, or large set) *)
 (* PRE: t need not be checked. *) 
 

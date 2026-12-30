@@ -328,6 +328,42 @@ PROCEDURE IsStructured (t: T): BOOLEAN =
   END IsStructured;
 
 (*EXPORTED*)
+PROCEDURE CheckTorn (t: T;  v: MSIR.Value) =
+  VAR min, max: Target.Int;  u: T;  vt: MSIR.T;
+  BEGIN
+    IF v = NIL OR t = NIL THEN RETURN END;
+    t := Check (t);
+    IF t.info.size <= Target.Word.size OR NOT Host.doRangeChk THEN RETURN END;
+    u := StripPacked (t);
+    IF u.info.class = Class.Subrange AND IsSubtype (u, LInt.T)
+      AND GetBounds (u, min, max) AND CanTear (min, max) THEN
+      vt := MSIR.ValueType (v);
+      MSIRBuilder.EmitRangeCheck (v, MSIR.ConstIntT (vt, min),
+                                  MSIR.ConstIntT (vt, max), unsigned := FALSE,
+                                  errCode := ORD (M3CG.RuntimeError.ValueOutOfRange));
+    END;
+  END CheckTorn;
+
+PROCEDURE CanTear (READONLY min, max: Target.Int): BOOLEAN =
+  (* Can the high word of one value in [min..max] and the low word of another
+     make a value outside [min..max]?  Not if all the values have the same
+     high word, nor if every low word goes with every high word, as in
+     [0L .. LAST (LONGINT)]. *)
+  VAR
+    half, word, hi0, hi1, lo0, lo1, all: Target.Int;
+    ok := TInt.FromInt (16_10000, half)
+          AND TInt.Multiply (half, half, word)
+          AND TInt.Subtract (word, TInt.One, all)
+          AND TInt.Div (min, word, hi0) AND TInt.Mod (min, word, lo0)
+          AND TInt.Div (max, word, hi1) AND TInt.Mod (max, word, lo1);
+  BEGIN
+    <*ASSERT ok*>
+    <*ASSERT Target.Word.size = 32*>
+    RETURN TInt.LT (hi0, hi1)
+      AND NOT (TInt.EQ (lo0, TInt.Zero) AND TInt.EQ (lo1, all));
+  END CanTear;
+
+(*EXPORTED*)
 PROCEDURE BeginSetGlobals () =
   BEGIN
     Reorder ();

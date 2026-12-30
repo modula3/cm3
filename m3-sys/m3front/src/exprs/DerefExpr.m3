@@ -164,6 +164,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
       IF zt # NIL AND NOT MSIR.Equal (zt, ty) THEN
         v := MSIRBuilder.CoerceToMSIR (MSIRBuilder.CurrentBlock (), v, zt);
       END;
+      Type.CheckTorn (p.type, v);
       RETURN v;
     END;
   END Compile;

@@ -999,7 +999,9 @@ PROCEDURE Compile (p: P): MSIR.Value =
         RETURN MSIR.BuildINarrow (blk, "", loaded, ty);
       END;
     END;
-    RETURN MSIR.BuildLoad (blk, "", ty, addr);
+    loaded := MSIR.BuildLoad (blk, "", ty, addr);
+    Type.CheckTorn (p.type, loaded);
+    RETURN loaded;
   END Compile;
 
 PROCEDURE CaptureLV (p: P;  ca: CaptureAnalysis.T) =
