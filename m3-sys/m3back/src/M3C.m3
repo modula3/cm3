@@ -4347,6 +4347,12 @@ PROCEDURE include_setjmp_h(self: T) =
  *
  * Avoid including setjmp.h unless needed, to speed up compilation.
  *
+ * On 64-bit MinGW, setjmp (env) is _setjmp (env, <this frame>), and longjmp
+ * then has Windows unwind the stack to that frame.  A bug in gcc's unwind
+ * data can make that crash.  Given 0 for the frame, longjmp just restores the
+ * registers and jumps, as on other targets; Modula-3 runs FINALLY clauses
+ * itself.
+ *
  * In future, replace exception handling with optimized C++.
  * _setjmp sort of does not work in Solaris. The headers
  * put it in std:: for C++.
@@ -4356,7 +4362,9 @@ BEGIN
   IF NOT self.done_include_setjmp_h THEN
     print(self,
         "#include <setjmp.h>\n" &
-        "#if defined(_WIN32) || defined(__CYGWIN__) || defined(__MINGW__)\n" &
+        "#if defined(__MINGW32__) && defined(__x86_64__)\n" &
+        "#define m3_setjmp(env) (_setjmp((env), 0))\n" & (* see above *)
+        "#elif defined(_WIN32) || defined(__CYGWIN__) || defined(__MINGW__)\n" &
         "#define m3_setjmp(env) (setjmp(env))\n" &
         "#elif defined(__sun) || defined(__DJGPP__)\n" &
         "#define m3_setjmp(env) (sigsetjmp((env), 0))\n" &
