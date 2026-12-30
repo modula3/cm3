@@ -6978,9 +6978,12 @@ BEGIN
     IF proc.forward_declared_frame_type THEN
         print(self, "struct " & frame_type & " {\n");
 
-        (* add field to ensure frame not empty *)
-        (* TODO only do this if necessary *)
-
+        (* add field to ensure frame not empty
+         * This also helps initialization with {0} be legal C++, if the
+         * the first member is enum, though C++11 {} is another solution,
+         * as well as casting to the first member type, or ZeroMemory.
+         * TODO only do this if necessary
+         *)
         print(self, "ADDRESS _unused;\n");
 
         (* uplevel locals in frame *)
@@ -7060,10 +7063,10 @@ BEGIN
         END;
     END;
 
-    (* declare frame of uplevels *)
+    (* declare and zero frame of uplevels *)
 
     IF proc.forward_declared_frame_type THEN
-        print(self, frame_type & " " & frame_name & ";\n");
+        print(self, frame_type & " " & frame_name & "={0};\n");
     END;
 
     (* init/capture uplevel parameters and static_link (including struct values) *)
