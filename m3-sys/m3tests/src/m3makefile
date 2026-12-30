@@ -774,6 +774,7 @@ p_test ("p3", "p379", "array constructors of elements a byte or more wide that a
 p_test ("p3", "p498", "floating-point literals outside their type's range: a warning, and an infinity or zero")
 p_test ("p3", "p501", "a parameter named slot and a local variable a")
 p_test ("p3", "p502", "a reference read again after an assignment, a call or a collection that may have changed it")
+p_test ("p3", "p503", "a CASE selector that another thread writes is read once")
 p_test ("p3", "p493", "references to types of no size, collected: the objects after them in the heap are not damaged")
 p_test ("p3", "p492", "all of RTIO's output goes through RTIO.Write, in order")
 p_test ("p3", "p494", "two threads load references to objects the collector is still cleaning: each sees an object clean, on machines that reorder memory accesses too")

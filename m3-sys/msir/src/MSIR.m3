@@ -551,6 +551,7 @@ REVEAL Insn = BRANDED "MSIR.Insn" REF RECORD
   br1Tgt:    Block := NIL;
   br1Args:   REF ARRAY OF Value := NIL;
   usual:     Usual := Usual.Unknown;   (* CondBr *)
+  once:      BOOLEAN := FALSE;         (* Load: InsnOnce *)
   callee:    Proc  := NIL;
   targetType: T    := NIL;        (* Alloca, New, Narrow, Istype, Convert *)
   selector:   TEXT := NIL;        (* method: the method's name *)
@@ -2397,6 +2398,14 @@ PROCEDURE BuildCondBr(b: Block; cond: Value;
   END BuildCondBr;
 
 PROCEDURE InsnUsual(i: Insn): Usual = BEGIN RETURN i.usual END InsnUsual;
+
+PROCEDURE InsnSetOnce(i: Insn) =
+  BEGIN
+    <* ASSERT i.op = Op.Load *>
+    i.once := TRUE;
+  END InsnSetOnce;
+
+PROCEDURE InsnOnce(i: Insn): BOOLEAN = BEGIN RETURN i.once END InsnOnce;
 
 PROCEDURE BuildRet(b: Block; value: Value) =
   VAR i := NEW(Insn);

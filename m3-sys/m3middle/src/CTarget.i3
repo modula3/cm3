@@ -81,4 +81,22 @@ CONST LikelyLines = ARRAY OF TEXT {
 "#endif",
 "#endif"};
 
+(* m3_once (v): v, a local variable just loaded from memory, keeps its value;
+   the C compiler may not load it again in place of v. *)
+CONST OnceLines = ARRAY OF TEXT {
+"#ifndef m3_once",
+"#if defined(__GNUC__) || defined(__clang__)",
+"#define m3_once(v) __asm__ (\"\" : \"+r\" (v))",
+"#elif defined(_MSC_VER)",
+"#ifdef __cplusplus",
+"extern \"C\"",
+"#endif",
+"void _ReadWriteBarrier (void);",
+"#pragma intrinsic (_ReadWriteBarrier)",
+"#define m3_once(v) _ReadWriteBarrier ()",
+"#else",
+"#define m3_once(v) ((void)0)",
+"#endif",
+"#endif"};
+
 END CTarget.

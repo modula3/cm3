@@ -39,7 +39,7 @@ TYPE
   END;
 
 CONST
-  CmdMap = ARRAY [0..165] OF Cmd {
+  CmdMap = ARRAY [0..166] OF Cmd {
     Cmd {"begin_unit", begin_unit},
     Cmd {"end_unit", end_unit},
     Cmd {"import_unit", import_unit},
@@ -205,7 +205,8 @@ CONST
     Cmd {"fetch_and_or",   fetch_and_or},
     Cmd {"fetch_and_and",  fetch_and_and},
     Cmd {"fetch_and_xor",  fetch_and_xor},
-    Cmd {"widechar_size", widechar_size}
+    Cmd {"widechar_size", widechar_size},
+    Cmd {"once", once}
   };
 
 VAR
@@ -942,6 +943,12 @@ PROCEDURE free_temp (VAR s: State) =
   BEGIN
     s.cg.free_temp (v);
   END free_temp;
+
+PROCEDURE once (VAR s: State) =
+  VAR v := Scan_var (s);
+  BEGIN
+    s.cg.once (v);
+  END once;
 
 (*---------------------------------------- static variable initialization ---*)
 

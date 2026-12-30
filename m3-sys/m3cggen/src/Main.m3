@@ -74,7 +74,7 @@ BEGIN
   Out ("");
 
   Out ("typedef enum {");
-  FOR op := Op.begin_unit TO Op.widechar_size DO
+  FOR op := Op.begin_unit TO Op.once DO
     Out ("  M3CG_", Upper (M3CG_Binary.OpText(op)), ", ",
          Pad (M3CG_Binary.OpText(op)), "/* ", Fmt.Int (ORD (op)), " */");
   END;
@@ -82,7 +82,7 @@ BEGIN
   Out ("");
 
   Out ("static const char *M3CG_opnames[] = {");
-  FOR op := Op.begin_unit TO Op.widechar_size DO
+  FOR op := Op.begin_unit TO Op.once DO
     Out ("  \"", M3CG_Binary.OpText(op), "\", ",
          Pad(M3CG_Binary.OpText(op)), "/* ", Fmt.Int (ORD (op)), " */");
   END;

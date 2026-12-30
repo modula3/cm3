@@ -49,6 +49,7 @@ OVERRIDES
     declare_param := declare_param;
     declare_temp := declare_temp;
     free_temp := free_temp;
+    once := once;
     declare_exception := declare_exception;
     widechar_size := widechar_size; 
     begin_init := begin_init;
@@ -201,6 +202,7 @@ END;
 <*NOWARN*>PROCEDURE set_runtime_proc(self: T; name: Name; proc: Proc) = BEGIN END set_runtime_proc;
 <*NOWARN*>PROCEDURE bind_segment(self: T; segment: Var; byte_size: ByteSize; alignment: Alignment; type: Type; exported, inited: BOOLEAN) = BEGIN END bind_segment;
 <*NOWARN*>PROCEDURE free_temp(self: T; var: Var) = BEGIN END free_temp;
+<*NOWARN*>PROCEDURE once(self: T; var: Var) = BEGIN END once;
 <*NOWARN*>PROCEDURE begin_init(self: T; var: Var) = BEGIN END begin_init;
 <*NOWARN*>PROCEDURE end_init(self: T; var: Var) = BEGIN END end_init;
 <*NOWARN*>PROCEDURE init_int(self: T; byte_offset: ByteOffset; READONLY value: Target.Int; type: Type) = BEGIN END init_int;

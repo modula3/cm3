@@ -22,14 +22,15 @@ INTERFACE M3CG_Binary;
 *) 
 
 CONST
-  Version = 16_121;  (* version 1.21 *)
+  Version = 16_122;  (* version 1.22 *)
   (* Please update Version if you change the codes in this file. *)
 
   OldVersion = 16_120;
   (* Readers also accept version 1.20, in which import_procedure lacks its
-     last argument, 'external' (read as FALSE).  A front end older than
-     1.21 then still works with a newer back end, as when a bootstrap
-     compiler drives the gcc backend (cm3cg) just built from the tree. *)
+     last argument, 'external' (read as FALSE), and 1.21, which lacks
+     'once'.  A front end older than 1.22 then still works with a newer back
+     end, as when a bootstrap compiler drives the gcc backend (cm3cg) just
+     built from the tree. *)
 
 TYPE
   Op = {
@@ -75,6 +76,7 @@ TYPE
     fetch_and_and,      (* file only; in-memory uses fetch_and_op *)
     fetch_and_xor,      (* file only; in-memory uses fetch_and_op *)
     widechar_size ,     (* file only; communicates byte size WIDECHAR *)
+    once,
     set_error_handler,  (* in-memory only; contains a pointer, so silently skipped in files *)
     compare,            (* in-memory only; file converts to eq/ne/etc. *)
     cvt_int,            (* in-memory only; file converts to trunc/ceiling/etc. *)

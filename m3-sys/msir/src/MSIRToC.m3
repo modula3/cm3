@@ -8,7 +8,7 @@
 
 MODULE MSIRToC;
 
-IMPORT MSIR, MSIRPrinter, MSIRRuntime, MSIRLayout, MSIREHPlan, MSIROutline,
+IMPORT MSIR, MSIRPrinter, MSIRRuntime, MSIROnce, MSIRLayout, MSIREHPlan, MSIROutline,
        CTarget, M3CG, M3ID, M3RT, Target, TInt, TWord, TextRefTbl, Text, Fmt, Wr,
        TextWr, Thread, Word, Stdio, RefSeq;
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
@@ -774,6 +774,7 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     (* D31-D36: the runtime ops become code, but for the checks MSIRToC
        writes itself; idempotent *)
     MSIRRuntime.Expand (m, KeepCheck);
+    MSIROnce.Mark (m);
     IF Target.Has_SEH OR outlineFinally THEN OutlineSEH (m) END;
     (* Lowerable judged m before the expansion; its result must be what it
        judged.  If not, Lowerable is wrong: say why, and stop. *)
@@ -851,6 +852,9 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     IF Target.Has_stack_walker THEN Wr.PutText (wr, CTarget.AbiGuard ()) END;
     FOR k := FIRST (CTarget.LikelyLines) TO LAST (CTarget.LikelyLines) DO
       Wr.PutText (wr, CTarget.LikelyLines[k] & "\n");
+    END;
+    FOR k := FIRST (CTarget.OnceLines) TO LAST (CTarget.OnceLines) DO
+      Wr.PutText (wr, CTarget.OnceLines[k] & "\n");
     END;
     FOR k := FIRST (HelperLines) TO LAST (HelperLines) DO
       Wr.PutText (wr, HelperLines[k] & "\n");
@@ -4808,7 +4812,16 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
     CASE op OF
     | Op.AllocaDyn =>
         Def (res, "(ADDRESS)alloca((size_t)" & Op0 () & ")");
-    | Op.Load => GenLoad (res, MSIR.InsnOperand (i, 0), rt);
+    | Op.Load =>
+        GenLoad (res, MSIR.InsnOperand (i, 0), rt);
+        IF MSIR.InsnOnce (i) THEN
+          VAR vi := InfoOf (res);
+          BEGIN
+            IF vi.kind = VKind.Local AND vi.uses > 0 AND vi.from = NIL THEN
+              Put ("m3_once(" & vi.c & ");");
+            END;
+          END;
+        END;
     | Op.Store => GenStore (MSIR.InsnOperand (i, 0), MSIR.InsnOperand (i, 1));
     | Op.GcStore =>
         IF nOps = 3 AND MSIR.InsnOperand (i, 2) # NIL THEN

@@ -280,6 +280,12 @@ free_temp (v: Var);
 (* Release the space occupied by temp 'v' prior to its containing end_procedure,
    so that it may be reused by other new temporaries. *)
 
+once (v: Var);
+(* 'v', a scalar local or temp of this procedure, has just been given a value
+   loaded from memory that other threads may write.  The value is tested and
+   then used, so every use of 'v' must have this one value: the back end, or
+   the compiler that takes its output, may not load it again in place of 'v'. *)
+
 (*---------------------------------------- static variable initialization ---*)
 
 (* Global variables will be initialized only once.  All of their init_*

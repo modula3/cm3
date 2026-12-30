@@ -103,6 +103,7 @@ TYPE widechar_size_t = op_t OBJECT size: INTEGER; OVERRIDES replay := replay_wid
 TYPE set_runtime_proc_t = op_t OBJECT name: Name; proc: INTEGER(*proc_t*); OVERRIDES replay := replay_set_runtime_proc END;
 TYPE bind_segment_t = op_t OBJECT segment: INTEGER(*var_t*); byte_size: ByteSize; alignment: Alignment; type: Type; exported, inited: BOOLEAN; OVERRIDES replay := replay_bind_segment END;
 TYPE free_temp_t = op_t OBJECT var: INTEGER(*var_t*); OVERRIDES replay := replay_free_temp END;
+TYPE once_t = op_t OBJECT var: INTEGER(*var_t*); OVERRIDES replay := replay_once END;
 TYPE begin_init_t = op_t OBJECT var: INTEGER(*var_t*); OVERRIDES replay := replay_begin_init END;
 TYPE end_init_t = op_t OBJECT var: INTEGER(*var_t*); OVERRIDES replay := replay_end_init END;
 TYPE init_int_t = op_t OBJECT byte_offset: ByteOffset; int: Target.Int; type: Type; OVERRIDES replay := replay_init_int END;
@@ -251,6 +252,7 @@ PROCEDURE replay_widechar_size(self: widechar_size_t; replay: Replay_t; cg: cg_t
 PROCEDURE replay_set_runtime_proc(self: set_runtime_proc_t; replay: Replay_t; cg: cg_t);
 PROCEDURE replay_bind_segment(self: bind_segment_t; replay: Replay_t; cg: cg_t);
 PROCEDURE replay_free_temp(self: free_temp_t; replay: Replay_t; cg: cg_t);
+PROCEDURE replay_once(self: once_t; replay: Replay_t; cg: cg_t);
 PROCEDURE replay_begin_init(self: begin_init_t; replay: Replay_t; cg: cg_t);
 PROCEDURE replay_end_init(self: end_init_t; replay: Replay_t; cg: cg_t);
 PROCEDURE replay_init_int(self: init_int_t; replay: Replay_t; cg: cg_t);

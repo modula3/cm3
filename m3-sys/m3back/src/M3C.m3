@@ -250,6 +250,7 @@ T = M3CG_DoNothing.T OBJECT
         exchange := exchange;
         compare_exchange := compare_exchange;
         fence := fence;
+        once := once;
         fetch_and_op := fetch_and_op;
     END;
 
@@ -5590,6 +5591,11 @@ PROCEDURE free_temp(self: T; <*NOWARN*>v: M3CG.Var) =
 BEGIN
     self.comment("free_temp");
 END free_temp;
+
+PROCEDURE once(self: T; v: M3CG.Var) =
+BEGIN
+    print(self, "m3_once(" & NameT(NARROW(v, Var_t).name) & ");\n");
+END once;
 
 (*---------------------------------------- static variable initialization ---*)
 

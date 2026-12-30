@@ -2286,7 +2286,7 @@ static size_t input_len;
 static size_t input_cursor;
 static bool input_eof;
 static UINT m3cg_lineno = 1;
-static INT64 m3cg_version = M3CG_Version; /* the input's: or M3CG_OldVersion */
+static INT64 m3cg_version = M3CG_Version; /* the input's: M3CG_OldVersion or later */
 
 /*-------------------------------------------------------- buffer loading ---*/
 
@@ -6958,6 +6958,22 @@ incompatible:
 }
 #endif
 
+/* var has just been given a value from memory that other threads may write.
+   An empty asm that may change var keeps gcc from loading the value again in
+   place of var, as it otherwise may, for example when it spills var.  */
+M3CG_HANDLER (ONCE)
+{
+  tree out = build_tree_list (build_tree_list (NULL_TREE, build_string (2, "+r")),
+                              var);
+#if GCC45
+  add_stmt (build5 (ASM_EXPR, t_void, build_string (0, ""), out,
+                    NULL_TREE, NULL_TREE, NULL_TREE));
+#else
+  add_stmt (build4 (ASM_EXPR, t_void, build_string (0, ""), out,
+                    NULL_TREE, NULL_TREE));
+#endif
+}
+
 M3CG_HANDLER (WIDECHAR_SIZE)
 { if (bitsize == 16)
     { set_typeid_to_tree (UID_WIDECHAR, t_word_16);
@@ -7037,10 +7053,10 @@ m3_parse_file (int)
   m3_indent_op[M3CG_DECLARE_ENUM] = 2;
 
   /* check the version stamp: M3CG_OldVersion, without import_procedure's
-     'external', is what an older front end writes, such as the bootstrap
-     compiler that first drives this backend in an upgrade */
+     'external', or one between is what an older front end writes, such as the
+     bootstrap compiler that first drives this backend in an upgrade */
   INT64 i = get_int ();
-  if (i != M3CG_Version && i != M3CG_OldVersion)
+  if (i < M3CG_OldVersion || i > M3CG_Version)
   {
     fatal_error (" *** bad M3CG version stamp (0x%x), expected 0x%x",
                  (UINT)i, M3CG_Version);

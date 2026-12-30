@@ -142,6 +142,7 @@ REVEAL
         declare_param  := declare_param;
         declare_temp   := declare_temp;
         free_temp := free_temp;
+        once := once;
         declare_exception := declare_exception;
         begin_init := begin_init;
         end_init := end_init;
@@ -1102,6 +1103,17 @@ PROCEDURE free_temp (u: U;  v: Var) =
     Err(u, "Couldn't find var to free in 'free_temp'");
     <* ASSERT FALSE *>
   END free_temp;
+
+PROCEDURE once (u: U;  v: Var) =
+  (* Nothing to do: each load is generated as it is asked for, once, and a
+     register is spilled to the frame. *)
+  BEGIN
+    IF u.debug THEN
+      u.wr.Cmd   ("once");
+      u.wr.VName (v);
+      u.wr.NL    ();
+    END;
+  END once;
 
 (*---------------------------------------- static variable initialization ---*)
 

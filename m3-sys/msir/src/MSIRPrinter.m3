@@ -344,6 +344,7 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
     CASE op OF
     | MSIR.Op.Load =>
         IF MSIR.InsnUnbarriered(i) THEN Wr.PutText(wr, " unbarriered") END;
+        IF MSIR.InsnOnce(i) THEN Wr.PutText(wr, " once") END;
         Wr.PutText(wr, " ");
         Type(wr, MSIR.ValueType(res));
         Wr.PutText(wr, ", ");

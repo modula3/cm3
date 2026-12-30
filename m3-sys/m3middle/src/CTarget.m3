@@ -258,6 +258,7 @@ Cstring.i3 declares strcpy and strcat incorrectly..on purpose.
 "INT8", "UINT8", "INT16", "UINT16", "INT32", "UINT32", "INT64", "UINT64",
 "m3_likely",
 "m3_unlikely",
+"m3_once",
 "m3_eq",
 "m3_ne",
 "m3_gt",
@@ -966,7 +967,7 @@ BEGIN
   VAR c1 := Lines (CommonLines1);  c2 := Lines (CommonLines2);
   BEGIN
     prefix := Concat (ARRAY OF REF ARRAY OF TEXT {
-                c1, Lines (LikelyLines), Lines (M3CLines1), c2, Lines (M3CLines2) });
+                c1, Lines (LikelyLines), Lines (OnceLines), Lines (M3CLines1), c2, Lines (M3CLines2) });
     cprefix := Concat (ARRAY OF REF ARRAY OF TEXT { c1, c2 });
   END;
   suffix := Lines (SuffixLines);

@@ -105,6 +105,7 @@ OVERRIDES
     declare_param := declare_param;
     declare_temp := declare_temp;
     free_temp := free_temp;
+    once := once;
     declare_exception := declare_exception;
     widechar_size := widechar_size;
     begin_init := begin_init;
@@ -593,6 +594,11 @@ PROCEDURE free_temp(self: T; var: Var) =
 BEGIN
 self.Add(NEW(free_temp_t, op := Op.free_temp, var := NARROW(var, var_t).tag));
 END free_temp;
+
+PROCEDURE once(self: T; var: Var) =
+BEGIN
+self.Add(NEW(once_t, op := Op.once, var := NARROW(var, var_t).tag));
+END once;
 
 PROCEDURE begin_init(self: T; var: Var) =
 BEGIN
@@ -1235,6 +1241,11 @@ PROCEDURE replay_free_temp(self: free_temp_t; replay: Replay_t; cg: cg_t) =
 BEGIN
     cg.free_temp(replay.GetVar(self.var));
 END replay_free_temp;
+
+PROCEDURE replay_once(self: once_t; replay: Replay_t; cg: cg_t) =
+BEGIN
+    cg.once(replay.GetVar(self.var));
+END replay_once;
 
 PROCEDURE replay_begin_init(self: begin_init_t; replay: Replay_t; cg: cg_t) =
 BEGIN

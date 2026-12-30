@@ -1435,6 +1435,10 @@ PROCEDURE InsnMakeCopy(i: Insn;  v: Value);
 PROCEDURE InsnDropReadBarrier(i: Insn);
 (* Does i give the traced reference it reads the read barrier? *)
 PROCEDURE InsnHasReadBarrier(i: Insn): BOOLEAN;
+(* A load whose value is tested and then used: a lowering must see that both
+   have one value, not one loaded twice (MSIROnce, which sets it). *)
+PROCEDURE InsnSetOnce(i: Insn);
+PROCEDURE InsnOnce(i: Insn): BOOLEAN;
 PROCEDURE ProcClearScopes(p: Proc);
 (* Turn b's parameters into loads from slots[k] at the head of b, for
    lowerings that do not pass block arguments: the parameter Values become

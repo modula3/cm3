@@ -14,7 +14,7 @@ MODULE MSIRToLLVM;
 
 IMPORT RTParams;
 IMPORT MSIR, Wr, Fmt, Thread, Text, RefSeq, TextWr, Word;
-IMPORT Target, TFloat, TInt, TWord, M3RT, Process, MSIREH, MSIRRuntime, MSIRPrinter;
+IMPORT Target, TFloat, TInt, TWord, M3RT, Process, MSIREH, MSIRRuntime, MSIROnce, MSIRPrinter;
 IMPORT MSIRCAbi, MSIRLayout;
 <*FATAL Thread.Alerted, Wr.Failure*>
 
@@ -1406,13 +1406,24 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
                         LLOpValStr(MSIR.InsnOperand(i, 0)),
                         TbaaText(MSIR.InsnOperand(i, 0), MSIR.ValueType(res)));
       ELSE
-        Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = load ");
-        LLType(wr, MSIR.ValueType(res));
-        Wr.PutText(wr, ", ptr ");
-        LLOpVal(wr, MSIR.InsnOperand(i, 0));
-        LLAlign(wr, MSIR.ValueType(res));
-        PutTbaa(wr, MSIR.InsnOperand(i, 0), MSIR.ValueType(res));
-        Wr.PutText(wr, "\n");
+        VAR raw := MSIR.ValueName(res);
+        BEGIN
+          (* A racing load gives undef, which may be a different value at
+             each use; freeze makes it one (MSIROnce). *)
+          IF MSIR.InsnOnce(i) THEN raw := raw & ".any" END;
+          Wr.PutText(wr, "  " & raw & " = load ");
+          LLType(wr, MSIR.ValueType(res));
+          Wr.PutText(wr, ", ptr ");
+          LLOpVal(wr, MSIR.InsnOperand(i, 0));
+          LLAlign(wr, MSIR.ValueType(res));
+          PutTbaa(wr, MSIR.InsnOperand(i, 0), MSIR.ValueType(res));
+          Wr.PutText(wr, "\n");
+          IF MSIR.InsnOnce(i) THEN
+            Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = freeze ");
+            LLType(wr, MSIR.ValueType(res));
+            Wr.PutText(wr, " " & raw & "\n");
+          END;
+        END;
       END;
 
     | MSIR.Op.Store =>
@@ -6255,6 +6266,7 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
       END;
     END;
     MSIRRuntime.Expand (m);
+    MSIROnce.Mark (m);
     MSIREH.LowerModule (m);
     curEmitModule := m;
     cSigN         := 0;
