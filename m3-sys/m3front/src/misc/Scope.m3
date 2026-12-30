@@ -217,13 +217,26 @@ PROCEDURE ToList (t: T): Value.T =
 
 PROCEDURE TypeCheck (t: T;  VAR cs: Value.CheckState) =
   (* note: we separate the type checking of procedures heads and bodies
-     in an attempt to keep the error messages sorted in a rational order *)
+     in an attempt to keep the error messages sorted in a rational order.
+     Variables' initial values are separate too: a variable's declaration
+     is recursive only if its type is (2.4.8), so a constant that needs just
+     the variable's type may appear in its initial value, whichever of the
+     two is declared first. *)
   VAR v: Value.T;
   BEGIN
     IF (t = NIL) THEN RETURN END;
     CheckDuplicates (t);
     v := t.head;
     WHILE (v # NIL) DO  Value.TypeCheck (v, cs);  v := v.next;  END;
+    v := t.head;
+    WHILE (v # NIL) DO
+      TYPECASE v OF
+      | NULL           => (* ignore *)
+      | Variable.T (x) => Variable.CheckInit (x, cs);
+      ELSE                (* ignore *)
+      END;
+      v := v.next;
+    END;
     v := t.head;
     WHILE (v # NIL) DO
       TYPECASE Value.Base (v) OF
