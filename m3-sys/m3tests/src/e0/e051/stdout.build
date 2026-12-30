@@ -1,0 +1,10 @@
+"../Main.m3", line 7: Illegal recursive declaration (2.4.8). (R)
+"../Main.m3", line 7: illegal recursive type declaration
+"../Main.m3", line 10: undefined (Missing)
+"../Main.m3", line 11: undefined (Missing)
+"../Main.m3", line 12: undefined (Missing)
+"../Main.m3", line 13: Domain of a SET type must be an ordinal type (2.2.6).
+"../Main.m3", line 16: undefined (Missing)
+"../Main.m3", line 27: undefined (Missing)
+8 errors encountered
+Fatal Error: package build failed
