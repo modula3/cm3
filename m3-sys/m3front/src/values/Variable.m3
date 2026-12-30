@@ -464,6 +464,7 @@ PROCEDURE Load (t: T) =
       IF (t.bss_var # NIL) THEN
         CG.Load
           (t.bss_var, 0, t.size, t.cg_align, type_info.alignment, t.stk_type);
+        Type.CheckTorn (t.type);
       ELSIF (t.cg_var = NIL) THEN (* => global *)
         Module.LoadGlobalAddr (Scope.ToUnit (t), t.offset, is_const := FALSE);
         IF (t.indirect) THEN
@@ -471,6 +472,7 @@ PROCEDURE Load (t: T) =
         END;
         CG.Boost_addr_alignment (type_info.alignment);
         CG.Load_indirect (t.stk_type, 0, t.size, type_info.addr_align);
+        Type.CheckTorn (t.type);
       ELSIF (t.indirect) THEN
         CG.Load_addr (t.cg_var, t.offset, AddrAlign (t, type_info.alignment));
         (* ^Misleading name.  Actually load value and label as an address. *)
@@ -478,6 +480,7 @@ PROCEDURE Load (t: T) =
      (* CG.Load_indirect (t.stk_type, 0, t.size, type_info.addr_align); *)
         CG.Load_indirect
           (type_info.stk_type, 0, type_info.size, type_info.addr_align);
+        Type.CheckTorn (t.type);
       ELSE
         CG.Load
           (t.cg_var, t.offset, t.size, CG.GCD (t.cg_align, t.offset),

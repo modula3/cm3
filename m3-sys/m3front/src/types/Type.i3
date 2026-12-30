@@ -97,7 +97,15 @@ PROCEDURE IsStructured (t: T): BOOLEAN;
 
 PROCEDURE LoadScalar (t: T);
 (* If 't' is not a structured type, generate code to load the scalar
-   pointed to by the address on the CG stack *)
+   pointed to by the address on the CG stack, and to check it with
+   CheckTorn *)
+
+PROCEDURE CheckTorn (t: T);
+(* The value on the CG stack was loaded as a 't' from memory that another
+   thread may write.  If 't' is a subrange of LONGINT that takes two loads,
+   and the halves of two of its values can make a value outside it, generate
+   code to check the value.  Later checks are dropped because 't' is
+   trusted. *)
 
 PROCEDURE Typename (t: T; VAR typename: M3ID.T);
 

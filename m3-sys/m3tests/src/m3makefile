@@ -725,6 +725,8 @@ p_test ("p3", "p472", "uninitialised locals hold a fixed value, zero, unoptimize
 p_test ("p3", "p491", "MOD of floating-point operands whose quotient is too large for an INTEGER, for REAL, LONGREAL and EXTENDED, constants and variables")
 p_test ("p3", "p345", "a program compiled for coverage (-Z)")
 p_test ("p3", "p496", "a new object read without synchronisation has its type, bounds and initial values")
+p_test ("p3", "p499", "a racy read of a LONGINT subrange never gives a value outside it, on 32-bit targets too")
+p_test ("p3", "p500", "range checks of LONGINTs against bounds past the range of a 32-bit INTEGER")
 p_test ("p3", "p423", "RAISES clauses are checked at run time on every target")
 p_test ("p3", "p320", "Results of nested procedures passed to READONLY formals")
 p_test ("p3", "p319", "Constant arrays of multi-word sets, read by subscript")
