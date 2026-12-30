@@ -386,8 +386,8 @@ PROCEDURE ScanPages (start, stop: ADDRESS) =
   BEGIN
     (* scan the stack or registers *)
     WHILE fp <= last DO
-      WITH page = RTHeapRep.AddressToPage(fp^), d = page.desc DO
-        IF page # NIL AND d.space = RTHeapRep.Space.Current THEN
+      WITH page = RTHeapRep.AddressToPage(fp^) DO
+        IF page # NIL AND page.desc.space = RTHeapRep.Space.Current THEN
           VisitPage(page);
         END;
       END;
@@ -410,8 +410,8 @@ PROCEDURE ScanThreadRoots (start, stop: ADDRESS) =
   VAR ref: ADDRESS;
   BEGIN
     WHILE fp <= last DO
-      WITH page = RTHeapRep.AddressToPage(fp^), d = page.desc DO
-        IF page # NIL AND d.space = RTHeapRep.Space.Current THEN
+      WITH page = RTHeapRep.AddressToPage(fp^) DO
+        IF page # NIL AND page.desc.space = RTHeapRep.Space.Current THEN
           (* A stack or register word is only an ambiguous root: it may
              point into the middle of an object, or at no object at all.
              Visit the object that contains it, if there is one, rather
@@ -444,8 +444,8 @@ PROCEDURE ScanThreadPageRoots (start, stop: ADDRESS) =
   VAR last := LastWord (start, stop);
   BEGIN
     WHILE fp <= last DO
-      WITH page = RTHeapRep.AddressToPage(fp^), d = page.desc DO
-        IF page # NIL AND d.space = RTHeapRep.Space.Current THEN
+      WITH page = RTHeapRep.AddressToPage(fp^) DO
+        IF page # NIL AND page.desc.space = RTHeapRep.Space.Current THEN
           visit.location := fp;
           visit.ref := fp^;
           ResetVisitCounts ();
@@ -676,9 +676,9 @@ PROCEDURE DumpStack (READONLY ti: ThreadInfo) =
       END;
 
       p := fp^;
-      WITH page = RTHeapRep.AddressToPage(p), d = page.desc DO
-        IF page # NIL AND d.space = RTHeapRep.Space.Current THEN
-          IF d.space = RTHeapRep.Space.Current THEN
+      WITH page = RTHeapRep.AddressToPage(p) DO
+        IF page # NIL AND page.desc.space = RTHeapRep.Space.Current THEN
+          IF page.desc.space = RTHeapRep.Space.Current THEN
             visit.location := fp;
             visit.ref := p;
 

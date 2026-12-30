@@ -1,0 +1,6 @@
+"../Main.m3", line 8: illegal recursive type declaration
+"../Main.m3", line 8: Illegal recursive declaration (2.4.8). (Size)
+"../Main.m3", line 9: Illegal recursive declaration (2.4.8). (q)
+"../Main.m3", line 11: Illegal recursive declaration (2.4.8). (s)
+4 errors encountered
+Fatal Error: package build failed

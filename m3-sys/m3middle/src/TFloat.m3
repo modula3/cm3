@@ -8,7 +8,7 @@
 
 UNSAFE MODULE TFloat;
 
-IMPORT Compiler, Convert, CConvert, Ctypes, Target, TargetMap, TInt;
+IMPORT Compiler, Convert, CConvert, Ctypes, Target, TargetMap, TInt, Word;
 IMPORT SoftFloat;
 FROM Target IMPORT Float, Precision;
 FROM SoftFloat IMPORT Format, IntMode;
@@ -106,6 +106,25 @@ PROCEDURE NewQuad (READONLY chars: ARRAY OF CHAR;  VAR used: INTEGER;
     FromQuad (q, f.bits);
     RETURN TRUE;
   END NewQuad;
+
+PROCEDURE IsInfinite (READONLY f: Float): BOOLEAN =
+  (* the exponent is all ones and the fraction zero, in each of the formats *)
+  VAR last, exp: INTEGER;  hi, mask: INTEGER;
+  BEGIN
+    (* f.bits is little-endian: the sign and exponent are in the last bytes *)
+    CASE Fmt (f.pre) OF
+    | Format.Binary32  => last :=  3;  exp := 16_7F80;
+    | Format.Binary64  => last :=  7;  exp := 16_7FF0;
+    | Format.Binary128 => last := 15;  exp := 16_7FFF;
+    END;
+    mask := 16_7FFF;  (* all but the sign *)
+    hi := Word.And (f.bits[last] * 256 + f.bits[last-1], mask);
+    IF hi # exp THEN RETURN FALSE END;
+    FOR i := 0 TO last - 2 DO
+      IF f.bits[i] # 0 THEN RETURN FALSE END;
+    END;
+    RETURN TRUE;
+  END IsInfinite;
 
 PROCEDURE Prec (READONLY f: Float): Precision =
   BEGIN

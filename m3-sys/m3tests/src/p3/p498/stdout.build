@@ -1,0 +1,8 @@
+"../Main.m3", line 9: warning: literal is too large for REAL, infinity used
+"../Main.m3", line 10: warning: literal is too large for LONGREAL, infinity used
+"../Main.m3", line 11: warning: literal is too large for EXTENDED, infinity used
+"../Main.m3", line 12: warning: literal is too large for REAL, infinity used
+"../Main.m3", line 13: warning: literal is too small for REAL, zero used
+"../Main.m3", line 14: warning: literal is too small for LONGREAL, zero used
+"../Main.m3", line 15: warning: literal is too small for EXTENDED, zero used
+7 warnings encountered

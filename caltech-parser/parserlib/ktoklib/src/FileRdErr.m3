@@ -3,7 +3,7 @@
 (* $Id: FileRdErr.m3,v 1.2 2001-09-19 15:03:34 wagner Exp $ *)
 
 MODULE FileRdErr;
-IMPORT FileRd;
+IMPORT FileRd, TextRd, TextWr;
 IMPORT TextList;
 IMPORT Pathname;
 IMPORT Stdio;
@@ -11,13 +11,13 @@ IMPORT Process;
 IMPORT OSError;
 IMPORT Rd, Wr;
 IMPORT Fmt;
+IMPORT Text;
 IMPORT Thread;
-IMPORT FS;
 FROM CharCodes IMPORT Q;
 <* FATAL Thread.Alerted, Wr.Failure, Rd.Failure *>
 
 TYPE
-  NamedRd = FileRd.T BRANDED OBJECT
+  NamedRd = TextRd.T BRANDED OBJECT
     p: Pathname.T;
   END;
 
@@ -29,6 +29,30 @@ PROCEDURE Error(message: TEXT; fatal := TRUE) =
     END;
   END Error;
 
+PROCEDURE Contents(p: Pathname.T): TEXT RAISES {OSError.E} =
+  (* The text of the file, with "\r\n" and '\r' as '\n'. *)
+  VAR
+    rd := FileRd.Open(p);
+    wr := TextWr.New();
+    text: TEXT;
+    c: CHAR;
+  BEGIN
+    TRY
+      text := Rd.GetText(rd, LAST(CARDINAL));
+    FINALLY
+      Rd.Close(rd);
+    END;
+    FOR i := 0 TO Text.Length(text) - 1 DO
+      c := Text.GetChar(text, i);
+      IF c = '\r' THEN
+        Wr.PutChar(wr, '\n');
+      ELSIF c # '\n' OR i = 0 OR Text.GetChar(text, i - 1) # '\r' THEN
+        Wr.PutChar(wr, c);
+      END;
+    END;
+    RETURN TextWr.ToText(wr);
+  END Contents;
+
 PROCEDURE Open(p: Pathname.T; searchDirs: TextList.T := NIL): T =
   VAR
     cur := searchDirs;
@@ -36,7 +60,7 @@ PROCEDURE Open(p: Pathname.T; searchDirs: TextList.T := NIL): T =
   BEGIN
     IF cur = NIL THEN
       TRY
-        RETURN NEW(NamedRd, p := p).init(FS.OpenFileReadonly(p));
+        RETURN NEW(NamedRd, p := p).init(Contents(p));
       EXCEPT
       | OSError.E => Error("Cannot open " & Q(p)); RETURN NIL;
       END;
@@ -44,7 +68,7 @@ PROCEDURE Open(p: Pathname.T; searchDirs: TextList.T := NIL): T =
       REPEAT
         full := cur.head & p;
         TRY
-          RETURN NEW(NamedRd, p := full).init(FS.OpenFileReadonly(full));
+          RETURN NEW(NamedRd, p := full).init(Contents(full));
         EXCEPT
         | OSError.E =>
         END;

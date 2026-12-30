@@ -15,7 +15,7 @@ UNSAFE MODULE RTAllocator
 EXPORTS RTAllocator, RTAllocCnts, RTHooks, RTHeapRep;
 
 IMPORT Cstdlib, RT0, RTIO, RTMisc, RTOS, RTType, Scheduler, RTThread;
-IMPORT RuntimeError AS RTE, Word;
+IMPORT RuntimeError AS RTE, Word, AtomicInteger;
 FROM RTType IMPORT Typecode;
 
 (* In the following procedures, "RTType.Get(tc)" will fail if "tc" is not
@@ -90,6 +90,7 @@ PROCEDURE Clone (ref: REFANY): REFANY
       (* open array: update the internal pointer *)
       LOOPHOLE(res, UNTRACED REF ADDRESS)^ := res + def.dataSize;
     END;
+    Publish ();
     DEC(thread.inCritical);
 
     IF countsOn THEN
@@ -212,6 +213,19 @@ PROCEDURE GetTraced (def: RT0.TypeDefn): REFANY =
     RETURN NIL;
   END GetTraced;      
 
+PROCEDURE Publish () =
+  (* A new object is complete: its header, methods, array bounds and
+     initial values are written.  They must be seen by any thread that sees
+     the reference, even one that reads it from a variable without
+     synchronisation: such a race may give the thread an old value, but in a
+     safe module it must not give it an object with no type or bounds.  The
+     stores after the fence, the caller's store of the reference among them,
+     are not seen before those made here.  On x86, whose stores are seen in
+     order anyway, this is no instruction. *)
+  BEGIN
+    AtomicInteger.Fence (AtomicInteger.Order.Release);
+  END Publish;
+
 PROCEDURE GetTracedRef (def: RT0.TypeDefn): REFANY =
   VAR
     res: ADDRESS;
@@ -227,6 +241,7 @@ PROCEDURE GetTracedRef (def: RT0.TypeDefn): REFANY =
     LOOPHOLE(res - ADRSIZE(Header), RefHeader)^ :=
         Header{typecode := def.typecode, dirty := TRUE};
     IF def.initProc # NIL THEN def.initProc(res) END;
+    Publish ();
     DEC(thread.inCritical);
 
     IF countsOn THEN BumpCnt(def.typecode) END;
@@ -251,6 +266,7 @@ PROCEDURE GetTracedObj (def: RT0.TypeDefn): ROOT =
     LOOPHOLE(res - ADRSIZE(Header), RefHeader)^ :=
         Header{typecode := def.typecode, dirty := TRUE};
     InitObj (res, LOOPHOLE(def, RT0.ObjectTypeDefn));
+    Publish ();
     DEC(thread.inCritical);
 
     IF countsOn THEN BumpCnt(def.typecode) END;
@@ -273,6 +289,7 @@ PROCEDURE GetUntracedRef (def: RT0.TypeDefn): ADDRESS =
     Scheduler.EnableSwitching();
     IF res = NIL THEN RETURN NIL END;
     IF def.initProc # NIL THEN def.initProc(res); END;
+    Publish ();
     IF countsOn THEN BumpCnt(def.typecode) END;
     RETURN res;
   END GetUntracedRef;
@@ -296,6 +313,7 @@ PROCEDURE GetUntracedObj (def: RT0.TypeDefn): UNTRACED ROOT =
     LOOPHOLE(res - ADRSIZE(Header), RefHeader)^ :=
         Header{typecode := def.typecode};
     InitObj (res, LOOPHOLE(def, RT0.ObjectTypeDefn));
+    Publish ();
     IF countsOn THEN BumpCnt (def.typecode) END;
     RETURN res;
   END GetUntracedObj;
@@ -327,6 +345,7 @@ PROCEDURE GetOpenArray (def: RT0.TypeDefn; READONLY s: Shape): REFANY =
     LOOPHOLE(res - ADRSIZE(Header), RefHeader)^ :=
         Header{typecode := def.typecode, dirty := TRUE};
     InitArray (res, LOOPHOLE(def, RT0.ArrayTypeDefn), s);
+    Publish ();
     DEC(thread.inCritical);
 
     IF countsOn THEN BumpSize (def.typecode, dataSize) END;
@@ -352,6 +371,7 @@ PROCEDURE GetUntracedOpenArray (def: RT0.TypeDefn; READONLY s: Shape): ADDRESS =
     Scheduler.EnableSwitching();
     IF res = NIL THEN RETURN NIL END;
     InitArray (res, LOOPHOLE(def, RT0.ArrayTypeDefn), s);
+    Publish ();
 
     IF countsOn THEN BumpSize (def.typecode, dataSize) END;
     RETURN res;

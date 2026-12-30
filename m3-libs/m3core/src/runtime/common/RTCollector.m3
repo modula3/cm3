@@ -18,6 +18,7 @@ IMPORT RT0, RTHeapEvent, RTHeapMap, RTIO;
 IMPORT RTMisc, RTOS, RTParams, RTPerfTool, RTProcess, RTType;
 IMPORT Word, Thread, RTThread;
 IMPORT TextLiteral AS TextLit, RTLinker, Time;
+IMPORT AtomicBoolean, AtomicInteger;
 
 FROM RT0 IMPORT Typecode, TypeDefn;
 TYPE TK = RT0.TypeKind;
@@ -645,6 +646,11 @@ TYPE CollectorState = {Zero, One, Two, Three, Four, Five};
 
 VAR collectorState := CollectorState.Zero;
 
+VAR collecting := AtomicBoolean.T {FALSE};
+(* collectorState # CollectorState.Zero, for CheckLoadTracedBlock, which reads
+   it without the heap lock.  It is cleared with release, once every object is
+   clean, and read with acquire: a thread that finds it FALSE sees them so. *)
+
 VAR
   threshold := ARRAY [0 .. 1] OF REAL {FLOAT(InitialPages DIV 4), 1.0};
 (* start a collection as soon as current space reaches threshold[0] /
@@ -935,6 +941,7 @@ PROCEDURE CollectSomeInStateZero () =
     IF perfOn THEN PerfPromotedRoots(); END;
 
     collectorState := CollectorState.One;
+    AtomicBoolean.Store (collecting, TRUE, AtomicBoolean.Order.Relaxed);
     IF backgroundWaiting THEN signalBackground := TRUE; END;
 
     RTThread.ResumeOthers ();
@@ -1035,6 +1042,7 @@ PROCEDURE CollectSomeInStateFive () =
     END;
 
     collectorState := CollectorState.Zero;
+    AtomicBoolean.Store (collecting, FALSE, AtomicBoolean.Order.Release);
   END CollectSomeInStateFive;
 
 (* CopySome attempts to make progress toward cleaning the new space.  It
@@ -1119,7 +1127,22 @@ PROCEDURE CleanDesc (VAR d: Desc) =
     END;
   END CleanDesc;
 
+(* StoreHeader replaces the header of an object that other threads may be
+   using.  They read it without the heap lock: a thread that loads a reference
+   looks at the gray bit, and if it is clear goes on to use the object.  It
+   must then see the object as it was left by the thread that cleaned it, and
+   not the references to old space that were there before.  So the store is a
+   release, and the compiler loads the header for that test with acquire
+   (RunTyme.EmitCheckLoadTracedRef). *)
+
+PROCEDURE StoreHeader (h: RefHeader;  READONLY new: Header) =
+  BEGIN
+    AtomicInteger.Store (LOOPHOLE (h, UNTRACED REF AtomicInteger.T)^,
+                         LOOPHOLE (new, INTEGER), AtomicInteger.Order.Release);
+  END StoreHeader;
+
 PROCEDURE CleanBetween (h, he: RefHeader; clean: BOOLEAN) =
+  VAR new: Header;
   BEGIN
     WHILE h < he DO
       <* ASSERT Word.And (LOOPHOLE (h, INTEGER), 3) = 0 *>
@@ -1130,9 +1153,11 @@ PROCEDURE CleanBetween (h, he: RefHeader; clean: BOOLEAN) =
           h.marka := FALSE;
           h.markb := FALSE;
           RTHeapMap.WalkRef (h, mover);
-          h.gray := FALSE;
         END;
-        h.dirty := NOT clean;
+        new := h^;
+        new.gray := FALSE;
+        new.dirty := NOT clean;
+        StoreHeader (h, new);
       END;
       INC(h, ADRSIZE(Header) + ReferentSize(h));
     END;
@@ -2306,10 +2331,10 @@ PROCEDURE CheckLoadTracedBlock (dst, map: ADDRESS;  n, stride: INTEGER) =
      The barrier follows the copy, as a reference's barrier follows its
      load: a flip between the two finds the copied references in a frame
      or object that the thread holds, and so blackens their targets.  For
-     the same reason a stale read of collectorState as Zero is harmless:
+     the same reason a stale read of 'collecting' as FALSE is harmless:
      any flip after the copy has blackened them. *)
   BEGIN
-    IF collectorState = CollectorState.Zero THEN RETURN END;
+    IF NOT AtomicBoolean.Load (collecting, AtomicBoolean.Order.Acquire) THEN RETURN END;
     IF (dst = NIL) OR (map = NIL) OR (n <= 0) THEN RETURN END;
     TRY
       RTOS.LockHeap();
@@ -2353,7 +2378,9 @@ PROCEDURE CheckStoreTraced (dst: REFANY) =
      The fast-path inline guard for this operation has already noticed that the
      target object was not dirty.  We now record that the target object and the
      page in which it resides is dirty. *)
-  VAR p := Word.RightShift (LOOPHOLE(dst, Word.T), LogBytesPerPage);
+  VAR
+    p := Word.RightShift (LOOPHOLE(dst, Word.T), LogBytesPerPage);
+    new: Header;
   BEGIN
     INC(checkStoreTraced);		 (* race, so only approximate *)
     WITH h = HeaderOf (LOOPHOLE(dst, RefReferent)), page = PageToRef(p) DO
@@ -2365,7 +2392,9 @@ PROCEDURE CheckStoreTraced (dst: REFANY) =
           IF h.dirty THEN
             <*ASSERT NOT d.clean*>
           ELSE
-            h.dirty := TRUE;
+            new := h^;
+            new.dirty := TRUE;
+            StoreHeader (h, new);
             IF d.clean THEN
               d.clean := FALSE;
               IF perfOn THEN PerfChange(page); END;

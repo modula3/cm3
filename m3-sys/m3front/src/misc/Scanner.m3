@@ -510,6 +510,33 @@ PROCEDURE HexDigitValue ( ch : CHAR ) : INTEGER =
     END; 
   END HexDigitValue; 
 
+PROCEDURE ConvertFloat (READONLY chars: ARRAY OF CHAR;
+                        pre: Target.Precision) =
+  (* cur.float := the literal chars.  A literal that its type can't represent,
+     even roughly, is surely a mistake, such as E for D. *)
+  CONST TypeName = ARRAY Target.Precision OF TEXT
+                     { "REAL", "LONGREAL", "EXTENDED" };
+  VAR nonzero := FALSE;
+  BEGIN
+    IF NOT TFloat.New (chars, pre, cur.float) THEN
+      Error.Msg ("illegal floating-point literal");
+      RETURN;
+    END;
+    FOR i := 0 TO LAST (chars) DO
+      IF chars[i] = 'e' THEN EXIT END;
+      IF chars[i] # '0' AND chars[i] # '.' THEN nonzero := TRUE; EXIT END;
+    END;
+    IF TFloat.IsInfinite (cur.float) THEN
+      Error.Warn (2, "literal is too large for " & TypeName[pre]
+                       & ", infinity used");
+    ELSIF nonzero AND (TFloat.EQ (cur.float, TFloat.ZeroR)
+                    OR TFloat.EQ (cur.float, TFloat.ZeroL)
+                    OR TFloat.EQ (cur.float, TFloat.ZeroX)) THEN
+      Error.Warn (2, "literal is too small for " & TypeName[pre]
+                       & ", zero used");
+    END;
+  END ConvertFloat;
+
 PROCEDURE ScanNumber () =
   VAR
     base: INTEGER;
@@ -606,11 +633,8 @@ PROCEDURE ScanNumber () =
         cur.token := TK.tEXTENDEDCONST;
         pre := Target.Precision.Extended;
       ELSE (* real constant with no exponent *)
-        IF NOT TFloat.New (SUBARRAY (buf, 0, len), pre, cur.float) THEN
-          Error.Msg ("illegal floating-point literal");
-        END;
         cur.token := TK.tREALCONST;
-        pre := Target.Precision.Short;
+        ConvertFloat (SUBARRAY (buf, 0, len), Target.Precision.Short);
         RETURN;
       END;
       GetCh (); (* eat the exponent entry char *)
@@ -633,9 +657,7 @@ PROCEDURE ScanNumber () =
       END;
       WHILE (Digits[ch]) DO  buf[len] := ch; INC (len); GetCh ();  END;
 
-      IF NOT TFloat.New (SUBARRAY (buf, 0, len), pre, cur.float) THEN
-        Error.Msg ("illegal floating-point literal");
-      END;
+      ConvertFloat (SUBARRAY (buf, 0, len), pre);
 
     ELSE
       (* already scanned a decimal integer *)

@@ -869,7 +869,9 @@ CONST AtomicsLines = ARRAY OF TEXT{
 PROCEDURE SetjmpLines (): TEXT =
   BEGIN
     RETURN "#include <setjmp.h>\n" &
-        "#if defined(_WIN32) || defined(__CYGWIN__) || defined(__MINGW__)\n" &
+        "#if defined(__MINGW32__) && defined(__x86_64__)\n" &
+        "#define m3_setjmp(env) (_setjmp((env), 0))\n" & (* see M3C.include_setjmp_h *)
+        "#elif defined(_WIN32) || defined(__CYGWIN__) || defined(__MINGW__)\n" &
         "#define m3_setjmp(env) (setjmp(env))\n" &
         "#elif defined(__sun) || defined(__DJGPP__)\n" &
         "#define m3_setjmp(env) (sigsetjmp((env), 0))\n" &

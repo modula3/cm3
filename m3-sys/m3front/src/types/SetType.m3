@@ -89,7 +89,11 @@ PROCEDURE Check (p: P) =
         p.broken := TRUE;
       ELSE
         b := Type.GetBounds (p.domType, domMinT, domMaxT);
-        <* ASSERT b *>
+        IF NOT b THEN
+          (* An erroneous type, undefined or recursive.  That has been
+             reported already. *)
+          p.broken := TRUE;
+        END;
       END;
 
       IF TInt.GT (domMaxT, Target.Integer.max) THEN
