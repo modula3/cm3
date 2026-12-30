@@ -33,8 +33,9 @@ PROCEDURE GetName (channel: TCP.T): TEXT RAISES {IP.Error} =
 PROCEDURE Match (channel: TCP.T; address: IP.Address; maskBits: [0 .. 32]):
   BOOLEAN RAISES {IP.Error} =
   VAR addr: Addr;  peer, mask: INTEGER;
-      addrWord: Ctypes.int := LOOPHOLE(address, Ctypes.int);
+      addrWord: Ctypes.int;
   BEGIN
+    LOOPHOLE(addrWord, IP.Address) := address;
     GetSockAddr(channel, addr);
     peer := Word.Extract (addr.sin_addr.s_addr, 32 - maskBits, maskBits);
     mask := Word.Extract (addrWord, 32 - maskBits, maskBits);

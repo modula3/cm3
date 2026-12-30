@@ -74,7 +74,7 @@ PROCEDURE NewConnector (ep: IP.Endpoint): Connector RAISES {IP.Error} =
            ADR(True), BYTESIZE(True));
     name.sin_family := WinSock.AF_INET;
     name.sin_port := WinSock.htons(ep.port);
-    name.sin_addr.s_addr := LOOPHOLE(ep.addr, WinSock.u_long);
+    LOOPHOLE(name.sin_addr.s_addr, IP.Address) := ep.addr;
     name.sin_zero := Sin_Zero;
     IF WinSock.bind(res.sock, ADR(name), BYTESIZE(SockAddrIn)) = SockErr THEN
       err := WinSock.WSAGetLastError();
@@ -140,7 +140,7 @@ PROCEDURE StartConnect(to: IP.Endpoint;
         ADR(True), BYTESIZE(True));
       fromName.sin_family := WinSock.AF_INET;
       fromName.sin_port := WinSock.htons(from.port);
-      fromName.sin_addr.s_addr := LOOPHOLE(from.addr, WinSock.u_long);
+      LOOPHOLE(fromName.sin_addr.s_addr, IP.Address) := from.addr;
       fromName.sin_zero := Sin_Zero;
       status := WinSock.bind(sock, ADR(fromName), BYTESIZE(SockAddrIn));
       IF status # 0 THEN
@@ -213,7 +213,7 @@ PROCEDURE CheckConnect(sock: WinSock.SOCKET; ep: IP.Endpoint) : BOOLEAN
   BEGIN
     name.sin_family := WinSock.AF_INET;
     name.sin_port := WinSock.htons(ep.port);
-    name.sin_addr.s_addr := LOOPHOLE(ep.addr, WinSock.u_long);
+    LOOPHOLE(name.sin_addr.s_addr, IP.Address) := ep.addr;
     name.sin_zero := Sin_Zero;
     res := WinSock.connect(sock, ADR(name), BYTESIZE(SockAddrIn));
     IF res = 0 THEN RETURN TRUE; END;
@@ -637,7 +637,7 @@ PROCEDURE Connect (ep: IP.Endpoint): T
     InitSock(sock);
     name.sin_family := WinSock.AF_INET;
     name.sin_port := WinSock.htons(ep.port);
-    name.sin_addr.s_addr := LOOPHOLE(ep.addr, WinSock.u_long);
+    LOOPHOLE(name.sin_addr.s_addr, IP.Address) := ep.addr;
     name.sin_zero := Sin_Zero;
     IF WinSock.connect(sock, ADR(name), BYTESIZE(SockAddrIn)) = SockErr THEN
       err := WinSock.WSAGetLastError();
