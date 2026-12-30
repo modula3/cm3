@@ -16,7 +16,7 @@ IMPORT Target, TInt, Token, Ident, Module, CallExpr;
 IMPORT Decl, Null, Int, LInt, Fmt, Procedure, Tracer;
 IMPORT Expr, IntegerExpr, ArrayExpr, TextExpr, NamedExpr;
 IMPORT Type, OpenArrayType, ErrType, TipeMap;
-IMPORT RTIO, RTParams;
+IMPORT RTIO, RTParams, Scanner;
 FROM Scanner IMPORT GetToken, Match, cur;
 
 VAR debug := FALSE;
@@ -65,6 +65,7 @@ REVEAL
         initDone    : M3.Flag   := FALSE;
         initZero    : M3.Flag   := FALSE; (* Initial value is all binary zeros. *)
         initPending : M3.Flag   := FALSE; (* Initialization is postponed. *)
+        initChecked : M3.Flag   := FALSE; (* CheckInit has been called. *)
         checkingInit: M3.Flag   := FALSE; (* initExpr is being checked. *)
         initReadsSelf: M3.Flag  := FALSE; (* initExpr reads the variable. *)
         initStatic  : M3.Flag   := FALSE; (* Needs RT initialization to a value
@@ -306,8 +307,7 @@ PROCEDURE RepTypeOf (t: T): Type.T =
 
 (* Externally dispatched-to *)
 PROCEDURE Check (t: T;  VAR cs: Value.CheckState) =
-  VAR dfault: Expr.T;  min, max: Target.Int;  info: Type.Info;  refType: Type.T;
-      type: Type.T := NIL;
+  VAR info: Type.Info;  refType: Type.T;  type: Type.T := NIL;
   BEGIN
     type := Type.CheckInfo (TypeOf (t), info);
     IF t.packed_rep
@@ -339,7 +339,6 @@ PROCEDURE Check (t: T;  VAR cs: Value.CheckState) =
     END;
 
     t.global := Scope.OuterMost (t.scope);
-    t.checked := TRUE; (* Allow recursions through initExpr. *)
 
     IF (NOT t.indirect) AND (NOT t.global) THEN
       IF (t.formal # NIL) AND (info.size > Big_Param * Target.Integer.size) THEN
@@ -359,6 +358,25 @@ PROCEDURE Check (t: T;  VAR cs: Value.CheckState) =
     END;
 
     Value.TypeCheck (t.formal, cs);
+    t.qualName := Value.GlobalName(t);
+    t.checked := TRUE; (* the trace's call names t *)
+    CheckTrace (t.trace, cs);
+  END Check;
+
+(* EXPORTED *)
+PROCEDURE CheckInit (t: T;  VAR cs: Value.CheckState) =
+  VAR
+    dfault: Expr.T;  min, max: Target.Int;  info: Type.Info;  type: Type.T;
+    save := Scanner.offset;
+  BEGIN
+    IF t.initChecked THEN RETURN END;
+    t.initChecked := TRUE;
+    Scanner.offset := t.origin;
+    type := Type.CheckInfo (TypeOf (t), info);
+    IF NOT t.packed_rep AND NOT Type.IsStructured (type) THEN
+      EVAL Type.CheckInfo (t.repType, info); (* as in Check *)
+    END;
+
     IF (t.external) THEN
       IF (t.initExpr # NIL) THEN
         Error.Msg ("<*EXTERNAL*> variables cannot be initialized.");
@@ -414,9 +432,8 @@ PROCEDURE Check (t: T;  VAR cs: Value.CheckState) =
       END;
     END;
 
-    t.qualName := Value.GlobalName(t);
-    CheckTrace (t.trace, cs);
-  END Check;
+    Scanner.offset := save;
+  END CheckInit;
 
 (* EXPORTED *)
 (* Externally dispatched-to *)
