@@ -405,6 +405,11 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
         BrTargetWithArgs(wr, i, 0);
         Wr.PutText(wr, ", ");
         BrTargetWithArgs(wr, i, 1);
+        CASE MSIR.InsnUsual(i) OF
+        | MSIR.Usual.Unknown =>
+        | MSIR.Usual.True    => Wr.PutText(wr, ", usual true");
+        | MSIR.Usual.False   => Wr.PutText(wr, ", usual false");
+        END;
     | MSIR.Op.Ret =>
         IF nOps > 0 THEN
           Wr.PutText(wr, " ");

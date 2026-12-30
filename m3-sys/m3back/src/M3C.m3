@@ -6470,20 +6470,27 @@ BEGIN
     END;
 END if_true_or_false;
 
-PROCEDURE if_compare(self: T; ztype: ZType; op: CompareOp; label: Label; <*UNUSED*>frequency: Frequency) =
+PROCEDURE if_compare(self: T; ztype: ZType; op: CompareOp; label: Label; frequency: Frequency) =
 (* IF (s1.ztype op s0.ztype) GOTO label; pop(2) *)
 VAR s0 := cast(get(self, 0), ztype);
     s1 := cast(get(self, 1), ztype);
+    open, close := "";
 BEGIN
+    (* the usual way is for the C compiler to put in line *)
+    IF frequency = M3CG.Never THEN
+        open := "m3_unlikely(";  close := ")";
+    ELSIF frequency = M3CG.Always THEN
+        open := "m3_likely(";  close := ")";
+    END;
     IF debug_verbose THEN
         self.comment("if_compare " & "op:" & CompareOpName[op] & " type:" & cgtypeToText[ztype]);
     ELSIF debug THEN
         self.comment("if_compare");
     END;
     pop(self, 2);
-    print(self, "if(m3_" & CompareOpName[op] & "(" & cgtypeToText[ztype]
+    print(self, "if(" & open & "m3_" & CompareOpName[op] & "(" & cgtypeToText[ztype]
         & ", " & s1.CText() & ", " & s0.CText()
-        & "))goto L" & LabelToText(label) & ";\n");
+        & ")" & close & ")goto L" & LabelToText(label) & ";\n");
 END if_compare;
 
 PROCEDURE case_jump(self: T; itype: IType; READONLY labels: ARRAY OF Label) =
@@ -8398,19 +8405,22 @@ BEGIN
 END AtomicResult;
 
 PROCEDURE OnlyTested(self: T): BOOLEAN =
-(* The next two operations extract a field of the value that this one leaves
-   on the stack, and branch on it, as the collector's read barrier does with
+(* The next operations test bits of the value that this one leaves on the
+   stack, and branch on the answer, as the collector's read barrier does with
    an object's header.  The value is then evaluated once, in the statement
    that comes next, and needs no temporary. *)
 TYPE Op = M3CG_Binary.Op;
 VAR ops := self.multipass.data;
     next := self.op_index + 1;
 BEGIN
-    RETURN next < LAST(ops^)
-       AND ops[next] # NIL
-       AND ops[next].op = Op.extract_mn
-       AND ops[next + 1] # NIL
-       AND (ops[next + 1].op = Op.if_true OR ops[next + 1].op = Op.if_false);
+    WHILE next <= LAST(ops^) AND ops[next] # NIL DO
+        CASE ops[next].op OF
+        | Op.extract_mn, Op.and, Op.load_integer => INC(next);
+        | Op.if_true, Op.if_false, Op.if_compare => RETURN next > self.op_index + 1;
+        ELSE RETURN FALSE;
+        END;
+    END;
+    RETURN FALSE;
 END OnlyTested;
 
 PROCEDURE store_ordered(self: T; ztype: ZType; mtype: MType; order: MemoryOrder) =

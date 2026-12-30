@@ -1006,69 +1006,11 @@ PROCEDURE LLTypedVal(wr: Wr.T;  v: MSIR.Value) =
     LLOpVal(wr, v);
   END LLTypedVal;
 
-(*-------------------------------------------- GC read-barrier emission *)
-
-(* Emit the CM3 read barrier for a newly loaded traced reference.
-   refName is the SSA name of the loaded value (e.g. "%t1").
-   The barrier preserves the strong tricolor invariant by scanning
-   gray objects before the mutator can observe white references through them.
-
-   Barrier structure (all as inline LLVM blocks):
-     nil check:        skip if ref is null
-     misaligned check: skip if low bit is set (not a real heap ref)
-     gray-bit check:   skip if header gray bit is clear (object is clean)
-     slow path:        call RTHooks__CheckLoadTracedRef(ref)
-
-   Header layout (RT0.RefHeader = Target.Address.bytes before object ptr):
-     gray bit: RH_mask (M3RT.RH_gray_offset, M3RT.RH_gray_size)
-
-   The header is loaded with acquire: a thread that finds the gray bit clear
-   must go on to see the object as the thread that cleaned it left it.  The
-   collector stores the header with release (RTCollector.StoreHeader). *)
-PROCEDURE EmitGcReadBarrier(wr: Wr.T;  refName: TEXT;  locIdx: INTEGER := -1) =
-  VAR
-    n   : TEXT;
-    ap  := "i" & Fmt.Int(Target.Address.size);
-    dbg := "";
-  BEGIN
-    IF dbgEnabled AND locIdx >= 0 THEN dbg := ", !dbg !" & Fmt.Int(locIdx) END;
-    INC(auxN);
-    n := Fmt.Int(auxN);
-    (* nil check *)
-    Wr.PutText(wr, "  %__gc_nil." & n & " = icmp eq ptr " & refName & ", null\n");
-    Wr.PutText(wr, "  br i1 %__gc_nil." & n
-                   & ", label %gc.skip." & n & ", label %gc.check." & n & "\n");
-    (* misaligned check: low bit set → not a real heap pointer *)
-    Wr.PutText(wr, "gc.check." & n & ":\n");
-    Wr.PutText(wr, "  %__gc_int." & n & " = ptrtoint ptr " & refName & " to " & ap & "\n");
-    Wr.PutText(wr, "  %__gc_low." & n & " = and " & ap & " %__gc_int." & n & ", 1\n");
-    Wr.PutText(wr, "  %__gc_ma."  & n & " = icmp ne " & ap & " %__gc_low." & n & ", 0\n");
-    Wr.PutText(wr, "  br i1 %__gc_ma." & n
-                   & ", label %gc.skip." & n & ", label %gc.gray." & n & "\n");
-    (* gray-bit check: read object header word (8 bytes before object ptr) *)
-    Wr.PutText(wr, "gc.gray." & n & ":\n");
-    Wr.PutText(wr, "  %__gc_hptr." & n
-                   & " = getelementptr i8, ptr " & refName
-                   & ", " & ap & " -" & Fmt.Int(Target.Address.bytes) & "\n");
-    Wr.PutText(wr, "  %__gc_hdr."  & n
-                   & " = load atomic " & ap & ", ptr %__gc_hptr." & n
-                   & " acquire, align " & Fmt.Int(Target.Address.bytes) & "\n");
-    Wr.PutText(wr, "  %__gc_gb."   & n
-                   & " = and " & ap & " %__gc_hdr." & n
-                   & ", " & Fmt.Int(RH_mask(M3RT.RH_gray_offset, M3RT.RH_gray_size)) & "\n");
-    Wr.PutText(wr, "  %__gc_gr."   & n
-                   & " = icmp ne " & ap & " %__gc_gb." & n & ", 0\n");
-    Wr.PutText(wr, "  br i1 %__gc_gr." & n
-                   & ", label %gc.slow." & n & ", label %gc.skip." & n & "\n");
-    (* slow path *)
-    Wr.PutText(wr, "gc.slow." & n & ":\n");
-    Wr.PutText(wr, "  call void @"
-                   & LLHookName(MSIR.ModuleRtHook(curEmitModule, MSIR.RtHook.CheckLoadTracedRef))
-                   & "(ptr " & refName & ")" & dbg & "\n");
-    Wr.PutText(wr, "  br label %gc.skip." & n & "\n");
-    (* barrier exit — subsequent insns continue here *)
-    Wr.PutText(wr, "gc.skip." & n & ":\n");
-  END EmitGcReadBarrier;
+(* Which way a conditional branch usually goes, with the weights clang gives
+   __builtin_expect. *)
+CONST
+  UsuallyTrue  = ", !prof !{!\"branch_weights\", i32 2000, i32 1}";
+  UsuallyFalse = ", !prof !{!\"branch_weights\", i32 1, i32 2000}";
 
 (*------------------------------------------ GC write-barrier emission *)
 
@@ -1107,7 +1049,8 @@ PROCEDURE EmitGcWriteBarrier(wr: Wr.T;  containerName: TEXT;  locIdx: INTEGER :=
     Wr.PutText(wr, "  %__gc_wdirty." & n
                    & " = icmp ne " & ap & " %__gc_wdb." & n & ", 0\n");
     Wr.PutText(wr, "  br i1 %__gc_wdirty." & n
-                   & ", label %gc.wskip." & n & ", label %gc.wslow." & n & "\n");
+                   & ", label %gc.wskip." & n & ", label %gc.wslow." & n
+                   & UsuallyTrue & "\n");
     Wr.PutText(wr, "gc.wslow." & n & ":\n");
     Wr.PutText(wr, "  call void @"
                    & LLHookName(MSIR.ModuleRtHook(curEmitModule, MSIR.RtHook.CheckStoreTraced))
@@ -1299,19 +1242,6 @@ PROCEDURE AtomicRMWOpStr(op: MSIR.AtomicRMWOp): TEXT =
     END;
   END AtomicRMWOpStr;
 
-PROCEDURE AtomicReadBarrier(i: MSIR.Insn): BOOLEAN =
-  (* Does the front end's decision give atomic read i's result the read
-     barrier?  A gc_ref result always carries a decision: the verifier
-     rejects an undecided one. *)
-  VAR d := MSIR.InsnAtomicBarrier(i);
-  BEGIN
-    <* ASSERT d # MSIR.BarrierDecision.Undecided
-              OR MSIR.Kind(MSIR.ValueType(MSIR.InsnResult(i)))
-                   # MSIR.TypeKind.GcRef,
-       "atomic read of a gc_ref with no read-barrier decision" *>
-    RETURN d = MSIR.BarrierDecision.Read;
-  END AtomicReadBarrier;
-
 PROCEDURE AtomicAlign(t: MSIR.T): INTEGER =
   (* An atomic access is aligned to its size: a pointer's is the target's
      (Target.Address), an integer's its width in bytes. *)
@@ -1485,18 +1415,6 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         Wr.PutText(wr, "\n");
       END;
 
-    | MSIR.Op.GcLoad =>
-        (* Load the traced reference from the slot, then apply the CM3
-           read barrier: nil check → misaligned check → gray-bit check →
-           conditional call to RTHooks__CheckLoadTracedRef.
-           The barrier preserves the strong tricolor invariant by scanning
-           any gray object before the mutator uses it. *)
-        Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = load ptr, ptr ");
-        LLOpVal(wr, MSIR.InsnOperand(i, 0));
-        PutTbaa(wr, MSIR.InsnOperand(i, 0), MSIR.ValueType(res));
-        Wr.PutText(wr, "\n");
-        EmitGcReadBarrier(wr, MSIR.ValueName(res), locIdx);
-
     | MSIR.Op.Store =>
       IF WideSetReversed(MSIR.ValueType(MSIR.InsnOperand(i, 0))) THEN
         EmitWideSetStore(wr, LLOpValStr(MSIR.InsnOperand(i, 0)),
@@ -1661,9 +1579,6 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           LLOpVal(wr, ptr);
           Wr.PutText(wr, " " & MemOrderStr(MSIR.InsnMemOrder(i)));
           Wr.PutText(wr, ", align " & Fmt.Int(align) & "\n");
-          IF AtomicReadBarrier(i) THEN  (* the front end's (D30) *)
-            EmitGcReadBarrier(wr, MSIR.ValueName(res), locIdx);
-          END;
         END;
 
     | MSIR.Op.AtomicStore =>
@@ -1698,9 +1613,6 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           Wr.PutText(wr, ", ");
           LLTypedVal(wr, val);
           Wr.PutText(wr, " " & MemOrderStr(MSIR.InsnMemOrder(i)) & "\n");
-          IF AtomicReadBarrier(i) THEN  (* the front end's (D30) *)
-            EmitGcReadBarrier(wr, MSIR.ValueName(res), locIdx);
-          END;
         END;
 
     | MSIR.Op.AtomicCmpXchg =>
@@ -1818,6 +1730,11 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         Wr.PutText(wr, MSIR.BlockLabel(MSIR.InsnBrTarget(i, 0)));
         Wr.PutText(wr, ", label %");
         Wr.PutText(wr, MSIR.BlockLabel(MSIR.InsnBrTarget(i, 1)));
+        CASE MSIR.InsnUsual(i) OF
+        | MSIR.Usual.Unknown =>
+        | MSIR.Usual.True    => Wr.PutText(wr, UsuallyTrue);
+        | MSIR.Usual.False   => Wr.PutText(wr, UsuallyFalse);
+        END;
         Wr.PutText(wr, "\n");
 
     | MSIR.Op.Ret =>
@@ -6275,16 +6192,11 @@ PROCEDURE ProcHasGcOp(p: MSIR.Proc): BOOLEAN =
         FOR ii := 0 TO ni - 1 DO
           VAR i := MSIR.BlockInsn(b, ii);  op := MSIR.InsnOp(i);
           BEGIN
-            IF op = MSIR.Op.GcLoad OR op = MSIR.Op.GcStore
-               OR op = MSIR.Op.GcDirty OR op = MSIR.Op.GcLoadBlock THEN
+            IF op = MSIR.Op.GcStore OR op = MSIR.Op.GcDirty
+               OR op = MSIR.Op.GcLoadBlock THEN
               RETURN TRUE;
             END;
-            (* an atomic read the front end gave the read barrier, or an
-               atomic store into a traced container, has the barriers too *)
-            IF op IN SET OF MSIR.Op {MSIR.Op.AtomicLoad, MSIR.Op.AtomicRMW}
-               AND MSIR.InsnAtomicBarrier(i) = MSIR.BarrierDecision.Read THEN
-              RETURN TRUE;
-            END;
+            (* an atomic store into a traced container has one too *)
             IF (op = MSIR.Op.AtomicStore OR op = MSIR.Op.AtomicRMW)
                  AND MSIR.InsnOperandCount(i) = 3
                OR op = MSIR.Op.AtomicCmpXchg AND MSIR.InsnOperandCount(i) = 4 THEN
@@ -6438,19 +6350,14 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
       Wr.PutText(wr, "\n");
     END;
 
-    (* GC barrier externs — emitted when any proc uses gc.load / gc.store.
+    (* The write barrier's extern — emitted when any proc uses gc.store or
+       gc.dirty.  (The read barrier is an ordinary call: MSIRRuntime.)
        LLVM 22+ treats declare+define for the same symbol as an invalid
        redefinition, so skip the declare when the barrier is a module proc
-       (e.g. RTCollector.m3 defines CheckLoadTracedRef itself). *)
+       (e.g. RTCollector.m3 defines CheckStoreTraced itself). *)
     IF needsGC THEN
-      VAR barrierLoad  := MSIR.ModuleRtHook(m, MSIR.RtHook.CheckLoadTracedRef);
-          barrierStore := MSIR.ModuleRtHook(m, MSIR.RtHook.CheckStoreTraced);
+      VAR barrierStore := MSIR.ModuleRtHook(m, MSIR.RtHook.CheckStoreTraced);
       BEGIN
-        IF NeedsDeclare(m, externs, barrierLoad) THEN
-          Wr.PutText(wr, "declare void @"
-                         & LLHookName(barrierLoad)
-                         & "(ptr)\n");
-        END;
         IF NeedsDeclare(m, externs, barrierStore) THEN
           Wr.PutText(wr, "declare void @"
                          & LLHookName(barrierStore)

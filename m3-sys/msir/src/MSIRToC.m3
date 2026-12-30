@@ -259,7 +259,7 @@ PROCEDURE BinderName (): TEXT =
 
 CONST
   Supported = SET OF Op {
-    Op.Alloca, Op.AllocaDyn, Op.Load, Op.Store, Op.GcLoad, Op.GcStore,
+    Op.Alloca, Op.AllocaDyn, Op.Load, Op.Store, Op.GcStore,
     Op.GcDirty, Op.GcLoadBlock,
     Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IUMod,
     Op.IAnd, Op.IOr, Op.IXor, Op.IShl, Op.ILShr, Op.IAShr, Op.IRotL, Op.IRotR,
@@ -469,9 +469,9 @@ PROCEDURE CheckInsn (w: Why;  i: MSIR.Insn;  expanded: BOOLEAN) =
   VAR op := MSIR.InsnOp (i);  res := MSIR.InsnResult (i);  t: MSIR.T;
       a: INTEGER;
   BEGIN
-    IF op IN Supported THEN
+    IF op IN Supported AND (expanded OR NOT MSIR.InsnHasReadBarrier (i)) THEN
       (* lowered as it is *)
-    ELSIF NOT expanded AND MSIRRuntime.Expands (op) THEN
+    ELSIF NOT expanded AND MSIRRuntime.Expands (i) THEN
       CheckExpands (w, i);
     ELSE
       Fail (w, "op " & MSIRPrinter.OpText (op));
@@ -849,6 +849,9 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
       END;
     END;
     IF Target.Has_stack_walker THEN Wr.PutText (wr, CTarget.AbiGuard ()) END;
+    FOR k := FIRST (CTarget.LikelyLines) TO LAST (CTarget.LikelyLines) DO
+      Wr.PutText (wr, CTarget.LikelyLines[k] & "\n");
+    END;
     FOR k := FIRST (HelperLines) TO LAST (HelperLines) DO
       Wr.PutText (wr, HelperLines[k] & "\n");
     END;
@@ -2841,7 +2844,7 @@ PROCEDURE SetupEH (p: MSIR.Proc) =
         i := MSIR.BlockInsn (b, ii);
         op := MSIR.InsnOp (i);
         FOR k := 0 TO MSIR.InsnOperandCount (i) - 1 DO
-          IF NOT (op IN SET OF Op {Op.Load, Op.GcLoad} AND k = 0)
+          IF NOT (op = Op.Load AND k = 0)
              AND (prot OR NOT (op IN SET OF Op {Op.Store, Op.GcStore} AND k = 1)) THEN
             vi := InfoOf (MSIR.InsnOperand (i, k));
             IF vi # NIL AND vi.kind = VKind.Alloca THEN vi.volatile := TRUE END;
@@ -3808,7 +3811,7 @@ PROCEDURE Made (i: MSIR.Insn): BOOLEAN =
 PROCEDURE AddrOperand (i: MSIR.Insn): INTEGER =
   BEGIN
     CASE MSIR.InsnOp (i) OF
-    | Op.Load, Op.GcLoad => RETURN 0;
+    | Op.Load => RETURN 0;
     | Op.Store, Op.GcStore => RETURN 1;
     ELSE RETURN -1;
     END;
@@ -3817,7 +3820,7 @@ PROCEDURE AddrOperand (i: MSIR.Insn): INTEGER =
 (* The type a load or store accesses. *)
 PROCEDURE AccessType (i: MSIR.Insn): MSIR.T =
   BEGIN
-    IF MSIR.InsnOp (i) IN SET OF Op {Op.Load, Op.GcLoad} THEN
+    IF MSIR.InsnOp (i) = Op.Load THEN
       RETURN MSIR.ValueType (MSIR.InsnResult (i));
     END;
     RETURN MSIR.ValueType (MSIR.InsnOperand (i, 0));
@@ -4605,29 +4608,14 @@ PROCEDURE HeaderAddr (e: TEXT): TEXT =
     RETURN "(ADDRESS)((size_t)" & e & " - " & Fmt.Int (Target.Address.bytes) & ")";
   END HeaderAddr;
 
-(* The CM3 read barrier on the reference just loaded into local r.  The
-   header is loaded with acquire: a thread that finds the gray bit clear
-   must go on to see the object as the thread that cleaned it left it.  The
-   collector stores the header with release (RTCollector.StoreHeader). *)
-PROCEDURE ReadBarrier (r: TEXT) =
-  BEGIN
-    atomicsUsed := TRUE;
-    Put ("if (" & r & " != 0 && ((size_t)" & r & " & 1) == 0 && (m3_atomic_load("
-         & Fmt.Int (Target.Integer.bytes) & ", " & IntC & ", " & HeaderAddr (r)
-         & ", m3_acquire) & " & Lit64 (Word.Shift (1, M3RT.RH_shift (M3RT.RH_gray_offset,
-                                                        M3RT.RH_gray_size)))
-         & ") != 0) " & HookSym (MSIR.RtHook.CheckLoadTracedRef) & "("
-         & r & ");");
-  END ReadBarrier;
-
 (* The CM3 write barrier on the heap object c. *)
 PROCEDURE WriteBarrier (c: MSIR.Value) =
   VAR e := Val (c);
   BEGIN
-    Put ("if ((" & Header (e) & " & "
+    Put ("if (m3_unlikely((" & Header (e) & " & "
          & Lit64 (Word.Shift (1, M3RT.RH_shift (M3RT.RH_dirty_offset,
                                                 M3RT.RH_dirty_size)))
-         & ") == 0) " & HookSym (MSIR.RtHook.CheckStoreTraced) & "(" & e & ");");
+         & ") == 0)) " & HookSym (MSIR.RtHook.CheckStoreTraced) & "(" & e & ");");
   END WriteBarrier;
 
 (* The atomic operations, as M3C does M3CG's (CTarget.AtomicsHelper's
@@ -4658,15 +4646,11 @@ PROCEDURE GenAtomic (i: MSIR.Insn) =
       RETURN Val (MSIR.InsnOperand (i, k));
     END O;
   PROCEDURE Done (e: TEXT) =
-    (* the value, where it occurs; then the read barrier if decided *)
+    (* the value, where it occurs *)
     BEGIN
       IF res = NIL THEN Put (e & ";");  RETURN END;
       IF IsRead (res) THEN
         Put (ResName (res) & " = " & Cast (InfoOf (res).ct, e) & ";");
-        IF MSIR.Kind (MSIR.ValueType (res)) = TypeKind.GcRef
-           AND MSIR.InsnAtomicBarrier (i) = MSIR.BarrierDecision.Read THEN
-          ReadBarrier (ResName (res));
-        END;
       ELSE
         Put ("(void)" & e & ";");
       END;
@@ -4825,26 +4809,6 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
     | Op.AllocaDyn =>
         Def (res, "(ADDRESS)alloca((size_t)" & Op0 () & ")");
     | Op.Load => GenLoad (res, MSIR.InsnOperand (i, 0), rt);
-    | Op.GcLoad =>
-        IF IsRead (res) THEN
-          GenLoad (res, MSIR.InsnOperand (i, 0), rt);
-          ReadBarrier (ResName (res));
-        ELSE
-          (* unread, as the front end emits it for its barrier alone (an
-             atomic compare-exchange's expected value, p439): the barrier.
-             Its address may be one only its loads name (a field's, folded
-             into them: Lv), never made as a value (m3browser's
-             "single := (x.tail = NIL)", single unread). *)
-          WITH lv = Lv (MSIR.InsnOperand (i, 0), rt) DO
-            IF lv # NIL THEN
-              Put ("{ ADDRESS _g = (ADDRESS)" & lv & ";");
-            ELSE
-              Put ("{ ADDRESS _g = m3_ld_ADDRESS(" & Op0 () & ");");
-            END;
-          END;
-          ReadBarrier ("_g");
-          Put ("}");
-        END;
     | Op.Store => GenStore (MSIR.InsnOperand (i, 0), MSIR.InsnOperand (i, 1));
     | Op.GcStore =>
         IF nOps = 3 AND MSIR.InsnOperand (i, 2) # NIL THEN
@@ -5083,15 +5047,24 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
         END;
     | Op.CondBr =>
         VAR t := MSIR.InsnBrTarget (i, 0);  f := MSIR.InsnBrTarget (i, 1);
+            usual := MSIR.InsnUsual (i);
         BEGIN
           IF t = NextBlock (bi) AND f # t THEN
-            Put ("if (!" & Op0 () & ") {");
+            CASE usual OF
+            | MSIR.Usual.Unknown => Put ("if (!" & Op0 () & ") {");
+            | MSIR.Usual.True    => Put ("if (m3_unlikely(!" & Op0 () & ")) {");
+            | MSIR.Usual.False   => Put ("if (m3_likely(!" & Op0 () & ")) {");
+            END;
             PassArgs (i, 1, f);
             Put ("  goto " & LabelOf (f) & ";");
             Put ("}");
             PassArgs (i, 0, t);
           ELSE
-            Put ("if (" & Op0 () & ") {");
+            CASE usual OF
+            | MSIR.Usual.Unknown => Put ("if (" & Op0 () & ") {");
+            | MSIR.Usual.True    => Put ("if (m3_likely(" & Op0 () & ")) {");
+            | MSIR.Usual.False   => Put ("if (m3_unlikely(" & Op0 () & ")) {");
+            END;
             PassArgs (i, 0, t);
             Put ("  goto " & LabelOf (t) & ";");
             Put ("}");

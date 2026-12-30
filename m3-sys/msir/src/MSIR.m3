@@ -550,6 +550,7 @@ REVEAL Insn = BRANDED "MSIR.Insn" REF RECORD
   br0Args:   REF ARRAY OF Value := NIL;
   br1Tgt:    Block := NIL;
   br1Args:   REF ARRAY OF Value := NIL;
+  usual:     Usual := Usual.Unknown;   (* CondBr *)
   callee:    Proc  := NIL;
   targetType: T    := NIL;        (* Alloca, New, Narrow, Istype, Convert *)
   selector:   TEXT := NIL;        (* method: the method's name *)
@@ -2372,7 +2373,8 @@ PROCEDURE BuildBr(b: Block; target: Block;
 
 PROCEDURE BuildCondBr(b: Block; cond: Value;
                       ifTrue: Block;   READONLY trueArgs:  ARRAY OF Value;
-                      ifFalse: Block;  READONLY falseArgs: ARRAY OF Value) =
+                      ifFalse: Block;  READONLY falseArgs: ARRAY OF Value;
+                      usual := Usual.Unknown) =
   (* LLVM requires i1 for `br i1`. Auto-truncate any wider integer (e.g. i64
      from a widened BOOLEAN variable) to i1 before emitting the branch. *)
   VAR
@@ -2390,8 +2392,11 @@ PROCEDURE BuildCondBr(b: Block; cond: Value;
     i.br0Args := copyArgs(trueArgs);
     i.br1Tgt  := ifFalse;
     i.br1Args := copyArgs(falseArgs);
+    i.usual   := usual;
     addInsn(b, i);
   END BuildCondBr;
+
+PROCEDURE InsnUsual(i: Insn): Usual = BEGIN RETURN i.usual END InsnUsual;
 
 PROCEDURE BuildRet(b: Block; value: Value) =
   VAR i := NEW(Insn);
@@ -2879,6 +2884,30 @@ PROCEDURE InsnMakeCopy(i: Insn;  v: Value) =
     i.targetType := i.result.type;
   END InsnMakeCopy;
 
+PROCEDURE InsnDropReadBarrier(i: Insn) =
+  BEGIN
+    <* ASSERT InsnHasReadBarrier(i) *>
+    IF i.op = Op.GcLoad THEN
+      i.op := Op.Load;
+      i.unbarriered := TRUE;
+    ELSE
+      i.atomicBarrier := BarrierDecision.None;
+    END;
+  END InsnDropReadBarrier;
+
+PROCEDURE InsnHasReadBarrier(i: Insn): BOOLEAN =
+  BEGIN
+    (* the front end decides for every atomic read of a traced reference; the
+       verifier rejects one that is undecided *)
+    <* ASSERT NOT (i.op = Op.AtomicLoad OR i.op = Op.AtomicRMW)
+              OR i.atomicBarrier # BarrierDecision.Undecided
+              OR Kind(i.result.type) # TypeKind.GcRef,
+       "atomic read of a gc_ref with no read-barrier decision" *>
+    RETURN i.op = Op.GcLoad
+        OR (i.op = Op.AtomicLoad OR i.op = Op.AtomicRMW)
+           AND i.atomicBarrier = BarrierDecision.Read;
+  END InsnHasReadBarrier;
+
 PROCEDURE BlockParamsToLoads(b: Block;  READONLY slots: ARRAY OF Value) =
   VAR old := b.insns;  i: Insn;  v: Value;
   BEGIN
@@ -2944,6 +2973,19 @@ PROCEDURE InsnSetUse(i: Insn;  k: INTEGER;  v: Value) =
   BEGIN
     a[k] := v;
   END InsnSetUse;
+
+PROCEDURE ProcOrderBlocks(p: Proc;  READONLY order: ARRAY OF INTEGER) =
+  VAR old := p.items;  seen := NEW(REF ARRAY OF BOOLEAN, old.size());
+  BEGIN
+    <* ASSERT NUMBER(order) = old.size() AND order[0] = 0 *>
+    FOR k := 0 TO LAST(seen^) DO seen[k] := FALSE END;
+    p.items := NEW(RefSeq.T).init(old.size());
+    FOR k := 0 TO LAST(order) DO
+      <* ASSERT NOT seen[order[k]] *>
+      seen[order[k]] := TRUE;
+      p.items.addhi(old.get(order[k]));
+    END;
+  END ProcOrderBlocks;
 
 PROCEDURE ProcRemoveBlock(p: Proc;  b: Block) =
   VAR old := p.items;

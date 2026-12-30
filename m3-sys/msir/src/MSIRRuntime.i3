@@ -2,7 +2,9 @@
 
    The ops through which MSIR states its interactions with the Modula-3
    runtime (D31): checks that may fault (D32), type tests (D33),
-   allocation (D34), RAISE (D35) and method lookup (D36).  Each lowering
+   allocation (D34), RAISE (D35), method lookup (D36) and the read barrier
+   on a traced reference (gc.load, and an atomic read that has one: O26).
+   Each lowering
    runs Expand first, before EH lowering, turning them into ordinary
    compares, branches, loads and calls of the runtime procedures in the
    module's RtHook table; new blocks keep their block's EH scope, so a call
@@ -17,15 +19,16 @@ PROCEDURE IsCheck (op: MSIR.Op): BOOLEAN;
 (* Is op a check op (one that may fault)?  Expand replaces these and
    istype. *)
 
-PROCEDURE Expands (op: MSIR.Op): BOOLEAN;
-(* Does Expand replace op (a check op it is not asked to keep, istype,
-   new, openarray.new, raise, method, or a coverage op)?  For a lowering
-   that judges a unit before expanding it (MSIRToC.Lowerable). *)
+PROCEDURE Expands (i: MSIR.Insn): BOOLEAN;
+(* Does Expand write code for i (a check op it is not asked to keep, istype,
+   new, openarray.new, raise, method, a coverage op, or a read with the read
+   barrier)?  For a lowering that judges a unit before expanding it
+   (MSIRToC.Lowerable). *)
 
 PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook;
 (* Every runtime procedure m's lowering calls: those Expand calls for its
-   ops, and those the lowerings call for the GC barriers, TYPECASE, EH and
-   TEXT literals.  The front end binds each with MSIR.SetModuleRtHook
+   ops, and those the lowerings call for the write barriers and the read
+   barrier on a block, TYPECASE, EH and TEXT literals.  The front end binds each with MSIR.SetModuleRtHook
    before lowering. *)
 
 PROCEDURE HookNameOf (h: MSIR.RtHook): TEXT;

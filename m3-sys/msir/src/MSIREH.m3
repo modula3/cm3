@@ -597,7 +597,7 @@ PROCEDURE LowerProc (m: MSIR.Module;  p: MSIR.Proc) =
             CASE MSIR.InsnOp (i) OF
             | Op.Call, Op.CallIndirect =>
                 MSIR.BlockAppendInsn (cur, i);
-                IF u # NIL THEN
+                IF u # NIL AND NOT IsBarrier (i) THEN
                   VAR cont := NewBlk ("cont");
                   BEGIN
                     MSIR.InsnMakeInvoke (i, cont, u);
@@ -648,6 +648,14 @@ PROCEDURE LowerProc (m: MSIR.Module;  p: MSIR.Proc) =
     MSIR.ProcClearScopes (p);
     info := NIL;  proc := NIL;  mod := NIL;  raisesPad := NIL;
   END LowerProc;
+
+(* Is i the call of a read barrier's slow path?  It raises nothing. *)
+PROCEDURE IsBarrier (i: MSIR.Insn): BOOLEAN =
+  BEGIN
+    RETURN MSIR.InsnOp (i) = Op.Call
+       AND MSIR.InsnCallee (i)
+             = MSIR.ModuleRtHook (mod, MSIR.RtHook.CheckLoadTracedRef);
+  END IsBarrier;
 
 PROCEDURE LowerModule (m: MSIR.Module) =
   BEGIN

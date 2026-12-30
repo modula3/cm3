@@ -1,6 +1,6 @@
 MODULE MSIRRuntime;
 
-IMPORT MSIR, Fmt, Target, TInt, Word, M3RT;
+IMPORT MSIR, Fmt, Target, TInt, Word, M3RT, IntSeq;
 FROM MSIR IMPORT Op;
 
 CONST
@@ -20,9 +20,10 @@ PROCEDURE IsCheck (op: Op): BOOLEAN =
                             Op.IAddOvf, Op.ISubOvf, Op.IMulOvf};
   END IsCheck;
 
-PROCEDURE Expands (op: Op): BOOLEAN =
+PROCEDURE Expands (i: MSIR.Insn): BOOLEAN =
+  VAR op := MSIR.InsnOp (i);
   BEGIN
-    RETURN IsCheck (op)
+    RETURN IsCheck (op) OR MSIR.InsnHasReadBarrier (i)
         OR op IN SET OF Op {Op.Istype, Op.New, Op.OpenArrayNew, Op.Raise,
                             Op.Method, Op.CovCount, Op.CovRegister};
   END Expands;
@@ -67,8 +68,6 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
           s := s + ExpandHooks (i);
           (* the ops the lowerings expand themselves *)
           CASE op OF
-          | Op.GcLoad =>
-              s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckLoadTracedRef};
           | Op.GcDirty =>
               s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckStoreTraced};
           | Op.GcStore =>
@@ -78,13 +77,8 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
           | Op.GcLoadBlock =>
               s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckLoadTracedBlock};
           | Op.AtomicLoad, Op.AtomicStore, Op.AtomicRMW, Op.AtomicCmpXchg =>
-              (* a traced reference read gets the read barrier where the
-                 front end decided so; a store into a traced container (its
-                 last operand) the write barrier *)
-              IF op IN SET OF Op {Op.AtomicLoad, Op.AtomicRMW}
-                 AND MSIR.InsnAtomicBarrier (i) = MSIR.BarrierDecision.Read THEN
-                s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckLoadTracedRef};
-              END;
+              (* a store into a traced container (its last operand) gets
+                 the write barrier *)
               IF MSIR.InsnOperandCount (i) = AtomicBarrieredOps[op] THEN
                 s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckStoreTraced};
               END;
@@ -124,7 +118,7 @@ PROCEDURE Hooks (m: MSIR.Module): SET OF MSIR.RtHook =
 PROCEDURE ExpandHooks (i: MSIR.Insn;  keep: Keep := NIL): SET OF MSIR.RtHook =
   VAR op := MSIR.InsnOp (i);  s := SET OF MSIR.RtHook {};
   BEGIN
-    IF NOT Expands (op) OR IsCheck (op) AND keep # NIL AND keep (i) THEN
+    IF NOT Expands (i) OR IsCheck (op) AND keep # NIL AND keep (i) THEN
       RETURN s;
     END;
     IF IsCheck (op) THEN
@@ -136,6 +130,8 @@ PROCEDURE ExpandHooks (i: MSIR.Insn;  keep: Keep := NIL): SET OF MSIR.RtHook =
       s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckIsType};
     ELSIF op IN SET OF Op {Op.New, Op.OpenArrayNew} THEN
       s := s + SET OF MSIR.RtHook {AllocHook [MSIR.InsnAllocKind (i)]};
+    ELSIF MSIR.InsnHasReadBarrier (i) THEN
+      s := s + SET OF MSIR.RtHook {MSIR.RtHook.CheckLoadTracedRef};
     ELSIF op = Op.CovRegister THEN
       s := s + SET OF MSIR.RtHook {MSIR.RtHook.RegisterCoverage};
     ELSIF op = Op.Raise THEN
@@ -301,17 +297,27 @@ PROCEDURE Allocate (m: MSIR.Module;  b: MSIR.Block;
 PROCEDURE HasCheck (b: MSIR.Block): BOOLEAN =
   BEGIN
     FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
-      IF Expands (MSIR.InsnOp (MSIR.BlockInsn (b, j))) THEN RETURN TRUE END;
+      IF Expands (MSIR.BlockInsn (b, j)) THEN RETURN TRUE END;
     END;
     RETURN FALSE;
   END HasCheck;
 
-PROCEDURE NewBlk (p: MSIR.Proc;  like: MSIR.Block;  tag: TEXT): MSIR.Block =
+PROCEDURE NewBlk (p: MSIR.Proc;  like: MSIR.Block;  tag: TEXT;
+                  cold := FALSE): MSIR.Block =
   VAR b := MSIR.NewBlock ("chk." & tag & "." & Fmt.Int (seq),
                           ARRAY OF MSIR.BlockParam {});
   BEGIN
     INC (seq);
     MSIR.ProcAddBlock (p, b);
+    IF cold THEN
+      follow.addhi (Cold);
+    ELSE
+      (* after the last block of the code being written, so that most
+         branches fall through *)
+      follow.addhi (follow.get (at));
+      follow.put (at, follow.size () - 1);
+      at := follow.size () - 1;
+    END;
     MSIR.BlockSetScope (b, MSIR.BlockScope (like));
     RETURN b;
   END NewBlk;
@@ -343,12 +349,15 @@ PROCEDURE TypeTest (m: MSIR.Module;  p: MSIR.Proc;  like: MSIR.Block;
                              MSIR.ConstNil (MSIR.ValueType (v)));
     END;
     cell := MSIR.InsnOperand (i, 1);
-    yes  := NewBlk (p, like, "tt.yes");
-    no   := NewBlk (p, like, "tt.no");
-    join := NewBlk (p, like, "tt.join");
     notNil   := NewBlk (p, like, "tt.notnil");
     tagged   := NewBlk (p, like, "tt.tagged");
     untagged := NewBlk (p, like, "tt.untagged");
+    IF MSIR.InsnTypeTest (i) = MSIR.TypeTest.Subtype THEN
+      other := NewBlk (p, like, "tt.subtype");
+    END;
+    no   := NewBlk (p, like, "tt.no");
+    yes  := NewBlk (p, like, "tt.yes");
+    join := NewBlk (p, like, "tt.join");
     tc := MSIR.BuildLoad (cur, "", intT, cell);  (* TC_typecode, at 0 *)
 
     (* NIL is of every reference type *)
@@ -379,11 +388,7 @@ PROCEDURE TypeTest (m: MSIR.Module;  p: MSIR.Proc;  like: MSIR.Block;
                                 M3RT.RH_shift (M3RT.RH_typecode_offset,
                                                M3RT.RH_typecode_size))),
              MSIR.ConstInt (intT, Word.LeftShift (1, M3RT.RH_typecode_size) - 1));
-    IF MSIR.InsnTypeTest (i) = MSIR.TypeTest.Subtype THEN
-      other := NewBlk (p, like, "tt.subtype");
-    ELSE
-      other := no;
-    END;
+    IF MSIR.InsnTypeTest (i) # MSIR.TypeTest.Subtype THEN other := no END;
     MSIR.BuildCondBr (untagged,
       MSIR.BuildICmp (untagged, "", MSIR.CmpPred.Eq, rtc, tc),
       yes, NoArgs, other, NoArgs);
@@ -407,6 +412,55 @@ PROCEDURE TypeTest (m: MSIR.Module;  p: MSIR.Proc;  like: MSIR.Block;
     cur := join;
     RETURN MSIR.BuildLoad (join, "", i1, slot);
   END TypeTest;
+
+(* The read barrier on the traced reference r, just read: if the object it
+   refers to may hold references to pages that the collector is still to
+   move or clean (its header's gray bit), RTHooks.CheckLoadTracedRef cleans
+   it.  Not for NIL, nor a tagged reference (low bit set), which have no
+   header.  Built from block cur; cur is then where r can be used.
+
+   The header is loaded with acquire: a thread that finds the gray bit clear
+   must go on to see the object as the thread that cleaned it left it
+   (RTCollector.StoreHeader).
+
+   The usual reference is to an object that is not gray: each test says so,
+   and the call is out of line where the back end can put it there. *)
+PROCEDURE ReadBarrier (m: MSIR.Module;  p: MSIR.Proc;  like: MSIR.Block;
+                       VAR cur: MSIR.Block;  r: MSIR.Value) =
+  VAR
+    intT   := MSIR.TI (Target.Integer.size);
+    zero   := MSIR.ConstInt (intT, 0);
+    notNil := NewBlk (p, like, "gc.ref");
+    header := NewBlk (p, like, "gc.header");
+    gray   := NewBlk (p, like, "gc.gray");
+    done   := NewBlk (p, like, "gc.done");
+    word, hdr: MSIR.Value;
+  BEGIN
+    MSIR.BuildCondBr (cur, MSIR.BuildICmp (cur, "", MSIR.CmpPred.Eq, r,
+                                           MSIR.ConstNil (MSIR.ValueType (r))),
+                      done, NoArgs, notNil, NoArgs, MSIR.Usual.False);
+    word := MSIR.BuildConvert (notNil, "", r, intT);
+    MSIR.BuildCondBr (notNil,
+      MSIR.BuildICmp (notNil, "", MSIR.CmpPred.Ne,
+                      MSIR.BuildIAnd (notNil, "", word, MSIR.ConstInt (intT, 1)),
+                      zero),
+      done, NoArgs, header, NoArgs, MSIR.Usual.False);
+    hdr := MSIR.BuildAtomicLoad (header, "", intT,
+             MSIR.BuildPtrAdd (header, "", r, -Target.Address.bytes),
+             MSIR.MemOrder.Acquire);
+    MSIR.BuildCondBr (header,
+      MSIR.BuildICmp (header, "", MSIR.CmpPred.Ne,
+                      MSIR.BuildIAnd (header, "", hdr,
+                        MSIR.ConstInt (intT,
+                          Word.LeftShift (1, M3RT.RH_shift (M3RT.RH_gray_offset,
+                                                            M3RT.RH_gray_size)))),
+                      zero),
+      gray, NoArgs, done, NoArgs, MSIR.Usual.False);
+    EVAL MSIR.BuildCall (gray, "", Hook (m, MSIR.RtHook.CheckLoadTracedRef),
+                         ARRAY OF MSIR.Value {r});
+    MSIR.BuildBr (gray, done, NoArgs);
+    cur := done;
+  END ReadBarrier;
 
 (* The condition under which check i fails, built from block cur (which
    a narrow's type test moves on). *)
@@ -523,21 +577,48 @@ PROCEDURE NeedsSlot (p: MSIR.Proc): BOOLEAN =
     RETURN FALSE;
   END NeedsSlot;
 
+(* Where the blocks go.  follow[k] is the index of the block to go after
+   block k (End: none), or Cold for one that goes after all the others (a
+   check's fault).  A new block is added at the end of the procedure, and
+   Reorder puts them all in their places when it is expanded. *)
+CONST End = -1;  Cold = -2;
+VAR
+  follow: IntSeq.T := NIL;
+  at: INTEGER := 0;  (* the block the next new one goes after *)
+
+PROCEDURE Reorder (p: MSIR.Proc) =
+  VAR n := follow.size ();  order := NEW (REF ARRAY OF INTEGER, n);
+      j, k := 0;
+  BEGIN
+    WHILE k # End DO order[j] := k;  INC (j);  k := follow.get (k) END;
+    FOR c := 0 TO n - 1 DO
+      IF follow.get (c) = Cold THEN order[j] := c;  INC (j) END;
+    END;
+    <* ASSERT j = n *>
+    MSIR.ProcOrderBlocks (p, order^);
+  END Reorder;
+
 PROCEDURE ExpandProc (m: MSIR.Module;  p: MSIR.Proc;  keep: Keep) =
   VAR
     k := 0;
+    n := MSIR.ProcBlockCount (p);
   BEGIN
+    IF n = 0 THEN RETURN END;
+    follow := NEW (IntSeq.T).init (2 * n);
+    FOR j := 1 TO n - 1 DO follow.addhi (j) END;
+    follow.addhi (End);
     slot := NIL;
     IF NeedsSlot (p) THEN
       slot := MSIR.BuildAlloca (MSIR.ProcEntry (p), "", MSIR.TI1 ());
     END;
-    (* New continuation blocks are appended and examined in turn. *)
+    (* New blocks are added at the end, and examined in turn. *)
     WHILE k < MSIR.ProcBlockCount (p) DO
       VAR b := MSIR.ProcBlock (p, k);
       BEGIN
         IF HasCheck (b) THEN
           VAR insns := MSIR.BlockTakeInsns (b);  cur := b;
           BEGIN
+            at := k;
             FOR j := 0 TO LAST (insns^) DO
               VAR i := insns[j];
               BEGIN
@@ -565,10 +646,14 @@ PROCEDURE ExpandProc (m: MSIR.Module;  p: MSIR.Proc;  keep: Keep) =
                 ELSIF MSIR.InsnOp (i) IN SET OF Op {Op.New, Op.OpenArrayNew} THEN
                   MSIR.InsnMakeCopy (i, Allocate (m, cur, i));
                   MSIR.BlockAppendInsn (cur, i);
+                ELSIF MSIR.InsnHasReadBarrier (i) THEN
+                  MSIR.InsnDropReadBarrier (i);
+                  MSIR.BlockAppendInsn (cur, i);
+                  ReadBarrier (m, p, b, cur, MSIR.InsnResult (i));
                 ELSIF IsCheck (MSIR.InsnOp (i))
                       AND (keep = NIL OR NOT keep (i)) THEN
                   VAR fail  := FailCond (m, p, b, cur, i);
-                      fault := NewBlk (p, b, "fault");
+                      fault := NewBlk (p, b, "fault", cold := TRUE);
                       cont  := NewBlk (p, b, "cont");
                   BEGIN
                     MSIR.BuildCondBr (cur, fail,
@@ -600,6 +685,8 @@ PROCEDURE ExpandProc (m: MSIR.Module;  p: MSIR.Proc;  keep: Keep) =
       END;
     END;
     MSIR.SetCurrentSrcLine (0);
+    IF follow.size () > n THEN Reorder (p) END;
+    follow := NIL;
   END ExpandProc;
 
 PROCEDURE Expand (m: MSIR.Module;  keep: Keep := NIL) =

@@ -5438,11 +5438,39 @@ M3CG_HANDLER (JUMP)
   add_stmt (build1 (GOTO_EXPR, t_void, label));
 }
 
+/* cond, for a branch taken with the given frequency (M3CG.Frequency): tell
+   the optimizer if that is never (0) or always (100).  taken is cond's value
+   when the branch is taken. */
+static tree
+m3_expect (tree cond, UINT64 frequency, bool taken)
+{
+#if GCC47
+  if (optimize && (frequency == 0 || frequency == 100))
+  {
+    tree t = long_integer_type_node;
+    tree decl = builtin_decl_explicit (BUILT_IN_EXPECT);
+    if (!decl)
+    {
+      atomic_builtin (BUILT_IN_EXPECT,
+                      build_function_type_list (t, t, t, NULL_TREE),
+                      "__builtin_expect");
+      decl = builtin_decl_explicit (BUILT_IN_EXPECT);
+      TREE_READONLY (decl) = true;
+    }
+    cond = build_call_expr (decl, 2, fold_convert (t, cond),
+                            build_int_cst (t, (frequency == 100) == taken));
+    cond = build2 (NE_EXPR, boolean_type_node, cond, build_int_cst (t, 0));
+  }
+#endif
+  return cond;
+}
+
 M3CG_HANDLER (IF_TRUE)
 {
   tree cond = m3_cast (boolean_type_node, EXPR_REF (-1));
   EXPR_POP ();
 
+  cond = m3_expect (cond, frequency, true);
   add_stmt (build3 (COND_EXPR, t_void, cond,
                     build1 (GOTO_EXPR, t_void, label),
                     NULL_TREE));
@@ -5452,29 +5480,33 @@ M3CG_HANDLER (IF_FALSE)
 {
   tree cond = m3_cast (boolean_type_node, EXPR_REF (-1));
   EXPR_POP ();
+  cond = m3_expect (cond, frequency, false);
   add_stmt (build3 (COND_EXPR, t_void, cond,
                     NULL_TREE,
                     build1 (GOTO_EXPR, t_void, label)));
 }
 
 static void
-m3cg_if_compare (tree type, tree label, enum tree_code code)
+m3cg_if_compare (tree type, tree label, enum tree_code code,
+                 UINT64 frequency)
 {
   tree t1 = m3_cast (type, EXPR_REF (-1));
   tree t2 = m3_cast (type, EXPR_REF (-2));
-  add_stmt (build3 (COND_EXPR, t_void, build2 (code, boolean_type_node, t2, t1),
+  add_stmt (build3 (COND_EXPR, t_void,
+                    m3_expect (build2 (code, boolean_type_node, t2, t1),
+                               frequency, true),
                     build1 (GOTO_EXPR, t_void, label),
                     NULL_TREE));
   EXPR_POP ();
   EXPR_POP ();
 }
 
-M3CG_HANDLER (IF_EQ) { m3cg_if_compare (type, label, EQ_EXPR); }
-M3CG_HANDLER (IF_NE) { m3cg_if_compare (type, label, NE_EXPR); }
-M3CG_HANDLER (IF_GT) { m3cg_if_compare (type, label, GT_EXPR); }
-M3CG_HANDLER (IF_GE) { m3cg_if_compare (type, label, GE_EXPR); }
-M3CG_HANDLER (IF_LT) { m3cg_if_compare (type, label, LT_EXPR); }
-M3CG_HANDLER (IF_LE) { m3cg_if_compare (type, label, LE_EXPR); }
+M3CG_HANDLER (IF_EQ) { m3cg_if_compare (type, label, EQ_EXPR, frequency); }
+M3CG_HANDLER (IF_NE) { m3cg_if_compare (type, label, NE_EXPR, frequency); }
+M3CG_HANDLER (IF_GT) { m3cg_if_compare (type, label, GT_EXPR, frequency); }
+M3CG_HANDLER (IF_GE) { m3cg_if_compare (type, label, GE_EXPR, frequency); }
+M3CG_HANDLER (IF_LT) { m3cg_if_compare (type, label, LT_EXPR, frequency); }
+M3CG_HANDLER (IF_LE) { m3cg_if_compare (type, label, LE_EXPR, frequency); }
 
 M3CG_HANDLER (CASE_JUMP)
 {

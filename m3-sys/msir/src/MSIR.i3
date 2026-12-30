@@ -1174,9 +1174,16 @@ PROCEDURE BuildStore(b: Block;  value: Value;  addr: Value);
 
 PROCEDURE BuildBr(b: Block;  target: Block;
                   READONLY args: ARRAY OF Value);
+(* Which way a branch usually goes, where its builder knows.  The lowerings
+   pass it on, so that the usual way falls through and the other's code is
+   out of line. *)
+TYPE Usual = {Unknown, True, False};
+
 PROCEDURE BuildCondBr(b: Block;  cond: Value;
                       ifTrue: Block;   READONLY trueArgs:  ARRAY OF Value;
-                      ifFalse: Block;  READONLY falseArgs: ARRAY OF Value);
+                      ifFalse: Block;  READONLY falseArgs: ARRAY OF Value;
+                      usual := Usual.Unknown);
+PROCEDURE InsnUsual(i: Insn): Usual;
 
 PROCEDURE BuildRet(b: Block;  value: Value);  (* pass NIL for void return *)
 PROCEDURE BuildUnreachable(b: Block);
@@ -1423,6 +1430,11 @@ PROCEDURE BlockAppendInsn(b: Block;  i: Insn);
 PROCEDURE InsnMakeInvoke(i: Insn;  normal, unwind: Block);
 (* Turn i, whose result has v's type, into a copy of v (a no-op convert). *)
 PROCEDURE InsnMakeCopy(i: Insn;  v: Value);
+(* Take the read barrier off i, a gc.load or an atomic read that has one:
+   a gc.load becomes a load, and both record that no barrier is needed. *)
+PROCEDURE InsnDropReadBarrier(i: Insn);
+(* Does i give the traced reference it reads the read barrier? *)
+PROCEDURE InsnHasReadBarrier(i: Insn): BOOLEAN;
 PROCEDURE ProcClearScopes(p: Proc);
 (* Turn b's parameters into loads from slots[k] at the head of b, for
    lowerings that do not pass block arguments: the parameter Values become
@@ -1446,6 +1458,9 @@ PROCEDURE InsnUseCount(i: Insn): INTEGER;
 PROCEDURE InsnUse(i: Insn;  k: INTEGER): Value;
 PROCEDURE InsnSetUse(i: Insn;  k: INTEGER;  v: Value);
 PROCEDURE ProcRemoveBlock(p: Proc;  b: Block);
+(* Put p's blocks in a new order: order[k] is the present index of the block
+   to go k-th.  The entry stays first. *)
+PROCEDURE ProcOrderBlocks(p: Proc;  READONLY order: ARRAY OF INTEGER);
 PROCEDURE ProcMoveScope(s: Scope;  from, to: Proc);
 PROCEDURE ScopeSetParent(s, parent: Scope);
 PROCEDURE ProcInheritNames(q, p: Proc);

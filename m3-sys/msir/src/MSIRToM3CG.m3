@@ -11,7 +11,7 @@
 
 MODULE MSIRToM3CG;
 
-IMPORT RTParams, Stdio, MSIR, MSIRPrinter, MSIRRuntime, M3CG, M3CG_Ops, M3ID, RefSeq, M3RT, Target, TargetMap, TFloat, TInt, TWord, TextRefTbl, Fmt,
+IMPORT RTParams, Stdio, MSIR, MSIRPrinter, MSIRRuntime, M3CG, M3CG_Ops, M3ID, RefSeq, TextIntTbl, M3RT, Target, TargetMap, TFloat, TInt, TWord, TextRefTbl, Fmt,
        Text, Word, Wr, Thread, FileWr, OSError, TextSeq, TextArraySort, TextWr;
 
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
@@ -100,12 +100,15 @@ VAR
   statTbl   : TextRefTbl.T := NIL;  (* reason -> REF INTEGER, per compiler run *)
   inlineVal : MSIR.Value := NIL;  (* the deferred value being built *)
   noTrees   := FALSE;        (* @M3nomsirtrees *)
+  noRuns    := FALSE;        (* @M3nomsirruns *)
   noDead    := FALSE;        (* @M3nomsirdead: a temporary for every value, used or not *)
   noCalls   := FALSE;        (* @M3nomsircalltrees: every call result a temporary *)
   noFree    := FALSE;        (* @M3nomsirfreetemps: every temporary a local, never freed *)
-  blockTemp : TextRefTbl.T;   (* SSA name -> its DefAt, if read only in its own block *)
+  blockTemp : TextRefTbl.T;   (* SSA name -> its DefAt, if read only in its own run (FindRuns) *)
   insnTemps := NEW (RefSeq.T).init ();  (* Held slots of the current instruction *)
   freeAfter : REF ARRAY OF REF ARRAY OF FreeList;
+  inRun     : REF ARRAY OF BOOLEAN;  (* block k continues block k-1's run *)
+  nextBlk   : MSIR.Block := NIL;  (* the block to be generated after this one *)
                               (* [block][insn]: temporaries to free after the
                                  instruction is generated, per procedure *)
   noTypes  := FALSE;        (* @M3nomsirtypes: no type declarations (B52) *)
@@ -392,7 +395,7 @@ PROCEDURE ID (t: TEXT): M3ID.T =
 
 CONST
   Supported = SET OF Op {
-    Op.Alloca, Op.Load, Op.Store, Op.GcLoad, Op.GcStore, Op.GcDirty,
+    Op.Alloca, Op.Load, Op.Store, Op.GcStore, Op.GcDirty,
     Op.GcLoadBlock,
     Op.IAdd, Op.ISub, Op.IMul, Op.IDiv, Op.IMod, Op.IUDiv, Op.IUMod,
     Op.IAddOvf, Op.ISubOvf, Op.IMulOvf,
@@ -1425,6 +1428,7 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T;  loadMap := FALSE) =
     generated := NEW (TextRefTbl.Default).init ();
     curLine := -1;
     noTrees := RTParams.IsPresent ("nomsirtrees");
+    noRuns := RTParams.IsPresent ("nomsirruns");
     noDead := RTParams.IsPresent ("nomsirdead");
     noCalls := RTParams.IsPresent ("nomsircalltrees");
     noFree := RTParams.IsPresent ("nomsirfreetemps");
@@ -2590,12 +2594,33 @@ PROCEDURE PlaceBlock (p: MSIR.Proc;  bi: INTEGER;  label := TRUE) =
     placedBlk[bi] := TRUE;
     IF label AND bi > 0 THEN cg.set_label (LabelOf (b)) END;
     curScope := MSIR.BlockScope (b);
+    nextBlk := NextInScope (p, curScope, bi, inOrder := label);
     curPad := PadOf (curScope);
     FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
       GenInsn (MSIR.BlockInsn (b, ii));  FreeTemps (bi, ii, MSIR.BlockInsn (b, ii));
     END;
-    <* ASSERT slotsOut = 0 *>  (* every block-local value dead at its end *)
+    nextBlk := NIL;
+    <* ASSERT inRun[bi + 1] OR slotsOut = 0 *>  (* every run's value dead *)
   END PlaceBlock;
+
+(* The block of s that PlaceScope will place right after block bi, or NIL if
+   it places a nested scope then, or nothing.  A protected scope's entry is
+   placed out of its turn (PlaceChild): inOrder is FALSE for it. *)
+PROCEDURE NextInScope (p: MSIR.Proc;  s: MSIR.Scope;  bi: INTEGER;
+                       inOrder: BOOLEAN): MSIR.Block =
+  VAR j := 0;  bs: MSIR.Scope;
+  BEGIN
+    IF inOrder THEN j := bi + 1 END;
+    WHILE j < MSIR.ProcBlockCount (p) DO
+      IF NOT placedBlk[j] THEN
+        bs := MSIR.BlockScope (MSIR.ProcBlock (p, j));
+        IF bs = s THEN RETURN MSIR.ProcBlock (p, j) END;
+        IF MSIR.ScopeIsAncestor (s, bs) THEN RETURN NIL END;
+      END;
+      INC (j);
+    END;
+    RETURN NIL;
+  END NextInScope;
 
 (*----- ex_frame *)
 
@@ -3130,6 +3155,32 @@ PROCEDURE AggLoad (i: MSIR.Insn): BOOLEAN =
        AND MSIR.ValueName (res) # NIL AND IsAgg (MSIR.ValueType (res));
   END AggLoad;
 
+(* An atomic load of a scalar no wider than a word can be generated where its
+   value is used, if no other load comes before that (LoadsBetween): they may
+   not go ahead of it. *)
+PROCEDURE ScalarAtomicLoad (i: MSIR.Insn): BOOLEAN =
+  VAR res := MSIR.InsnResult (i);  t: MSIR.T;
+  BEGIN
+    IF MSIR.InsnOp (i) # Op.AtomicLoad OR MSIR.ValueName (res) = NIL THEN
+      RETURN FALSE;
+    END;
+    t := MSIR.ValueType (res);
+    IF IsInt (t) AND IntBits (t) > Target.Word.size THEN RETURN FALSE END;
+    RETURN NOT IsAgg (t) AND NOT IsOddInt (t);
+  END ScalarAtomicLoad;
+
+(* Does one of b's instructions strictly between j and e load? *)
+PROCEDURE LoadsBetween (b: MSIR.Block;  j, e: INTEGER): BOOLEAN =
+  BEGIN
+    FOR k := j + 1 TO e - 1 DO
+      IF MSIR.InsnOp (MSIR.BlockInsn (b, k))
+           IN SET OF Op {Op.Load, Op.OpenArraySize, Op.OpenArrayElemAddr} THEN
+        RETURN TRUE;
+      END;
+    END;
+    RETURN FALSE;
+  END LoadsBetween;
+
 (* Is u a Store, and operand k the value it stores? *)
 PROCEDURE StoredBy (u: MSIR.Insn;  k: INTEGER): BOOLEAN =
   BEGIN
@@ -3153,7 +3204,6 @@ PROCEDURE PushesOnce (u: MSIR.Insn;  k: INTEGER;  raises: BOOLEAN): BOOLEAN =
            pushed more than once *)
         RETURN k <= 1
            AND NOT IsOddInt (MSIR.ValueType (MSIR.InsnOperand (u, 0)));
-    | Op.GcLoad => RETURN k = 0;  (* the read barrier reads the result *)
     | Op.SubscriptCheck => RETURN k <= 1;  (* GenCheck *)
     | Op.NilCheck, Op.RangeCheck => RETURN k = 0;
     | Op.OpenArrayElemAddr => RETURN k >= 1;
@@ -3184,7 +3234,7 @@ PROCEDURE FirstPushed (u: MSIR.Insn;  raises: BOOLEAN): INTEGER =
       Op.FAdd, Op.FSub, Op.FMul, Op.FDiv, Op.FNeg, Op.FPAbs, Op.ICmp,
       Op.PtrAddDyn, Op.ArrayElemAddr, Op.PtrAdd, Op.FieldAddr, Op.OpenArraySize,
       Op.SIToFP, Op.FPToSI, Op.FPExt, Op.FPTrunc, Op.ZExt, Op.SExt,
-      Op.INarrow, Op.Convert, Op.CondBr, Op.Select, Op.GcLoad =>
+      Op.INarrow, Op.Convert, Op.CondBr, Op.Select =>
         RETURN 0;
     | Op.FCmp =>
         (* a < b and a <= b push b first *)
@@ -3276,6 +3326,7 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
     dead := NEW (TextRefTbl.Default).init ();
     unused := NEW (TextRefTbl.Default).init ();
     blockTemp := NIL;  freeAfter := NIL;
+    FindRuns (p);
     IF noTrees THEN RETURN END;  (* @M3nomsirtrees: every value a local *)
     IF stats THEN
       crossBlk := NEW (TextRefTbl.Default).init ();
@@ -3344,18 +3395,14 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
         END;
       END;
       (* the results nothing uses of the instructions that are generated
-         for their effect: Def pops them.  Not a gc.load's: its read
-         barrier reads the result back from its temporary after Def, and
-         would read one never written (stack garbage under the gcc back
-         end, which made the gcc-built cm3 fault at start-up; M3C's
-         zeroed locals hid it). *)
+         for their effect: Def pops them. *)
       FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
         b := MSIR.ProcBlock (p, bi);
         FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
           i := MSIR.BlockInsn (b, j);
           res := MSIR.InsnResult (i);
           IF NOT noDead AND res # NIL AND MSIR.ValueName (res) # NIL
-             AND MSIR.InsnOp (i) # Op.Alloca AND MSIR.InsnOp (i) # Op.GcLoad
+             AND MSIR.InsnOp (i) # Op.Alloca
              AND NOT dead.get (MSIR.ValueName (res), r)
              AND (NOT uses.get (MSIR.ValueName (res), r)
                   OR NARROW (r, Use).n = 0) THEN
@@ -3379,7 +3426,7 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
         END;
         FOR j := n - 1 TO 0 BY -1 DO
           i := MSIR.BlockInsn (b, j);
-          IF (Deferrable (i) OR AggLoad (i))
+          IF (Deferrable (i) OR AggLoad (i) OR ScalarAtomicLoad (i))
              AND uses.get (MSIR.ValueName (MSIR.InsnResult (i)), r) THEN
             u := r;
             IF u.n = 1 AND u.blk = b AND u.idx > j AND u.k >= 0
@@ -3391,7 +3438,8 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
               VAR e := at[u.idx];  (* where i would now be generated *)
               BEGIN
                 (* nothing impure strictly between j and e *)
-                IF impure[e] - impure[j + 1] = 0 THEN
+                IF impure[e] - impure[j + 1] = 0
+                   AND (NOT ScalarAtomicLoad (i) OR NOT LoadsBetween (b, j, e)) THEN
                   at[j] := e;
                   EVAL deferred.put (MSIR.ValueName (MSIR.InsnResult (i)), i);
                 END;
@@ -3485,13 +3533,98 @@ PROCEDURE ChooseDeferred (p: MSIR.Proc) =
    address to a callee that copies it on entry.  A value read in another
    block and a block parameter keep a local of their own. *)
 
-TYPE DefAt = REF RECORD blk, def: INTEGER;  last := -1;  cross := FALSE END;
+TYPE DefAt = REF RECORD
+       blk, def : INTEGER;             (* where it is defined *)
+       lastBlk, last := -1;            (* and read last *)
+       cross := FALSE;                 (* read outside its run *)
+     END;
+
+(* Find p's runs (into inRun).  A run is a sequence of blocks generated one
+   after the other that is entered only at its first, and inside which every
+   branch goes forward: a check or a read barrier in straight-line code makes
+   one, and so does an IF.  Control passes through a run's blocks in the
+   order they are generated, leaving some out, so what holds for the
+   temporaries of a block's straight-line code holds for a run's. *)
+PROCEDURE FindRuns (p: MSIR.Proc) =
+  VAR
+    n := MSIR.ProcBlockCount (p);
+    index := NEW (TextIntTbl.Default).init (n);
+    (* the first and last blocks that branch to each *)
+    lo := NEW (REF ARRAY OF INTEGER, n);
+    hi := NEW (REF ARRAY OF INTEGER, n);
+    head := 0;  i: MSIR.Insn;  b: MSIR.Block;  s: MSIR.Scope;
+
+  PROCEDURE Edge (from: INTEGER;  to: MSIR.Block) =
+    VAR k: INTEGER;
+    BEGIN
+      IF to # NIL AND index.get (MSIR.BlockLabel (to), k) THEN
+        lo[k] := MIN (lo[k], from);  hi[k] := MAX (hi[k], from);
+      END;
+    END Edge;
+
+  PROCEDURE Follows (k: INTEGER;  s: MSIR.Scope): BOOLEAN =
+    (* Is block k, of scope s as block k-1 is, generated right after it?
+       Not if block k-1 is the entry of a protected scope, which PlaceChild
+       generates first, and there are blocks of s before it. *)
+    BEGIN
+      IF MSIR.ScopeEntry (s) = MSIR.ProcBlock (p, k - 1) AND IsProtected (s) THEN
+        FOR j := 0 TO k - 2 DO
+          IF MSIR.ScopeIsAncestor (s, MSIR.BlockScope (MSIR.ProcBlock (p, j))) THEN
+            RETURN FALSE;
+          END;
+        END;
+      END;
+      RETURN TRUE;
+    END Follows;
+
+  BEGIN
+    inRun := NEW (REF ARRAY OF BOOLEAN, n + 1);
+    FOR k := 0 TO n - 1 DO
+      EVAL index.put (MSIR.BlockLabel (MSIR.ProcBlock (p, k)), k);
+      inRun[k] := FALSE;  lo[k] := n;  hi[k] := -1;
+    END;
+    inRun[n] := FALSE;
+    IF noRuns THEN RETURN END;  (* @M3nomsirruns *)
+    FOR k := 0 TO n - 1 DO
+      b := MSIR.ProcBlock (p, k);
+      IF MSIR.BlockInsnCount (b) > 0 THEN
+        i := MSIR.BlockInsn (b, MSIR.BlockInsnCount (b) - 1);
+        CASE MSIR.InsnOp (i) OF
+        | Op.Br, Op.UnwindTo => Edge (k, MSIR.InsnBrTarget (i, 0));
+        | Op.CondBr =>
+            Edge (k, MSIR.InsnBrTarget (i, 0));
+            Edge (k, MSIR.InsnBrTarget (i, 1));
+        | Op.Typecase =>
+            FOR c := 0 TO MSIR.InsnTypecaseClauseCount (i) - 1 DO
+              Edge (k, MSIR.InsnTypecaseClause (i, c).block);
+            END;
+        | Op.Case =>
+            Edge (k, MSIR.InsnBrTarget (i, 0));
+            FOR c := 0 TO MSIR.InsnCaseLabelCount (i) - 1 DO
+              Edge (k, MSIR.InsnCaseLabel (i, c).block);
+            END;
+        ELSE
+        END;
+      END;
+    END;
+    FOR k := 1 TO n - 1 DO
+      b := MSIR.ProcBlock (p, k);  s := MSIR.BlockScope (b);
+      (* of one scope with the block before, and generated right after it;
+         and entered only from the run so far *)
+      inRun[k] := lo[k] >= head AND lo[k] < k AND hi[k] < k
+                  AND s = MSIR.BlockScope (MSIR.ProcBlock (p, k - 1))
+                  AND (s = NIL OR MSIR.ScopeParent (s) = NIL
+                       OR MSIR.ScopeEntry (s) # b AND Follows (k, s));
+      IF NOT inRun[k] THEN head := k END;
+    END;
+  END FindRuns;
 
 PROCEDURE PlanFrees (p: MSIR.Proc;  uses: TextRefTbl.T) =
   VAR
     defs := NEW (TextRefTbl.Default).init ();
     b: MSIR.Block;  i: MSIR.Insn;  r: REFANY;  res: MSIR.Value;
     genAt: REF ARRAY OF INTEGER;  local: INTEGER;
+    run := NEW (REF ARRAY OF INTEGER, MSIR.ProcBlockCount (p));
 
   PROCEDURE Read (v: MSIR.Value;  bi, g: INTEGER) =
     VAR r: REFANY;  d: DefAt;
@@ -3499,10 +3632,16 @@ PROCEDURE PlanFrees (p: MSIR.Proc;  uses: TextRefTbl.T) =
       IF v = NIL OR MSIR.ValueDefInsn (v) = NIL OR MSIR.ValueName (v) = NIL
          OR NOT defs.get (MSIR.ValueName (v), r) THEN RETURN END;
       d := r;
-      IF d.blk # bi THEN d.cross := TRUE ELSE d.last := MAX (d.last, g) END;
+      IF run[d.blk] # run[bi] OR bi < d.blk THEN d.cross := TRUE;
+      ELSIF bi > d.lastBlk THEN d.lastBlk := bi;  d.last := g;
+      ELSIF bi = d.lastBlk THEN d.last := MAX (d.last, g);
+      END;
     END Read;
 
   BEGIN
+    FOR k := 0 TO LAST (run^) DO  (* the index of its run's first block *)
+      IF inRun[k] THEN run[k] := run[k - 1] ELSE run[k] := k END;
+    END;
     blockTemp := NEW (TextRefTbl.Default).init ();
     freeAfter := NEW (REF ARRAY OF REF ARRAY OF FreeList,
                       MSIR.ProcBlockCount (p));
@@ -3555,14 +3694,15 @@ PROCEDURE PlanFrees (p: MSIR.Proc;  uses: TextRefTbl.T) =
     BEGIN
       WHILE it.next (name, r) DO
         WITH d = NARROW (r, DefAt) DO
-          (* a value nothing reads (a gc.load's, which its read barrier
-             reads back while it is generated) lives only while its own
-             instruction is generated *)
-          IF NOT d.cross AND d.last < 0 THEN d.last := d.def END;
+          (* a value nothing reads lives only while its own instruction is
+             generated *)
+          IF NOT d.cross AND d.last < 0 THEN
+            d.lastBlk := d.blk;  d.last := d.def;
+          END;
           IF NOT d.cross THEN
             EVAL blockTemp.put (name, d);
-            freeAfter[d.blk][d.last] :=
-              NEW (FreeList, name := name, next := freeAfter[d.blk][d.last]);
+            freeAfter[d.lastBlk][d.last] :=
+              NEW (FreeList, name := name, next := freeAfter[d.lastBlk][d.last]);
           END;
         END;
       END;
@@ -4659,11 +4799,16 @@ PROCEDURE GenProc (p: MSIR.Proc) =
       FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
         b := MSIR.ProcBlock (p, bi);
         IF bi > 0 THEN cg.set_label (LabelOf (b)) END;
+        nextBlk := NIL;
+        IF bi < MSIR.ProcBlockCount (p) - 1 THEN
+          nextBlk := MSIR.ProcBlock (p, bi + 1);
+        END;
         FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
           GenInsn (MSIR.BlockInsn (b, ii));  FreeTemps (bi, ii, MSIR.BlockInsn (b, ii));
         END;
-        <* ASSERT slotsOut = 0 *>  (* every block-local value dead at its end *)
+        <* ASSERT inRun[bi + 1] OR slotsOut = 0 *>  (* every run's value dead *)
       END;
+      nextBlk := NIL;
     END;
     IF raisesPad # M3CG.No_label THEN EndRaises (p) END;
     cg.end_procedure (q);
@@ -4694,6 +4839,64 @@ PROCEDURE LocalName (v: MSIR.Value): TEXT =
     END;
     RETURN n;
   END LocalName;
+
+(* Push the operands of i, an icmp of values no wider than a register or a
+   pair of them, and return the type to compare them at. *)
+PROCEDURE PushCompared (i: MSIR.Insn): M3CG.ZType =
+  VAR t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
+  BEGIN
+    IF IsPtr (t) THEN
+      Binop (i);
+      RETURN Addr;
+    ELSIF MSIR.InsnCmpPred (i) IN SET OF MSIR.CmpPred {
+            MSIR.CmpPred.Ult, MSIR.CmpPred.Ule,
+            MSIR.CmpPred.Ugt, MSIR.CmpPred.Uge } THEN
+      Push (MSIR.InsnOperand (i, 0));  Mask (t);
+      Push (MSIR.InsnOperand (i, 1));  Mask (t);
+      RETURN StackW (t);
+    ELSE
+      Binop (i);
+      RETURN StackZ (t);
+    END;
+  END PushCompared;
+
+(* Branch to l if cond_br i's operand is sense: on the comparison itself
+   where it is one that is generated here. *)
+PROCEDURE BranchIf (i: MSIR.Insn;  sense: BOOLEAN;  l: M3CG.Label) =
+  CONST Not = ARRAY M3CG.CompareOp OF M3CG.CompareOp {
+    M3CG.CompareOp.NE, M3CG.CompareOp.EQ, M3CG.CompareOp.LE,
+    M3CG.CompareOp.LT, M3CG.CompareOp.GE, M3CG.CompareOp.GT };
+  VAR v := MSIR.InsnOperand (i, 0);  d := MSIR.ValueDefInsn (v);
+      z: M3CG.ZType;  op: M3CG.CompareOp;  freq := M3CG.Maybe;
+  BEGIN
+    IF MSIR.InsnUsual (i) # MSIR.Usual.Unknown THEN
+      IF (MSIR.InsnUsual (i) = MSIR.Usual.True) = sense
+        THEN freq := M3CG.Always
+        ELSE freq := M3CG.Never
+      END;
+    END;
+    IF d # NIL AND MSIR.InsnOp (d) = Op.ICmp AND IsDeferred (v)
+       AND NOT IsWideSet (MSIR.ValueType (MSIR.InsnOperand (d, 0))) THEN
+      z := PushCompared (d);
+      op := CmpOp (MSIR.InsnCmpPred (d));
+      IF NOT sense THEN op := Not[op] END;
+      cg.if_compare (z, op, l, freq);
+    ELSE
+      Push (v);
+      IF sense
+        THEN cg.if_true (StackZ (MSIR.ValueType (v)), l, freq);
+        ELSE cg.if_false (StackZ (MSIR.ValueType (v)), l, freq);
+      END;
+    END;
+  END BranchIf;
+
+(* Go to branch i's k-th target, by falling into it if it comes next. *)
+PROCEDURE GoTo (i: MSIR.Insn;  k: INTEGER) =
+  VAR target := MSIR.InsnBrTarget (i, k);
+  BEGIN
+    PassArgs (i, k, target);
+    IF target # nextBlk THEN cg.jump (LabelOf (target)) END;
+  END GoTo;
 
 (* Copy branch arguments to the target block's parameters. *)
 PROCEDURE PassArgs (i: MSIR.Insn;  k: INTEGER;  target: MSIR.Block) =
@@ -4901,7 +5104,7 @@ PROCEDURE WriteBarrier (container: MSIR.Value) =
     PushInt (Word.Shift (1, M3RT.RH_shift (M3RT.RH_dirty_offset,
                                          M3RT.RH_dirty_size)));
     cg.and (Int);
-    IfNonZero (Int, skip, M3CG.Likely);
+    IfNonZero (Int, skip, M3CG.Always);
     HookCall (MSIR.RtHook.CheckStoreTraced, container);
     cg.set_label (skip);
   END WriteBarrier;
@@ -4922,33 +5125,6 @@ PROCEDURE BlockReadBarrier (i: MSIR.Insn) =
       Arg {kind := ArgKind.Int, n := MSIR.InsnBlockStride (i), t := Int}});
     cg.call_direct (q, M3CG.Type.Void);
   END BlockReadBarrier;
-
-(* The CM3 read barrier on a loaded reference v.  The header is loaded with
-   acquire: a thread that finds the gray bit clear must go on to see the
-   object as the thread that cleaned it left it.  The collector stores the
-   header with release (RTCollector.StoreHeader).  The bit is extracted, a
-   BOOLEAN, so that M3C needs no temporary for the load (M3C.OnlyTested). *)
-PROCEDURE ReadBarrier (v: MSIR.Value) =
-  VAR skip := cg.next_label ();
-  BEGIN
-    Push (v);
-    cg.load_nil ();
-    cg.if_compare (Addr, M3CG.CompareOp.EQ, skip, M3CG.Maybe);
-    Push (v);
-    cg.loophole (Addr, Int);
-    PushInt (1);
-    cg.and (Int);
-    IfNonZero (Int, skip, M3CG.Never);
-    Push (v);
-    cg.add_offset (-Target.Address.bytes);
-    cg.load_ordered (Int, Int, M3CG.MemoryOrder.Acquire);
-    cg.extract_mn (Int, FALSE, M3RT.RH_shift (M3RT.RH_gray_offset,
-                                              M3RT.RH_gray_size),
-                   M3RT.RH_gray_size);
-    cg.if_false (Int, skip, M3CG.Likely);
-    HookCall (MSIR.RtHook.CheckLoadTracedRef, v);
-    cg.set_label (skip);
-  END ReadBarrier;
 
 (*------------------------------------------------- call arguments (B63) *)
 
@@ -5300,25 +5476,10 @@ CONST
     M3CG.AtomicOp.Sub, M3CG.AtomicOp.And, M3CG.AtomicOp.Or,
     M3CG.AtomicOp.Xor };
 
-PROCEDURE AtomicReadBarrier (i: MSIR.Insn): BOOLEAN =
-  (* Does the front end's decision give atomic read i's result the read
-     barrier?  A gc_ref result always carries a decision: the verifier
-     rejects an undecided one. *)
-  VAR d := MSIR.InsnAtomicBarrier (i);
-  BEGIN
-    <* ASSERT d # MSIR.BarrierDecision.Undecided
-              OR MSIR.Kind (MSIR.ValueType (MSIR.InsnResult (i)))
-                   # TypeKind.GcRef,
-       "atomic read of a gc_ref with no read-barrier decision" *>
-    RETURN d = MSIR.BarrierDecision.Read;
-  END AtomicReadBarrier;
-
 PROCEDURE GenAtomic (i: MSIR.Insn) =
   (* The atomic operations, as M3CG's: an operation's operands are pushed
      in the order M3CG_Ops gives, and a traced store's object (the last
-     operand, when there is one) gets the write barrier first, as GcStore.
-     A traced reference read gets the read barrier after it only where the
-     front end decided so (InsnAtomicBarrier = Read, D30). *)
+     operand, when there is one) gets the write barrier first, as GcStore. *)
   VAR op := MSIR.InsnOp (i);  nOps := MSIR.InsnOperandCount (i);
       res := MSIR.InsnResult (i);  rt: MSIR.T := NIL;
       ord := MemOrd (MSIR.InsnMemOrder (i));
@@ -5331,7 +5492,6 @@ PROCEDURE GenAtomic (i: MSIR.Insn) =
         Push (MSIR.InsnOperand (i, 0));
         cg.load_ordered (MType (rt), ZType (rt), ord);
         Def (res);
-        IF AtomicReadBarrier (i) THEN ReadBarrier (res) END;
     | Op.AtomicStore =>
         VAR val := MSIR.InsnOperand (i, 0);  vt := MSIR.ValueType (val);
         BEGIN
@@ -5351,7 +5511,6 @@ PROCEDURE GenAtomic (i: MSIR.Insn) =
                            ZType (rt), ord);
         END;
         Def (res);
-        IF AtomicReadBarrier (i) THEN ReadBarrier (res) END;
     | Op.AtomicCmpXchg =>
         VAR et := MSIR.InsnTargetType (i);
         BEGIN
@@ -5507,11 +5666,6 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
           END;
           Def (res);
         END;
-    | Op.GcLoad =>
-        Push (MSIR.InsnOperand (i, 0));
-        cg.load_indirect (0, Addr, Addr);
-        Def (res);
-        ReadBarrier (res);
     | Op.Store, Op.GcStore =>
         VAR val := MSIR.InsnOperand (i, 0);  vt := MSIR.ValueType (val);
         BEGIN
@@ -5705,25 +5859,9 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
                         CmpOp (MSIR.InsnCmpPred (i)), StackZ (rt));
         Def (res);
       ELSE
-        VAR pred := MSIR.InsnCmpPred (i);
-            t := MSIR.ValueType (MSIR.InsnOperand (i, 0));
-            unsigned := pred IN SET OF MSIR.CmpPred {
-                          MSIR.CmpPred.Ult, MSIR.CmpPred.Ule,
-                          MSIR.CmpPred.Ugt, MSIR.CmpPred.Uge };
-            z: M3CG.ZType;
+        VAR z := PushCompared (i);
         BEGIN
-          IF IsPtr (t) THEN
-            z := Addr;
-            Binop (i);
-          ELSIF unsigned THEN
-            z := StackW (t);
-            Push (MSIR.InsnOperand (i, 0));  Mask (t);
-            Push (MSIR.InsnOperand (i, 1));  Mask (t);
-          ELSE
-            z := StackZ (t);
-            Binop (i);
-          END;
-          cg.compare (z, StackZ (rt), CmpOp (pred));
+          cg.compare (z, StackZ (rt), CmpOp (MSIR.InsnCmpPred (i)));
           Def (res);
         END;
       END;
@@ -5781,24 +5919,27 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
           END;
         END;
 
-    | Op.Br =>
-        VAR target := MSIR.InsnBrTarget (i, 0);
-        BEGIN
-          PassArgs (i, 0, target);
-          cg.jump (LabelOf (target));
-        END;
+    | Op.Br => GoTo (i, 0);
     | Op.CondBr =>
         VAR t := MSIR.InsnBrTarget (i, 0);  f := MSIR.InsnBrTarget (i, 1);
-            edge := cg.next_label ();
+            noT := MSIR.InsnBrArgCount (i, 0) = 0;
+            noF := MSIR.InsnBrArgCount (i, 1) = 0;
+            edge: M3CG.Label;
         BEGIN
-          Push (MSIR.InsnOperand (i, 0));
-          cg.if_false (StackZ (MSIR.ValueType (MSIR.InsnOperand (i, 0))),
-                       edge, M3CG.Maybe);
-          PassArgs (i, 0, t);
-          cg.jump (LabelOf (t));
-          cg.set_label (edge);
-          PassArgs (i, 1, f);
-          cg.jump (LabelOf (f));
+          IF noT AND (t # nextBlk OR NOT noF) THEN
+            BranchIf (i, TRUE, LabelOf (t));
+            GoTo (i, 1);
+          ELSIF noF THEN
+            BranchIf (i, FALSE, LabelOf (f));
+            GoTo (i, 0);
+          ELSE
+            edge := cg.next_label ();
+            BranchIf (i, FALSE, edge);
+            PassArgs (i, 0, t);
+            cg.jump (LabelOf (t));
+            cg.set_label (edge);
+            GoTo (i, 1);
+          END;
         END;
     | Op.Ret =>
         IF nOps = 0 THEN PopRaisesFrame ();  cg.exit_proc (M3CG.Type.Void);

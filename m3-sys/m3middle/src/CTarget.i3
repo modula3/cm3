@@ -68,4 +68,17 @@ PROCEDURE ScalarAlign (bytes: INTEGER): INTEGER;
 (* The alignment C gives a struct member that is a scalar of this many
    bytes, or a smaller one. *)
 
+(* m3_likely (x) and m3_unlikely (x): x, a condition that usually holds, or
+   usually doesn't. *)
+CONST LikelyLines = ARRAY OF TEXT {
+"#ifndef m3_likely",
+"#if defined(__GNUC__) || defined(__clang__)",
+"#define m3_likely(x) __builtin_expect(!!(x), 1)",
+"#define m3_unlikely(x) __builtin_expect(!!(x), 0)",
+"#else",
+"#define m3_likely(x) (x)",
+"#define m3_unlikely(x) (x)",
+"#endif",
+"#endif"};
+
 END CTarget.
