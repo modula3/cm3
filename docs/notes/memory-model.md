@@ -91,7 +91,9 @@ need two barriers:
   could change, and then checked (a subscript, a reference tested for `NIL`, a
   `NARROW`, a `TYPECASE`, the selector of a `CASE`), is read once.
 - **Read and write words whole.** An aligned word, and so any reference, is
-  loaded and stored with one instruction.
+  loaded and stored with one instruction.  Where we generate C, that comes from
+  the compilers we use and not from C, which promises nothing about an ordinary
+  access in a race.
 - **Not invent writes.** A write that the program doesn't make could overwrite
   another thread's, in a program with no races.
 
@@ -103,8 +105,6 @@ need two barriers:
   doesn't promise that it copies a word at a time.  That matters for references,
   and for subranges and enumerations wider than a byte, whose checks the compiler
   drops because it trusts the type.
-- **`LONGINT` subranges on 32-bit targets.** They take two loads, so a racy read
-  can give a value outside the subrange, and no check is made.
 - **Unsafe code behind safe interfaces.** The unsafe modules of m3core and libm3
   have to cope with whatever a racing safe program passes them.  Nobody has gone
   through them with that in mind.
