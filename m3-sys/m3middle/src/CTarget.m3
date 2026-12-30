@@ -491,8 +491,12 @@ CONST CommonLines2 = ARRAY OF TEXT {
    compilers' built-ins where they have them: what
    std::numeric_limits<double> returns on gcc, clang and MSVC, without
    <limits>, which MSVC took more than half its compile time to parse in
-   a typical unit. *)
-"#if defined(__GNUC__) || defined(__clang__) || (defined(_MSC_VER) && _MSC_VER >= 1920)",
+   a typical unit.  MSVC has them only in C++; in C, its <math.h> defines
+   INFINITY and NAN by these overflowing products. *)
+"#if defined(_MSC_VER) && !defined(__clang__) && !defined(__cplusplus)",
+"#define INFINITY (1e+300 * 1e+300)",
+"#define NAN (-(1e+300 * 1e+300 * 0.0))",
+"#elif defined(__GNUC__) || defined(__clang__) || (defined(_MSC_VER) && _MSC_VER >= 1920)",
 "#define INFINITY (__builtin_huge_val())",
 "#define NAN (__builtin_nan(\"0\"))",
 "#else",
