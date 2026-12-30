@@ -56,6 +56,66 @@ PROCEDURE ByteSize(t: Type.T): INTEGER =
     RETURN info.size DIV Target.Byte;
   END ByteSize;
 
+PROCEDURE CanMix(t: Type.T): BOOLEAN =
+  VAR
+    info: Type.Info;  u, index, elt: Type.T;  fields: Value.T;
+    field: Field.Info;  min, max, n, half: Target.Int;
+  BEGIN
+    IF t = NIL THEN RETURN FALSE END;
+    u := Type.CheckInfo(t, info);
+    IF 0 <= info.size AND info.size <= Target.Byte THEN RETURN FALSE END;
+    u := Type.CheckInfo(Type.StripPacked(u), info);
+    CASE info.class OF
+    | Type.Class.Ref, Type.Class.Object, Type.Class.Opaque,
+      Type.Class.Procedure =>
+        RETURN TRUE;
+    | Type.Class.Enum, Type.Class.Subrange =>
+        IF NOT Type.GetBounds(u, min, max) THEN RETURN FALSE END;
+        IF TInt.EQ(min, TInt.Zero) THEN
+          (* [0 .. 2^k - 1]: each byte's values are independent *)
+          RETURN NOT (TInt.Add(max, TInt.One, n) AND IsPower2(n))
+                 AND NOT TInt.EQ(max, Target.Integer.max)
+                 AND NOT TInt.EQ(max, Target.Longint.max);
+        END;
+        (* all the values of its bits: [-2^k .. 2^k - 1], where 2^k is the
+           weight of the sign *)
+        EVAL Type.CheckInfo(t, info);
+        IF info.size >= Target.Longint.size THEN
+          RETURN NOT (TInt.EQ(min, Target.Longint.min)
+                      AND TInt.EQ(max, Target.Longint.max));
+        END;
+        half := TInt.One;
+        FOR i := 1 TO info.size - 1 DO
+          IF NOT TInt.Add(half, half, half) THEN RETURN TRUE END;
+        END;
+        RETURN NOT (TInt.Add(max, TInt.One, n) AND TInt.EQ(n, half)
+                    AND TInt.Subtract(TInt.Zero, half, n) AND TInt.EQ(n, min));
+    | Type.Class.Array =>
+        RETURN ArrayType.Split(u, index, elt) AND CanMix(elt);
+    | Type.Class.OpenArray =>
+        RETURN CanMix(OpenArrayType.NonopenEltType(u));
+    | Type.Class.Record =>
+        IF NOT RecordType.Split(u, fields) THEN RETURN FALSE END;
+        WHILE fields # NIL DO
+          Field.Split(fields, field);
+          IF CanMix(field.type) THEN RETURN TRUE END;
+          fields := fields.next;
+        END;
+        RETURN FALSE;
+    ELSE
+        RETURN FALSE;
+    END;
+  END CanMix;
+
+PROCEDURE IsPower2(READONLY n: Target.Int): BOOLEAN =
+  VAR p := TInt.One;
+  BEGIN
+    WHILE TInt.LT(p, n) DO
+      IF NOT TInt.Add(p, p, p) THEN RETURN FALSE END;
+    END;
+    RETURN TInt.EQ(p, n);
+  END IsPower2;
+
 PROCEDURE LoadBarrier(t: Type.T;  VAR bytes: INTEGER): MSIR.GcMapBytes =
   VAR info: Type.Info;
   BEGIN

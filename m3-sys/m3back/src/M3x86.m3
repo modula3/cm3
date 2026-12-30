@@ -3386,7 +3386,12 @@ PROCEDURE copy (u: U;  n: INTEGER;  type: MType;  overlap: BOOLEAN) =
       size := 4;
     END;
 
-    IF size = 2 AND Word.And(n, 1) = 0 THEN
+    IF size = 1 AND Word.And(n, 1) = 0 THEN
+      (* an even number of bytes may be 16-bit elements, which must not be
+         copied in halves: another thread may be writing them *)
+      n := Word.Shift(n, -1);
+      size := 2;
+    ELSIF size = 2 AND Word.And(n, 1) = 0 THEN
       n := Word.Shift(n, -1);
       size := 4;
     END;

@@ -746,7 +746,8 @@ PROCEDURE StructRoArg (form: T;  actual: Expr.T): MSIR.Value =
         (* Byte-addressable actual: copy the formal's byte size into a temp. *)
         b    := MSIRBuilder.CurrentBlock ();
         slot := MSIR.BuildAlloca (b, "", formT);
-        MSIRBuilder.EmitMemcpy (slot, lv, formTypeInfo.size DIV Target.Byte);
+        MSIRBuilder.EmitMemcpy (slot, lv, formTypeInfo.size DIV Target.Byte,
+                                    whole := MSIRType.CanMix (formInfo.type));
         (* The block read barrier on the copy where the front end decides
            (#1388). *)
         IF Expr.CopyNeedsBarrier (actual) THEN
@@ -994,7 +995,8 @@ PROCEDURE GenValueOpenArg (form: T;  actual: Expr.T): MSIR.Value =
             copyA := MSIR.BuildAlloca (b, "", MSIR.TI (Target.Byte));
             IF totalBytes > 1 THEN MSIR.AllocaSetCount (copyA, totalBytes) END;
           END;
-          MSIRBuilder.EmitMemcpy (copyA, lval, totalBytes);
+          MSIRBuilder.EmitMemcpy (copyA, lval, totalBytes,
+                                      whole := MSIRType.CanMix (formType));
           IF eltPackBits MOD Target.Byte = 0 AND totalElts > 0
              AND Expr.CopyNeedsBarrier (actual) THEN
             MSIRBuilder.EmitLoadBlock (
@@ -1076,7 +1078,8 @@ PROCEDURE GenValueOpenArg (form: T;  actual: Expr.T): MSIR.Value =
              (Variable.CopyOpenArray), not the stack, whose size is
              unbounded here and whose threads' stacks are small. *)
           RETURN Variable.CopyOpenArray (form.refType, dims^, srcDataPtr,
-                                             totalBytesDyn);
+                                             totalBytesDyn,
+                                             MSIRType.CanMix (formType));
         END;
       END;
     END;
@@ -1128,7 +1131,8 @@ PROCEDURE GenValueOpenArg (form: T;  actual: Expr.T): MSIR.Value =
     b     := MSIRBuilder.CurrentBlock ();
     copyA := MSIR.BuildAlloca (b, "", eltMsirT);
     IF totalElts > 1 THEN MSIR.AllocaSetCount (copyA, totalElts) END;
-    MSIRBuilder.EmitMemcpy (copyA, dataPtr, totalBytes);
+    MSIRBuilder.EmitMemcpy (copyA, dataPtr, totalBytes,
+                                whole := MSIRType.CanMix (formType));
     IF eltPackBits MOD Target.Byte = 0 AND Expr.CopyNeedsBarrier (actual) THEN
       MSIRBuilder.EmitLoadBlock (
         copyA, MSIRType.BlockMap (OpenArrayType.NonopenEltType (formType)),

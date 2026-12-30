@@ -137,6 +137,7 @@ VAR
   lastResultLoad, lastResultTemp: MSIR.Value := NIL;
   memmoveProc: MSIR.Proc := NIL; (* lazy C memmove stub *)
   memcmpProc: MSIR.Proc := NIL;  (* lazy C memcmp stub *)
+  copyEltsProc: MSIR.Proc := NIL;  (* lazy RTMisc.CopyElements stub *)
   memsetProc: MSIR.Proc := NIL;  (* lazy C memset stub *)
 
 PROCEDURE IsScalarType(mt: MSIR.T): BOOLEAN =
@@ -621,7 +622,7 @@ PROCEDURE LoadBlock(addr: MSIR.Value;  ty: MSIR.T;  map: MSIR.GcMapBytes;
     IF curBlock = NIL OR abandoned THEN RETURN NIL END;
     IF map # NIL THEN
       tmp := MSIR.BuildAlloca(CurrentBlock(), "", ty);
-      EmitMemcpy(tmp, addr, bytes);
+      EmitMemcpy(tmp, addr, bytes, whole := TRUE);  (* it holds references *)
       EmitLoadBlock(tmp, map);
       RETURN MSIR.BuildLoad(CurrentBlock(), "", ty, tmp);
     END;
@@ -2154,6 +2155,7 @@ PROCEDURE BeginModule() =
     constArraySeq    := 0;
     memcpyProc       := NIL;
     memmoveProc      := NIL;
+    copyEltsProc     := NIL;
     memcmpProc       := NIL;
     memsetProc       := NIL;
     MSIRType.Reset();
@@ -2185,9 +2187,15 @@ PROCEDURE EmitLoadBlock(dst: MSIR.Value;  map: MSIR.GcMapBytes;
     MSIR.BuildGcLoadBlock(CurrentBlock(), dst, n, map, stride);
   END EmitLoadBlock;
 
-PROCEDURE EmitMemcpy(dst, src: MSIR.Value; byteCount: INTEGER) =
+PROCEDURE EmitMemcpy(dst, src: MSIR.Value; byteCount: INTEGER;
+                     whole := FALSE) =
   BEGIN
     IF curBlock = NIL OR abandoned THEN RETURN END;
+    IF whole THEN
+      EmitCopyElements(dst, src,
+                       MSIR.ConstInt(MSIR.TI(Target.Integer.size), byteCount));
+      RETURN;
+    END;
     EVAL MSIR.BuildCall(CurrentBlock(), "", GetMemcpyProc(),
       ARRAY OF MSIR.Value{dst, src,
         MSIR.ConstInt(MSIR.TI(Target.Integer.size), byteCount)});
@@ -2244,16 +2252,36 @@ PROCEDURE EndCountedLoop(READONLY l: CountedLoop) =
     curBlock := l.exit;
   END EndCountedLoop;
 
-PROCEDURE EmitMemcpyDyn(dst, src, byteCount: MSIR.Value) =
+(* RTMisc.CopyElements (src, dst, byteCount) *)
+PROCEDURE EmitCopyElements(dst, src, byteCount: MSIR.Value) =
+  VAR ptrT := MSIR.TPtr(MSIR.TVoid());
+  BEGIN
+    IF copyEltsProc = NIL THEN
+      copyEltsProc := MSIR.NewProc("RTMisc__CopyElements",
+        ARRAY OF MSIR.Param{
+          MSIR.Param{name := "src",  type := ptrT, mode := MSIR.ParamMode.ByValue},
+          MSIR.Param{name := "dest", type := ptrT, mode := MSIR.ParamMode.ByValue},
+          MSIR.Param{name := "len",  type := MSIR.TI(Target.Integer.size),
+                     mode := MSIR.ParamMode.ByValue}
+        },
+        MSIR.TVoid());
+    END;
+    EVAL MSIR.BuildCall(CurrentBlock(), "", copyEltsProc,
+      ARRAY OF MSIR.Value{src, dst, byteCount});
+  END EmitCopyElements;
+
+PROCEDURE EmitMemcpyDyn(dst, src, byteCount: MSIR.Value;  whole := FALSE) =
   BEGIN
     IF curBlock = NIL OR abandoned THEN RETURN END;
+    IF whole THEN EmitCopyElements(dst, src, byteCount);  RETURN END;
     EVAL MSIR.BuildCall(CurrentBlock(), "", GetMemcpyProc(),
       ARRAY OF MSIR.Value{dst, src, byteCount});
   END EmitMemcpyDyn;
 
-PROCEDURE EmitMemmoveDyn(dst, src, byteCount: MSIR.Value) =
+PROCEDURE EmitMemmoveDyn(dst, src, byteCount: MSIR.Value;  whole := FALSE) =
   BEGIN
     IF curBlock = NIL OR abandoned THEN RETURN END;
+    IF whole THEN EmitCopyElements(dst, src, byteCount);  RETURN END;
     IF memmoveProc = NIL THEN
       memmoveProc := MSIR.NewProc("memmove",
         ARRAY OF MSIR.Param{

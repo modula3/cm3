@@ -1552,7 +1552,8 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
                         MSIR.BuildIMul (blk, "", MSIR.ConstInt (intT, i),
                                         elemBytes));
           BEGIN
-            MSIRBuilder.EmitMemcpyDyn (dstI, dataI, elemBytes);
+            MSIRBuilder.EmitMemcpyDyn (dstI, dataI, elemBytes,
+                                       whole := MSIRType.CanMix (innerT));
             (* The block read barrier on the element's copy where the front
                end decides (#1388): its tot non-open elements. *)
             IF packBits > 0 AND Expr.CopyNeedsBarrier (arg) THEN
@@ -1965,7 +1966,8 @@ BEGIN
             elemAddr := MSIR.BuildArrayElemAddr (b, "", alloca,
                           MSIR.ConstInt (intT, i));
             IF eltBytes > 0 THEN
-              MSIRBuilder.EmitMemcpy (elemAddr, src, eltBytes);
+              MSIRBuilder.EmitMemcpy (elemAddr, src, eltBytes,
+                                      whole := MSIRType.CanMix (innerT));
               (* The block read barrier on the element's copy where the
                  front end decides (#1388).  The copy is of the element's
                  type, whatever arg is (an open array, say). *)

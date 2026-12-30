@@ -13,7 +13,7 @@
 MODULE MSIRToLLVM;
 
 IMPORT RTParams;
-IMPORT MSIR, Wr, Fmt, Thread, Text, RefSeq, TextWr, Word;
+IMPORT MSIR, Wr, Fmt, Thread, Text, RefSeq, TextRefTbl, TextWr, Word;
 IMPORT Target, TFloat, TInt, TWord, M3RT, Process, MSIREH, MSIRRuntime, MSIROnce, MSIRPrinter;
 IMPORT MSIRCAbi, MSIRLayout;
 <*FATAL Thread.Alerted, Wr.Failure*>
@@ -147,6 +147,10 @@ VAR
   pendingTC:     RefSeq.T    := NIL;   (* TCEntry list, built during EmitInsn *)
   pendingBlockMaps: RefSeq.T := NIL;   (* gc.load_block maps (GcMapBytes),
                                           @__m3_blockmap.<index> *)
+  wordVals:      TextRefTbl.T := NIL;  (* the procedure's loaded values
+                                          copied in words (FindWordVals) *)
+  pendingImages: RefSeq.T := NIL;      (* the constants in @__m3_image.k,
+                                          which StoreWords copies *)
   tbaaNodes:     RefSeq.T    := NIL;   (* TbaaNode: the nodes used so far *)
   tbaaUsed:      BOOLEAN     := FALSE; (* any access tagged *)
 
@@ -696,6 +700,161 @@ PROCEDURE EmitWideSetStore(wr: Wr.T;  val: TEXT;  t: MSIR.T;
     LLAlign(wr, t);
     Wr.PutText(wr, tbaa & "\n");
   END EmitWideSetStore;
+
+(*------------------------------------------- records laid out as bytes *)
+
+(* A record or array that LLVM's types cannot lay out is bytes, [N x i8]
+   (MSIRType.ByteArrayFallback), and as that type LLVM copies it a byte at a
+   time.  It may hold references and other scalars that must be copied whole,
+   as another thread may be writing them (MSIR-design O28).  So where a value
+   is only copied, a load whose uses are all stores, both name another type
+   of the same size: words of the record's alignment.  This is also fewer
+   instructions. *)
+
+(* The bytes to a word of t, if it is such bytes; 1 if it is not. *)
+PROCEDURE ByteUnit(t: MSIR.T): INTEGER =
+  VAR u: INTEGER;
+  BEGIN
+    IF t = NIL OR MSIR.Kind(t) # MSIR.TypeKind.FixedArray
+       OR MSIR.BitWidth(MSIR.FixedArrayElt(t)) # 8 THEN
+      RETURN 1;
+    END;
+    u := MAX(1, MIN(MSIR.TypeAlign(t), Target.Integer.size) DIV 8);
+    IF MSIR.FixedArrayLen(t) < u THEN RETURN 1 END;
+    RETURN u;
+  END ByteUnit;
+
+(* Is any part of t such bytes? *)
+PROCEDURE HoldsBytes(t: MSIR.T): BOOLEAN =
+  BEGIN
+    IF t = NIL THEN RETURN FALSE END;
+    CASE MSIR.Kind(t) OF
+    | MSIR.TypeKind.FixedArray =>
+        RETURN ByteUnit(t) > 1 OR HoldsBytes(MSIR.FixedArrayElt(t));
+    | MSIR.TypeKind.Struct =>
+        FOR i := 0 TO MSIR.StructFieldCount(t) - 1 DO
+          IF HoldsBytes(MSIR.StructField(t, i).type) THEN RETURN TRUE END;
+        END;
+        RETURN FALSE;
+    ELSE RETURN FALSE;
+    END;
+  END HoldsBytes;
+
+(* The type t is copied as: t, with its bytes as words. *)
+PROCEDURE LLWordType(wr: Wr.T;  t: MSIR.T) =
+  VAR u, n: INTEGER;
+  BEGIN
+    IF NOT HoldsBytes(t) THEN LLMemType(wr, t);  RETURN END;
+    IF MSIR.Kind(t) = MSIR.TypeKind.Struct THEN
+      Wr.PutText(wr, "{ ");
+      FOR i := 0 TO MSIR.StructFieldCount(t) - 1 DO
+        IF i > 0 THEN Wr.PutText(wr, ", ") END;
+        LLWordType(wr, MSIR.StructField(t, i).type);
+      END;
+      Wr.PutText(wr, " }");
+      RETURN;
+    END;
+    u := ByteUnit(t);  n := MSIR.FixedArrayLen(t);
+    IF u = 1 THEN
+      Wr.PutText(wr, "[" & Fmt.Int(n) & " x ");
+      LLWordType(wr, MSIR.FixedArrayElt(t));
+      Wr.PutText(wr, "]");
+    ELSIF n MOD u = 0 THEN
+      Wr.PutText(wr, "[" & Fmt.Int(n DIV u) & " x i" & Fmt.Int(8 * u) & "]");
+    ELSE
+      Wr.PutText(wr, "<{ [" & Fmt.Int(n DIV u) & " x i" & Fmt.Int(8 * u) & "], ["
+                     & Fmt.Int(n MOD u) & " x i8] }>");
+    END;
+  END LLWordType;
+
+(* The alignment LLVM assumes for t itself: no more is known of an address
+   that is loaded or stored as words. *)
+PROCEDURE LLWordAlign(wr: Wr.T;  t: MSIR.T) =
+  BEGIN
+    Wr.PutText(wr, ", align " & Fmt.Int(NaturalAlign(t)));
+  END LLWordAlign;
+
+(* Set wordVals to p's loaded values that hold bytes and are only stored. *)
+PROCEDURE FindWordVals(p: MSIR.Proc) =
+  VAR b: MSIR.Block;  i: MSIR.Insn;  v: MSIR.Value;  r: REFANY;
+  BEGIN
+    wordVals := NIL;
+    FOR bi := 0 TO MSIR.ProcBlockCount(p) - 1 DO
+      b := MSIR.ProcBlock(p, bi);
+      FOR ii := 0 TO MSIR.BlockInsnCount(b) - 1 DO
+        i := MSIR.BlockInsn(b, ii);
+        IF MSIR.InsnOp(i) = MSIR.Op.Load AND NOT MSIR.InsnOnce(i)
+           AND HoldsBytes(MSIR.ValueType(MSIR.InsnResult(i))) THEN
+          IF wordVals = NIL THEN wordVals := NEW(TextRefTbl.Default).init() END;
+          EVAL wordVals.put(MSIR.ValueName(MSIR.InsnResult(i)), i);
+        END;
+      END;
+    END;
+    IF wordVals = NIL THEN RETURN END;
+    FOR bi := 0 TO MSIR.ProcBlockCount(p) - 1 DO
+      b := MSIR.ProcBlock(p, bi);
+      FOR ii := 0 TO MSIR.BlockInsnCount(b) - 1 DO
+        i := MSIR.BlockInsn(b, ii);
+        IF MSIR.InsnOp(i) # MSIR.Op.Store THEN
+          FOR u := 0 TO MSIR.InsnUseCount(i) - 1 DO
+            v := MSIR.InsnUse(i, u);
+            IF IsWordVal(v) THEN EVAL wordVals.delete(MSIR.ValueName(v), r) END;
+          END;
+        END;
+      END;
+    END;
+  END FindWordVals;
+
+PROCEDURE IsWordVal(v: MSIR.Value): BOOLEAN =
+  VAR r: REFANY;
+  BEGIN
+    RETURN wordVals # NIL AND v # NIL
+       AND MSIR.GetValueKind(v) = MSIR.ValueKind.InsnResult
+       AND wordVals.get(MSIR.ValueName(v), r);
+  END IsWordVal;
+
+(* Store v at addr in words, if it is a word value, or a constant whose place
+   holds bytes: FALSE if neither. *)
+PROCEDURE StoreWords(wr: Wr.T;  v, addr: MSIR.Value): BOOLEAN =
+  VAR t := MSIR.ValueType(v);  tmp: TEXT;
+  BEGIN
+    IF IsWordVal(v) THEN
+      Wr.PutText(wr, "  store ");
+      LLWordType(wr, t);
+      Wr.PutText(wr, " ");  LLOpVal(wr, v);
+    ELSIF MSIR.GetValueKind(v) = MSIR.ValueKind.ConstNil THEN
+      IF NOT HoldsBytes(t) THEN RETURN FALSE END;
+      Wr.PutText(wr, "  store ");
+      LLWordType(wr, t);
+      Wr.PutText(wr, " zeroinitializer");
+    ELSIF MSIR.GetValueKind(v) IN SET OF MSIR.ValueKind {
+            MSIR.ValueKind.ConstStruct, MSIR.ValueKind.ConstAggArray } THEN
+      (* The type is the place's: v's own, if v has references, is their
+         runs of bytes (RecordExpr.TryPackedRecordConst).  LLVM has no
+         constant of words with an address among them, so v is copied from
+         a constant in memory. *)
+      IF MSIR.Kind(MSIR.ValueType(addr)) # MSIR.TypeKind.Ptr THEN RETURN FALSE END;
+      t := MSIR.EltType(MSIR.ValueType(addr));
+      IF NOT HoldsBytes(t) THEN RETURN FALSE END;
+      IF pendingImages = NIL THEN pendingImages := NEW(RefSeq.T).init() END;
+      pendingImages.addhi(v);
+      tmp := NewAux();
+      Wr.PutText(wr, "  " & tmp & " = load ");
+      LLWordType(wr, t);
+      Wr.PutText(wr, ", ptr @__m3_image." & Fmt.Int(pendingImages.size() - 1));
+      LLWordAlign(wr, t);
+      Wr.PutText(wr, "\n  store ");
+      LLWordType(wr, t);
+      Wr.PutText(wr, " " & tmp);
+    ELSE
+      RETURN FALSE;
+    END;
+    Wr.PutText(wr, ", ptr ");
+    LLOpVal(wr, addr);
+    LLWordAlign(wr, t);
+    Wr.PutText(wr, "\n");
+    RETURN TRUE;
+  END StoreWords;
 
 PROCEDURE EmitFloatHex(wr: Wr.T;  v: MSIR.Value) =
   VAR
@@ -1405,6 +1564,13 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         EmitWideSetLoad(wr, MSIR.ValueName(res), MSIR.ValueType(res),
                         LLOpValStr(MSIR.InsnOperand(i, 0)),
                         TbaaText(MSIR.InsnOperand(i, 0), MSIR.ValueType(res)));
+      ELSIF IsWordVal(res) THEN
+        Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = load ");
+        LLWordType(wr, MSIR.ValueType(res));
+        Wr.PutText(wr, ", ptr ");
+        LLOpVal(wr, MSIR.InsnOperand(i, 0));
+        LLWordAlign(wr, MSIR.ValueType(res));
+        Wr.PutText(wr, "\n");
       ELSE
         VAR raw := MSIR.ValueName(res);
         BEGIN
@@ -1433,6 +1599,8 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
                          LLOpValStr(MSIR.InsnOperand(i, 1)),
                          TbaaText(MSIR.InsnOperand(i, 1),
                                   MSIR.ValueType(MSIR.InsnOperand(i, 0))));
+      ELSIF StoreWords(wr, MSIR.InsnOperand(i, 0), MSIR.InsnOperand(i, 1)) THEN
+        (* done *)
       ELSE
         Wr.PutText(wr, "  store ");
         LLTypedVal(wr, MSIR.InsnOperand(i, 0));
@@ -4518,6 +4686,7 @@ PROCEDURE EmitProc(wr: Wr.T;  p: MSIR.Proc) =
 
     curDbgLocIdx := GetProcLocIdx(p);
     curEmitProc  := p;
+    FindWordVals(p);
 
     (* Inline the entry block (block 0) so param declares land inside it.
        @llvm.dbg.declare instructions must be inside a basic block, not before
@@ -6275,6 +6444,7 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
     caseN           := 0;
     pendingTC     := NIL;
     pendingBlockMaps := NIL;
+    pendingImages := NIL;
     tbaaNodes     := NIL;  tbaaUsed := FALSE;
     needsEH       := ModuleHasEH(m);
     needsGC       := ModuleHasGcOps(m);
@@ -6538,6 +6708,17 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
         END;
         pendingBlockMaps := NIL;
       END;
+    END;
+
+    (* the constants StoreWords copies *)
+    IF pendingImages # NIL THEN
+      FOR k := 0 TO pendingImages.size() - 1 DO
+        Wr.PutText(wr, "@__m3_image." & Fmt.Int(k)
+                       & " = private unnamed_addr constant ");
+        LLTypedVal(wr, NARROW(pendingImages.get(k), MSIR.Value));
+        Wr.PutText(wr, ", align 16\n");
+      END;
+      pendingImages := NIL;
     END;
 
     EmitTbaaMetadata(wr);

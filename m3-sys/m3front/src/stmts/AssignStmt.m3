@@ -677,7 +677,8 @@ PROCEDURE Compile (p: P) =
               srcPtr := MSIR.BuildOpenArrayElemAddr (blk2, "", rhsVal, zeros^);
               EVAL Type.CheckInfo (Expr.TypeOf (p.lhs), lhsInfo);
               nBytes := lhsInfo.size DIV Target.Char.size;
-              MSIRBuilder.EmitMemcpy (lhsPtr, srcPtr, nBytes);
+              MSIRBuilder.EmitMemcpy (lhsPtr, srcPtr, nBytes,
+                                      whole := MSIRType.CanMix (Expr.TypeOf (p.lhs)));
               BarrierAfterCopy (p, lhsPtr);
             END;
           ELSIF MSIR.Kind (eltT) = MSIR.TypeKind.OpenArray AND
@@ -793,7 +794,8 @@ PROCEDURE Compile (p: P) =
                   END;
                   (* The two may be parts of one array (SUBARRAY (a, 0, n) :=
                      SUBARRAY (a, 1, n)): a copy that allows overlap. *)
-                  MSIRBuilder.EmitMemmoveDyn (dstDataPtr, srcDataPtr, totalBytes);
+                  MSIRBuilder.EmitMemmoveDyn (dstDataPtr, srcDataPtr, totalBytes,
+                                              whole := MSIRType.CanMix (Expr.TypeOf (p.rhs)));
                   (* The elements came from the rhs's storage: the block
                      read barrier on them (#1388), per element. *)
                   IF packBits MOD Target.Byte = 0
@@ -842,10 +844,34 @@ PROCEDURE Compile (p: P) =
           END;
         END;
       END;
-      MSIR.BuildStore (MSIRBuilder.CurrentBlock(), rhsVal, lhsPtr);
+      IF NOT CopyWhole (Expr.TypeOf (p.lhs), lhsPtr, rhsVal) THEN
+        MSIR.BuildStore (MSIRBuilder.CurrentBlock(), rhsVal, lhsPtr);
+      END;
     END;
     Expr.NoteWrite (p.lhs);
   END Compile;
+
+PROCEDURE CopyWhole (t: Type.T;  lhsPtr, rhsVal: MSIR.Value): BOOLEAN =
+  (* If rhsVal is a record or array, just loaded, that the C compiler or
+     LLVM would copy to lhsPtr by calling memcpy, and it holds scalars that
+     must not be copied in parts, copy it from where it was loaded with
+     RTMisc.CopyElements.  Smaller ones they copy in line, in the widest
+     pieces that fit. *)
+  CONST InLine = 64;  (* bytes; 16 if not whole words *)
+  VAR info: Type.Info;  src: MSIR.Value;  bytes: INTEGER;
+  BEGIN
+    IF NOT MSIR.IsLarge (MSIR.ValueType (rhsVal)) THEN RETURN FALSE END;
+    EVAL Type.CheckInfo (t, info);
+    IF info.size MOD Target.Byte # 0 THEN RETURN FALSE END;
+    bytes := info.size DIV Target.Byte;
+    IF bytes <= 16 OR (bytes <= InLine AND info.size MOD Target.Word.size = 0) THEN
+      RETURN FALSE;
+    END;
+    src := LoadedFrom (rhsVal);
+    IF src = NIL OR NOT MSIRType.CanMix (t) THEN RETURN FALSE END;
+    MSIRBuilder.EmitMemcpy (lhsPtr, src, bytes, whole := TRUE);
+    RETURN TRUE;
+  END CopyWhole;
 
 PROCEDURE BarrierAfterCopy (p: P;  lhsPtr: MSIR.Value) =
   (* The fixed-size lhs was filled by a copy straight from the rhs's

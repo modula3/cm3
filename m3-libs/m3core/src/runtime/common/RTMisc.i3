@@ -14,6 +14,13 @@ INTERFACE RTMisc;
 PROCEDURE Copy (src, dest: ADDRESS; len: INTEGER);
 (* copy len bytes from src to dest *)
 
+<*EXTERNAL RTMisc__CopyElements*>
+PROCEDURE CopyElements (src, dest: ADDRESS; len: INTEGER);
+(* Copy len bytes from src to dest, which may overlap, never moving part of
+   an element that is aligned to its size (1, 2 or 4 bytes, or a word).  The
+   compiler calls it to copy open arrays whose elements a race must not
+   mix. *)
+
 <*EXTERNAL RTMisc__Zero*>
 PROCEDURE Zero (dest: ADDRESS; len: INTEGER);
 (* zero len bytes begining at dest *)

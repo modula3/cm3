@@ -84,6 +84,14 @@ PROCEDURE BlockMap(t: Type.T): MSIR.GcMapBytes;
 PROCEDURE ByteSize(t: Type.T): INTEGER;
 (* t's size in bytes, rounded down. *)
 
+PROCEDURE CanMix(t: Type.T): BOOLEAN;
+(* Whether some of the bytes of one value of a scalar in t, with the rest of
+   another's, can make a value it may not have: a reference or a procedure,
+   or an enumeration or subrange of more than a byte whose values are not
+   all those of its bits.  A copy of a t that another thread may write must
+   then move each scalar whole (O28).  An INTEGER or a REAL has no such
+   mixture: a race gives it a wrong value, as it may. *)
+
 PROCEDURE LoadBarrier(t: Type.T;  VAR bytes: INTEGER): MSIR.GcMapBytes;
 (* For a load of a t value with the block read barrier: BlockMap (t), and
    t's size in bytes.  NIL, for a load with none, if t is an open array (its

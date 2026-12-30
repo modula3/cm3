@@ -487,8 +487,13 @@ PROCEDURE OpenArrayDataPtr(blk: MSIR.Block;  oa: MSIR.Value): MSIR.Value;
 
 (* Emit a memcpy(dst, src, byteCount) call in the current block.
    Uses the C library memcpy; the result ptr is discarded.
-   No-op when not inside a proc or already abandoned. *)
-PROCEDURE EmitMemcpy(dst, src: MSIR.Value; byteCount: INTEGER);
+   No-op when not inside a proc or already abandoned.
+   whole: the block holds scalars that must not be copied in parts, as
+   another thread may be writing them (MSIRType.CanMix).  C promises nothing
+   of how memcpy moves its bytes, so m3core's RTMisc.CopyElements copies
+   them instead (O28). *)
+PROCEDURE EmitMemcpy(dst, src: MSIR.Value; byteCount: INTEGER;
+                     whole := FALSE);
 
 (* nil_check ref (D32): fault with errCode (M3CG.RuntimeError) at the
    current line if ref is NIL. *)
@@ -528,12 +533,12 @@ PROCEDURE EmitRangeCheck(v, lo, hi: MSIR.Value;  unsigned: BOOLEAN;
                          errCode: INTEGER);
 
 (* Dynamic variant: byteCount is a runtime MSIR.Value (i64). *)
-PROCEDURE EmitMemcpyDyn(dst, src, byteCount: MSIR.Value);
+PROCEDURE EmitMemcpyDyn(dst, src, byteCount: MSIR.Value;  whole := FALSE);
 
 (* As EmitMemcpyDyn, where the source and the destination may overlap (an
    assignment between open arrays, which may be parts of one array):
    CG's copies with overlap := TRUE. *)
-PROCEDURE EmitMemmoveDyn(dst, src, byteCount: MSIR.Value);
+PROCEDURE EmitMemmoveDyn(dst, src, byteCount: MSIR.Value;  whole := FALSE);
 
 (* The read barrier on a block copy (#1388): after a copy whose source needs
    it (Expr.CopyNeedsBarrier, the front end's decision), gc.load_block on
