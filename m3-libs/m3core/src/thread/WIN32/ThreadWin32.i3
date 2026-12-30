@@ -9,7 +9,7 @@ UNSAFE INTERFACE ThreadWin32;
 
 FROM ThreadF IMPORT State;
 FROM ThreadContext IMPORT PCONTEXT;
-FROM WinBase IMPORT PCRITICAL_SECTION, CRITICAL_SECTION;
+FROM WinBase IMPORT SRWLOCK, PSRWLOCK, CRITICAL_SECTION;
 FROM WinNT IMPORT BOOL, HANDLE, UINT32;
 FROM WinBaseTypes IMPORT const_UINT32;
 
@@ -32,7 +32,7 @@ FROM WinBaseTypes IMPORT const_UINT32;
 <*EXTERNAL ThreadWin32__initLock*> VAR initLock: CRITICAL_SECTION;
     (* Global lock for initializing locks *)
 
-<*EXTERNAL ThreadWin32__joinLock*> VAR joinLock: CRITICAL_SECTION;
+<*EXTERNAL ThreadWin32__joinLock*> VAR joinLock: SRWLOCK;
     (* The lock of every T's join Condition, which therefore needs
        no lock of its own, and no cleanup *)
 
@@ -43,10 +43,10 @@ FROM WinBaseTypes IMPORT const_UINT32;
 (*------------------------------------------------------------- collector ---*)
 (* synchronization for the allocator and collector *)
 
-<*EXTERNAL ThreadWin32__heapLock*> VAR heapLock: CRITICAL_SECTION;
+<*EXTERNAL ThreadWin32__heapLock*> VAR heapLock: CRITICAL_SECTION; (* thread reentrant, unlike SRWLOCK *)
 
-<*EXTERNAL ThreadWin32__heapWaitMutexLock*> VAR heapWaitMutexLock: CRITICAL_SECTION;
-<*EXTERNAL ThreadWin32__heapWaitConditionLock*> VAR heapWaitConditionLock: CRITICAL_SECTION;
+<*EXTERNAL ThreadWin32__heapWaitMutexLock*> VAR heapWaitMutexLock: SRWLOCK;
+<*EXTERNAL ThreadWin32__heapWaitConditionLock*> VAR heapWaitConditionLock: SRWLOCK;
     (* The locks of HeapWaitMutex and HeapWaitCondition, which WaitHeap
        uses with the heap lock held, so they are never initialised lazily *)
 
@@ -90,11 +90,11 @@ PROCEDURE GdiFlushIfGUI();
    used GDI or USER).  GdiFlush itself would make any thread a GUI thread,
    and a GUI thread is much slower to exit. *)
 
-<*EXTERNAL ThreadWin32__NewCriticalSection*>
-PROCEDURE NewCriticalSection(): PCRITICAL_SECTION;
+<*EXTERNAL ThreadWin32__NewSrwLock*>
+PROCEDURE NewSrwLock(): PSRWLOCK;
 
-<*EXTERNAL ThreadWin32__DelCriticalSection*>
-PROCEDURE DelCriticalSection(VAR a:PCRITICAL_SECTION);
+<*EXTERNAL ThreadWin32__DelSrwLock*>
+PROCEDURE DelSrwLock(VAR a:PSRWLOCK);
 
 <*EXTERNAL ThreadWin32__TLS_OUT_OF_INDEXES*> VAR TLS_OUT_OF_INDEXES: const_UINT32;
 <*EXTERNAL ThreadWin32__WAIT_OBJECT_0*> VAR WAIT_OBJECT_0: const_UINT32;
