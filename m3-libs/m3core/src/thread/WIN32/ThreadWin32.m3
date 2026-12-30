@@ -12,12 +12,12 @@ IMPORT RTError, RTParams, FloatMode, RuntimeError;
 IMPORT MutexRep, RTHeapRep, RTCollectorSRC, RTIO, WinBase, WinBaseTypes;
 IMPORT ThreadEvent, RTPerfTool, RTProcess, ThreadDebug;
 FROM Compiler IMPORT ThisFile, ThisLine;
-FROM WinNT IMPORT DWORD, HANDLE, SIZE_T;
+FROM WinNT IMPORT DWORD, HANDLE;
 FROM WinBase IMPORT CloseHandle, CreateEvent, CreateThread,
     DuplicateHandle, EnterCriticalSection, GetCurrentProcess, GetCurrentThread,
     GetCurrentThreadId, GetLastError,
     LeaveCriticalSection, PCRITICAL_SECTION, ResumeThread, SetEvent,
-    Sleep, SuspendThread, TlsAlloc, TlsGetValue, TlsSetValue,
+    Sleep, SuspendThread, TlsAlloc,
     WaitForMultipleObjects, WaitForSingleObject;
 FROM ThreadContext IMPORT PCONTEXT;
 
@@ -1075,24 +1075,6 @@ PROCEDURE PerfRunning () =
 
 (*-------------------------------------------------------- Initialization ---*)
 
-PROCEDURE SetActivation(act: Activation) =
-  (* LL = 0 *)
-  VAR success := (threadIndex # TLS_OUT_OF_INDEXES);
-  BEGIN
-    <* ASSERT success *>
-    success := (0 # TlsSetValue(threadIndex, LOOPHOLE(act, SIZE_T))); (* NOTE: This CAN fail. *)
-    <* ASSERT success *>
-  END SetActivation;
-
-PROCEDURE GetActivation(): Activation =
-  (* If not the initial thread and not created by Fork, returns NIL *)
-  (* LL = 0 *)
-  (* This function is called VERY frequently. *)
-  BEGIN
-    <* ASSERT threadIndex # TLS_OUT_OF_INDEXES *>
-    RETURN LOOPHOLE(TlsGetValue(threadIndex), Activation);
-  END GetActivation;
-
 PROCEDURE Init() =
 (* NOTE: We never cleanup; this would be a job for DllMain(DLL_PROCESS_DETACH)
  *        if we implemented it.
@@ -1112,9 +1094,18 @@ PROCEDURE Init() =
     WinBase.InitializeCriticalSection(ADR(heapWaitMutexLock));
     WinBase.InitializeCriticalSection(ADR(heapWaitConditionLock));
 
-    (* This CAN fail under low resources. *)
-    threadIndex := TlsAlloc();
-    IF threadIndex = TLS_OUT_OF_INDEXES THEN Choke(ThisLine()) END;
+    (* The pre-Vista situation (LoadLibrary after CreateProcess) could be detected.
+    *   If _tls_index==0 (uninitialized) and we are in a dll.
+    *   Ideally it would have been _tls_index==-1.
+    *   Or presumably with a TLS initializer having run or not.
+    *   Or the "reserved" parameter to DllMain (if DllMain does not run, that is an .exe and works).
+    *
+    *)
+    IF NOT HasThreadLocal THEN
+     (* This CAN fail under low resources. *)
+     threadIndex := TlsAlloc();
+     IF threadIndex = TLS_OUT_OF_INDEXES THEN Choke(ThisLine()) END;
+    END;
 
     (* This CAN fail under very low resources? *)
     IF DuplicateHandle(GetCurrentProcess(), GetCurrentThread(),

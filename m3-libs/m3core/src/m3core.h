@@ -797,6 +797,26 @@ char* Utime__ctime(/*TODO const*/ m3_time64_t* m);
 #endif
 void Utime__tzset(void);
 
+/* This deliberately omits __CYGWIN__, __CYGWIN32__ which tend toward emulated TLS.
+* __CYGWIN32__ specifically for 32bit.
+*/
+#ifdef _WIN32
+#if defined(__clang__) || defined(__GNUC__)
+#define M3_THREAD_LOCAL __thread
+#elif defined(_MSC_VER)
+#define M3_THREAD_LOCAL __declspec(thread)
+#elif __cplusplus >= 201103L
+#define M3_THREAD_LOCAL thread_local
+#endif
+#else
+/* Same syntax, maybe inefficient. */
+#endif
+#ifdef M3_THREAD_LOCAL
+#define M3_HAS_THREAD_LOCAL 1
+#else
+#define M3_HAS_THREAD_LOCAL 0
+#endif
+
 #if 1 /* Some compilers don't like this, will adjust as needed. e.g. old SGI */
 #if __GNUC__ /* gcc 4.8 warns about unused local typedefs. */
 #define GCC_ATTRIBUTE_UNUSED __attribute__ ((unused))

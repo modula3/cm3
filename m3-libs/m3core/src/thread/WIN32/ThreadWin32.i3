@@ -103,7 +103,12 @@ PROCEDURE DelCriticalSection(VAR a:PCRITICAL_SECTION);
 <*EXTERNAL ThreadWin32__DUPLICATE_SAME_ACCESS*> VAR DUPLICATE_SAME_ACCESS: const_UINT32;
 <*EXTERNAL ThreadWin32__INFINITE*> VAR INFINITE: const_UINT32;
 
+TYPE Activation <: ADDRESS; (* untraced thread stated stored in thread local *)
+
+<*EXTERNAL ThreadWin32__SetActivation*> PROCEDURE SetActivation(act: Activation);
+<*EXTERNAL ThreadWin32__GetActivation*> PROCEDURE GetActivation():Activation;
 <*EXTERNAL ThreadWin32__threadIndex*> VAR threadIndex: UINT32;
+<*EXTERNAL ThreadWin32__HasThreadLocal*>VAR HasThreadLocal: BOOLEAN;
 
 (*----------------------------------------------------- for SchedulerPosix --*)
 
@@ -111,7 +116,6 @@ PROCEDURE PerfChanged (s: State);
 PROCEDURE PerfRunning ();
 VAR perfOn: BOOLEAN := FALSE;		 (* LL = perfLock *)
 
-TYPE Activation <: ADDRESS; (* untraced thread stated stored in thread local *)
 PROCEDURE XTestAlert (self: Activation): BOOLEAN;
 
 END ThreadWin32.

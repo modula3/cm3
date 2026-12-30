@@ -559,6 +559,44 @@ ThreadWin32__GetStackBounds(
     *end = (PBYTE)info.BaseAddress + info.RegionSize;
 }
 
+/*-------------------------------------------------------------------------*/
+
+#if M3_HAS_THREAD_LOCAL
+M3_THREAD_LOCAL
+#endif
+ADDRESS ThreadWin32__Activation;
+EXTERN_CONST BOOLEAN ThreadWin32__HasThreadLocal = M3_HAS_THREAD_LOCAL;
+
+void ThreadWin32__SetActivation(ADDRESS activation)
+/* LL = 0 */
+{
+    /* "if instead of #if": Make sure both compile. */
+    if (M3_HAS_THREAD_LOCAL)
+        ThreadWin32__Activation = activation;
+    else
+    {
+        /* TlsSetValue can fail under low memory, heap allocation the first time a thread sets index >=64. */
+        BOOL tlsIndexAndSetValue = (threadIndex != TLS_OUT_OF_INDEXES && TlsSetValue(threadIndex, activation));
+        assert(tlsIndexAndSetValue);
+    }
+}
+
+ADDRESS ThreadWin32__GetActivation(void)
+/* LL = 0 */
+/* This function is called VERY frequently, under ex_frame configurations (e.g. integrated I386_NT backend)
+* for function entry/exit, functions with try/lock, and also heap use and waits for all configurations.
+*/
+{
+    /* Make sure both compile. */
+    if (M3_HAS_THREAD_LOCAL)
+        return ThreadWin32__Activation;
+
+    assert(ThreadWin32__threadIndex != TLS_OUT_OF_INDEXES);
+    return (ADDRESS)TlsGetValue(ThreadWin32__threadIndex);
+}
+
+/*-------------------------------------------------------------------------*/
+
 #if 0
 void ThreadWin32__Cleanup(void)
 {
