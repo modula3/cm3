@@ -14,27 +14,12 @@ VAR
   B := S2{1};
   D := S2{c};
 
-PROCEDURE PutBytes(a: ADDRESS; count: INTEGER) =
-  (* In hex.  Not RTIO.PutBytes, which writes to stdout, while the rest of
-     RTIO writes to stderr. *)
-  CONST Hex = ARRAY [0..15] OF CHAR
-        {'0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'};
-  TYPE Byte = [0..255];
-  VAR p: UNTRACED REF Byte := a;
-  BEGIN
-    FOR i := 1 TO count DO
-      RTIO.PutChar(Hex[p^ DIV 16]);
-      RTIO.PutChar(Hex[p^ MOD 16]);
-      INC(p, ADRSIZE(Byte));
-    END;
-  END PutBytes;
-
 PROCEDURE Put1(READONLY a: S1) =
   BEGIN
     RTIO.PutInt(BYTESIZE(a));
     RTIO.PutText("\n");
     RTIO.Flush();
-    PutBytes(ADR(a), BYTESIZE(a));
+    RTIO.PutBytes(ADR(a), BYTESIZE(a));
     RTIO.Flush();
     RTIO.PutText("\n");
     RTIO.Flush();
@@ -43,7 +28,7 @@ PROCEDURE Put1(READONLY a: S1) =
 PROCEDURE Put2(READONLY a: S2) =
   BEGIN
     RTIO.Flush();
-    PutBytes(ADR(a), BYTESIZE(a));
+    RTIO.PutBytes(ADR(a), BYTESIZE(a));
     RTIO.Flush();
     RTIO.PutText("\n");
     RTIO.Flush();
@@ -52,7 +37,7 @@ PROCEDURE Put2(READONLY a: S2) =
 PROCEDURE Put3(READONLY a: S3) =
   BEGIN
     RTIO.Flush();
-    PutBytes(ADR(a), BYTESIZE(a));
+    RTIO.PutBytes(ADR(a), BYTESIZE(a));
     RTIO.Flush();
     RTIO.PutText("\n");
     RTIO.Flush();
