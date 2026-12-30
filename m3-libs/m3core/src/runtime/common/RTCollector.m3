@@ -14,7 +14,7 @@
 UNSAFE MODULE RTCollector EXPORTS RTCollector, RTCollectorSRC,
                                   RTHeapRep, RTWeakRef, RTHooks;
 
-IMPORT RT0, RTHeapEvent, RTHeapMap, RTIO;
+IMPORT RT0, RTHeapEvent, RTHeapMap, RTIO, RTMapOp;
 IMPORT RTMisc, RTOS, RTParams, RTPerfTool, RTProcess, RTType;
 IMPORT Word, Thread, RTThread;
 IMPORT TextLiteral AS TextLit, RTLinker, Time;
@@ -2323,22 +2323,92 @@ PROCEDURE CheckLoadTracedBlock (dst, map: ADDRESS;  n, stride: INTEGER) =
      load: a flip between the two finds the copied references in a frame
      or object that the thread holds, and so blackens their targets.  For
      the same reason a stale read of 'collecting' as FALSE is harmless:
-     any flip after the copy has blackened them. *)
+     any flip after the copy has blackened them.
+
+     Most targets are not gray, even during a collection, so NoneGray looks
+     for one that is without the heap lock.  Only from there on is the lock
+     needed. *)
+  VAR i: INTEGER;
   BEGIN
     IF NOT AtomicBoolean.Load (collecting, AtomicBoolean.Order.Acquire) THEN RETURN END;
     IF (dst = NIL) OR (map = NIL) OR (n <= 0) THEN RETURN END;
+    i := NoneGray (dst, map, n, stride);
+    IF i >= n THEN RETURN END;
     TRY
       RTOS.LockHeap();
       (* With the heap locked, collectorOn means this thread is the
          collector, which needs no barrier. *)
       IF collectorOn THEN RETURN END;
-      FOR i := 0 TO n - 1 DO
+      REPEAT
         RTHeapMap.WalkMap (dst + i * stride, map, blockChecker);
-      END;
+        INC (i);
+        INC (i, NoneGray (dst + i * stride, map, n - i, stride));
+      UNTIL i >= n;
     FINALLY
       RTOS.UnlockHeap();
     END;
   END CheckLoadTracedBlock;
+
+PROCEDURE NoneGray (dst, map: ADDRESS;  n, stride: INTEGER): INTEGER =
+  (* The number of elements before the first that may refer to a gray object;
+     n if there is none.  An element whose map is more than a list of
+     references, one with an array in it say, always may.
+
+     The heap need not be locked.  As in the barrier for a single reference,
+     the header is loaded with acquire: if its gray bit is clear, this thread
+     sees the object as the thread that cleaned it left it (StoreHeader).  And
+     no object that a thread can refer to turns gray while threads run. *)
+  TYPE Op = RTMapOp.T;
+  VAR p := dst;  pc, x, ref: ADDRESS;  op: Op;
+  BEGIN
+    IF LOOPHOLE (map, RTMapOp.PC)^ = Op.Ref
+      AND LOOPHOLE (map + ADRSIZE (Op), RTMapOp.PC)^ = Op.Stop THEN
+      (* an array of references *)
+      FOR i := 0 TO n - 1 DO
+        ref := LOOPHOLE (p, RTMapOp.AP)^;
+        IF ref # NIL AND Word.And (LOOPHOLE (ref, Word.T), 1) = 0
+          AND LOOPHOLE (AtomicInteger.Load (
+                          LOOPHOLE (ref - ADRSIZE (Header),
+                                    UNTRACED REF AtomicInteger.T)^,
+                          AtomicInteger.Order.Acquire), Header).gray THEN
+          RETURN i;
+        END;
+        INC (p, stride);
+      END;
+      RETURN n;
+    END;
+
+    FOR i := 0 TO n - 1 DO
+      pc := map;  x := p;
+      LOOP
+        op := LOOPHOLE (pc, RTMapOp.PC)^;
+        INC (pc, ADRSIZE (Op));
+        CASE op OF
+        | Op.Stop => EXIT;
+        | Op.Ref =>
+            ref := LOOPHOLE (x, RTMapOp.AP)^;
+            IF ref # NIL AND Word.And (LOOPHOLE (ref, Word.T), 1) = 0
+              AND LOOPHOLE (AtomicInteger.Load (
+                              LOOPHOLE (ref - ADRSIZE (Header),
+                                        UNTRACED REF AtomicInteger.T)^,
+                              AtomicInteger.Order.Acquire), Header).gray THEN
+              RETURN i;
+            END;
+            INC (x, ADRSIZE (ADDRESS));
+        | Op.Skip_1 .. Op.Skip_8 =>
+            INC (x, RTMapOp.OpSize [op]);
+        | Op.SkipF_1 .. Op.SkipF_8 =>
+            INC (x, RTMapOp.GetInt (pc, RTMapOp.OpArgBytes [op]));
+        | Op.SkipB_1 .. Op.SkipB_8 =>
+            DEC (x, RTMapOp.GetInt (pc, RTMapOp.OpArgBytes [op]));
+        ELSE
+            RETURN i;
+        END;
+      END;
+      INC (p, stride);
+    END;
+    RETURN n;
+  END NoneGray;
 
 TYPE BlockChecker = RTHeapMap.Visitor OBJECT OVERRIDES apply := CheckBlockRef END;
 
