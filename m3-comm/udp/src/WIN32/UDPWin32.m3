@@ -68,7 +68,7 @@ BEGIN
   (* bind the socket *)
   local.sin_family := WinSock.AF_INET;
   local.sin_port := WinSock.htons(myPort);
-  local.sin_addr.s_addr := LOOPHOLE(myAddr, WinSock.u_long);
+  LOOPHOLE(local.sin_addr.s_addr, IP.Address) := myAddr;
   local.sin_zero := SinZero;
   
   ret := WinSock.bind(this.socket, ADR(local),BYTESIZE(WinSock.struct_sockaddr_in));
@@ -87,7 +87,7 @@ BEGIN
   <* ASSERT this.open AND d.len <= NUMBER(d.bytes^) *>
   remote.sin_family := WinSock.AF_INET;
   remote.sin_port := WinSock.htons(d.other.port);
-  remote.sin_addr.s_addr := LOOPHOLE(d.other.addr, WinSock.u_long);
+  LOOPHOLE(remote.sin_addr.s_addr, IP.Address) := d.other.addr;
   remote.sin_zero := SinZero;
   WITH 
     sent = WinSock.sendto(this.socket, LOOPHOLE(ADR(d.bytes[0]), Ctypes.char_star),
