@@ -23,19 +23,26 @@ PROCEDURE Finally(a:INTEGER)=BEGIN
   END;
 END Finally;
 
+(* The calls go through these variables so that no back end can inline them:
+* each procedure must have a frame of its own.
+*)
+VAR function1 := Function1;
+    function2 := Function2;
+    function3 := Function3;
+
 PROCEDURE Function1(b:ADDRESS):INTEGER=
 VAR a := NEW(Type1);
 BEGIN
   (* Exception handling (try/finally) is to impede inlining, which otherwise
   * breaks this fragile test. Compiler.ThisLine helps functions be different and not combined.
   *)
-  TRY RETURN Function2(ADR(b)) + NoOpt(ADR(a))+Compiler.ThisLine(); FINALLY Finally(Compiler.ThisLine()); END;
+  TRY RETURN function2(ADR(b)) + NoOpt(ADR(a))+Compiler.ThisLine(); FINALLY Finally(Compiler.ThisLine()); END;
 END Function1;
 
 PROCEDURE Function2(b:ADDRESS):INTEGER=
 VAR a := NEW(Type2);
 BEGIN
-  TRY RETURN Function3(ADR(b)) + NoOpt(ADR(a))+Compiler.ThisLine(); FINALLY Finally(Compiler.ThisLine()); END;
+  TRY RETURN function3(ADR(b)) + NoOpt(ADR(a))+Compiler.ThisLine(); FINALLY Finally(Compiler.ThisLine()); END;
 END Function2;
 
 PROCEDURE Function3(b:ADDRESS):INTEGER=
@@ -96,7 +103,7 @@ BEGIN
     FOR i := 0 TO 1 DO
       step := i;
       buffer := bufferInit;
-      EVAL Function1(NIL);
+      EVAL function1(NIL);
 
       IF RTStack.Has_walker() AND -1 = RegEx.Execute(regex, M3toC.StoT(ADR(buffer.buf))) THEN
         INC(failures, 1);
