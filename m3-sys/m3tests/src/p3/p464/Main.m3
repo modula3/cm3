@@ -14,7 +14,7 @@
    Without a stack walker the program only prints OK. *)
 
 UNSAFE MODULE Main;
-IMPORT IO, Fmt, RTAllocStats, RTStack, Thread;
+IMPORT AtomicBoolean, IO, Fmt, RTAllocStats, RTStack, Thread;
 
 CONST
   MaxDepth = 2000;
@@ -164,7 +164,7 @@ PROCEDURE ApplyWalker (self: Walker): REFANY =
 TYPE
   T = REF RECORD a: INTEGER END;
   Allocator = Thread.Closure OBJECT
-    done := FALSE;
+    done := AtomicBoolean.T {FALSE};
   OVERRIDES
     apply := ApplyAllocator;
   END;
@@ -176,7 +176,7 @@ PROCEDURE Allocate (self: Allocator;  d: INTEGER) =
     IF d > 0 THEN Allocate (self, d - 1);  RETURN END;
     REPEAT
       FOR i := 1 TO 1000 DO sink := NEW (T, a := i) END;
-    UNTIL self.done;
+    UNTIL AtomicBoolean.Load (self.done);
   END Allocate;
 
 PROCEDURE ApplyAllocator (self: Allocator): REFANY =
@@ -209,7 +209,7 @@ BEGIN
     FOR i := FIRST (walkers) TO LAST (walkers) DO
       EVAL Thread.Join (walkers[i]);
     END;
-    alloc.done := TRUE;
+    AtomicBoolean.Store (alloc.done, TRUE);
     EVAL Thread.Join (allocator);
     n := RTAllocStats.NSites (TYPECODE (T));
     IF n < 1 THEN
