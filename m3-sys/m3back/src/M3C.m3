@@ -1031,6 +1031,7 @@ END;
 TYPE Record_t = Type_t OBJECT
     fields: RefSeq.T := NIL; (* Field_t *)
     c_align := 1; (* CAlign of its struct, once record_define has run *)
+    c_max_align := 1; (* and CMaxAlign *)
 OVERRIDES
     canBeForwardDeclared := type_canBeForwardDeclared_true;
     forwardDeclare := record_forwardDeclare;
@@ -1092,12 +1093,24 @@ VAR x := self;
     fields := record.fields;
     field_count := fields.size();
     bit_size := record.bit_size;
-    int_type, i, bit_pad, bit_offset := 0;
+    bit_offset := 0;  (* the end of the members so far: a whole byte *)
+    bits_end := 0;    (* the end of the bit fields so far, which have none *)
     field: Field_t := NIL;
     name := "";
-    natural := TRUE;  (* no bit field yet: C lays out what precedes *)
-    align, max_align := 1;
+    align, max_align, struct_align := 1;
+    as_bytes := FALSE;
     checks := "";  (* where padding is left to C, C checks the offsets *)
+
+  PROCEDURE Bytes(end: INTEGER) =
+  (* a member of the bytes from bit_offset to end, rounded up *)
+  VAR n := (end - bit_offset + 7) DIV 8;
+  BEGIN
+    IF n > 0 THEN
+        print(x, "UINT8 " & GenerateNameLocalText(x) & "[" & IntToDec(n) & "];\n");
+        INC(bit_offset, n * 8);
+    END;
+  END Bytes;
+
 BEGIN
     IF debug THEN
       comment (self, "record_define " & Type_Fmt (record));
@@ -1123,123 +1136,61 @@ BEGIN
            fields by their offsets, never by name. *)
         IF field.bit_size > 0 THEN
             name := NameT(field.name);
-            IF field.bit_offset < bit_offset THEN
-                Err(x, "fields not in offset order bit_offset:" & IntToDec(bit_offset) & " field.bit_offset:" &
+            IF field.bit_offset < MAX(bit_offset, bits_end) THEN
+                Err(x, "fields not in offset order bit_offset:" & IntToDec(MAX(bit_offset, bits_end)) & " field.bit_offset:" &
                     IntToDec(field.bit_offset) & " name:" & name);
             END;
-            bit_pad := field.bit_offset - bit_offset;
-            (* Padding that C inserts anyway, before a field at the next offset
-               its alignment allows, is not written: as a member it would be
-               data, which changes how the ABI passes the struct (SysV x86-64
-               classes {double; float; char[4]} INTEGER in its second
-               eightbyte, where {double; float} is SSE).  Not after a bit
-               field, whose packing C chooses. *)
-            IF natural AND (field.bit_size MOD 8) = 0 AND (bit_offset MOD 8) = 0 THEN
+            IF field.bit_offset MOD 8 # 0 OR field.bit_size MOD 8 # 0 THEN
+                (* A bit field.  C does not say where it puts one: a UINT16 of
+                   10 bits after one of 12 starts at the next UINT16, and what
+                   follows is misplaced.  The struct has the bytes that the bit
+                   fields are in, before the next member or its end. *)
+                IF NOT field.type.isPacked() THEN
+                    Err(x, "bitfield is not packed?");
+                END;
+                bits_end := field.bit_offset + field.bit_size;
+            ELSE
+                Bytes(bits_end);
+                as_bytes := FieldIsBytes(field, bit_size);
+                (* Padding that C inserts anyway, before a field at the next
+                   offset its alignment allows, is not written: as a member it
+                   would be data, which changes how the ABI passes the struct
+                   (SysV x86-64 classes {double; float; char[4]} INTEGER in its
+                   second eightbyte, where {double; float} is SSE). *)
                 align := CAlign(field.type);
-                IF field.bit_offset DIV 8 = RoundUpBytes(bit_offset DIV 8, align) THEN
-                    IF bit_pad > 0 THEN
+                IF NOT as_bytes
+                   AND field.bit_offset DIV 8 = RoundUpBytes(bit_offset DIV 8, align) THEN
+                    IF field.bit_offset > bit_offset THEN
                         checks := checks & "typedef char " & record.base_text & "_"
                             & name & "_offset[M3_OFFSETOF(struct " & record.base_text
                             & "," & name & ")==" & IntToDec(field.bit_offset DIV 8)
                             & "?1:-1];";
                     END;
                     bit_offset := field.bit_offset;
-                    bit_pad := 0;
                 END;
-            END;
-            (* padding: array of bytes followed by bitfield *)
-            IF bit_pad > 0 THEN
-
-                (* Eat up bits, to the next byte boundary or up to the next field, whichever is earlier. *)
-                IF (bit_offset MOD 8) # 0 THEN
-                    i := MIN(bit_pad, 8 - (bit_pad MOD 8));
-                    print(x, "UINT8 " & GenerateNameLocalText(x) & ":" & IntToDec(i) & ";\n");
-                    INC(bit_offset, i);
-                    DEC(bit_pad, i);
-                END;
-
-                (* Eat up bytes to the field. *)
-                IF bit_pad >= 8 THEN
-                    i := bit_pad DIV 8;
-                    print(x, "UINT8 " & GenerateNameLocalText(x) & "[" & IntToDec(i) & "];\n");
-                    i := i * 8;
-                    INC(bit_offset, i);
-                    DEC(bit_pad, i);
-                END;
-
-                (* Eat up bits to the field. *)
-                Assert(self, bit_pad < 8, "bit_pad < 8");
-                IF bit_pad > 0 THEN
-                    i := bit_pad;
-                    print(x, "UINT8 " & GenerateNameLocalText(x) & ":" & IntToDec(i) & ";\n");
-                    INC(bit_offset, i);
-                    DEC(bit_pad, i);
-                END;
-            END;
-
-            (* Handle bitfields specially. *)
-            IF (field.bit_size MOD 8) # 0 THEN
-                IF NOT field.type.isPacked() THEN
-                    Err(x, "bitfield is not packed?");
-                END;
-                IF field.bit_size > 64 THEN
-                    Err(x, "bitfield larger than 64 bits");
-                ELSIF field.bit_size > 32 THEN
-                    int_type := 64;
-                ELSIF field.bit_size > 16 THEN
-                    int_type := 32;
-                ELSIF field.bit_size > 8 THEN
-                    int_type := 16;
+                Bytes(field.bit_offset);
+                IF as_bytes THEN
+                    print(x, "UINT8 " & name & "[" & IntToDec(field.bit_size DIV 8) & "];\n");
                 ELSE
-                    int_type := 8;
+                    print(x, field.type.text & " " & name & ";\n");
+                    max_align := MAX(max_align, align);
+                    struct_align := MAX(struct_align, CMaxAlign(field.type));
                 END;
-                print(x, BitsToUInt[int_type] & " " & name & ":" & IntToDec(field.bit_size) & ";\n");
-                natural := FALSE;
-            ELSIF field.bit_size > 0 AND CBitSize(field.type) # field.bit_size THEN
-                (* A field of a packed type whose C type is not the field's
-                   size: BITS 24 FOR CHAR is a UCHAR, there being no C integer
-                   of three bytes.  As that the struct would be smaller than
-                   the record.  The field is its bytes. *)
-                print(x, "UINT8 " & name & "[" & IntToDec(field.bit_size DIV 8) & "];\n");
-            ELSE
-                print(x, field.type.text & " " & name & ";\n");
-                max_align := MAX(max_align, CAlign(field.type));
+                INC(bit_offset, field.bit_size);
             END;
-            INC(bit_offset, field.bit_size);
         END;
     END;
+    Bytes(bits_end);
 
-    (* pad out end of record *)
-    IF bit_offset > bit_size THEN
+    IF bit_offset > RoundUpBytes(bit_size, 8) THEN
         Err(x, "record fields exceed record");
     END;
-    (* not the tail padding C inserts anyway, as above *)
-    IF natural AND (bit_offset MOD 8) = 0 AND (bit_size MOD 8) = 0
-       AND bit_offset > 0
-       AND bit_size DIV 8 = RoundUpBytes(bit_offset DIV 8, max_align) THEN
-        bit_offset := bit_size;
-    END;
-    IF natural THEN record.c_align := max_align END;
-    bit_pad := bit_size - bit_offset;
-    IF bit_pad > 0 THEN
-        i := bit_pad MOD 8;
-        IF i > 0 THEN
-            (*i := 8 - i;*)
-            print(x, "UINT8 " & GenerateNameLocalText(x) & ":" & IntToDec(i) & ";\n");
-            INC(bit_offset, i);
-            DEC(bit_pad, i);
-        END;
-        Assert (self, (bit_pad MOD 8) = 0, "(bit_pad MOD 8) = 0");
-        IF bit_pad > 0 THEN
-            i := bit_pad DIV 8;
-            print(x, "UINT8 " & GenerateNameLocalText(x) & "[" & IntToDec(i) & "];\n");
-            i := i * 8;
-            INC(bit_offset, i);
-            DEC(bit_pad, i);
-        END;
-    END;
-    IF bit_offset # bit_size THEN
-        Err(x, "failed to declare record to correct size");
+    record.c_align := max_align;
+    record.c_max_align := struct_align;
+    (* pad out end of record, but for the padding C inserts anyway, as above *)
+    IF NOT (bit_offset > 0 AND (bit_size MOD 8) = 0
+            AND bit_size DIV 8 = RoundUpBytes(bit_offset DIV 8, max_align)) THEN
+        Bytes(bit_size);
     END;
     print(x, "};");
     SizeCheck(x, record.base_text, bit_size);
@@ -1251,6 +1202,58 @@ BEGIN
     print(x, checks);
     endif(x);
 END record_define;
+
+(* Whether record_define declares a field of whole bytes as its bytes, and
+   not with its C type.
+
+   One reason is that the C type is not the field's size: BITS 24 FOR CHAR is
+   a UCHAR, there being no C integer of three bytes.  As that the struct would
+   be smaller than the record.
+
+   The other is that C may align the type more than Modula-3 aligns the field.
+   A packed field can be at any byte, and so can a record or an array that is
+   made of packed fields: BITS 32 FOR [0 .. 16_FFFFFFFF] at byte 2 as a UINT32
+   goes to byte 4, and moves the fields after it too.  At an offset that suits
+   its type it can still give the struct an alignment that the record's size
+   is not a multiple of.  C pads that struct, and the fields after one in
+   another record are then misplaced. *)
+PROCEDURE FieldIsBytes(field: Field_t; record_bit_size: INTEGER): BOOLEAN =
+VAR type := field.type;  bits: INTEGER;
+BEGIN
+    IF CBitSize(type) # field.bit_size THEN RETURN TRUE END;
+    IF NOT (type.isPacked() OR type.isRecord() OR type.isArray()) THEN
+        RETURN FALSE;
+    END;
+    bits := CMaxAlign(type) * 8;
+    RETURN field.bit_offset MOD bits # 0 OR record_bit_size MOD bits # 0;
+END FieldIsBytes;
+
+(* The alignment C gives a struct member of this type, or a larger one. *)
+PROCEDURE CMaxAlign(type: Type_t): INTEGER =
+VAR packed: Packed_t;
+BEGIN
+    IF type = NIL THEN RETURN 1 END;
+    IF type.isPacked() THEN
+        packed := type.toPacked();
+        IF packed.base_type # NIL AND NOT PackedIsOtherCInteger(packed) THEN
+            RETURN CMaxAlign(packed.base_type);
+        END;
+        RETURN CScalarMaxAlign(type.bit_size);
+    END;
+    TYPECASE type OF
+    | Record_t (r) => RETURN r.c_max_align;
+    | FixedArray_t (a) => RETURN CMaxAlign(a.element_type);
+    ELSE
+    END;
+    RETURN CScalarMaxAlign(type.bit_size);
+END CMaxAlign;
+
+PROCEDURE CScalarMaxAlign(bit_size: INTEGER): INTEGER =
+VAR align := 1;
+BEGIN
+    WHILE align < 16 AND align * 8 < bit_size DO align := align * 2 END;
+    RETURN align;
+END CScalarMaxAlign;
 
 (* The alignment C gives a struct member of this type, or a smaller one.
    record_define leaves out the padding C inserts anyway before a member
