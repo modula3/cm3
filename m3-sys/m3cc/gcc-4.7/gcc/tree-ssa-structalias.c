@@ -2809,7 +2809,9 @@ process_constraint (constraint_t t)
      it here by turning it into *ANYTHING.  */
   if (lhs.type == ADDRESSOF
       && lhs.var == anything_id)
-    lhs.type = DEREF;
+    /* Modula-3: correct T too, since the last case below keeps T itself,
+       and build_succ_graph drops a constraint on &ANYTHING.  */
+    t->lhs.type = lhs.type = DEREF;
 
   /* ADDRESSOF on the lhs is invalid.  */
   gcc_assert (lhs.type != ADDRESSOF);
@@ -3313,6 +3315,11 @@ get_constraint_for_1 (tree t, VEC (ce_s, heap) **results, bool address_p,
 	  case ARRAY_REF:
 	  case ARRAY_RANGE_REF:
 	  case COMPONENT_REF:
+	  /* Modula-3: as in later versions of gcc.  m3cg writes every
+	     reference to a part of a variable as a BIT_FIELD_REF.  Without
+	     this, a pointer stored in one was forgotten, and stores to what
+	     it points to could be deleted.  */
+	  case BIT_FIELD_REF:
 	    get_constraint_for_component_ref (t, results, address_p, lhs_p);
 	    return;
 	  case VIEW_CONVERT_EXPR:

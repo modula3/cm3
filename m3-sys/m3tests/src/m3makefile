@@ -812,6 +812,7 @@ p_test ("p5", "p508", "a racy read of a packed field gives a value of its type, 
 p_test ("p5", "p509", "a record or an array in a packed field at an odd byte")
 p_test ("p5", "p510", "a store to a packed field leaves the fields around it alone")
 p_test ("p5", "p512", "LONGINTs in packed fields and elements of a word or less")
+p_test ("p5", "p517", "a pointer to a local, computed at run time and stored in part of another, keeps the stores to the local alive")
 if equal (WORD_SIZE, "64BITS")
   p_test ("p5", "p511", "packed fields of more than 32 bits")
 end
