@@ -5,12 +5,12 @@ MODULE Main;
 
 TYPE
   In = RECORD
-    n: [0 .. 1000] := 7;
+    n: [0 .. 1000] := 7;           (* 16 bits, the fewest of 8, 16, 32 and 64 *)
     k, l: BITS 8 FOR [0 .. 255] := 1;
-  END;
+  END;                             (* 32 bits, aligned to 16 *)
   Out = RECORD
     a: BITS 8 FOR [0 .. 255] := 0;
-    in: BITS 32 FOR In;
+    in: BITS 32 FOR In;            (* at byte 1, and so is in.n *)
     b: BITS 24 FOR [0 .. 255] := 0;
   END;
 

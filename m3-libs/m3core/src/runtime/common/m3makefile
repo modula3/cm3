@@ -70,6 +70,8 @@ Interface ("RTSignal")
 Interface ("RTStack")
 Interface ("RTTypeSRC")
 interface ("RTOS")
+Module ("RTUnwind")
+c_source ("RTUnwindC")
 
 % ABI link-guard marker.  Every m3core defines `m3_abi_msir_v2`, the
 % calling convention MSIR fixes, which every MSIRToLLVM object and every

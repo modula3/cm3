@@ -1,4 +1,6 @@
-interface ("X")
-implementation ("X")
+% Optimized to cover frame pointer omission, counteracted by config's -Oy-.
+m3_optimize (TRUE)
 implementation ("Main")
+interface ("UnwindTest")
+c_source ("UnwindTest")
 include ("../../Test.common")

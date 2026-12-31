@@ -156,18 +156,27 @@ PROCEDURE Hash(t: T) : Word.T =
   END Hash;
 *)
 
-PROCEDURE Hash(t: T) : Word.T =
+PROCEDURE Rep(READONLY t: T) : TRep =
+  (* A copy, because "t", an array of bytes, need not be aligned as a "TRep". *)
+  VAR rep: TRep;
   BEGIN
-    RETURN Word.Xor(LOOPHOLE(t, TRep).objNum, LOOPHOLE(t, TRep).ts);
+    LOOPHOLE(rep, T) := t;
+    RETURN rep;
+  END Rep;
+
+PROCEDURE Hash(t: T) : Word.T =
+  VAR rep := Rep(t);
+  BEGIN
+    RETURN Word.Xor(rep.objNum, rep.ts);
   END Hash;
 
 PROCEDURE GetSpaceID(t: T) : EventSpaceID.T =
   BEGIN
-    RETURN LOOPHOLE(t, TRep).space;
+    RETURN Rep(t).space;
   END GetSpaceID;
 
 PROCEDURE ToText(t: T) : TEXT =
-  VAR tr := LOOPHOLE(t, TRep);
+  VAR tr := Rep(t);
   BEGIN
     RETURN Fmt.Int(tr.ts) & "." & Fmt.Int(tr.objNum) & "@" &
            EventSpaceID.ToText(tr.space); 

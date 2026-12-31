@@ -10,7 +10,7 @@
 UNSAFE MODULE SupTCP EXPORTS SupTCP, TCPMisc;
 
 IMPORT Atom, AtomList, IP, Rd, Wr, Thread;
-IMPORT Usocket, Uerror, Uin, Unix, Uuio, Utypes,
+IMPORT Usocket, Uerror, Uin, Unix, Uuio,
        SchedulerPosix, Fmt, Word;
 IMPORT SupConnFD AS ConnFD;
 IMPORT SupErrno AS Cerrno;
@@ -66,7 +66,7 @@ PROCEDURE NewConnector (ep: IP.Endpoint): Connector RAISES {IP.Error} =
       ADR(True), BYTESIZE(True));
     name.sin_family := Usocket.AF_INET;
     name.sin_port := Uin.htons(ep.port);
-    name.sin_addr.s_addr := LOOPHOLE(ep.addr, Utypes.u_int);
+    LOOPHOLE(name.sin_addr.s_addr, IP.Address) := ep.addr;
     name.sin_zero := Sin_Zero;
     status := Usocket.bind(res.fd, ADR(name), BYTESIZE(SockAddrIn));
     IF status # 0 THEN
@@ -141,7 +141,7 @@ PROCEDURE StartConnect(to: IP.Endpoint;
 	ADR(True), BYTESIZE(True));
       fromName.sin_family := Usocket.AF_INET;
       fromName.sin_port := Uin.htons(from.port);
-      fromName.sin_addr.s_addr := LOOPHOLE(from.addr, Utypes.u_int);
+      LOOPHOLE(fromName.sin_addr.s_addr, IP.Address) := from.addr;
       fromName.sin_zero := Sin_Zero;
       status := Usocket.bind(fd, ADR(fromName), BYTESIZE(SockAddrIn));
       IF status # 0 THEN
@@ -184,7 +184,7 @@ PROCEDURE CheckConnect(fd: INTEGER; ep: IP.Endpoint) : BOOLEAN
   BEGIN
     name.sin_family := Usocket.AF_INET;
     name.sin_port := Uin.htons(ep.port);
-    name.sin_addr.s_addr := LOOPHOLE(ep.addr, Utypes.u_int);
+    LOOPHOLE(name.sin_addr.s_addr, IP.Address) := ep.addr;
     name.sin_zero := Sin_Zero;
     status := Usocket.connect(fd, ADR(name), BYTESIZE(SockAddrIn));
     IF status = 0 THEN RETURN TRUE; END;

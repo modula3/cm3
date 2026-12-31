@@ -138,8 +138,8 @@ void UnwindTest_StackBounds(BOOLEAN verbose)
   RetailAssert (pstack >= (PCH)virtualQueryStack.BaseAddress);
 
   RetailAssert (NtCurrentTib ()->StackBase == (PCH)stackLimitHigh);
-  RetailAssert ((PCH)NtCurrentTib ()->StackLimit >= (PCH)stackLimitLow);
-  RetailAssert ((PCH)NtCurrentTib ()->StackLimit < (PCH)stackLimitHigh);
+  RetailAssert (NtCurrentTib ()->StackLimit >= (PCH)stackLimitLow);
+  RetailAssert (NtCurrentTib ()->StackLimit < (PCH)stackLimitHigh);
 
   RetailAssert (virtualQueryStackLimit.State == MEM_COMMIT);
   RetailAssert (virtualQueryStackLimit.Protect == PAGE_READWRITE);
@@ -425,7 +425,7 @@ RT0__Module UnwindTest_ModuleInfo = {
   3, /* gc_flags 0=none 1=gen 2=inc 3=both */
 };
 
-RT0__Module* UnwindTest_Binder(void)
+RT0__Module* UnwindTest_Binder(GCC_ATTRIBUTE_UNUSED INTEGER mode)
 {
   return &UnwindTest_ModuleInfo;
 }
