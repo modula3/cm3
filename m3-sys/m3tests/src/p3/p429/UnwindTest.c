@@ -425,7 +425,7 @@ RT0__Module UnwindTest_ModuleInfo = {
   3, /* gc_flags 0=none 1=gen 2=inc 3=both */
 };
 
-RT0__Module* UnwindTest_Binder(void)
+RT0__Module* UnwindTest_Binder(GCC_ATTRIBUTE_UNUSED INTEGER mode)
 {
   return &UnwindTest_ModuleInfo;
 }
