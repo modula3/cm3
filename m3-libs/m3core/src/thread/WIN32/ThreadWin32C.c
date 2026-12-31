@@ -91,6 +91,79 @@ void* ThreadWin32__StackPointerFromContext(CONTEXT* context)
   return (void*)context->STACK_REGISTER;
 }
 
+/* The collector looks for references in all the registers of a stopped thread
+   that may hold one.  Those include the vector registers: memmove copies
+   through them, so a thread stopped while it copies an array of references
+   may have some there and nowhere else.
+
+   CONTEXT has the 16-byte ones.  The rest of YMM and ZMM is beyond CONTEXT,
+   where only InitializeContext can make room for it.  That and the functions
+   it goes with came with Windows 7 SP1, so they are looked up. */
+
+#ifdef _X86_
+#ifndef CONTEXT_EXTENDED_REGISTERS
+#define CONTEXT_EXTENDED_REGISTERS 0x00010020
+#endif
+#define M3_CONTEXT_FLAGS (CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_EXTENDED_REGISTERS)
+#define M3_CONTEXT_XSTATE 0x00010040
+#elif defined(_AMD64_)
+#define M3_CONTEXT_FLAGS (CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_FLOATING_POINT)
+#define M3_CONTEXT_XSTATE 0x00100040
+#else
+#define M3_CONTEXT_FLAGS (CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_FLOATING_POINT)
+#endif
+
+#ifdef M3_CONTEXT_XSTATE
+
+/* bits of the feature mask: the high halves of YMM0-15, the high halves of
+   ZMM0-15, and ZMM16-31 */
+#define M3_XSTATE_FIRST 2
+#define M3_XSTATE_LAST  7
+#define M3_XSTATE_MASK  ((1 << 2) | (1 << 6) | (1 << 7))
+
+typedef DWORD64 (WINAPI * PFN_GetEnabledXStateFeatures)(void);
+typedef BOOL (WINAPI * PFN_InitializeContext)(void*, DWORD, PCONTEXT*, DWORD*);
+typedef BOOL (WINAPI * PFN_SetXStateFeaturesMask)(PCONTEXT, DWORD64);
+typedef BOOL (WINAPI * PFN_GetXStateFeaturesMask)(PCONTEXT, DWORD64*);
+typedef void* (WINAPI * PFN_LocateXStateFeature)(PCONTEXT, DWORD, DWORD*);
+
+static PFN_InitializeContext     pInitializeContext;
+static PFN_SetXStateFeaturesMask pSetXStateFeaturesMask;
+static PFN_GetXStateFeaturesMask pGetXStateFeaturesMask;
+static PFN_LocateXStateFeature   pLocateXStateFeature;
+static DWORD64 xstateFeatures; /* those to ask for; 0 if none */
+
+/* Called for the first thread, before there is another, and not while threads
+   are stopped: one of them might hold the loader's lock. */
+static void ThreadWin32__InitXState(void)
+{
+    static BOOL done;
+    HMODULE kernel32;
+    PFN_GetEnabledXStateFeatures getEnabled;
+
+    if (done)
+        return;
+    done = TRUE;
+    kernel32 = GetModuleHandleA("kernel32.dll");
+    if (!kernel32)
+        return;
+    getEnabled = (PFN_GetEnabledXStateFeatures)GetProcAddress(kernel32, "GetEnabledXStateFeatures");
+    pInitializeContext = (PFN_InitializeContext)GetProcAddress(kernel32, "InitializeContext");
+    pSetXStateFeaturesMask = (PFN_SetXStateFeaturesMask)GetProcAddress(kernel32, "SetXStateFeaturesMask");
+    pGetXStateFeaturesMask = (PFN_GetXStateFeaturesMask)GetProcAddress(kernel32, "GetXStateFeaturesMask");
+    pLocateXStateFeature = (PFN_LocateXStateFeature)GetProcAddress(kernel32, "LocateXStateFeature");
+    if (getEnabled && pInitializeContext && pSetXStateFeaturesMask
+            && pGetXStateFeaturesMask && pLocateXStateFeature)
+        xstateFeatures = getEnabled() & M3_XSTATE_MASK;
+}
+
+#endif /* M3_CONTEXT_XSTATE */
+
+/* The block that holds a context starts with its own address just before the
+   context, for DeleteContext: InitializeContext aligns the context, so it
+   may not be at the start of what it is given. */
+#define M3_CONTEXT_HEADER 64
+
 PCONTEXT ThreadWin32__NewContext(void)
 {
     /* 0x300 to workaround Windows 7 pre-SP1 bug
@@ -99,9 +172,36 @@ PCONTEXT ThreadWin32__NewContext(void)
         CONTEXT a;
         unsigned char b[0x300];
     } CONTEXT300;
-    PCONTEXT context = (PCONTEXT)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(CONTEXT300));
-    if (context)
-        context->ContextFlags = (CONTEXT_CONTROL | CONTEXT_INTEGER);
+    DWORD size = sizeof(CONTEXT300);
+    PCONTEXT context;
+    char* block;
+
+#ifdef M3_CONTEXT_XSTATE
+    ThreadWin32__InitXState();
+    if (xstateFeatures)
+    {
+        /* fails, and gives the size */
+        DWORD xsize = 0;
+        pInitializeContext(NULL, M3_CONTEXT_FLAGS | M3_CONTEXT_XSTATE, NULL, &xsize);
+        if (xsize > size)
+            size = xsize;
+    }
+#endif
+    block = (char*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, M3_CONTEXT_HEADER + size);
+    if (!block)
+        return NULL;
+    context = (PCONTEXT)(block + M3_CONTEXT_HEADER);
+#ifdef M3_CONTEXT_XSTATE
+    if (xstateFeatures
+            && !pInitializeContext(block + M3_CONTEXT_HEADER, M3_CONTEXT_FLAGS | M3_CONTEXT_XSTATE,
+                                   &context, &size))
+    {
+        HeapFree(GetProcessHeap(), 0, block);
+        return NULL;
+    }
+#endif
+    ((char**)context)[-1] = block;
+    context->ContextFlags = M3_CONTEXT_FLAGS;
     return context;
 }
 
@@ -135,11 +235,20 @@ BOOL ThreadWin32__GetContext(HANDLE thread, CONTEXT* context)
        Win32.  Elsewhere it would add a retry that nothing needs, and a
        thread that stayed in exception dispatch (under a debugger, say)
        could keep the collector retrying. */
-    context->ContextFlags = (CONTEXT_CONTROL | CONTEXT_INTEGER
+    context->ContextFlags = (M3_CONTEXT_FLAGS
 #ifndef _WIN64
                              | CONTEXT_EXCEPTION_REQUEST
 #endif
                              );
+#ifdef M3_CONTEXT_XSTATE
+    /* GetThreadContext writes the mask back too */
+    if (xstateFeatures)
+    {
+        context->ContextFlags |= M3_CONTEXT_XSTATE;
+        if (!pSetXStateFeaturesMask(context, xstateFeatures))
+            return FALSE;
+    }
+#endif
     return GetThreadContext(thread, context);
 }
 
@@ -156,7 +265,8 @@ void ThreadWin32__DeleteContext(void** p)
 {
 	void* q = *p;
 	*p = 0;
-    HeapFree(GetProcessHeap(), 0, q);
+    if (q)
+        HeapFree(GetProcessHeap(), 0, ((char**)q)[-1]);
 }
 
 /*-------------------------------------------------------------------------*/
@@ -325,8 +435,30 @@ void ThreadWin32__ProcessStopped(
 
 #ifdef _X86_
   p((char*)&context->Edi, (char*)&context->Eip); /* carefully pick out just a few registers */
+  p((char*)context->ExtendedRegisters, (char*)context->ExtendedRegisters + sizeof(context->ExtendedRegisters));
 #else
   p((char*)context, (char*)(context + 1)); /* just do the whole thing */
+#endif
+
+#ifdef M3_CONTEXT_XSTATE
+  if (xstateFeatures)
+  {
+    DWORD64 present = 0;
+    if (pGetXStateFeaturesMask(context, &present)) /* the others are all zero */
+    {
+      DWORD i;
+      for (i = M3_XSTATE_FIRST; i <= M3_XSTATE_LAST; ++i)
+      {
+        DWORD length = 0;
+        char* start;
+        if (!((present & xstateFeatures) >> i & 1))
+          continue;
+        start = (char*)pLocateXStateFeature(context, i, &length);
+        if (start)
+          p(start, start + length);
+      }
+    }
+  }
 #endif
 
     /* ?? handle register stack; don't know if this is correct ?? */

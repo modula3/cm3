@@ -1,0 +1,5 @@
+% Optimized, so that the copies are a larger part of the time: without the
+% collector's scan of vector registers on Darwin, a run then nearly always fails.
+m3_optimize (TRUE)
+implementation ("Main")
+include ("../../Test.common")

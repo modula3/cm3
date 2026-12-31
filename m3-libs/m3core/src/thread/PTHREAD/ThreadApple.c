@@ -87,6 +87,11 @@ typedef x86_thread_state64_t  m3_thread_state_t;
 #define M3_THREAD_STATE_COUNT x86_THREAD_STATE64_COUNT
 #define M3_STACK_REGISTER     rsp
 #define M3_STACK_ADJUST       128
+/* ZMM, YMM or XMM: the first that the processor has */
+#define M3_VECTOR_STATES      { x86_AVX512_STATE64, x86_AVX512_STATE64_COUNT }, \
+                              { x86_AVX_STATE64,    x86_AVX_STATE64_COUNT    }, \
+                              { x86_FLOAT_STATE64,  x86_FLOAT_STATE64_COUNT  }
+typedef x86_avx512_state64_t  m3_vector_state_t; /* the largest */
 #endif /* amd64 */
 
 #ifdef __arm__
@@ -102,6 +107,8 @@ typedef _STRUCT_ARM_THREAD_STATE64 m3_thread_state_t;
 #define M3_THREAD_STATE            ARM_THREAD_STATE64
 #define M3_THREAD_STATE_COUNT      ARM_THREAD_STATE64_COUNT
 #define M3_STACK_ADJUST            0
+#define M3_VECTOR_STATES           { ARM_NEON_STATE64, ARM_NEON_STATE64_COUNT }
+typedef arm_neon_state64_t         m3_vector_state_t;
 #endif /* arm64 */
 
 void
@@ -144,6 +151,39 @@ ThreadPThread__ProcessStopped (m3_pthread_t mt, ADDRESS top, ADDRESS context,
       p(top, sp);
   /* process the registers */
   p((ADDRESS)&state, (ADDRESS)(&state + 1));
+
+#ifdef M3_VECTOR_STATES
+  /* And the vector registers: memmove copies through them, so a thread
+     stopped while it copies an array of references may have some there and
+     nowhere else.  The union aligns them for the scan. */
+  {
+    static const struct { thread_state_flavor_t flavor; mach_msg_type_number_t count; }
+      states[] = { M3_VECTOR_STATES };
+    union { m3_vector_state_t state; void* align; } vector;
+    size_t i = { 0 };
+    status = KERN_FAILURE;
+    for (i = 0; status != KERN_SUCCESS && i < sizeof(states) / sizeof(states[0]); ++i)
+    {
+      mach_msg_type_number_t count = states[i].count;
+      memset(&vector, 0, sizeof(vector));
+      status = thread_get_state(PTHREAD_FROM_M3(mt), states[i].flavor,
+                                (thread_state_t)&vector.state, &count);
+    }
+    if (status != KERN_SUCCESS)
+    {
+      fprintf(stderr, "thread_get_state returned %d instead of %d\n",
+              (int)status, (int)KERN_SUCCESS);
+      abort();
+    }
+    p((ADDRESS)&vector, (ADDRESS)(&vector + 1));
+#if defined(__x86_64__)
+    /* x86_avx_state64_t and x86_avx512_state64_t have what is beyond XMM 4
+       bytes past a multiple of 8, where that scan did not look. */
+    memmove(&vector, (char*)&vector + 4, sizeof(vector) - 4);
+    p((ADDRESS)&vector, (ADDRESS)(&vector + 1));
+#endif
+  }
+#endif
 }
 
 #endif /* Apple */
