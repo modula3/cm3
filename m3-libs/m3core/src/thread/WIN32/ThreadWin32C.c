@@ -97,8 +97,7 @@ void* ThreadWin32__StackPointerFromContext(CONTEXT* context)
    may have some there and nowhere else.
 
    CONTEXT has the 16-byte ones.  The rest of YMM and ZMM is beyond CONTEXT,
-   where only InitializeContext can make room for it.  That and the functions
-   it goes with came with Windows 7 SP1, so they are looked up. */
+   where only InitializeContext can make room for it. */
 
 #ifdef _X86_
 #ifndef CONTEXT_EXTENDED_REGISTERS
@@ -121,40 +120,10 @@ void* ThreadWin32__StackPointerFromContext(CONTEXT* context)
 #define M3_XSTATE_LAST  7
 #define M3_XSTATE_MASK  ((1 << 2) | (1 << 6) | (1 << 7))
 
-typedef DWORD64 (WINAPI * PFN_GetEnabledXStateFeatures)(void);
-typedef BOOL (WINAPI * PFN_InitializeContext)(void*, DWORD, PCONTEXT*, DWORD*);
-typedef BOOL (WINAPI * PFN_SetXStateFeaturesMask)(PCONTEXT, DWORD64);
-typedef BOOL (WINAPI * PFN_GetXStateFeaturesMask)(PCONTEXT, DWORD64*);
-typedef void* (WINAPI * PFN_LocateXStateFeature)(PCONTEXT, DWORD, DWORD*);
-
-static PFN_InitializeContext     pInitializeContext;
-static PFN_SetXStateFeaturesMask pSetXStateFeaturesMask;
-static PFN_GetXStateFeaturesMask pGetXStateFeaturesMask;
-static PFN_LocateXStateFeature   pLocateXStateFeature;
-static DWORD64 xstateFeatures; /* those to ask for; 0 if none */
-
-/* Called for the first thread, before there is another, and not while threads
-   are stopped: one of them might hold the loader's lock. */
-static void ThreadWin32__InitXState(void)
+/* those to ask for; 0 if none */
+static DWORD64 ThreadWin32__XStateFeatures(void)
 {
-    static BOOL done;
-    HMODULE kernel32;
-    PFN_GetEnabledXStateFeatures getEnabled;
-
-    if (done)
-        return;
-    done = TRUE;
-    kernel32 = GetModuleHandleA("kernel32.dll");
-    if (!kernel32)
-        return;
-    getEnabled = (PFN_GetEnabledXStateFeatures)GetProcAddress(kernel32, "GetEnabledXStateFeatures");
-    pInitializeContext = (PFN_InitializeContext)GetProcAddress(kernel32, "InitializeContext");
-    pSetXStateFeaturesMask = (PFN_SetXStateFeaturesMask)GetProcAddress(kernel32, "SetXStateFeaturesMask");
-    pGetXStateFeaturesMask = (PFN_GetXStateFeaturesMask)GetProcAddress(kernel32, "GetXStateFeaturesMask");
-    pLocateXStateFeature = (PFN_LocateXStateFeature)GetProcAddress(kernel32, "LocateXStateFeature");
-    if (getEnabled && pInitializeContext && pSetXStateFeaturesMask
-            && pGetXStateFeaturesMask && pLocateXStateFeature)
-        xstateFeatures = getEnabled() & M3_XSTATE_MASK;
+    return GetEnabledXStateFeatures() & M3_XSTATE_MASK;
 }
 
 #endif /* M3_CONTEXT_XSTATE */
@@ -177,12 +146,12 @@ PCONTEXT ThreadWin32__NewContext(void)
     char* block;
 
 #ifdef M3_CONTEXT_XSTATE
-    ThreadWin32__InitXState();
-    if (xstateFeatures)
+    const DWORD64 features = ThreadWin32__XStateFeatures();
+    if (features)
     {
         /* fails, and gives the size */
         DWORD xsize = 0;
-        pInitializeContext(NULL, M3_CONTEXT_FLAGS | M3_CONTEXT_XSTATE, NULL, &xsize);
+        InitializeContext(NULL, M3_CONTEXT_FLAGS | M3_CONTEXT_XSTATE, NULL, &xsize);
         if (xsize > size)
             size = xsize;
     }
@@ -192,9 +161,9 @@ PCONTEXT ThreadWin32__NewContext(void)
         return NULL;
     context = (PCONTEXT)(block + M3_CONTEXT_HEADER);
 #ifdef M3_CONTEXT_XSTATE
-    if (xstateFeatures
-            && !pInitializeContext(block + M3_CONTEXT_HEADER, M3_CONTEXT_FLAGS | M3_CONTEXT_XSTATE,
-                                   &context, &size))
+    if (features
+            && !InitializeContext(block + M3_CONTEXT_HEADER, M3_CONTEXT_FLAGS | M3_CONTEXT_XSTATE,
+                                  &context, &size))
     {
         HeapFree(GetProcessHeap(), 0, block);
         return NULL;
@@ -242,10 +211,11 @@ BOOL ThreadWin32__GetContext(HANDLE thread, CONTEXT* context)
                              );
 #ifdef M3_CONTEXT_XSTATE
     /* GetThreadContext writes the mask back too */
-    if (xstateFeatures)
+    const DWORD64 features = ThreadWin32__XStateFeatures();
+    if (features)
     {
         context->ContextFlags |= M3_CONTEXT_XSTATE;
-        if (!pSetXStateFeaturesMask(context, xstateFeatures))
+        if (!SetXStateFeaturesMask(context, features))
             return FALSE;
     }
 #endif
@@ -409,6 +379,9 @@ void ThreadWin32__ProcessStopped(
 {
   volatile char assertReadable = { 0 };
   char* top = { 0 };
+#ifdef M3_CONTEXT_XSTATE
+  const DWORD64 features = ThreadWin32__XStateFeatures();
+#endif
 
   /* stack bounds are not yet set or have been cleared;
      therefore the thread either doesn't yet have any traced
@@ -441,19 +414,19 @@ void ThreadWin32__ProcessStopped(
 #endif
 
 #ifdef M3_CONTEXT_XSTATE
-  if (xstateFeatures)
+  if (features)
   {
     DWORD64 present = 0;
-    if (pGetXStateFeaturesMask(context, &present)) /* the others are all zero */
+    if (GetXStateFeaturesMask(context, &present)) /* the others are all zero */
     {
       DWORD i;
       for (i = M3_XSTATE_FIRST; i <= M3_XSTATE_LAST; ++i)
       {
         DWORD length = 0;
         char* start;
-        if (!((present & xstateFeatures) >> i & 1))
+        if (!((present & features) >> i & 1))
           continue;
-        start = (char*)pLocateXStateFeature(context, i, &length);
+        start = (char*)LocateXStateFeature(context, i, &length);
         if (start)
           p(start, start + length);
       }
