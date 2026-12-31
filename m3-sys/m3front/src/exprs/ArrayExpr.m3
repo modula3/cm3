@@ -130,7 +130,6 @@ REVEAL
     globalOffset      : INTEGER := FIRST (INTEGER) (* Means uninitialized. *);
     globalEltsOffset  : INTEGER := FIRST (INTEGER) (* Means uninitialized. *);
     refType           : Type.T; (* If needed, type REF repType. *)
-    finalVal          : CG.Val;
     buildAddrVal      : CG.Val;
     buildEltsAddrVal  : CG.Val;
     buildTempVar      : CG.Var;
@@ -1561,28 +1560,20 @@ PROCEDURE InnerPrep (top: T) =
         InitVarDope (top, top.buildTempVar);
       END;
 
-      IF UseTargetVar (top) THEN (* LHS address is on the CG stack. *)
-        CG.Boost_addr_alignment (top.topRepAlign);
-        top.finalVal := CG.Pop ();
-      END;
+      <* ASSERT NOT UseTargetVar (top) *> (* See Classify. *)
 
     | RKTyp.RKTempDyn =>
 
       (* Gen code to evaluate shape-derived dynamic info: *)
-      IF UseTargetVar (top) THEN (* LHS address is on the CG stack. *)
-        CG.Boost_addr_alignment (Target.Address.align);
-        top.finalVal := CG.Pop ();
-        GenEvalFixingInfo (top, top.finalVal, fixingExprDepth := 0);
-        (* Postpone evaluating top.firstArgExpr. *)
-      ELSE (* LHS is not pushed yet.  Use first arg to fix dynamic info. *)
-        EVAL Type.CheckInfo
-               (Expr.RepTypeOf (top.firstArgExpr), firstArgTypeInfo);
-        Expr.PrepLValue (top.firstArgExpr, traced := firstArgTypeInfo.isTraced);
-        Expr.CompileAddress
-          (top.firstArgExpr, traced := firstArgTypeInfo.isTraced);
-        top.firstArgDopeVal := CG.Pop ();
-        GenEvalFixingInfo (top, top.firstArgDopeVal, top.firstArgDepth);
-      END;
+      <* ASSERT NOT UseTargetVar (top) *> (* See Classify. *)
+      (* Use first arg to fix dynamic info. *)
+      EVAL Type.CheckInfo
+             (Expr.RepTypeOf (top.firstArgExpr), firstArgTypeInfo);
+      Expr.PrepLValue (top.firstArgExpr, traced := firstArgTypeInfo.isTraced);
+      Expr.CompileAddress
+        (top.firstArgExpr, traced := firstArgTypeInfo.isTraced);
+      top.firstArgDopeVal := CG.Pop ();
+      GenEvalFixingInfo (top, top.firstArgDopeVal, top.firstArgDepth);
 
       (* Allocate a temporary "shape" array.  This confusing.  It is a
          one-dimensional open array of integers, complete with contiguous
@@ -1679,8 +1670,8 @@ PROCEDURE InnerPrep (top: T) =
     END (*CASE top.resultKind*);
 
     (* If UsesAssignProtocol, LHS addr is now stored in
-       top.buildAddrVar, top.buildEltsAddrVar, or top.finalVal,
-       depending on top.resultKind. *)
+       top.buildAddrVal or top.buildEltsAddrVal, depending on
+       top.resultKind. *)
 
     (* Traverse the tree of array constructors. *)
     PrepRecurse (top, top, selfFlatOffset := 0, depth := 0);
@@ -2335,54 +2326,19 @@ PROCEDURE InnerCompile (top: T; StaticOnly: BOOLEAN) =
     => (* We built into a static-sized temp Var. *) 
       <* ASSERT NOT StaticOnly *>
       <* ASSERT top.buildTempVar # NIL *>
-      <* ASSERT (top.finalVal = NIL) = (NOT UsesAssignProtocol (top)) *>
-      IF top.finalVal = NIL THEN
-        CG.Load_addr_of_temp (top.buildTempVar, 0, top.topRepAlign)
-      ELSE
-        IF top.state < StateTyp.Compiled THEN (* Don't copy twice. *)
-          CG.Push (top.finalVal);
-          CG.Load_addr_of_temp (top.buildTempVar, 0, top.topRepAlign);
-          RunTyme.EmitCopy (top.repType, top.totalSize,
-                            overlap := FALSE, barrier := FALSE);
-        END;
-        CG.Push (top.finalVal);
-        CG.Free (top.finalVal);
-      END;
+      <* ASSERT NOT UsesAssignProtocol (top) *>
+      CG.Load_addr_of_temp (top.buildTempVar, 0, top.topRepAlign);
 
     | RKTyp.RKTempDyn
     => (* We built into a heap-allocated, dynamic-sized, contiguous
           dope-and-elements temp. *)
       <* ASSERT NOT StaticOnly *>
-      <* ASSERT (top.finalVal = NIL) = (NOT UsesAssignProtocol (top)) *>
-      IF top.finalVal = NIL THEN
-        CG.Push (top.buildAddrVal) (* Return the temp. *)
+      <* ASSERT NOT UsesAssignProtocol (top) *>
+      CG.Push (top.buildAddrVal); (* Return the temp. *)
 (* CHECK: Leave top.heapTempPtrVar alone.  If used in a WITH-binding, WithStmt
           will copy only the dope into a variable.  This will maintain only
           a pointer to the elements portion of the temporary.  Is a pointer
           to the interior of a heap object enough to protect it from GC? *)
-      ELSE (* Copy the temp into the provided LHS area. *)
-        IF top.state < StateTyp.Compiled THEN (* Don't copy twice. *)
-(* CHECK^ Actually, do we want to copy multiple times? *)        
-          CG.Push (top.finalVal);
-          CG.Push (top.buildAddrVal);
-          CG.Load_intt (top.levels^[0].staticFlatEltCt);
-(* TODO ^Eliminate multiply by one. *)
-          <* ASSERT top.shallowestDynDepth >= 0 *>
-          CG.Push (top.levels^[top.shallowestDynDepth].eltBytepackVal);
-          CG.Multiply (Target.Integer.cg_type);
-          CG.Load_intt (top.dopeSize);
-          CG.Add (Target.Integer.cg_type);
-          CG.Copy_n (s := 1(*Unit size*), overlap := FALSE);
-        END;
-        CG.Push (top.finalVal);
-        CG.Free (top.finalVal);
-
-        (* Now we can NIL out the heap object pointer, to be collected. *)
-        IF top.heapTempPtrVar # NIL THEN
-          CG.Load_nil ();
-          CG.Store_addr (top.heapTempPtrVar, (*Offset:=*) 0);
-        END;
-      END;
     END (*CASE*);
     
     top.state := StateTyp.Compiled;
