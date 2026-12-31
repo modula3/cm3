@@ -5365,8 +5365,20 @@ Done 2026-12-30: `MSIROnce`.
   m3core compiles it with optimization even where the rest is not.
   `RTMisc.ZeroElements` zeroes in the same way.
 - **To compare.**  `@M3nomsirwhole` turns the pass off.
-- **Not covered.**  A field of an odd width, such as `BITS 24`, takes several
-  accesses.  Copies made by the collector and by `RTMisc.Copy` are unchanged.
+- **Packed fields** (decided with Tony 2026-12-31).  A field or an element
+  that takes several accesses to load, because its bits are in more than one
+  byte or it is not aligned to its size, can be read as a mixture of two
+  stores.  If its type has values that are no value of the type
+  (`Type.HasSpareBits`), the value loaded is checked against the type
+  (`Type.CheckTorn`, `MSIRType.LoadBitLoc`), as a `LONGINT`'s is on a 32-bit
+  target, so a race raises an error or gives a value of the type.  This
+  counts on `Expr.Alignment`: what is in a packed field at an odd byte is
+  less aligned than its type, so it cannot be passed by reference, is copied
+  when it is passed by value, and gives its alignment to a WITH alias (p508
+  to p511, e053).
+- **Not covered.**  Copies made by the collector and by `RTMisc.Copy` are
+  unchanged.
+
 - **Tests.**  p504.
 
 ## Cross-references

@@ -113,6 +113,13 @@ PROCEDURE SetRepType (t: T;  rep: Type.T);
    is (rep, a packed type), not stripped of its packing as other variables
    are: loads and stores through it then cover only the designator's bits. *)
 
+PROCEDURE SetAlignment (t: T;  align: INTEGER);
+(* t, a WITH alias of a designator, has the designator's alignment, which can
+   be less than its type's. *)
+
+PROCEDURE Alignment (t: T): INTEGER;
+(* The alignment SetAlignment gave t, or 0. *)
+
 PROCEDURE NeedGlobalInit (t: T): BOOLEAN;
 
 PROCEDURE ParseTrace (): Tracer.T;

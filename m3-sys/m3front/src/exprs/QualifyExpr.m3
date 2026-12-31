@@ -291,7 +291,8 @@ PROCEDURE QualifyExprAlign (p: P): Type.BitAlignT =
     CASE p.class <*NOWARN*>
     OF Class.recField =>
         result := Expr.GCD (Expr.Alignment (p.lhsExpr), fieldInfo.offset);
-        <*ASSERT result MOD fieldTypeAlign = 0 *>
+        (* Less than the field's type wants, if the record is a packed field
+           that is not aligned as its own type is. *)
         RETURN result;
     | Class.objField =>
         fieldsAlign := Target.Address.align;

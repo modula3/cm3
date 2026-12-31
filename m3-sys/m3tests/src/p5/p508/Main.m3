@@ -18,7 +18,7 @@ TYPE
   S12 = [0 .. 16_100];                (* 16_FF and 16_100 give 16_1FF *)
   N12 = [-16_101 .. 16_100];
   S24 = [0 .. 16_10000];
-  S40 = [0L .. 16_100000000L];
+  S28 = [0L .. 16_1000000L];
   All = [0 .. 16_FFF];                (* any 12 bits are one: not checked *)
   Color = {C0, C1, C2, C3, C4, C5, C6, C7, C8};
 
@@ -39,8 +39,8 @@ TYPE
     f: BITS 8 FOR [0 .. 255] := 0;
   END;
   L = RECORD
-    long: BITS 40 FOR S40 := 0L;
-    g: BITS 24 FOR [0L .. 16_FFFFFFL] := 0L;
+    long: BITS 28 FOR S28 := 0L;
+    g: BITS 4 FOR [0 .. 15] := 0;
   END;
   U = RECORD
     h: BITS 8 FOR [0 .. 255] := 0;
@@ -52,8 +52,8 @@ TYPE
     x: BITS 24 FOR S24 := 0;
   END;
   In = RECORD
-    k: BITS 16 FOR [0 .. 16_FFFF] := 0;
-    s: BITS 16 FOR S12 := 0;          (* aligned here *)
+    s: S12 := 0;                      (* aligned here *)
+    k, l: BITS 8 FOR [0 .. 255] := 0;
   END;
   Out = RECORD
     m: BITS 8 FOR [0 .. 255] := 0;
@@ -80,12 +80,12 @@ PROCEDURE Set (high: BOOLEAN) =
     IF high THEN
       o.r.five := 16;  o.r.twelve := 16_100;  o.r.all := 16_F00;
       o.q.neg := 16_100;  o.q.color := Color.C8;  o.q.three := 16_10000;
-      o.l.long := 16_100000000L;  o.u.odd := 16_100;  o.out.in.s := 16_100;  o.own := 16_10000;
+      o.l.long := 16_1000000L;  o.u.odd := 16_100;  o.out.in.s := 16_100;  o.own := 16_10000;
       o.e12[one] := 16_100;  o.e24[one].x := 16_10000;
     ELSE
       o.r.five := 15;  o.r.twelve := 16_FF;  o.r.all := 16_FF;
       o.q.neg := -16_101;  o.q.color := Color.C7;  o.q.three := 16_FFFF;
-      o.l.long := 16_FFFFFFFFL;  o.u.odd := 16_FF;  o.out.in.s := 16_FF;  o.own := 16_FFFF;
+      o.l.long := 16_FFFFFFL;  o.u.odd := 16_FF;  o.out.in.s := 16_FF;  o.own := 16_FFFF;
       o.e12[one] := 16_FF;  o.e24[one].x := 16_FFFF;
     END;
   END Set;
@@ -126,7 +126,7 @@ PROCEDURE Read (kind: INTEGER) =
     | 2  => Check ("12 signed bits", o.q.neg, -16_101, 16_100);
     | 3  => Check ("an enumeration", ORD (o.q.color), 0, 8);
     | 4  => Check ("24 bits", o.q.three, 0, 16_10000);
-    | 5  => CheckL ("40 bits", o.l.long, 0L, 16_100000000L);
+    | 5  => CheckL ("28 bits", o.l.long, 0L, 16_1000000L);
     | 6  => Check ("16 bits at an odd byte", o.u.odd, 0, 16_100);
     | 7  => Check ("24 bits of an object", o.own, 0, 16_10000);
     | 8  => Check ("an element of 12 bits", o.e12[one], 0, 16_100);
@@ -139,6 +139,7 @@ PROCEDURE Read (kind: INTEGER) =
               Check ("24 bits of a copy", q.three, 0, 16_10000);
             END;
     | 13 => Check ("16 bits of a record at an odd byte", o.out.in.s, 0, 16_100);
+    | 14 => WITH x = o.out.in.s DO Check ("a WITH at an odd byte", x, 0, 16_100) END;
     ELSE
     END;
   END Read;
@@ -152,8 +153,7 @@ PROCEDURE Quiet (high: BOOLEAN) =
     IF o.r.five # 15 + ORD (high) OR o.r.twelve # small
       OR o.q.neg # ARRAY BOOLEAN OF INTEGER {-16_101, 16_100} [high]
       OR ORD (o.q.color) # 7 + ORD (high) OR o.q.three # big
-      OR o.l.long # VAL (16_FFFF, LONGINT) * 16_10000L + 16_FFFFL
-                      + VAL (ORD (high), LONGINT)
+      OR o.l.long # 16_FFFFFFL + VAL (ORD (high), LONGINT)
       OR o.u.odd # small OR o.out.in.s # small OR o.own # big
       OR o.e12[one] # small
       OR o.e24[one].x # big THEN
@@ -174,7 +174,7 @@ BEGIN
   Quiet (TRUE);  Quiet (FALSE);
 
   WITH t = Thread.Fork (NEW (Writer)) DO
-    FOR kind := 0 TO 13 DO
+    FOR kind := 0 TO 14 DO
       FOR i := 1 TO Reads DO
         TRY Read (kind) EXCEPT RuntimeError.E => (* the check *) END;
       END;

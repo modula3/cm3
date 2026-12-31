@@ -328,6 +328,15 @@ PROCEDURE IsAligned (t: T): BOOLEAN =
   END IsAligned;
 
 (* EXPORTED: *)
+PROCEDURE IsMisaligned (t: T): BOOLEAN =
+  VAR info: Type.Info;
+  BEGIN
+    IF NOT IsDesignator (t) THEN RETURN FALSE END;
+    EVAL Type.CheckInfo (Type.StripPacked (TypeOf (t)), info);
+    RETURN info.class # Type.Class.OpenArray AND Alignment (t) < info.alignment;
+  END IsMisaligned;
+
+(* EXPORTED: *)
 PROCEDURE GCD (a, b: INTEGER): INTEGER =
   VAR c: INTEGER;
   BEGIN

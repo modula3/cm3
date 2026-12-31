@@ -32,6 +32,7 @@ REVEAL
   T = Value.T BRANDED "Variable.T" OBJECT
         type        : Type.T    := NIL; (* only written once, not lowered, to retain NamedType *)
         repType     : Type.T    := NIL;
+        alias_align : INTEGER   := 0;  (* SetAlignment *)
         initExpr    : Expr.T    := NIL;
         qualName    : TEXT      := NIL;
         sibling     : T         := NIL;
@@ -836,12 +837,14 @@ PROCEDURE LoadWide (t: T): MSIR.Value =
       tt  := Value.TypeOf (t);
       zt  : MSIR.T;
       loc : MSIRBitLoc.T;
+      inPieces := FALSE;
   BEGIN
     IF MSIRBuilder.BitLoc (t.cg_var, loc) THEN
       (* a bit-field WITH alias: extracted from its base at each read *)
       res := MSIRType.LoadBitLoc (loc);
     ELSE
       res := MSIRBuilder.Load (t.cg_var);
+      inPieces := IsMisalignedAlias (t, tt);
     END;
     IF res = NIL OR tt = NIL THEN RETURN res END;
     zt := MSIRType.ComputeType (tt);
@@ -850,9 +853,20 @@ PROCEDURE LoadWide (t: T): MSIR.Value =
        AND NOT MSIR.Equal (zt, MSIR.ValueType (res)) THEN
       res := MSIRBuilder.CoerceToMSIR (MSIRBuilder.CurrentBlock (), res, zt);
     END;
-    IF NOT InFrame (t) THEN Type.CheckTorn (tt, res) END;
+    IF NOT InFrame (t) THEN Type.CheckTorn (tt, res, inPieces) END;
     RETURN res;
   END LoadWide;
+
+(* t is an alias of storage, holding a tt, that is less aligned than one load
+   of it needs. *)
+PROCEDURE IsMisalignedAlias (t: T;  tt: Type.T): BOOLEAN =
+  VAR info: Type.Info;
+  BEGIN
+    IF t.alias_align = 0 THEN RETURN FALSE END;
+    EVAL Type.CheckInfo (tt, info);
+    RETURN info.size > Target.Byte
+       AND t.alias_align MOD MIN (info.size, Target.Word.size) # 0;
+  END IsMisalignedAlias;
 
 (* EXPORTED *)
 PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value =
@@ -973,6 +987,18 @@ PROCEDURE SetRepType (t: T;  rep: Type.T) =
     t.repType    := rep;
     t.packed_rep := TRUE;
   END SetRepType;
+
+(* EXPORTED *)
+PROCEDURE SetAlignment (t: T;  align: INTEGER) =
+  BEGIN
+    t.alias_align := align;
+  END SetAlignment;
+
+(* EXPORTED *)
+PROCEDURE Alignment (t: T): INTEGER =
+  BEGIN
+    RETURN t.alias_align;
+  END Alignment;
 
 (* EXPORTED *)
 PROCEDURE StorageType (t: T): Type.T =

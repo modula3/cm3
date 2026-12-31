@@ -1,0 +1,6 @@
+"../Main.m3", line 29: CM3 restriction: VAR actual cannot be less aligned than its type. (2.3.2):  (n)
+"../Main.m3", line 30: CM3 restriction: READONLY actual cannot be less aligned than its type. (2.3.2):  (n)
+"../Main.m3", line 31: CM3 restriction: VAR actual cannot be less aligned than its type. (2.3.2):  (n)
+"../Main.m3", line 31: CM3 restriction: READONLY actual cannot be less aligned than its type. (2.3.2):  (n)
+4 errors encountered
+Fatal Error: package build failed

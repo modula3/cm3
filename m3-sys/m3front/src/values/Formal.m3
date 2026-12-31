@@ -452,6 +452,10 @@ PROCEDURE DoCheckArgs (VAR cs       : Value.CheckState;
                 Err (slots[i],
                      "CM3 restriction: VAR actual cannot be packed. (2.3.2): ");
                 ok := FALSE;
+              ELSIF ok AND Expr.IsMisaligned (actualExpr) THEN
+                Err (slots[i], "CM3 restriction: VAR actual cannot be less "
+                               & "aligned than its type. (2.3.2): ");
+                ok := FALSE;
               END;
             ELSE
               Err (slots[i], "Actual's type must equal VAR formal's (2.3.2): ");
@@ -468,6 +472,12 @@ PROCEDURE DoCheckArgs (VAR cs       : Value.CheckState;
                       OR (ArrayType.Split (t, index, elt))
                        (* ^Excludes BITS FOR *)
             THEN (* Pass by reference. *) 
+              IF NOT PackedType.Is (actSemType)
+                 AND Expr.IsMisaligned (actualExpr) THEN
+                Err (slots[i], "CM3 restriction: READONLY actual cannot be "
+                               & "less aligned than its type. (2.3.2): ");
+                ok := FALSE;
+              END;
               Expr.NeedsAddress (actualExpr);
             ELSE (* Type.IsAssignable (t, actSemType), pass by value. *)
               (* we'll make a copy when it's generated *)
@@ -722,7 +732,8 @@ PROCEDURE StructRoArg (form: T;  actual: Expr.T): MSIR.Value =
     typeOKForByRef :=
         (form.kind = Type.Class.Array
          OR Type.IsEqual (TypeOf (form), actSemType, NIL))
-        AND NOT PackedType.Is (Type.Strip (actSemType));
+        AND NOT PackedType.Is (Type.Strip (actSemType))
+        AND NOT Expr.IsMisaligned (actual);
     IF typeOKForByRef
        AND (Expr.IsDesignator (actual) OR Expr.IsAnonConstructor (actual)) THEN
       RETURN OpenActualToFixedRef (form, Expr.CompileLValue (actual));
@@ -1275,7 +1286,17 @@ PROCEDURE GenOpenArg (form: T;  actual: Expr.T): MSIR.Value =
         END;
       END;
     ELSE
-      dataPtr := Expr.CompileLValue (actual);
+      IF form.mode # Mode.mVAR AND Expr.IsMisaligned (actual) THEN
+        VAR v := Expr.Compile (actual);
+        BEGIN
+          IF v = NIL THEN RETURN NIL END;
+          b := MSIRBuilder.CurrentBlock ();
+          dataPtr := MSIR.BuildAlloca (b, "", MSIR.ValueType (v));
+          MSIR.BuildStore (b, v, dataPtr);
+        END;
+      ELSE
+        dataPtr := Expr.CompileLValue (actual);
+      END;
       IF dataPtr = NIL THEN RETURN NIL END;
       b := MSIRBuilder.CurrentBlock ();
       MSIR.BuildStore (b, dataPtr, MSIRBuilder.BuildPtrByteOff (b, "", dopeA, 0));

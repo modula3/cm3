@@ -99,6 +99,9 @@ PROCEDURE Check (p: P;  VAR cs: Stmt.CheckState) =
       BEGIN
         IF Type.StripPacked (rep) # rep THEN Variable.SetRepType (p.var, rep) END;
       END;
+      IF NOT OpenArrayType.Is (Type.Base (t)) THEN
+        Variable.SetAlignment (p.var, Expr.Alignment (p.expr));
+      END;
     END;
 
     Scope.TypeCheck (p.scope, cs);
