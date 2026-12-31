@@ -87,7 +87,7 @@ BOOLEAN RTUnwind_Present(void) { return FALSE; }
 ADDRESS RTUnwind_CFA(M3_Unwind_Context context) { abort();return 0;}
 ADDRESS RTUnwind_IP(M3_Unwind_Context context) { abort();return 0;}
 ADDRESS RTUnwind_RegionStart(M3_Unwind_Context context) { abort();return 0;}
-M3_Unwind_Reason_Code RTUnwind_Backtrace(M3_Unwind_Trace_Fn M3_READONLY Closure) { abort(); return 0; }
+void RTUnwind_Backtrace(M3_Unwind_Trace_Fn M3_READONLY Closure) { abort(); }
 ADDRESS RTUnwind_IPInfo(M3_Unwind_Context context, BOOLEAN* var_ip_before_insn) { abort(); return 0; }
 
 #else
