@@ -1831,6 +1831,7 @@ x8 := stack[SCheck(1,"Load_indirect-x8")];
             LoadIndirectSimple (x, fetch_type, addr_align);
 x9 := stack[SCheck(1,"Load_indirect-x9")];
             ForceStacked ();
+            Restack (fetch_type, t);
 x10 := stack[SCheck(1,"Load_indirect-x10")];
 
             (* Runtime compute the full bit offset *)
@@ -2119,6 +2120,7 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
 
             (* stuff the bits *)
             ForceStacked ();
+            Restack (fetch_type, t);
             Swap (); 
             ForceStacked ();
             IF Target.endian = Target.Endian.Little
@@ -2143,6 +2145,7 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
 
             (* stuff the bits *)
             ForceStacked ();
+            Restack (fetch_type, t);
             Swap (); 
             ForceStacked ();
             IF Target.endian = Target.Endian.Little
@@ -2203,6 +2206,7 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
                
             (* Code to compute the full bit offset. *)
             ForceStacked ();
+            Restack (fetch_type, t);
             Swap (); 
             (* Value on top, fetched word below. *) 
             ForceStacked ();
