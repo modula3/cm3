@@ -247,7 +247,7 @@ PROCEDURE CheckSignature(c: Ctx;  p: MSIR.Proc) =
   PROCEDURE ByValue(t: MSIR.T): BOOLEAN =
     (* t, large, goes by value *)
     BEGIN
-      RETURN ext AND MSIR.Kind(t) = MSIR.TypeKind.Struct;
+      RETURN ext AND MSIR.IsRecord(t);
     END ByValue;
 
   BEGIN
@@ -1155,10 +1155,12 @@ PROCEDURE CheckTypeUses(m: MSIR.Module;  errs: RefSeq.T) =
         e := MSIR.ModuleType(m, uid);
         IF e = NIL THEN
           Err("type " & UidName(uid) & " is not in the type table");
-        ELSIF MSIR.Kind(e) # MSIR.Kind(t) THEN
+        ELSIF MSIR.Kind(e) # MSIR.Kind(t) AND NOT (MSIR.IsRecord(t) AND MSIR.IsRecord(e)) THEN
           Err("type " & UidName(uid) & " is of another kind in the type table");
-        ELSIF MSIR.Kind(t) = MSIR.TypeKind.Struct THEN
-          sz := MSIRLayout.Size(t, a);  want := StructBits(e);
+        ELSIF MSIR.IsRecord(t) THEN
+          (* a struct, or bytes: whole ones *)
+          sz := MSIRLayout.Size(t, a);
+          want := MSIRLayout.RoundUp(StructBits(e), Target.Byte);
           IF sz >= 0 AND sz * Target.Byte # want THEN
             Err("record " & UidName(uid) & " is laid out in "
                 & Fmt.Int(sz * Target.Byte) & " bits, the table says "

@@ -660,9 +660,103 @@ PROCEDURE ByteArrayFallback(t: Type.T): MSIR.T =
       MSIR.SetTypeWhole(r, CanMix(t));
       (* the type table describes the record or array the bytes hold (O24) *)
       NoteType(t);
+      IF tinfo.class = Type.Class.Record THEN
+        MSIR.SetTypeUID(r, Type.GlobalUID(t));
+        MSIR.SetRecordBytes(r, HeldBytes(t, nb)^);
+      END;
       RETURN r;
     END;
   END ByteArrayFallback;
+
+(* What the nb bytes of record t hold (MSIR.SetRecordBytes): each REAL,
+   LONGREAL and EXTENDED that is aligned as C aligns one, and the runs of
+   bytes that the other fields are in.  One that is not aligned is bytes in
+   C too (M3C).  C passes a record of more than MaxC bytes by address or on
+   the stack, whatever is in it, so of a larger one this says only that it
+   is all bytes. *)
+CONST MaxC = 32;  (* four LONGREALs in registers, on AArch64 *)
+
+PROCEDURE HeldBytes(t: Type.T;  nb: INTEGER): REF ARRAY OF MSIR.Field =
+  TYPE What = {Padding, Bytes, Float, More};  (* More: of a Float *)
+  VAR what := ARRAY [0 .. MaxC - 1] OF What {What.Padding, ..};
+      size := ARRAY [0 .. MaxC - 1] OF INTEGER {0, ..};  (* Float: its bits *)
+      r := NEW(REF ARRAY OF MSIR.Field, MAX(MIN(nb, MaxC), 1));
+      n := 0;  k, end: INTEGER;  res: REF ARRAY OF MSIR.Field;
+
+  PROCEDURE Hold(mt: MSIR.T;  at, bytes: INTEGER) =
+    BEGIN
+      r[n] := MSIR.Field{name := "", type := mt, offset := at * Target.Byte,
+                         bitSize := bytes * Target.Byte};
+      INC(n);
+    END Hold;
+
+  PROCEDURE Fill(at, bits: INTEGER;  w: What) =
+    BEGIN
+      FOR i := at DIV Target.Byte TO (at + bits - 1) DIV Target.Byte DO
+        what[i] := w;
+      END;
+    END Fill;
+
+  PROCEDURE Float(at, bits, align: INTEGER) =
+    BEGIN
+      IF at MOD align # 0 THEN Fill(at, bits, What.Bytes);  RETURN END;
+      Fill(at, bits, What.More);
+      what[at DIV Target.Byte] := What.Float;
+      size[at DIV Target.Byte] := bits;
+    END Float;
+
+  PROCEDURE Note(t: Type.T;  at: INTEGER) =
+    VAR info, binfo: Type.Info;  base := Type.Base(t);  v: Value.T;
+        f: Field.Info;  index, elt: Type.T;  pack: INTEGER;
+    BEGIN
+      EVAL Type.CheckInfo(t, info);
+      IF info.size <= 0 THEN RETURN END;
+      EVAL Type.CheckInfo(base, binfo);
+      CASE binfo.class OF
+      | Type.Class.Real     => Float(at, info.size, Target.Real.align);
+      | Type.Class.Longreal => Float(at, info.size, Target.Longreal.align);
+      | Type.Class.Extended => Float(at, info.size, Target.Extended.align);
+      | Type.Class.Record =>
+          EVAL RecordType.Split(base, v);
+          WHILE v # NIL DO
+            Field.Split(v, f);
+            Note(f.type, at + f.offset);
+            v := v.next;
+          END;
+      | Type.Class.Array =>
+          EVAL ArrayType.Split(base, index, elt);
+          pack := ArrayType.EltPack(base);
+          IF pack > 0 THEN
+            FOR i := 0 TO binfo.size DIV pack - 1 DO
+              Note(elt, at + i * pack);
+            END;
+          END;
+      ELSE Fill(at, info.size, What.Bytes);
+      END;
+    END Note;
+
+  BEGIN
+    IF nb > MaxC THEN
+      Hold(MSIR.TFixedArray(nb, MSIR.TI(Target.Byte)), 0, nb);
+    ELSE
+      Note(t, 0);
+      k := 0;
+      WHILE k < nb DO
+        end := k + 1;
+        CASE what[k] OF
+        | What.Float => Hold(MSIR.TF(size[k]), k, size[k] DIV Target.Byte);
+        | What.Bytes =>
+            WHILE end < nb AND what[end] = What.Bytes DO INC(end) END;
+            Hold(MSIR.TFixedArray(end - k, MSIR.TI(Target.Byte)), k, end - k);
+        | What.Padding, What.More => (* nothing *)
+        END;
+        k := end;
+      END;
+    END;
+    res := NEW(REF ARRAY OF MSIR.Field, n);
+    res^ := SUBARRAY(r^, 0, n);
+    RETURN res;
+  END HeldBytes;
 
 PROCEDURE TranslateFixedArray(t: Type.T): MSIR.T =
   VAR
@@ -1274,7 +1368,7 @@ PROCEDURE ResultByRef(resultT: MSIR.T;  cabi := FALSE): BOOLEAN =
    address. *)
 PROCEDURE CRecord(t: MSIR.T): BOOLEAN =
   BEGIN
-    RETURN t # NIL AND MSIR.Kind(t) = MSIR.TypeKind.Struct;
+    RETURN MSIR.IsRecord(t);
   END CRecord;
 
 PROCEDURE MarkExternal(p: MSIR.Proc;  procType: Type.T) =

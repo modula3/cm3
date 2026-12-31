@@ -20,6 +20,7 @@ REVEAL T = BRANDED "MSIR.T" REF RECORD
   typeUID:          INTEGER              := 0;    (* CM3 GlobalUID fingerprint; 0 = unset *)
   align:            INTEGER              := 0;    (* M3's alignment in bits; 0 = unstated *)
   whole:            BOOLEAN              := FALSE; (* SetTypeWhole *)
+  held:             REF ARRAY OF Field   := NIL;  (* SetRecordBytes *)
   dataOffset:       INTEGER              := -1;   (* Object: bits to its fields; -1 = unknown *)
   stride:           INTEGER              := 0;    (* arrays: element stride in bits; 0 = elt's size *)
   labels:           REF ARRAY OF TEXT   := NIL;  (* Enum label names, index = ordinal *)
@@ -278,6 +279,24 @@ PROCEDURE SetTypeUID(t: T; uid: INTEGER) = BEGIN t.typeUID := uid END SetTypeUID
 PROCEDURE SetTypeAlign(t: T; bits: INTEGER) = BEGIN t.align := bits END SetTypeAlign;
 PROCEDURE TypeAlign(t: T): INTEGER =
   BEGIN IF t = NIL THEN RETURN 0 END; RETURN t.align END TypeAlign;
+PROCEDURE SetRecordBytes(t: T;  READONLY held: ARRAY OF Field) =
+  BEGIN
+    <* ASSERT t.kind = TypeKind.FixedArray *>
+    t.held := NEW(REF ARRAY OF Field, NUMBER(held));
+    t.held^ := held;
+  END SetRecordBytes;
+
+PROCEDURE IsRecord(t: T): BOOLEAN =
+  BEGIN
+    RETURN t # NIL AND (t.kind = TypeKind.Struct OR t.held # NIL);
+  END IsRecord;
+
+PROCEDURE RecordBytes(t: T): REF ARRAY OF Field =
+  BEGIN
+    IF t = NIL THEN RETURN NIL END;
+    RETURN t.held;
+  END RecordBytes;
+
 PROCEDURE SetTypeWhole(t: T; whole: BOOLEAN) = BEGIN t.whole := whole END SetTypeWhole;
 PROCEDURE TypeWhole(t: T): BOOLEAN =
   BEGIN

@@ -144,6 +144,16 @@ PROCEDURE TypeAlign(t: T): INTEGER;
 (* M3's alignment of a record or array type, in bits (0 if not stated).
    It can exceed what the type's representation implies: a packed array is
    [N x i8] but M3 may align it to its size. *)
+PROCEDURE SetRecordBytes(t: T;  READONLY held: ARRAY OF Field);
+PROCEDURE RecordBytes(t: T): REF ARRAY OF Field;
+PROCEDURE IsRecord(t: T): BOOLEAN;
+(* A record whose layout no struct states (it has fields that are not whole
+   bytes, or are not aligned) is bytes, [N x i8].  SetRecordBytes says that
+   t is one, and what C's calling conventions need to know of it: which of
+   its bytes hold floating-point values, and which hold anything else.  held
+   is F32, F64 and F128 values, and runs of bytes, at their offsets; bytes
+   it leaves out are padding.  RecordBytes is NIL of any other type.
+   IsRecord: t is a struct, or such bytes. *)
 PROCEDURE SetTypeWhole(t: T; whole: BOOLEAN);
 PROCEDURE TypeWhole(t: T): BOOLEAN;
 (* Must a copy of a value of record or array type t move the scalars in it

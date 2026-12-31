@@ -313,7 +313,7 @@ PROCEDURE CheckSigType (w: Why;  what: TEXT;  t: MSIR.T;  ext := FALSE) =
 PROCEDURE ExtStruct (t: MSIR.T): CStruct =
   VAR cs: CStruct;
   BEGIN
-    IF t = NIL OR MSIR.Kind (t) # TypeKind.Struct THEN RETURN NIL END;
+    IF NOT MSIR.IsRecord (t) THEN RETURN NIL END;
     cs := RecordStruct (t);
     IF cs = NIL OR NOT FullyTyped (cs) THEN RETURN NIL END;
     RETURN cs;
@@ -321,7 +321,8 @@ PROCEDURE ExtStruct (t: MSIR.T): CStruct =
 
 (* Does C pass cs as it passes the C function's own struct?  The ABIs
    (MSIRCAbi's) tell floating-point members from the rest, so a member C
-   holds as bytes (an array, a set) must hold no float. *)
+   holds as bytes (an array, a set) must hold no float.  A packed float
+   that is not aligned is one C has as bytes too. *)
 PROCEDURE FullyTyped (cs: CStruct): BOOLEAN =
   BEGIN
     FOR k := 0 TO LAST (cs.mem^) DO
@@ -331,7 +332,8 @@ PROCEDURE FullyTyped (cs: CStruct): BOOLEAN =
             IF NOT FullyTyped (m.inner) THEN RETURN FALSE END;
           ELSIF m.elem # NIL THEN
             IF NOT FullyTyped (m.elem) THEN RETURN FALSE END;
-          ELSIF m.ct = NIL AND HasFloat (FieldAt (cs.t, k).type) THEN
+          ELSIF m.ct = NIL AND NOT IsFloat (FieldAt (cs.t, k).type)
+            AND HasFloat (FieldAt (cs.t, k).type) THEN
             RETURN FALSE;
           END;
         END;
@@ -341,8 +343,15 @@ PROCEDURE FullyTyped (cs: CStruct): BOOLEAN =
   END FullyTyped;
 
 PROCEDURE HasFloat (t: MSIR.T): BOOLEAN =
+  VAR held := MSIR.RecordBytes (t);
   BEGIN
     IF t = NIL THEN RETURN FALSE END;
+    IF held # NIL THEN
+      FOR k := 0 TO LAST (held^) DO
+        IF HasFloat (held[k].type) THEN RETURN TRUE END;
+      END;
+      RETURN FALSE;
+    END;
     CASE MSIR.Kind (t) OF
     | TypeKind.F32, TypeKind.F64, TypeKind.F128 => RETURN TRUE;
     | TypeKind.FixedArray => RETURN HasFloat (MSIR.FixedArrayElt (t));
@@ -2322,6 +2331,8 @@ TYPE
     scalar:= FALSE;
     inner : CStruct := NIL;
     off, size := 0;        (* bytes *)
+    bits  := FALSE;        (* a field of bits, with no name: its bytes are
+                              not C's padding *)
     count := 0;            (* an array of count ct's (elem: of a struct);
                               declared typed so that C classes the struct
                               as C's own (ExtStruct), never accessed typed *)
@@ -2415,7 +2426,7 @@ PROCEDURE StructOf (uid: INTEGER): CStruct =
            AND m.off MOD CAlign (m.size) = 0 THEN
           m.ct := CType (f.type);  m.scalar := TRUE;
           a := CAlign (m.size);
-        ELSIF MSIR.Kind (f.type) = TypeKind.Struct THEN
+        ELSIF MSIR.IsRecord (f.type) THEN
           m.inner := StructOf (MSIR.TypeUID (f.type));
           IF m.inner # NIL AND m.inner.ok AND m.inner.size = m.size
              AND m.off MOD m.inner.align = 0 THEN
@@ -2429,6 +2440,10 @@ PROCEDURE StructOf (uid: INTEGER): CStruct =
         m.align := a;
         cs.align := MAX (cs.align, a);
         cur := m.off + m.size;
+      ELSIF f.name # NIL AND Text.Length (f.name) > 0 AND f.bitSize > 0 THEN
+        m.bits := TRUE;
+        m.off := f.offset DIV 8;
+        m.size := (f.offset + f.bitSize + 7) DIV 8 - m.off;
       END;
       cs.mem[i] := m;
     END;
@@ -2457,7 +2472,7 @@ PROCEDURE ArrayMember (VAR m: Member;  t: MSIR.T;  VAR a: INTEGER) =
     IF CType (e) # NIL AND NOT IsOddInt (e) AND es = LeafSize (CType (e))
        AND m.off MOD CAlign (es) = 0 THEN
       m.ct := CType (e);  m.count := n;  a := CAlign (es);
-    ELSIF MSIR.Kind (e) = TypeKind.Struct THEN
+    ELSIF MSIR.IsRecord (e) THEN
       ecs := StructOf (MSIR.TypeUID (e));
       IF ecs # NIL AND ecs.ok AND ecs.size = es AND m.off MOD ecs.align = 0 THEN
         m.ct := ecs.name;  m.elem := ecs;  m.count := n;  a := ecs.align;
@@ -2479,7 +2494,7 @@ PROCEDURE MemAlign (READONLY m: Member): INTEGER =
   END MemAlign;
 
 PROCEDURE DeclareStruct (cs: CStruct) =
-  VAR cur := 0;  m: Member;  nm := MSIR.StructName (cs.t);
+  VAR cur, bits := 0;  m: Member;  nm := MSIR.StructName (cs.t);
   BEGIN
     IF cs.done THEN RETURN END;
     cs.done := TRUE;
@@ -2507,11 +2522,14 @@ PROCEDURE DeclareStruct (cs: CStruct) =
     (* padding only where C's own alignment would not put it: a padding
        member is bytes, and the C ABIs class an eightbyte holding bytes
        and a float as integer, so a record passed by value to C (ExtStruct)
-       must have none where C has none (p428) *)
+       must have none where C has none (p428).  Bytes that hold a field of
+       bits (up to `bits') are not padding (p514) *)
     FOR i := 0 TO LAST (cs.mem^) DO
       m := cs.mem[i];
+      IF m.bits THEN bits := MAX (bits, m.off + m.size) END;
       IF m.name # NIL THEN
-        IF m.off > cur AND RoundUp (cur, MemAlign (m)) # m.off THEN
+        IF m.off > cur
+           AND (bits > cur OR RoundUp (cur, MemAlign (m)) # m.off) THEN
           Wr.PutText (typeWr, "  UINT8 _pad" & Fmt.Int (i) & "["
                               & Fmt.Int (m.off - cur) & "];\n");
         END;
@@ -2525,7 +2543,8 @@ PROCEDURE DeclareStruct (cs: CStruct) =
         cur := m.off + m.size;
       END;
     END;
-    IF cs.size > cur AND RoundUp (cur, cs.align) # cs.size THEN
+    IF cs.size > cur
+       AND (bits > cur OR RoundUp (cur, cs.align) # cs.size) THEN
       Wr.PutText (typeWr, "  UINT8 _end[" & Fmt.Int (cs.size - cur) & "];\n");
     ELSIF cur = 0 THEN
       Wr.PutText (typeWr, "  UINT8 _empty[1];\n");

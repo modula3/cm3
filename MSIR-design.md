@@ -340,6 +340,12 @@ Every back end on a target meets these six items.
             coercion, `byval` or an indirect pointer, and `sret`, for
             SysV x86-64, AAPCS64 and Apple arm64 (its variadic and
             HFA rules).
+          - *Since 2026-12-31* also a record that MSIR has as bytes, as
+            it has a field that is not whole bytes or is not aligned:
+            the front end took only a struct for a record, and passed
+            the address of these.  `MSIR.SetRecordBytes` says which of
+            the bytes hold floating-point values, which the ABIs need
+            (p513, p514).
           - Any other target, or a record the classifier cannot place,
             is a compile-time error naming the procedure.
           - Where the classifier lives is G5.

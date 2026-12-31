@@ -1373,7 +1373,7 @@ PROCEDURE ExternalStruct (p: MSIR.Proc;  k: INTEGER): INTEGER =
     t := MSIR.ValueType (MSIR.ProcParam (p, k));
     (* only a record: C has no array or set values (#1655), so m3front
        makes those Copied *)
-    IF MSIR.Kind (t) # TypeKind.Struct THEN RETURN 0 END;
+    IF NOT MSIR.IsRecord (t) THEN RETURN 0 END;
     RETURN TypeidFor (MSIR.ParamDbgType (p, k), Size (t, a));
   END ExternalStruct;
 
@@ -4175,6 +4175,16 @@ PROCEDURE TypenameOf (d: MSIR.DbgT): M3ID.T =
     RETURN ID (mod & "__" & id);
   END TypenameOf;
 
+(* The alignment of a scalar of so many bits that is not packed. *)
+PROCEDURE ScalarAlign (bits: INTEGER): INTEGER =
+  BEGIN
+    IF bits > Target.Longreal.size THEN RETURN Target.Extended.align END;
+    IF bits > Target.Integer.size THEN
+      RETURN MIN (Target.Longreal.align, Target.Longint.align);
+    END;
+    RETURN MAX (bits, Target.Byte);
+  END ScalarAlign;
+
 PROCEDURE IsScalarDbg (d: MSIR.DbgT): BOOLEAN =
   BEGIN
     WHILE d # NIL AND MSIR.DbgKindOf (d) = MSIR.DbgKind.Alias DO
@@ -4444,8 +4454,14 @@ PROCEDURE EmitType1 (ti: TInfo) =
             e := InfoOf (fd.type);
             EmitType (e);
             ftid[f] := e.uid;
-            IF fd.bitSize # BitsOf (e) OR fd.bitSize MOD Target.Byte # 0 THEN
-              (* BITS n FOR T: M3C lays out a bit field from a packed type *)
+            IF fd.bitSize # BitsOf (e) OR fd.bitSize MOD Target.Byte # 0
+              OR fd.bitOffset MOD Target.Byte # 0
+              OR IsScalarDbg (fd.type)
+                 AND (fd.bitOffset MOD ScalarAlign (fd.bitSize) # 0
+                      OR MSIR.DbgBits (d) MOD ScalarAlign (fd.bitSize) # 0) THEN
+              (* BITS n FOR T: M3C lays out a bit field from a packed type,
+                 and one that is not aligned as a T, or whose record is not,
+                 as its bytes *)
               ftid[f] := Synth ();
               cg.declare_packed (ftid[f], fd.bitSize, e.uid);
             END;

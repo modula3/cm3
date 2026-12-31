@@ -33,7 +33,8 @@
    The classification reads the record's layout from its MSIR type: a
    struct's fields at their offsets (Field.offset), with the front end's
    unnamed padding fields as padding; a field's arrays element by
-   element, and a wide set field as words.  That layout is the natural one, the one C gives the same
+   element, and a wide set field as words.  A record that is bytes
+   (MSIR.SetRecordBytes) says what they hold.  That layout is the natural one, the one C gives the same
    record, as MSIRType makes it.
 
    Extension says how C widens an integer argument or result narrower

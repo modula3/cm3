@@ -111,7 +111,12 @@ PROCEDURE Align (t: MSIR.T): INTEGER =
           a := MAX (a, Align (MSIR.StructField (t, i).type));
         END;
         RETURN a;
-    | TK.FixedArray => RETURN Align (MSIR.FixedArrayElt (t));
+    | TK.FixedArray =>
+        a := Align (MSIR.FixedArrayElt (t));
+        IF MSIR.IsRecord (t) THEN
+          a := MAX (a, MSIR.TypeAlign (t) DIV Target.Byte);
+        END;
+        RETURN a;
     | TK.IWide =>
         IF WideIsWords (t) THEN RETURN Target.Integer.bytes END;
         RETURN 1;
@@ -132,9 +137,15 @@ PROCEDURE RoundUp (n, a: INTEGER): INTEGER =
 
 (* The scalars of a value of type t at byte offset base, in order. *)
 PROCEDURE Walk (t: MSIR.T;  base: INTEGER;  VAR l: Leaves) =
-  VAR es: INTEGER;
+  VAR es: INTEGER;  held := MSIR.RecordBytes (t);
   BEGIN
     IF t = NIL OR l.overflow THEN RETURN END;
+    IF held # NIL THEN
+      FOR i := 0 TO LAST (held^) DO
+        Walk (held[i].type, base + held[i].offset DIV 8, l);
+      END;
+      RETURN;
+    END;
     CASE MSIR.Kind (t) OF
     | TK.Void => (* nothing *)
     | TK.Struct =>

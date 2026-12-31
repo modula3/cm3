@@ -810,6 +810,7 @@ p_test ("p5", "p510", "a store to a packed field leaves the fields around it alo
 if equal (WORD_SIZE, "64BITS")
   p_test ("p5", "p511", "packed fields of more than 32 bits")
 end
+p_test ("p5", "p514", "small records with floats and packed fields, to and from C in registers")
 p_test ("p4", "p423", "RAISES clauses are checked at run time on every target")
 p_test ("p3", "p342", "record and array constants with a SET field wider than a word")
 p_test ("p3", "p344", "a procedure with 600 locals")
