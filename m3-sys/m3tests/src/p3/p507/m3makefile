@@ -1,0 +1,6 @@
+m3_optimize (TRUE)
+c_source ("p507c")
+m3_optimize (FALSE)
+interface ("P507")
+implementation ("Main")
+include ("../../Test.common")

@@ -103,6 +103,7 @@ REVEAL
         alloca_id       := M3ID.NoID;
         chkstk_id       := M3ID.NoID;
         calling_alloca  := FALSE;
+        proc_alloca     := FALSE; (* the current procedure calls alloca *)
       OVERRIDES
         NewVar := NewVar;
         next_label := next_label;
@@ -1443,6 +1444,7 @@ PROCEDURE begin_procedure (u: U;  p: Proc) =
     u.proc_reguse[EBX] := FALSE;
     u.proc_reguse[ESI] := FALSE;
     u.proc_reguse[EDI] := FALSE;
+    u.proc_alloca := FALSE;
 
     realproc.offset := u.obj.cursor(Seg.Text);
     realproc.bound := TRUE;
@@ -1910,6 +1912,8 @@ PROCEDURE procedure_epilogue (u: U) =
       u.cg.set_label(u.exit_proclabel);
     END;
 
+    IF u.proc_alloca THEN RestoreStackPointer(u) END;
+
     IF u.proc_reguse[EDI] THEN
       u.cg.popOp(u.cg.reg[EDI]);
     ELSE
@@ -1944,6 +1948,23 @@ PROCEDURE procedure_epilogue (u: U) =
       u.cg.noargOp(Op.oRET);
     END
   END procedure_epilogue;
+
+PROCEDURE RestoreStackPointer (u: U) =
+  (* The prologue pushes EBX, ESI and EDI, those that the procedure uses,
+     just below the frame.  Alloca, for the jmp_buf of a TRY, has since
+     lowered ESP, so point it at the last of them again, for the epilogue's
+     pops: lea esp, [ebp - framesize - 4 * the number pushed].
+
+     end_procedure rounds framesize up, after the epilogue, as here. *)
+  VAR below := Word.And(u.current_proc.framesize + 3, 16_FFFFFFFC);
+  BEGIN
+    IF u.proc_reguse[EBX] THEN INC(below, 4) END;
+    IF u.proc_reguse[ESI] THEN INC(below, 4) END;
+    IF u.proc_reguse[EDI] THEN INC(below, 4) END;
+    u.obj.append(Seg.Text, 16_8D, 1);
+    u.obj.append(Seg.Text, 16_A5, 1);
+    u.obj.append(Seg.Text, -below, 4);
+  END RestoreStackPointer;
 
 (*------------------------------------------------------------ load/store ---*)
 
@@ -4182,6 +4203,7 @@ PROCEDURE start_call_direct (u: U;  p: Proc;  lev: INTEGER;  type: Type) =
     u.call.c_records := proc.c_records;
     <* ASSERT u.calling_alloca = FALSE *>
     u.calling_alloca := proc.is_alloca;
+    IF proc.is_alloca THEN u.proc_alloca := TRUE END;
   END start_call_direct;
 
 PROCEDURE start_call_indirect (u: U;  type: Type;  cc: CallingConvention) =
