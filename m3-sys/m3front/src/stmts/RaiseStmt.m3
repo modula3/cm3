@@ -11,7 +11,7 @@ MODULE RaiseStmt;
 IMPORT M3ID, Expr, Token, Scanner, Stmt, StmtRep, Error, ESet;
 IMPORT Value, Type, Scope, Exceptionz, AssignStmt;
 IMPORT MSIR, MSIRBuilder, CaptureAnalysis;
-IMPORT RefType, ArrayType, OpenArrayType;
+IMPORT RefType, ArrayType;
 FROM M3 IMPORT QID;
 
 TYPE
@@ -137,27 +137,22 @@ PROCEDURE Compile (p: P) =
               MSIR.SetExcDescBoxCell(desc, cell, linked);
             END;
           END;
-          IF ArrayType.Is(Type.Base(argType))
-             AND OpenArrayType.Is(Type.StripPacked(Expr.TypeOf(p.arg))) THEN
-            (* An open array for the fixed array the exception takes: its
-               value, shape-checked, not its dope. *)
-            argVal := NIL;
-          ELSE
-            argVal := Expr.CompileLValue(p.arg);
-          END;
-          IF argVal = NIL THEN
-            (* not a designator: spill the value *)
-            VAR v := Expr.Compile(p.arg);  b: MSIR.Block;
-            BEGIN
-              IF v = NIL THEN RETURN END;
-              IF ArrayType.Is(Type.Base(argType)) THEN
-                v := AssignStmt.FixedArrayValue(argType, p.arg, v);
-                IF v = NIL THEN RETURN END;
-              END;
-              b := MSIRBuilder.CurrentBlock();
-              argVal := MSIR.BuildAlloca(b, "", MSIR.ValueType(v));
-              MSIR.BuildStore(b, v, argVal);
+          (* Copy it to the frame first, whatever it is.  The read barrier runs
+             on that copy, so the box is given only black references, and
+             MSIRWhole sees it: the copy to the box is made after that pass. *)
+          VAR v := Expr.Compile(p.arg);  b: MSIR.Block;
+          BEGIN
+            IF v = NIL THEN RETURN END;
+            IF ArrayType.Is(Type.Base(argType)) THEN
+              v := AssignStmt.FixedArrayValue(argType, p.arg, v);
+            ELSE
+              (* a LONGINT, where addresses are 32 bits *)
+              v := AssignStmt.EmitRTCheck(argType, p.arg, v);
             END;
+            IF v = NIL THEN RETURN END;
+            b := MSIRBuilder.CurrentBlock();
+            argVal := MSIR.BuildAlloca(b, "", MSIR.ValueType(v));
+            MSIR.BuildStore(b, v, argVal);
           END;
           argVal := MSIR.BuildConvert(MSIRBuilder.CurrentBlock(), "", argVal,
                                       MSIR.TPtr(MSIR.TVoid()));
