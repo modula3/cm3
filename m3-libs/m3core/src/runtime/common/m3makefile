@@ -67,6 +67,8 @@ Interface ("RTSignal")
 Interface ("RTStack")
 Interface ("RTTypeSRC")
 interface ("RTOS")
+Module ("RTUnwind")
+c_source ("RTUnwindC")
 
 proc FileExists(a) is
     return not stale (a, a)
