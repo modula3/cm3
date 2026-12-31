@@ -3408,12 +3408,15 @@ PROCEDURE binop (self: U; type: AType; op: BinOps) =
     b := Extend(b, type, LLvmType(type)); (* for Long.T shifts etc.  on 32 bit
                                              systems *)
 
+    (* No "nuw" or "nsw": Word's and Long's operations are modulo 2^n, and
+       INTEGER's wrap too, as in the C back end (-fwrapv).  With either flag,
+       LLVM's optimizer takes a result that wraps to be anything. *)
     IF type < Type.Reel THEN
       IF WordTypes(type) THEN
         CASE op OF
-        | BinOps.add => proc := LLVM.BuildNUWAdd; opName := "uadd";
-        | BinOps.sub => proc := LLVM.BuildNUWSub; opName := "usub";
-        | BinOps.mul => proc := LLVM.BuildNUWMul; opName := "umul";
+        | BinOps.add => proc := LLVM.BuildAdd; opName := "uadd";
+        | BinOps.sub => proc := LLVM.BuildSub; opName := "usub";
+        | BinOps.mul => proc := LLVM.BuildMul; opName := "umul";
         | BinOps.div => proc := LLVM.BuildUDiv; opName := "udiv";
         | BinOps.mod => proc := LLVM.BuildURem; opName := "umod";
         | BinOps.and => proc := LLVM.BuildAnd; opName := "uand";
@@ -3424,9 +3427,9 @@ PROCEDURE binop (self: U; type: AType; op: BinOps) =
         END;
       ELSE
         CASE op OF
-        | BinOps.add => proc := LLVM.BuildNSWAdd; opName := "add";
-        | BinOps.sub => proc := LLVM.BuildNSWSub; opName := "sub";
-        | BinOps.mul => proc := LLVM.BuildNSWMul; opName := "mul";
+        | BinOps.add => proc := LLVM.BuildAdd; opName := "add";
+        | BinOps.sub => proc := LLVM.BuildSub; opName := "sub";
+        | BinOps.mul => proc := LLVM.BuildMul; opName := "mul";
         | BinOps.div => proc := LLVM.BuildSDiv; opName := "div";
         | BinOps.mod => proc := LLVM.BuildSRem; opName := "mod";
         | BinOps.and => proc := LLVM.BuildAnd; opName := "and";
@@ -3554,7 +3557,7 @@ PROCEDURE negate (self: U; t: AType) =
   BEGIN
     a := NARROW(s0, LvExpr).lVal;
     IF t < Type.Reel THEN
-      lVal := LLVM.BuildNSWNeg(builderIR, a, "neg");
+      lVal := LLVM.BuildNeg(builderIR, a, "neg");
     ELSE
       lVal := LLVM.BuildFNeg(builderIR, a, "fneg");
     END;
