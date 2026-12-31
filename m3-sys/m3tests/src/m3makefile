@@ -730,6 +730,7 @@ p_test ("p5", "p500", "range checks of LONGINTs against bounds past the range of
 p_test ("p5", "p505", "Word and Long arithmetic wraps in optimized code too")
 p_test ("p5", "p506", "copies of arrays and records of references while collections run")
 p_test ("p5", "p507", "a procedure with TRY, called from C, preserves the registers it must")
+p_test ("p5", "p513", "records with packed fields passed to and returned from C by value")
 p_test ("p4", "p423", "RAISES clauses are checked at run time on every target")
 p_test ("p3", "p320", "Results of nested procedures passed to READONLY formals")
 p_test ("p3", "p319", "Constant arrays of multi-word sets, read by subscript")
