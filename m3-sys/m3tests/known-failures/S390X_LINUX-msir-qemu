@@ -16,6 +16,8 @@ p488  # qemu-user only: as p478
 p266  # qemu-user only: as p459; its four test threads are alive when it collects
 p494  # qemu-user only: as p459 ("Thread client error: 22"); it collects while two threads read
 p496  # qemu-user only: as p459 ("Thread client error: 22"); a second thread allocates enough to start a collection
+p504  # qemu-user only: as p459 ("Thread client error: 22"); threads copy while another allocates enough to start collections
+p506  # qemu-user only: as p459 ("Thread client error: 22"); threads copy while the main thread collects
 p495  # #1637: the search phase takes any TRY EXCEPT for a handler of every
       # exception, whatever it names, so the FINALLY and LOCK clauses inside
       # the top-level handler of RuntimeError.E run and the exception is then
