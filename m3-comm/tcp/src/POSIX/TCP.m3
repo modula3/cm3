@@ -10,7 +10,7 @@
 UNSAFE MODULE TCP EXPORTS TCP, TCPMisc, TCPSpecial;
 
 IMPORT Atom, AtomList, IP, IPInternal, Rd, Wr, Thread;
-IMPORT Usocket, Uerror, Uin, Unix, Uuio, Utypes,
+IMPORT Usocket, Uerror, Uin, Unix, Uuio,
        SchedulerPosix, Fmt, Word;
 IMPORT ConnFD;
 IMPORT Cerrno;
@@ -133,7 +133,7 @@ PROCEDURE StartConnect(to: IP.Endpoint;
         ADR(True), BYTESIZE(True));
       fromName.sin_family := Usocket.AF_INET;
       fromName.sin_port := Uin.htons(from.port);
-      fromName.sin_addr.s_addr := LOOPHOLE(from.addr, Utypes.u_int);
+      LOOPHOLE(fromName.sin_addr.s_addr, IP.Address) := from.addr;
       fromName.sin_zero := Sin_Zero;
       status := Usocket.bind(fd, ADR(fromName), BYTESIZE(SockAddrIn));
       IF status # 0 THEN
@@ -176,7 +176,7 @@ PROCEDURE CheckConnect(fd: INTEGER; ep: IP.Endpoint) : BOOLEAN
   BEGIN
     name.sin_family := Usocket.AF_INET;
     name.sin_port := Uin.htons(ep.port);
-    name.sin_addr.s_addr := LOOPHOLE(ep.addr, Utypes.u_int);
+    LOOPHOLE(name.sin_addr.s_addr, IP.Address) := ep.addr;
     name.sin_zero := Sin_Zero;
     status := Usocket.connect(fd, ADR(name), BYTESIZE(SockAddrIn));
     IF status = 0 THEN RETURN TRUE; END;
