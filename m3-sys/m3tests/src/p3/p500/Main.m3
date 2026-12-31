@@ -1,6 +1,7 @@
 (* Range checks of LONGINTs against bounds past the range of a 32-bit INTEGER:
    low, high and both, at each bound and one past it.  And the initial value of
-   a variable whose type has no zero, packed or not. *)
+   a variable whose type has no zero, packed or not.  And the argument of an
+   exception, which goes by reference if it is wider than an address. *)
 
 MODULE Main;
 IMPORT Fmt, IO, RuntimeError;
@@ -50,6 +51,22 @@ PROCEDURE Assign (s: Sub;  x: LONGINT): LONGINT RAISES {RuntimeError.E} =
     END;
   END Assign;
 
+EXCEPTION Arg (A);
+
+PROCEDURE Raise (x: LONGINT) RAISES {Arg, RuntimeError.E} =
+  BEGIN RAISE Arg (x) END Raise;
+
+PROCEDURE TryRaise (x: LONGINT;  ok: BOOLEAN) =
+  VAR y := -1L;  raised := FALSE;
+  BEGIN
+    TRY Raise (x) EXCEPT Arg (a) => y := a | RuntimeError.E => raised := TRUE END;
+    IF raised = ok OR ok AND y # x THEN
+      INC (failures);
+      IO.Put ("RAISE of " & Fmt.LongInt (x));
+      IF ok THEN IO.Put (" not accepted\n") ELSE IO.Put (" accepted\n") END;
+    END;
+  END TryRaise;
+
 PROCEDURE Try (s: Sub;  x: LONGINT;  ok: BOOLEAN) =
   VAR y: LONGINT;  raised := FALSE;
   BEGIN
@@ -83,6 +100,7 @@ BEGIN
   Try (Sub.A, 16_1FFFFFFFFL, FALSE);
   Try (Sub.A, 1L, TRUE);  Try (Sub.C, 0L, TRUE);  Try (Sub.D, 0L, TRUE);
   Try (Sub.G, Hi, FALSE);  Try (Sub.G, -Hi, FALSE);
+  TryRaise (LAST (A), TRUE);  TryRaise (LAST (A) + 1L, FALSE);  TryRaise (-1L, FALSE);
   Initial ();
   IF failures = 0 THEN IO.Put ("OK\n") END;
 END Main.
