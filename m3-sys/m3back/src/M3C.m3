@@ -71,6 +71,7 @@ T = M3CG_DoNothing.T OBJECT
         procs_pending_output: RefSeq.T := NIL; (*TODO*) (* Proc_t *)
         typeidToType: IntRefTbl.T := NIL;
         pendingTypes: RefSeq.T := NIL; (* Type_t *)
+        once: REF ARRAY OF BOOLEAN := NIL; (* by op_index: see MarkOnce *)
         temp_vars: REF ARRAY OF Var_t := NIL; (* for check_* to avoid double evaluation, and pop_static_link *)
         current_block: Block_t := NIL;
 
@@ -2486,6 +2487,9 @@ TYPE Var_t = M3CG.Var OBJECT
     initAll := FALSE;
     store   := FALSE; (* has a store been seen, i.e. before a load? *)
     loadBeforeStore := FALSE;
+    once_from: OnceItem_t := NIL; (* what is stored in it; see MarkOnce *)
+    once_uses := 0;               (* loads of it *)
+    once_seen := -1;
 
     METHODS
         Declare(): TEXT := Var_Declare;
@@ -2720,6 +2724,18 @@ CONST Prefix = ARRAY OF TEXT {
 "#define m3_le(T, x, y) (((T)(x)) <= ((T)(y)))",
 "#define m3_check_range(T, value, low, high) (((T)(value)) < ((T)(low)) || ((T)(high)) < ((T)(value)))",
 "#define m3_xor(T, x, y) (((T)(x)) ^ ((T)(y)))",
+
+(* *(T* )p, whose value the C compiler must keep, and not load again: another
+   thread may have changed it.  See MarkOnce.  The load itself is an ordinary
+   one; the asm, which is empty, may change the value for all the compiler
+   knows.  Other compilers do a volatile load, as gcc and clang do for a
+   floating-point type, which may not fit "r". *)
+"#define m3_once_volatile(T, p) (*(volatile T*)(p))",
+"#if defined(__GNUC__) || defined(__clang__)",
+"#define m3_once(T, p) __extension__ ({ T m3_v = *(T*)(p); __asm__ (\"\" : \"+r\" (m3_v)); m3_v; })",
+"#else",
+"#define m3_once(T, p) m3_once_volatile(T, p)",
+"#endif",
 
 (* Helper needed by `loophole` because m3front does not guarantee that
  * `u` will be an rvalue.
@@ -3551,6 +3567,9 @@ BEGIN
 
     (* labels, variables, maybe procedures -- which are used *)
     MarkUsed(self);
+
+    (* loads whose value is tested and then used *)
+    MarkOnce(self);
 
     (* last pass *)
 
@@ -4849,6 +4868,557 @@ BEGIN
 
    x.comment("end: mark used");
 END MarkUsed;
+
+(* pass: MarkOnce
+ *
+ * In a safe module a race may give a wrong value, and nothing worse
+ * (docs/notes/memory-model.md), so a value that passed a check must be the
+ * value that is then used.  But C lets a compiler load an ordinary variable
+ * again instead of keeping the value it loaded, as gcc does for some
+ * switch statements: the check and the use could then see different values.
+ *
+ * This pass finds the loads, from memory that another thread could write, of
+ * a value that is tested, itself or in a computation, and used again; load
+ * and load_indirect then use m3_once.  It walks the ops with the same stack
+ * as the last pass does.  A variable of the frame counts as one value: it is
+ * tested if it is tested anywhere, and holds all that is stored in it.
+ *
+ * What a record holds, or a parameter or a result, is not followed.
+ *)
+TYPE OnceItem_t = REF RECORD
+    (* what a value on the stack, or in a variable, was computed from *)
+    load := -1;                  (* the op_index of a load of shared memory *)
+    var: Var_t := NIL;           (* a load of a variable of the frame *)
+    frame := FALSE;              (* an address in the frame *)
+    left, right: OnceItem_t := NIL;
+END;
+
+TYPE OnceTest_t = REF RECORD
+    item: OnceItem_t;
+    again: BOOLEAN;              (* the value is used after the test *)
+    next: OnceTest_t;
+END;
+
+CONST Floats = SET OF CGType{CGType.Reel, CGType.LReel, CGType.XReel};
+
+TYPE Once_t = M3CG_DoNothing.T OBJECT
+    index := 0;
+    stack: RefSeq.T;
+    tests: OnceTest_t := NIL;
+METHODS
+    pops(n := 1) := Once_pops;
+    push(item: OnceItem_t := NIL) := Once_push;
+    combine(n: CARDINAL) := Once_combine;
+    test(n: CARDINAL; again: BOOLEAN) := Once_test;
+OVERRIDES
+    if_true := Once_if_true;
+    if_false := Once_if_true;
+    if_compare := Once_if_compare;
+    case_jump := Once_case_jump;
+    exit_proc := Once_exit_proc;
+    load := Once_load;
+    load_address := Once_load_address;
+    load_indirect := Once_load_indirect;
+    store := Once_store;
+    store_indirect := Once_store_indirect;
+    load_nil := Once_load_nil;
+    load_integer := Once_load_integer;
+    load_float := Once_load_float;
+    compare := Once_compare;
+    add := Once_binary;
+    subtract := Once_binary;
+    multiply := Once_binary;
+    divide := Once_divide;
+    max := Once_max;
+    min := Once_max;
+    abs := Once_abs;
+    div := Once_div;
+    mod := Once_div;
+    set_union := Once_set_union;
+    set_difference := Once_set_union;
+    set_intersection := Once_set_union;
+    set_sym_difference := Once_set_union;
+    set_member := Once_set_member;
+    set_compare := Once_set_compare;
+    set_range := Once_set_range;
+    set_singleton := Once_set_singleton;
+    and := Once_word;
+    or := Once_word;
+    xor := Once_word;
+    shift := Once_word;
+    shift_left := Once_word;
+    shift_right := Once_word;
+    rotate := Once_word;
+    rotate_left := Once_word;
+    rotate_right := Once_word;
+    extract := Once_extract;
+    extract_n := Once_extract_n;
+    insert := Once_insert;
+    insert_n := Once_insert_n;
+    insert_mn := Once_insert_mn;
+    swap := Once_swap;
+    pop := Once_pop;
+    copy_n := Once_copy_n;
+    copy := Once_copy;
+    zero_n := Once_zero_n;
+    zero := Once_zero;
+    check_nil := Once_check_nil;
+    check_lo := Once_check_lo;
+    check_hi := Once_check_lo;
+    check_range := Once_check_range;
+    check_index := Once_check_index;
+    check_eq := Once_check_eq;
+    index_address := Once_index_address;
+    call_direct := Once_call_direct;
+    call_indirect := Once_call_indirect;
+    invoke_direct := Once_invoke_direct;
+    invoke_indirect := Once_invoke_indirect;
+    landing_pad := Once_landing_pad;
+    pop_param := Once_pop_param;
+    pop_struct := Once_pop_struct;
+    pop_static_link := Once_pop_static_link;
+    load_procedure := Once_load_procedure;
+    load_static_link := Once_load_procedure;
+    store_ordered := Once_store_ordered;
+    load_ordered := Once_load_ordered;
+    exchange := Once_exchange;
+    compare_exchange := Once_compare_exchange;
+    fetch_and_op := Once_fetch_and_op;
+END;
+
+PROCEDURE MarkOnce(self: Multipass_t) =
+VAR x := self.self;
+    pass := NEW(Once_t, stack := NEW(RefSeq.T).init());
+    t: OnceTest_t;
+BEGIN
+    x.once := NEW(REF ARRAY OF BOOLEAN, NUMBER(self.data^));
+    FOR i := FIRST(x.once^) TO LAST(x.once^) DO
+        x.once[i] := FALSE;
+    END;
+    self.Replay(pass, pass.index);
+    <* ASSERT pass.stack.size() = 0 *>
+    t := pass.tests;
+    WHILE t # NIL DO
+        OnceVisit(x, t.item, t.again);
+        t := t.next;
+    END;
+END MarkOnce;
+
+PROCEDURE OnceVisit(x: T; item: OnceItem_t; again: BOOLEAN) =
+(* The value of item is tested; again: and it is used elsewhere too. *)
+BEGIN
+    WHILE item # NIL DO
+        IF item.load >= 0 AND again THEN
+            x.once[item.load] := TRUE;
+        END;
+        IF item.var # NIL THEN
+            WITH a = again OR item.var.once_uses > 1 DO
+                IF item.var.once_seen < ORD(a) THEN
+                    item.var.once_seen := ORD(a);
+                    OnceVisit(x, item.var.once_from, a);
+                END;
+            END;
+        END;
+        OnceVisit(x, item.left, again);
+        item := item.right;
+    END;
+END OnceVisit;
+
+PROCEDURE Once_get(self: Once_t; n := 0): OnceItem_t =
+BEGIN
+    RETURN self.stack.get(n);
+END Once_get;
+
+PROCEDURE Once_pops(self: Once_t; n := 1) =
+BEGIN
+    FOR i := 1 TO n DO
+        EVAL self.stack.remlo();
+    END;
+END Once_pops;
+
+PROCEDURE Once_push(self: Once_t; item: OnceItem_t := NIL) =
+BEGIN
+    self.stack.addlo(item);
+END Once_push;
+
+PROCEDURE Once_combine(self: Once_t; n: CARDINAL) =
+(* Replace the top n values by one computed from them. *)
+VAR item := Once_get(self);
+BEGIN
+    self.pops();
+    FOR i := 2 TO n DO
+        IF item = NIL THEN
+            item := Once_get(self);
+        ELSIF Once_get(self) # NIL THEN
+            item := NEW(OnceItem_t, left := Once_get(self), right := item);
+        END;
+        self.pops();
+    END;
+    self.push(item);
+END Once_combine;
+
+PROCEDURE Once_test(self: Once_t; n: CARDINAL; again: BOOLEAN) =
+(* The value at depth n is tested. *)
+BEGIN
+    IF Once_get(self, n) # NIL THEN
+        self.tests := NEW(OnceTest_t, item := Once_get(self, n), again := again, next := self.tests);
+    END;
+END Once_test;
+
+PROCEDURE Once_if_true(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>label: Label; <*UNUSED*>frequency: Frequency) =
+BEGIN
+    self.test(0, FALSE);
+    self.pops();
+END Once_if_true;
+
+PROCEDURE Once_if_compare(self: Once_t; type: ZType; <*UNUSED*>op: CompareOp; <*UNUSED*>label: Label; <*UNUSED*>frequency: Frequency) =
+BEGIN
+    Once_compare2(self, type);
+    self.pops(2);
+END Once_if_compare;
+
+PROCEDURE Once_compare2(self: Once_t; type: ZType) =
+(* Nothing checks a floating-point value before using it. *)
+BEGIN
+    IF NOT type IN Floats THEN
+        self.test(0, FALSE);
+        self.test(1, FALSE);
+    END;
+END Once_compare2;
+
+PROCEDURE Once_case_jump(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>READONLY labels: ARRAY OF Label) =
+(* The C compiler may test the value, and then use it to index a table. *)
+BEGIN
+    self.test(0, TRUE);
+    self.pops();
+END Once_case_jump;
+
+PROCEDURE Once_exit_proc(self: Once_t; type: Type) =
+BEGIN
+    IF type # CGType.Void THEN
+        self.pops();
+    END;
+END Once_exit_proc;
+
+PROCEDURE Once_InFrame(var: Var_t): BOOLEAN =
+BEGIN
+    RETURN var.proc # NIL AND NOT var.global;
+END Once_InFrame;
+
+PROCEDURE Once_load(self: Once_t; v: M3CG.Var; <*UNUSED*>offset: ByteOffset; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType) =
+VAR var := NARROW(v, Var_t);
+BEGIN
+    IF Once_InFrame(var) THEN
+        INC(var.once_uses);
+        self.push(NEW(OnceItem_t, var := var));
+    ELSIF var.const THEN
+        self.push();
+    ELSE
+        self.push(NEW(OnceItem_t, load := self.index));
+    END;
+END Once_load;
+
+PROCEDURE Once_load_address(self: Once_t; v: M3CG.Var; <*UNUSED*>offset: ByteOffset) =
+BEGIN
+    IF Once_InFrame(v) THEN
+        self.push(NEW(OnceItem_t, frame := TRUE));
+    ELSE
+        self.push();
+    END;
+END Once_load_address;
+
+PROCEDURE Once_load_indirect(self: Once_t; <*UNUSED*>offset: ByteOffset; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType) =
+VAR address := Once_get(self);
+BEGIN
+    self.pops();
+    IF address # NIL AND address.frame THEN
+        self.push();
+    ELSE
+        self.push(NEW(OnceItem_t, load := self.index));
+    END;
+END Once_load_indirect;
+
+PROCEDURE Once_store(self: Once_t; v: M3CG.Var; <*UNUSED*>offset: ByteOffset; <*UNUSED*>ztype: ZType; <*UNUSED*>mtype: MType) =
+VAR var := NARROW(v, Var_t);
+    item := Once_get(self);
+BEGIN
+    IF item # NIL AND Once_InFrame(var) THEN
+        IF var.once_from = NIL THEN
+            var.once_from := item;
+        ELSE
+            var.once_from := NEW(OnceItem_t, left := item, right := var.once_from);
+        END;
+    END;
+    self.pops();
+END Once_store;
+
+PROCEDURE Once_store_indirect(self: Once_t; <*UNUSED*>offset: ByteOffset; <*UNUSED*>ztype: ZType; <*UNUSED*>mtype: MType) =
+BEGIN
+    self.pops(2);
+END Once_store_indirect;
+
+PROCEDURE Once_load_nil(self: Once_t) =
+BEGIN
+    self.push();
+END Once_load_nil;
+
+PROCEDURE Once_load_integer(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>READONLY i: Target.Int) =
+BEGIN
+    self.push();
+END Once_load_integer;
+
+PROCEDURE Once_load_float(self: Once_t; <*UNUSED*>type: RType; <*UNUSED*>READONLY f: Target.Float) =
+BEGIN
+    self.push();
+END Once_load_float;
+
+PROCEDURE Once_compare(self: Once_t; ztype: ZType; <*UNUSED*>itype: IType; <*UNUSED*>op: CompareOp) =
+BEGIN
+    Once_compare2(self, ztype);
+    self.pops(2);
+    self.push();
+END Once_compare;
+
+PROCEDURE Once_binary(self: Once_t; <*UNUSED*>type: AType) =
+BEGIN
+    self.combine(2);
+END Once_binary;
+
+PROCEDURE Once_divide(self: Once_t; <*UNUSED*>type: RType) =
+BEGIN
+    self.combine(2);
+END Once_divide;
+
+PROCEDURE Once_word(self: Once_t; <*UNUSED*>type: IType) =
+BEGIN
+    self.combine(2);
+END Once_word;
+
+PROCEDURE Once_max(self: Once_t; type: ZType) =
+(* The larger is found by a test, and then used. *)
+BEGIN
+    IF NOT type IN Floats THEN
+        self.test(0, TRUE);
+        self.test(1, TRUE);
+    END;
+    self.combine(2);
+END Once_max;
+
+PROCEDURE Once_abs(self: Once_t; type: AType) =
+BEGIN
+    IF NOT type IN Floats THEN
+        self.test(0, TRUE);
+    END;
+END Once_abs;
+
+PROCEDURE Once_div(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>a, b: Sign) =
+BEGIN
+    self.combine(2);
+END Once_div;
+
+PROCEDURE Once_set_union(self: Once_t; <*UNUSED*>byte_size: ByteSize) =
+BEGIN
+    self.pops(3);
+END Once_set_union;
+
+PROCEDURE Once_set_member(self: Once_t; <*UNUSED*>byte_size: ByteSize; <*UNUSED*>type: IType) =
+BEGIN
+    self.pops(2);
+    self.push();
+END Once_set_member;
+
+PROCEDURE Once_set_compare(self: Once_t; <*UNUSED*>byte_size: ByteSize; <*UNUSED*>op: CompareOp; <*UNUSED*>type: IType) =
+BEGIN
+    self.pops(2);
+    self.push();
+END Once_set_compare;
+
+PROCEDURE Once_set_range(self: Once_t; <*UNUSED*>byte_size: ByteSize; <*UNUSED*>type: IType) =
+BEGIN
+    self.pops(3);
+END Once_set_range;
+
+PROCEDURE Once_set_singleton(self: Once_t; <*UNUSED*>byte_size: ByteSize; <*UNUSED*>type: IType) =
+BEGIN
+    self.pops(2);
+END Once_set_singleton;
+
+PROCEDURE Once_extract(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>sign: BOOLEAN) =
+BEGIN
+    self.combine(3);
+END Once_extract;
+
+PROCEDURE Once_extract_n(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>sign: BOOLEAN; <*UNUSED*>n: CARDINAL) =
+BEGIN
+    self.combine(2);
+END Once_extract_n;
+
+PROCEDURE Once_insert(self: Once_t; <*UNUSED*>type: IType) =
+BEGIN
+    self.combine(4);
+END Once_insert;
+
+PROCEDURE Once_insert_n(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>n: CARDINAL) =
+BEGIN
+    self.combine(3);
+END Once_insert_n;
+
+PROCEDURE Once_insert_mn(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>m, n: CARDINAL) =
+BEGIN
+    self.combine(2);
+END Once_insert_mn;
+
+PROCEDURE Once_swap(self: Once_t; <*UNUSED*>a, b: Type) =
+VAR s1 := Once_get(self, 1);
+BEGIN
+    self.stack.put(1, Once_get(self));
+    self.stack.put(0, s1);
+END Once_swap;
+
+PROCEDURE Once_pop(self: Once_t; <*UNUSED*>type: Type) =
+BEGIN
+    self.pops();
+END Once_pop;
+
+PROCEDURE Once_pop_param(self: Once_t; <*UNUSED*>type: MType) =
+BEGIN
+    self.pops();
+END Once_pop_param;
+
+PROCEDURE Once_copy_n(self: Once_t; <*UNUSED*>itype: IType; <*UNUSED*>mtype: MType; <*UNUSED*>overlap: BOOLEAN) =
+BEGIN
+    self.pops(3);
+END Once_copy_n;
+
+PROCEDURE Once_copy(self: Once_t; <*UNUSED*>n: INTEGER; <*UNUSED*>mtype: MType; <*UNUSED*>overlap: BOOLEAN) =
+BEGIN
+    self.pops(2);
+END Once_copy;
+
+PROCEDURE Once_zero_n(self: Once_t; <*UNUSED*>itype: IType; <*UNUSED*>mtype: MType) =
+BEGIN
+    self.pops(2);
+END Once_zero_n;
+
+PROCEDURE Once_zero(self: Once_t; <*UNUSED*>n: INTEGER; <*UNUSED*>mtype: MType) =
+BEGIN
+    self.pops();
+END Once_zero;
+
+PROCEDURE Once_check_nil(self: Once_t; <*UNUSED*>code: RuntimeError) =
+BEGIN
+    self.test(0, TRUE);
+END Once_check_nil;
+
+PROCEDURE Once_check_lo(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>READONLY i: Target.Int; <*UNUSED*>code: RuntimeError) =
+BEGIN
+    self.test(0, TRUE);
+END Once_check_lo;
+
+PROCEDURE Once_check_range(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>READONLY a, b: Target.Int; <*UNUSED*>code: RuntimeError) =
+BEGIN
+    self.test(0, TRUE);
+END Once_check_range;
+
+PROCEDURE Once_check_index(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>code: RuntimeError) =
+BEGIN
+    self.test(0, FALSE);
+    self.test(1, TRUE);
+    self.pops();
+END Once_check_index;
+
+PROCEDURE Once_check_eq(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>code: RuntimeError) =
+BEGIN
+    self.test(0, FALSE);
+    self.test(1, FALSE);
+    self.pops(2);
+END Once_check_eq;
+
+PROCEDURE Once_index_address(self: Once_t; <*UNUSED*>type: IType; <*UNUSED*>size: INTEGER) =
+VAR address := Once_get(self, 1);
+BEGIN
+    IF address # NIL AND address.frame THEN
+        self.pops(); (* still an address in the frame *)
+    ELSE
+        self.combine(2);
+    END;
+END Once_index_address;
+
+PROCEDURE Once_call_direct(self: Once_t; <*UNUSED*>p: M3CG.Proc; type: Type) =
+BEGIN
+    IF type # CGType.Void THEN
+        self.push();
+    END;
+END Once_call_direct;
+
+PROCEDURE Once_call_indirect(self: Once_t; type: Type; <*UNUSED*>cc: CallingConvention) =
+BEGIN
+    self.pops();
+    IF type # CGType.Void THEN
+        self.push();
+    END;
+END Once_call_indirect;
+
+PROCEDURE Once_invoke_direct(self: Once_t; p: M3CG.Proc; type: Type; <*UNUSED*>next, handler: Label) =
+BEGIN
+    Once_call_direct(self, p, type);
+END Once_invoke_direct;
+
+PROCEDURE Once_invoke_indirect(self: Once_t; type: Type; cc: CallingConvention; <*UNUSED*>next, handler: Label) =
+BEGIN
+    Once_call_indirect(self, type, cc);
+END Once_invoke_indirect;
+
+PROCEDURE Once_landing_pad(self: Once_t; <*UNUSED*>type: ZType; <*UNUSED*>handler: Label; <*UNUSED*>READONLY catches: ARRAY OF TypeUID) =
+BEGIN
+    self.push();
+END Once_landing_pad;
+
+PROCEDURE Once_pop_struct(self: Once_t; <*UNUSED*>typeid: TypeUID; <*UNUSED*>byte_size: ByteSize; <*UNUSED*>alignment: Alignment) =
+BEGIN
+    self.pops();
+END Once_pop_struct;
+
+PROCEDURE Once_pop_static_link(self: Once_t) =
+BEGIN
+    self.pops();
+END Once_pop_static_link;
+
+PROCEDURE Once_load_procedure(self: Once_t; <*UNUSED*>p: M3CG.Proc) =
+BEGIN
+    self.push();
+END Once_load_procedure;
+
+(* The C compiler does not repeat an atomic operation. *)
+
+PROCEDURE Once_store_ordered(self: Once_t; <*UNUSED*>ztype: ZType; <*UNUSED*>mtype: MType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    self.pops(2);
+END Once_store_ordered;
+
+PROCEDURE Once_load_ordered(self: Once_t; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    self.pops();
+    self.push();
+END Once_load_ordered;
+
+PROCEDURE Once_exchange(self: Once_t; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    self.pops(2);
+    self.push();
+END Once_exchange;
+
+PROCEDURE Once_compare_exchange(self: Once_t; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType; <*UNUSED*>r: IType; <*UNUSED*>success, failure: MemoryOrder) =
+BEGIN
+    self.pops(3);
+    self.push();
+END Once_compare_exchange;
+
+PROCEDURE Once_fetch_and_op(self: Once_t; <*UNUSED*>atomic_op: AtomicOp; <*UNUSED*>mtype: MType; <*UNUSED*>ztype: ZType; <*UNUSED*>order: MemoryOrder) =
+BEGIN
+    self.pops(2);
+    self.push();
+END Once_fetch_and_op;
 
 (* endpass: MarkUsed *)
 
@@ -7437,7 +8007,14 @@ BEGIN
         END;
     END;
     volatile := Text.Length(Var_Volatile(var)) > 0 AND in_mtype # CGType.Struct;
-    IF offset # 0 OR var.cgtype # in_mtype THEN
+    IF self.once[self.op_index] THEN
+        expr := AddressOf(expr);
+        IF offset # 0 THEN
+            expr := cast(expr, type := CGType.Addr);
+            expr := paren(NEW(Expr_t, right := expr, left := IntToExpr(self, offset), c_binop_text := "+"));
+        END;
+        expr := LoadOnce(expr, in_mtype);
+    ELSIF offset # 0 OR var.cgtype # in_mtype THEN
         expr := AddressOf(expr);
         IF offset # 0 THEN
             expr := cast(expr, type := CGType.Addr);
@@ -7531,13 +8108,26 @@ BEGIN
         (* parenthesised: a caller may cast the sum, and a cast binds tighter than + *)
         expr := paren(NEW(Expr_t, right := expr, left := IntToExpr(self, offset), c_binop_text := "+"));
     END;
-    expr := CastAndDeref(expr, type := CGType.Addr, type_text := cgtypeToText[mtype] & "*"); (* cast might be redundant *)
+    IF self.once[self.op_index] THEN
+        expr := LoadOnce(expr, mtype);
+    ELSE
+        expr := CastAndDeref(expr, type := CGType.Addr, type_text := cgtypeToText[mtype] & "*"); (* cast might be redundant *)
+    END;
     IF mtype # ztype THEN
         expr := cast(expr, ztype);
     END;
     expr.cgtype := ztype;
     push(self, ztype, expr);
 END load_indirect;
+
+PROCEDURE LoadOnce(address: Expr_t; mtype: MType): Expr_t =
+(* The value at address, that the C compiler may not load again: MarkOnce. *)
+CONST Macro = ARRAY BOOLEAN OF TEXT{"m3_once(", "m3_once_volatile("};
+VAR expr := CTextToExpr(Macro[mtype IN Floats] & cgtypeToText[mtype] & ", " & address.CText() & ")");
+BEGIN
+    expr.cgtype := mtype;
+    RETURN expr;
+END LoadOnce;
 
 PROCEDURE store_indirect(self: T; offset: ByteOffset; ztype: ZType; mtype: MType) =
 (* Mem [s1.A + offset].mtype := s0.ztype; pop (2) *)
