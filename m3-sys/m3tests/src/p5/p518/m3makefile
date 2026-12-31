@@ -1,0 +1,4 @@
+% Optimized: gcc keeps the elements in registers only then.
+m3_optimize (TRUE)
+implementation ("Main")
+include ("../../Test.common")
