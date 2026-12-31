@@ -49,10 +49,12 @@ typedef ADDRESS M3_Unwind_Context;
 typedef M3_Unwind_Reason_Code (*M3_Unwind_Trace_Fn)(M3_Unwind_Context, ADDRESS);
 #define M3_READONLY const *
 
-static int GetStackDirection(void)
+/* The two allocas must be in different functions, and those not inlined: a
+* compiler can place the allocas of one function in either order.  (Apple's
+* clang for x86_64 has the second above the first, optimized.) */
+M3_NO_INLINE static int GCC_ATTRIBUTE_NO_OPT GetStackDirection_2(char* stack1) CLANG_ATTRIBUTE_NO_OPT
 {
-  char* stack1 = (char*)alloca(1);
-  char* stack2 = (char*)alloca(1);
+  char* volatile stack2 = (char*)alloca(1);
   int stackDirection = ((stack2 < stack1) ? -1 : 1);
   assert(stack1 != stack2);
 #if defined(__hppa__) || defined(__hppa) || defined(__hppa64__)
@@ -61,6 +63,11 @@ static int GetStackDirection(void)
   assert(stackDirection < 0);
 #endif
   return stackDirection;
+}
+
+M3_NO_INLINE static int GCC_ATTRIBUTE_NO_OPT GetStackDirection(void) CLANG_ATTRIBUTE_NO_OPT
+{
+  return GetStackDirection_2((char*)alloca(1));
 }
 
 BOOLEAN RTUnwind_StackGrowsDown(void)
