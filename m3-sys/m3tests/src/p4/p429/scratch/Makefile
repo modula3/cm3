@@ -14,9 +14,9 @@ OUT=UnwindTest.exe UnwindTestOpt.exe UnwindTestFullOpt.exe
 DEP=$(ROOT)\m3-libs\m3core\src\runtime\walker\m3unwind.c \
     $(ROOT)\m3-libs\m3core\src\runtime\walker\m3unwind.h \
     $(ROOT)\m3-libs\m3core\src\runtime\walker\m3unwind.h \
-    $(ROOT)\m3-sys\m3tests\src\p3\p429\UnwindTest.c
+    $(ROOT)\m3-sys\m3tests\src\p4\p429\UnwindTest.c
 
-BUILD=-MD -Z7 -DUNWINDTEST_MAIN $(ROOT)\m3-sys\m3tests\src\p3\p429\UnwindTest.c -I $(ROOT)\m3-libs\m3core\src -I$(ROOT)\m3-libs\m3core\src\runtime\walker -link -incremental:no -out:$@ onecore.lib
+BUILD=-MD -Z7 -DUNWINDTEST_MAIN $(ROOT)\m3-sys\m3tests\src\p4\p429\UnwindTest.c -I $(ROOT)\m3-libs\m3core\src -I$(ROOT)\m3-libs\m3core\src\runtime\walker -link -incremental:no -out:$@ onecore.lib
 
 UnwindTest.exe : $(DEP)
   cl $(BUILD)
@@ -42,9 +42,9 @@ ROOT=../../../../../..
 DEP=$(ROOT)/m3-libs/m3core/src/runtime/walker/m3unwind.c \
     $(ROOT)/m3-libs/m3core/src/runtime/walker/m3unwind.h \
     $(ROOT)/m3-libs/m3core/src/runtime/walker/m3unwind.h \
-    $(ROOT)/m3-sys/m3tests/src/p3/p429/UnwindTest.c
+    $(ROOT)/m3-sys/m3tests/src/p4/p429/UnwindTest.c
 
-BUILD=-g -mconsole -DUNWINDTEST_MAIN $(ROOT)/m3-sys/m3tests/src/p3/p429/UnwindTest.c -I $(ROOT)/m3-libs/m3core/src -I$(ROOT)/m3-libs/m3core/src/runtime/walker -o $@
+BUILD=-g -mconsole -DUNWINDTEST_MAIN $(ROOT)/m3-sys/m3tests/src/p4/p429/UnwindTest.c -I $(ROOT)/m3-libs/m3core/src -I$(ROOT)/m3-libs/m3core/src/runtime/walker -o $@
 
 UnwindTest.exe : $(DEP)
 	gcc $(BUILD)
