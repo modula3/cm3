@@ -138,8 +138,8 @@ void UnwindTest_StackBounds(BOOLEAN verbose)
   RetailAssert (pstack >= (PCH)virtualQueryStack.BaseAddress);
 
   RetailAssert (NtCurrentTib ()->StackBase == (PCH)stackLimitHigh);
-  RetailAssert (NtCurrentTib ()->StackLimit >= (PCH)stackLimitLow);
-  RetailAssert (NtCurrentTib ()->StackLimit < (PCH)stackLimitHigh);
+  RetailAssert ((PCH)NtCurrentTib ()->StackLimit >= (PCH)stackLimitLow);
+  RetailAssert ((PCH)NtCurrentTib ()->StackLimit < (PCH)stackLimitHigh);
 
   RetailAssert (virtualQueryStackLimit.State == MEM_COMMIT);
   RetailAssert (virtualQueryStackLimit.Protect == PAGE_READWRITE);
