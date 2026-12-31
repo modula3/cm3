@@ -232,11 +232,11 @@ PCONTEXT ThreadWin32__NewContext(void)
 BOOL ThreadWin32__GetContext(HANDLE thread, CONTEXT* context)
 {
     /* Only WOW64 gives stale registers, so the flag is asked for only on
-       x86.  Elsewhere it would add a retry that nothing needs, and a
+       Win32.  Elsewhere it would add a retry that nothing needs, and a
        thread that stayed in exception dispatch (under a debugger, say)
        could keep the collector retrying. */
     context->ContextFlags = (M3_CONTEXT_FLAGS
-#ifdef _X86_
+#ifndef _WIN64
                              | CONTEXT_EXCEPTION_REQUEST
 #endif
                              );
