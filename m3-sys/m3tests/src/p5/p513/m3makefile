@@ -1,0 +1,4 @@
+interface ("XC")
+c_source ("XC")
+implementation ("Main")
+include ("../../Test.common")

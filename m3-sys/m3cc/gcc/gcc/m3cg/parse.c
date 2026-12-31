@@ -3460,7 +3460,8 @@ static tree
 m3_c_record (UINT32 id, int depth)
 /* The C struct of the record type 'id': a field for each of the record's,
    at the record's offset, of m3_c_type's type.  A field with no C type
-   here is an integer, or bytes, of its size, and one not on a byte
+   here is an integer, or bytes, of its size, one that is not aligned as
+   its type is is bytes, and one not on a byte
    boundary a bit-field: as C would have it, as far as passing the struct
    goes.  NULL if 'id' is not a record that M3CG declared. */
 {
@@ -3497,6 +3498,15 @@ m3_c_record (UINT32 id, int depth)
       type = m3_c_type (f->my_id, bits, depth);
       if (!type)
         type = m3_c_int (bits, false);
+      /* A packed field need not be aligned as its type is.  C has no such
+         field, unless its struct is a packed one, and M3C declares it as
+         bytes.  As its type it would have GCC pass the struct in memory. */
+      if (type)
+      {
+        UINT64 type_align = MIN (TYPE_ALIGN (type), BITS_PER_WORD);
+        if (offset % type_align != 0 || r->size % type_align != 0)
+          type = NULL_TREE;
+      }
       if (!type)
         type = m3_c_array (t_word_8, bits / BITS_PER_UNIT);
     }
