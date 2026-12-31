@@ -912,7 +912,7 @@ PROCEDURE BindFormal (t: T;  p: MSIR.Proc;  b: MSIR.Block) =
             IF info.size > 0 THEN
               MSIRBuilder.EmitMemcpy (slot, paramVal,
                 (info.size + Target.Byte - 1) DIV Target.Byte,
-                whole := MSIRType.CanMix (t.type));
+                MSIRType.CopyUnit (t.type));
               MSIRBuilder.EmitLoadBlock (slot, MSIRType.BlockMap (t.type));
             END;
             BindSlot (t, slot, allocType);
@@ -1426,7 +1426,7 @@ PROCEDURE UserInit (t: T) =
           IF lval # NIL AND byteCount > 0 THEN
             t.initPending := FALSE;
             MSIRBuilder.EmitMemcpy (addr, lval, byteCount,
-                                    whole := MSIRType.CanMix (t.type));
+                                    MSIRType.CopyUnit (t.type));
           ELSIF lval = NIL
                 AND MSIR.Kind (MSIR.ValueType (addr)) # MSIR.TypeKind.GcSlot THEN
             StoreInit (t, addr, AssignStmt.EmitRTCheck (
@@ -1459,6 +1459,7 @@ PROCEDURE StoreInit (t: T;  addr, initVal: MSIR.Value) =
       MSIR.BuildGcStore (MSIRBuilder.CurrentBlock (), addr, initVal);
     ELSIF NOT MSIRBuilder.OpenArrayToFixedStore (addr, initVal,
                                                  MSIRType.ByteSize (t.type),
+                                                 MSIRType.CopyUnit (t.type),
                                                  MSIRType.BlockMap (t.type)) THEN
       (* Fit the value to the slot, extending by the value's own sign. *)
       VAR blk := MSIRBuilder.CurrentBlock ();
@@ -1472,7 +1473,7 @@ PROCEDURE StoreInit (t: T;  addr, initVal: MSIR.Value) =
 
 (* EXPORTED *)
 PROCEDURE CopyOpenArray (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
-                         src, bytes: MSIR.Value;  whole: BOOLEAN): MSIR.Value =
+                         src, bytes: MSIR.Value;  unit: INTEGER): MSIR.Value =
   (* An `openarray.new` (D34) of the actual's shape, then a copy of its
      elements. *)
   VAR
@@ -1486,7 +1487,7 @@ PROCEDURE CopyOpenArray (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
                                     TRUE, Type.GlobalUID (ref), dims, ptrT);
     b := MSIRBuilder.CurrentBlock ();
     data := MSIR.BuildLoad (b, "", ptrT, MSIRBuilder.BuildPtrByteOff (b, "", dope, 0));
-    MSIRBuilder.EmitMemcpyDyn (data, src, bytes, whole);
+    MSIRBuilder.EmitMemcpyDyn (data, src, bytes, unit);
     RETURN dope;
   END CopyOpenArray;
 

@@ -40,7 +40,7 @@
 
 INTERFACE MSIRBuilder;
 
-IMPORT MSIR, MSIRBitLoc, MSIRType, Target;
+IMPORT MSIR, MSIRBitLoc, MSIRType, MSIRWhole, Target;
 
 (* BeginProc: create a fresh MSIR.Proc with the given name and signature,
    or fill in the bodyless stub of that name (ImportProc).
@@ -485,15 +485,15 @@ PROCEDURE ConstArrayGlobal(eltT: MSIR.T;
    correct for any rank (a bare single-zero index asserts on rank>1). *)
 PROCEDURE OpenArrayDataPtr(blk: MSIR.Block;  oa: MSIR.Value): MSIR.Value;
 
-(* Emit a memcpy(dst, src, byteCount) call in the current block.
-   Uses the C library memcpy; the result ptr is discarded.
-   No-op when not inside a proc or already abandoned.
-   whole: the block holds scalars that must not be copied in parts, as
-   another thread may be writing them (MSIRType.CanMix).  C promises nothing
-   of how memcpy moves its bytes, so m3core's RTMisc.CopyElements copies
-   them instead (O28). *)
-PROCEDURE EmitMemcpy(dst, src: MSIR.Value; byteCount: INTEGER;
-                     whole := FALSE);
+(* Copy byteCount bytes from src to dst in the current block.  No-op when not
+   inside a proc or already abandoned.
+   unit: MSIRType.CopyUnit of the type copied.  If 0, by the C library's
+   memcpy, which promises nothing of how it moves the bytes; else each
+   scalar whole, as another thread may be writing it (MSIRWhole.Copy). *)
+PROCEDURE CopyProcs(): MSIRWhole.Procs;
+(* The current module's declarations of what MSIRWhole calls. *)
+
+PROCEDURE EmitMemcpy(dst, src: MSIR.Value; byteCount, unit: INTEGER);
 
 (* nil_check ref (D32): fault with errCode (M3CG.RuntimeError) at the
    current line if ref is NIL. *)
@@ -533,12 +533,12 @@ PROCEDURE EmitRangeCheck(v, lo, hi: MSIR.Value;  unsigned: BOOLEAN;
                          errCode: INTEGER);
 
 (* Dynamic variant: byteCount is a runtime MSIR.Value (i64). *)
-PROCEDURE EmitMemcpyDyn(dst, src, byteCount: MSIR.Value;  whole := FALSE);
+PROCEDURE EmitMemcpyDyn(dst, src, byteCount: MSIR.Value;  unit: INTEGER);
 
 (* As EmitMemcpyDyn, where the source and the destination may overlap (an
    assignment between open arrays, which may be parts of one array):
    CG's copies with overlap := TRUE. *)
-PROCEDURE EmitMemmoveDyn(dst, src, byteCount: MSIR.Value;  whole := FALSE);
+PROCEDURE EmitMemmoveDyn(dst, src, byteCount: MSIR.Value;  unit: INTEGER);
 
 (* The read barrier on a block copy (#1388): after a copy whose source needs
    it (Expr.CopyNeedsBarrier, the front end's decision), gc.load_block on
@@ -575,10 +575,10 @@ PROCEDURE BuildMemcmp(b: MSIR.Block;  a, bb: MSIR.Value;
    elements, memcpy otherwise) and return TRUE.
    Returns FALSE when no special handling is needed (types compatible for
    a plain BuildStore).  lhsBytes is the destination's size in bytes (for
-   the memcpy branch), lhsMap its traced references (MSIRType.BlockMap,
+   the memcpy branch), lhsUnit its MSIRType.CopyUnit, lhsMap its traced references (MSIRType.BlockMap,
    for the block read barrier). *)
 PROCEDURE OpenArrayToFixedStore(lhsPtr, rhsVal: MSIR.Value;
-                                lhsBytes: INTEGER;
+                                lhsBytes, lhsUnit: INTEGER;
                                 lhsMap: MSIR.GcMapBytes): BOOLEAN;
 
 (* TRUE if t, a set's MSIR type, is wider than a word.  Such sets use the

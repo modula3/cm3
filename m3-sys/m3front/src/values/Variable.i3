@@ -95,11 +95,11 @@ PROCEDURE CaptureByRef (t: T): BOOLEAN;
    while another nested procedure, or a closure of one, holds the copy. *)
 
 PROCEDURE CopyOpenArray (ref: Type.T;  READONLY dims: ARRAY OF MSIR.Value;
-                         src, bytes: MSIR.Value;  whole: BOOLEAN): MSIR.Value;
+                         src, bytes: MSIR.Value;  unit: INTEGER): MSIR.Value;
 (* Allocate on the traced heap an open array of ref's referent with shape
-   dims, copy 'bytes' bytes of elements to it from src, each scalar whole if
-   'whole' (MSIRBuilder.EmitMemcpy), and return the address of its dope; NIL
-   if abandoned. *)
+   dims, copy 'bytes' bytes of elements to it from src, in units of 'unit'
+   (MSIRType.CopyUnit), and return the address of its dope; NIL if
+   abandoned. *)
 
 PROCEDURE SetBounds (t: T;  READONLY min, max: Target.Int);
 PROCEDURE GetBounds (t: T;  VAR min, max: Target.Int);

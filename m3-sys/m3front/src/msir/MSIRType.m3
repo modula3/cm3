@@ -107,6 +107,20 @@ PROCEDURE CanMix(t: Type.T): BOOLEAN =
     END;
   END CanMix;
 
+PROCEDURE CopyUnit(t: Type.T): INTEGER =
+  VAR info: Type.Info;  u := 1;
+  BEGIN
+    IF NOT CanMix(t) THEN RETURN 0 END;
+    IF OpenArrayType.Is(Type.Base(t)) THEN
+      t := OpenArrayType.NonopenEltType(Type.Base(t));
+    END;
+    EVAL Type.CheckInfo(t, info);
+    WHILE u < Target.Word.bytes AND info.alignment MOD (2 * u * Target.Byte) = 0 DO
+      u := 2 * u;
+    END;
+    RETURN u;
+  END CopyUnit;
+
 PROCEDURE IsPower2(READONLY n: Target.Int): BOOLEAN =
   VAR p := TInt.One;
   BEGIN
@@ -601,6 +615,7 @@ PROCEDURE TranslateRecord(t: Type.T;  name: TEXT): MSIR.T =
         MSIR.SetTypeUID(result, Type.GlobalUID(t));
         NoteType(t);  (* for the type table (O24) *)
         MSIR.SetTypeAlign(result, rti.alignment);
+        MSIR.SetTypeWhole(result, CanMix(t));
         IF RoomInCache() THEN
           cache[cacheN].key := t;  cache[cacheN].val := result;
           INC(cacheN);
@@ -670,6 +685,7 @@ PROCEDURE ByteArrayFallback(t: Type.T): MSIR.T =
     VAR r := MSIR.TFixedArray(nb, MSIR.TI(Target.Byte));
     BEGIN
       MSIR.SetTypeAlign(r, tinfo.alignment);
+      MSIR.SetTypeWhole(r, CanMix(t));
       (* the type table describes the record or array the bytes hold (O24) *)
       NoteType(t);
       RETURN r;
@@ -728,6 +744,7 @@ PROCEDURE TranslateFixedArray(t: Type.T): MSIR.T =
       BEGIN
         EVAL Type.CheckInfo(t, ainfo);
         MSIR.SetTypeAlign(result, ainfo.alignment);
+        MSIR.SetTypeWhole(result, CanMix(t));
       END;
       IF loI # 0 THEN MSIR.SetFixedArrayLo(result, loI) END;
       IF RoomInCache() THEN

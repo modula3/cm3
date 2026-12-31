@@ -487,7 +487,8 @@ PROCEDURE StoreDefault (t: Type.T;  dfault: Expr.T;  base: MSIR.Value;
           b := MSIRBuilder.CurrentBlock ();
           IF b = NIL THEN RETURN END;
           MSIRBuilder.EmitMemcpy (Type.ByteAddr (b, base, bitOff),
-                                  lv, info.size DIV Target.Byte);
+                                  lv, info.size DIV Target.Byte,
+                                  MSIRType.CopyUnit (t));
           RETURN;
         END;
       END;

@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 The Modula-3 contributors.  See COPYRIGHT. */
 
-/* RTMisc.CopyElements */
+/* RTMisc.CopyElements and RTMisc.ZeroElements */
 
 #ifndef INCLUDED_M3CORE_H
 #include "m3core.h"
@@ -163,6 +163,38 @@ void RTMisc__CopyElements(ADDRESS src, ADDRESS dest, INTEGER ilen)
         if (M3_ALIGNED(UINT16)) M3_DOWN(UINT16)
         M3_DOWN(UINT8)
     }
+}
+
+#define M3_ZERO1(T)                                     \
+    if (((WORD_T)d & sizeof(T)) && n >= sizeof(T))      \
+    {                                                   \
+        *(volatile T*)d = 0;                            \
+        d += sizeof(T); n -= sizeof(T);                 \
+    }
+
+/* Zero len bytes, never part of an element, as above. */
+void RTMisc__ZeroElements(ADDRESS dest, INTEGER ilen)
+{
+    char* d = (char*)dest;
+    WORD_T n = (WORD_T)ilen;
+
+    M3_ZERO1(UINT8)
+    M3_ZERO1(UINT16)
+    M3_ZERO1(UINT32)
+    for (; n >= sizeof(UINT64) && ((WORD_T)d & 7) == 0; d += sizeof(UINT64), n -= sizeof(UINT64))
+        *(volatile UINT64*)d = 0;
+    if (n >= sizeof(UINT32) && ((WORD_T)d & 3) == 0)
+    {
+        *(volatile UINT32*)d = 0;
+        d += sizeof(UINT32); n -= sizeof(UINT32);
+    }
+    if (n >= sizeof(UINT16) && ((WORD_T)d & 1) == 0)
+    {
+        *(volatile UINT16*)d = 0;
+        d += sizeof(UINT16); n -= sizeof(UINT16);
+    }
+    for (; n != 0; ++d, --n)
+        *(volatile UINT8*)d = 0;
 }
 
 #ifdef __cplusplus

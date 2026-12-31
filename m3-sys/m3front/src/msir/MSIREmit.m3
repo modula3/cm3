@@ -1,7 +1,8 @@
 MODULE MSIREmit;
 
 IMPORT MSIR, MSIRPrinter, MSIRVerifier, MSIRToLLVM, MSIRBuilder, M3ID, RTParams, Target, Text, FileWr, Stdio, Wr, Thread, OSError;
-IMPORT RunTyme, Error, Fmt, Host, RTIO, MSIRRuntime, MSIRBarrier, MSIRNil, MSIRType;
+IMPORT RunTyme, Error, Fmt, Host, RTIO, MSIRRuntime, MSIRBarrier, MSIRNil, MSIRType,
+       MSIRWhole;
 
 <*FATAL Thread.Alerted, Wr.Failure*>
 
@@ -175,6 +176,11 @@ PROCEDURE EndUnit() =
           RTIO.Flush();
         END;
       END;
+    END;
+    (* Copies of records and arrays that another thread may be writing (O28);
+       not with @M3nomsirwhole, to compare. *)
+    IF NOT RTParams.IsPresent("nomsirwhole") THEN
+      MSIRWhole.Expand(curModule, MSIRBuilder.CopyProcs());
     END;
     (* Which NIL checks the hardware makes: here, before anything reads the
        unit's code, so that the lowerings and the hooks below see only the

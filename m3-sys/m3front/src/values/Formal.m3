@@ -747,7 +747,7 @@ PROCEDURE StructRoArg (form: T;  actual: Expr.T): MSIR.Value =
         b    := MSIRBuilder.CurrentBlock ();
         slot := MSIR.BuildAlloca (b, "", formT);
         MSIRBuilder.EmitMemcpy (slot, lv, formTypeInfo.size DIV Target.Byte,
-                                    whole := MSIRType.CanMix (formInfo.type));
+                                    MSIRType.CopyUnit (formInfo.type));
         (* The block read barrier on the copy where the front end decides
            (#1388). *)
         IF Expr.CopyNeedsBarrier (actual) THEN
@@ -996,7 +996,7 @@ PROCEDURE GenValueOpenArg (form: T;  actual: Expr.T): MSIR.Value =
             IF totalBytes > 1 THEN MSIR.AllocaSetCount (copyA, totalBytes) END;
           END;
           MSIRBuilder.EmitMemcpy (copyA, lval, totalBytes,
-                                      whole := MSIRType.CanMix (formType));
+                                      MSIRType.CopyUnit (formType));
           IF eltPackBits MOD Target.Byte = 0 AND totalElts > 0
              AND Expr.CopyNeedsBarrier (actual) THEN
             MSIRBuilder.EmitLoadBlock (
@@ -1079,7 +1079,7 @@ PROCEDURE GenValueOpenArg (form: T;  actual: Expr.T): MSIR.Value =
              unbounded here and whose threads' stacks are small. *)
           RETURN Variable.CopyOpenArray (form.refType, dims^, srcDataPtr,
                                              totalBytesDyn,
-                                             MSIRType.CanMix (formType));
+                                             MSIRType.CopyUnit (formType));
         END;
       END;
     END;
@@ -1132,7 +1132,7 @@ PROCEDURE GenValueOpenArg (form: T;  actual: Expr.T): MSIR.Value =
     copyA := MSIR.BuildAlloca (b, "", eltMsirT);
     IF totalElts > 1 THEN MSIR.AllocaSetCount (copyA, totalElts) END;
     MSIRBuilder.EmitMemcpy (copyA, dataPtr, totalBytes,
-                                whole := MSIRType.CanMix (formType));
+                                MSIRType.CopyUnit (formType));
     IF eltPackBits MOD Target.Byte = 0 AND Expr.CopyNeedsBarrier (actual) THEN
       MSIRBuilder.EmitLoadBlock (
         copyA, MSIRType.BlockMap (OpenArrayType.NonopenEltType (formType)),

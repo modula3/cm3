@@ -92,6 +92,11 @@ PROCEDURE CanMix(t: Type.T): BOOLEAN;
    then move each scalar whole (O28).  An INTEGER or a REAL has no such
    mixture: a race gives it a wrong value, as it may. *)
 
+PROCEDURE CopyUnit(t: Type.T): INTEGER;
+(* How a copy of a t, or of an open array t's elements, must be made
+   (MSIRBuilder.EmitMemcpy): 0, in any way, or if CanMix (t), t's alignment,
+   1, 2, 4 or a word's bytes. *)
+
 PROCEDURE LoadBarrier(t: Type.T;  VAR bytes: INTEGER): MSIR.GcMapBytes;
 (* For a load of a t value with the block read barrier: BlockMap (t), and
    t's size in bytes.  NIL, for a load with none, if t is an open array (its

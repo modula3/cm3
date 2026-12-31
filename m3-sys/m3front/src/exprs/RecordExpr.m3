@@ -618,6 +618,7 @@ PROCEDURE CompileLV (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
           END;
           IF NOT MSIRBuilder.OpenArrayToFixedStore (
                    fieldPtr, fieldVal, MSIRType.ByteSize (fieldInfo.type),
+                   MSIRType.CopyUnit (fieldInfo.type),
                    MSIRType.BlockMap (fieldInfo.type)) THEN
             dstBits := MSIR.BitWidth (ft);
             srcBits := MSIR.BitWidth (MSIR.ValueType (fieldVal));

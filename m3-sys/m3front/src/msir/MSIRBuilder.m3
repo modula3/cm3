@@ -11,7 +11,7 @@
 
 MODULE MSIRBuilder;
 
-IMPORT MSIR, MSIRType, MSIREmit, MSIRBitLoc;
+IMPORT MSIR, MSIRType, MSIREmit, MSIRBitLoc, MSIRWhole;
 IMPORT Fmt, Target, Text, Word;
 IMPORT Error;
 IMPORT RunTyme, M3RT;
@@ -138,6 +138,7 @@ VAR
   memmoveProc: MSIR.Proc := NIL; (* lazy C memmove stub *)
   memcmpProc: MSIR.Proc := NIL;  (* lazy C memcmp stub *)
   copyEltsProc: MSIR.Proc := NIL;  (* lazy RTMisc.CopyElements stub *)
+  zeroEltsProc: MSIR.Proc := NIL;  (* lazy RTMisc.CopyElements stub *)
   memsetProc: MSIR.Proc := NIL;  (* lazy C memset stub *)
 
 PROCEDURE IsScalarType(mt: MSIR.T): BOOLEAN =
@@ -622,7 +623,9 @@ PROCEDURE LoadBlock(addr: MSIR.Value;  ty: MSIR.T;  map: MSIR.GcMapBytes;
     IF curBlock = NIL OR abandoned THEN RETURN NIL END;
     IF map # NIL THEN
       tmp := MSIR.BuildAlloca(CurrentBlock(), "", ty);
-      EmitMemcpy(tmp, addr, bytes, whole := TRUE);  (* it holds references *)
+      (* it holds references *)
+      EmitMemcpy(tmp, addr, bytes,
+                 MAX(1, MIN(MSIR.TypeAlign(ty), Target.Word.size) DIV Target.Byte));
       EmitLoadBlock(tmp, map);
       RETURN MSIR.BuildLoad(CurrentBlock(), "", ty, tmp);
     END;
@@ -2156,6 +2159,7 @@ PROCEDURE BeginModule() =
     memcpyProc       := NIL;
     memmoveProc      := NIL;
     copyEltsProc     := NIL;
+    zeroEltsProc     := NIL;
     memcmpProc       := NIL;
     memsetProc       := NIL;
     MSIRType.Reset();
@@ -2187,24 +2191,11 @@ PROCEDURE EmitLoadBlock(dst: MSIR.Value;  map: MSIR.GcMapBytes;
     MSIR.BuildGcLoadBlock(CurrentBlock(), dst, n, map, stride);
   END EmitLoadBlock;
 
-PROCEDURE EmitMemcpy(dst, src: MSIR.Value; byteCount: INTEGER;
-                     whole := FALSE) =
+PROCEDURE EmitMemcpy(dst, src: MSIR.Value; byteCount, unit: INTEGER) =
   BEGIN
     IF curBlock = NIL OR abandoned THEN RETURN END;
-    IF whole AND byteCount MOD Target.Word.bytes = 0 AND byteCount <= 64 THEN
-      (* a few words: loads and stores of them, in line *)
-      VAR t    := MSIR.TFixedArray(byteCount DIV Target.Word.bytes,
-                                   MSIR.TI(Target.Word.size));
-          ptrT := MSIR.TPtr(t);
-      BEGIN
-        MSIR.BuildStore(CurrentBlock(),
-          MSIR.BuildLoad(CurrentBlock(), "", t, MSIR.RetypeValue(src, ptrT)),
-          MSIR.RetypeValue(dst, ptrT));
-      END;
-      RETURN;
-    ELSIF whole THEN
-      EmitCopyElements(dst, src,
-                       MSIR.ConstInt(MSIR.TI(Target.Integer.size), byteCount));
+    IF unit > 0 THEN
+      MSIRWhole.Copy(CurrentBlock(), dst, src, byteCount, unit, copyProcs);
       RETURN;
     END;
     EVAL MSIR.BuildCall(CurrentBlock(), "", GetMemcpyProc(),
@@ -2263,8 +2254,12 @@ PROCEDURE EndCountedLoop(READONLY l: CountedLoop) =
     curBlock := l.exit;
   END EndCountedLoop;
 
-(* RTMisc.CopyElements (src, dst, byteCount) *)
-PROCEDURE EmitCopyElements(dst, src, byteCount: MSIR.Value) =
+VAR copyProcs := NEW(MSIRWhole.Procs, copy := CopyElements, zero := ZeroElements);
+
+PROCEDURE CopyProcs(): MSIRWhole.Procs = BEGIN RETURN copyProcs END CopyProcs;
+
+(* RTMisc.CopyElements: memmove's meaning, but it moves each scalar whole. *)
+PROCEDURE CopyElements(<*UNUSED*> self: MSIRWhole.Procs): MSIR.Proc =
   VAR ptrT := MSIR.TPtr(MSIR.TVoid());
   BEGIN
     IF copyEltsProc = NIL THEN
@@ -2277,22 +2272,42 @@ PROCEDURE EmitCopyElements(dst, src, byteCount: MSIR.Value) =
         },
         MSIR.TVoid());
     END;
-    EVAL MSIR.BuildCall(CurrentBlock(), "", copyEltsProc,
+    RETURN copyEltsProc;
+  END CopyElements;
+
+PROCEDURE ZeroElements(<*UNUSED*> self: MSIRWhole.Procs): MSIR.Proc =
+  BEGIN
+    IF zeroEltsProc = NIL THEN
+      zeroEltsProc := MSIR.NewProc("RTMisc__ZeroElements",
+        ARRAY OF MSIR.Param{
+          MSIR.Param{name := "dest", type := MSIR.TPtr(MSIR.TVoid()),
+                     mode := MSIR.ParamMode.ByValue},
+          MSIR.Param{name := "len",  type := MSIR.TI(Target.Integer.size),
+                     mode := MSIR.ParamMode.ByValue}
+        },
+        MSIR.TVoid());
+    END;
+    RETURN zeroEltsProc;
+  END ZeroElements;
+
+PROCEDURE EmitCopyElements(dst, src, byteCount: MSIR.Value) =
+  BEGIN
+    EVAL MSIR.BuildCall(CurrentBlock(), "", copyProcs.copy(),
       ARRAY OF MSIR.Value{src, dst, byteCount});
   END EmitCopyElements;
 
-PROCEDURE EmitMemcpyDyn(dst, src, byteCount: MSIR.Value;  whole := FALSE) =
+PROCEDURE EmitMemcpyDyn(dst, src, byteCount: MSIR.Value;  unit: INTEGER) =
   BEGIN
     IF curBlock = NIL OR abandoned THEN RETURN END;
-    IF whole THEN EmitCopyElements(dst, src, byteCount);  RETURN END;
+    IF unit > 0 THEN EmitCopyElements(dst, src, byteCount);  RETURN END;
     EVAL MSIR.BuildCall(CurrentBlock(), "", GetMemcpyProc(),
       ARRAY OF MSIR.Value{dst, src, byteCount});
   END EmitMemcpyDyn;
 
-PROCEDURE EmitMemmoveDyn(dst, src, byteCount: MSIR.Value;  whole := FALSE) =
+PROCEDURE EmitMemmoveDyn(dst, src, byteCount: MSIR.Value;  unit: INTEGER) =
   BEGIN
     IF curBlock = NIL OR abandoned THEN RETURN END;
-    IF whole THEN EmitCopyElements(dst, src, byteCount);  RETURN END;
+    IF unit > 0 THEN EmitCopyElements(dst, src, byteCount);  RETURN END;
     IF memmoveProc = NIL THEN
       memmoveProc := MSIR.NewProc("memmove",
         ARRAY OF MSIR.Param{
@@ -2338,7 +2353,7 @@ PROCEDURE BuildMemcmp(b: MSIR.Block;  a, bb: MSIR.Value;
   END BuildMemcmp;
 
 PROCEDURE OpenArrayToFixedStore (lhsPtr, rhsVal: MSIR.Value;
-                                  lhsBytes: INTEGER;
+                                  lhsBytes, lhsUnit: INTEGER;
                                   lhsMap: MSIR.GcMapBytes): BOOLEAN =
   VAR
     slotT  := MSIR.ValueType (lhsPtr);
@@ -2360,7 +2375,7 @@ PROCEDURE OpenArrayToFixedStore (lhsPtr, rhsVal: MSIR.Value;
         MSIR.BuildStore (curBlock, arr, lhsPtr);
       END;
     ELSE
-      EmitMemcpy (lhsPtr, srcPtr, lhsBytes);
+      EmitMemcpy (lhsPtr, srcPtr, lhsBytes, lhsUnit);
     END;
     (* The elements came from the open array's storage, outside the frame
        but for a VALUE formal's copy: the block read barrier (#1388).  On

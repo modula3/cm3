@@ -5344,14 +5344,27 @@ Done 2026-12-30: `MSIROnce`.
   their bits, or anything containing one.  Copies of other types may still
   tear, as a mixture of two `INTEGER`s or two `[0 .. 16_FFFF]`s is only a
   wrong value.  They keep `memmove`.
-- **Arrays and large records.**  They are copied by `RTMisc.CopyElements`,
-  which has `memmove`'s meaning but makes only aligned accesses, each as wide
-  as the alignment of both blocks allows, up to 8 bytes.  Its loop for words
-  is written in assembly for ARM64 and x86-64.  m3core compiles it with
-  optimization even where the rest is not.
-- **Small records.**  Up to 64 bytes of whole words are loaded and stored in
-  line, as words.  MSIRToLLVM does the same for a record that it can only
-  describe as bytes, using units of the record's alignment.
+- **Where it is decided.**  A record or array type carries the answer
+  (`MSIR.TypeWhole`), which the front end sets from `CanMix` when it
+  translates the type.  One pass, `MSIRWhole`, runs after the read barriers
+  are decided and before the NIL checks are.  It replaces each load and store
+  of such a type that is of memory another thread could write.  What records
+  and arrays it leaves are copied between variables of the frame, so the
+  lowerings may copy them in any way.  The front end's own block copies
+  (`MSIRBuilder.EmitMemcpy`) must state the type's `MSIRType.CopyUnit`.
+- **Why a pass.**  The first version chose the copy where the front end
+  compiled an assignment, and relied on C compilers to copy small records in
+  line.  It missed `VAR d := x`, and clang calls `memcpy` for some small
+  records without optimization.  p504 failed on both Macs with the C back
+  end.
+- **How.**  Up to 64 bytes, in at most 16 units of the type's alignment, are
+  loaded and then stored in line, as integers.  The rest is copied by
+  `RTMisc.CopyElements`, which has `memmove`'s meaning but makes only aligned
+  accesses, each as wide as the alignment of both blocks allows, up to 8
+  bytes.  Its loop for words is written in assembly for ARM64 and x86-64.
+  m3core compiles it with optimization even where the rest is not.
+  `RTMisc.ZeroElements` zeroes in the same way.
+- **To compare.**  `@M3nomsirwhole` turns the pass off.
 - **Not covered.**  A field of an odd width, such as `BITS 24`, takes several
   accesses.  Copies made by the collector and by `RTMisc.Copy` are unchanged.
 - **Tests.**  p504.

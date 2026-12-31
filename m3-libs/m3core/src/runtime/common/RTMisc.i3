@@ -18,8 +18,12 @@ PROCEDURE Copy (src, dest: ADDRESS; len: INTEGER);
 PROCEDURE CopyElements (src, dest: ADDRESS; len: INTEGER);
 (* Copy len bytes from src to dest, which may overlap, never moving part of
    an element that is aligned to its size (1, 2 or 4 bytes, or a word).  The
-   compiler calls it to copy open arrays whose elements a race must not
-   mix. *)
+   compiler calls it to copy records and arrays whose elements a race must
+   not mix. *)
+
+<*EXTERNAL RTMisc__ZeroElements*>
+PROCEDURE ZeroElements (dest: ADDRESS; len: INTEGER);
+(* Zero len bytes at dest in the same way. *)
 
 <*EXTERNAL RTMisc__Zero*>
 PROCEDURE Zero (dest: ADDRESS; len: INTEGER);

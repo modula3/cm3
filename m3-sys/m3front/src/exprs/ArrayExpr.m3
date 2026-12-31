@@ -1553,7 +1553,7 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
                                         elemBytes));
           BEGIN
             MSIRBuilder.EmitMemcpyDyn (dstI, dataI, elemBytes,
-                                       whole := MSIRType.CanMix (innerT));
+                                       MSIRType.CopyUnit (innerT));
             (* The block read barrier on the element's copy where the front
                end decides (#1388): its tot non-open elements. *)
             IF packBits > 0 AND Expr.CopyNeedsBarrier (arg) THEN
@@ -1967,7 +1967,7 @@ BEGIN
                           MSIR.ConstInt (intT, i));
             IF eltBytes > 0 THEN
               MSIRBuilder.EmitMemcpy (elemAddr, src, eltBytes,
-                                      whole := MSIRType.CanMix (innerT));
+                                      MSIRType.CopyUnit (innerT));
               (* The block read barrier on the element's copy where the
                  front end decides (#1388).  The copy is of the element's
                  type, whatever arg is (an open array, say). *)
@@ -1979,7 +1979,8 @@ BEGIN
           END;
         ELSIF eltBytes > 0 AND fillAddr # NIL THEN
           (* '..': the last explicit element, as it was stored *)
-          MSIRBuilder.EmitMemcpy (elemAddr, fillAddr, eltBytes);
+          MSIRBuilder.EmitMemcpy (elemAddr, fillAddr, eltBytes,
+                                  MSIRType.CopyUnit (innerT));
         END;
       ELSE
         IF p.args = NIL OR i > LAST (p.args^) THEN
@@ -2549,7 +2550,8 @@ PROCEDURE UnflatData (dst, src: MSIR.Value;
       FOR k := 0 TO LAST (sizes) DO n := n * sizes[k] END;
       IF eltPack > 0 THEN
         MSIRBuilder.EmitMemcpy (dst, src, (n * eltPack + Target.Byte - 1)
-                                            DIV Target.Byte);
+                                            DIV Target.Byte,
+                                0 (* elements under a byte *));
       END;
       RETURN;
     END;

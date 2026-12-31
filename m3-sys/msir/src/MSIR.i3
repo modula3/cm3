@@ -144,6 +144,13 @@ PROCEDURE TypeAlign(t: T): INTEGER;
 (* M3's alignment of a record or array type, in bits (0 if not stated).
    It can exceed what the type's representation implies: a packed array is
    [N x i8] but M3 may align it to its size. *)
+PROCEDURE SetTypeWhole(t: T; whole: BOOLEAN);
+PROCEDURE TypeWhole(t: T): BOOLEAN;
+(* Must a copy of a value of record or array type t move the scalars in it
+   whole, as another thread may be writing them (O28)?  So if it holds a
+   reference or an address; the front end says so (SetTypeWhole) of one that
+   holds a subrange a mixture could spoil, or whose fields t does not show.
+   MSIRWhole makes the copies. *)
 PROCEDURE TypeUID(t: T): INTEGER;
 
 PROCEDURE ObjectName(t: T): TEXT;
