@@ -319,6 +319,15 @@ PROCEDURE Alignment (t: T): Type.BitAlignT =
   END Alignment;
 
 (* EXPORTED: *)
+PROCEDURE IsAligned (t: T): BOOLEAN =
+  VAR info: Type.Info;
+  BEGIN
+    EVAL Type.CheckInfo (TypeOf (t), info);
+    RETURN info.size <= Target.Byte
+        OR Alignment (t) MOD MIN (info.size, Target.Word.size) = 0;
+  END IsAligned;
+
+(* EXPORTED: *)
 PROCEDURE GCD (a, b: INTEGER): INTEGER =
   VAR c: INTEGER;
   BEGIN

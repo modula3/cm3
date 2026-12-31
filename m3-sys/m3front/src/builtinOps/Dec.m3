@@ -81,7 +81,7 @@ PROCEDURE Update (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
       (* Packed sub-byte field or element: read-modify-write at its bit
          location, whose base is evaluated once (B8). *)
       IF NOT Delta (ce, delta) THEN RETURN NIL END;
-      old := MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type));
+      old := MSIRType.LoadBitLoc (loc);
       IF old = NIL THEN RETURN NIL END;
       updated := Arith (ce, old, delta, dec);
       IF updated = NIL THEN RETURN NIL END;

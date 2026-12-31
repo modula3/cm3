@@ -113,6 +113,12 @@ PROCEDURE Alignment (t: T): Type.BitAlignT;
    Compare to Type.T.info.alignment. 
 *)
 
+PROCEDURE IsAligned (t: T): BOOLEAN;
+(* The storage of the designator t is aligned to its size, or to a word if
+   that is less, so that it takes no more loads than the size needs.  The
+   type of a VAR parameter or a WITH alias is trusted, though either may be
+   bound to a field of a packed record that is not aligned as its type is. *)
+
 PROCEDURE GCD (a, b: INTEGER): INTEGER;
 (* The greatest x that divides both a and b: the alignment two alignments
    or an alignment and an offset have in common. *)

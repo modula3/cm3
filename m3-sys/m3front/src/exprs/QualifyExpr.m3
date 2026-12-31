@@ -917,7 +917,8 @@ PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
 
 PROCEDURE LoadFieldValue (addr: MSIR.Value;  naturalT: MSIR.T;
                           rawFieldType: Type.T;  barrier: BOOLEAN;
-                          blockBarrier := FALSE): MSIR.Value =
+                          blockBarrier := FALSE;
+                          aligned := TRUE): MSIR.Value =
   VAR blk      := MSIRBuilder.CurrentBlock ();
       addrEltT := MSIR.EltType (MSIR.ValueType (addr));
       (* Produce the field's ZType (machine width) so an ordinal field read is a
@@ -954,7 +955,7 @@ PROCEDURE LoadFieldValue (addr: MSIR.Value;  naturalT: MSIR.T;
     VAR loaded := MSIR.BuildLoad (blk, "", addrEltT, addr);
     BEGIN
       loaded := MSIRBuilder.CoerceToMSIR (blk, loaded, zt);
-      Type.CheckTorn (rawFieldType, loaded);
+      Type.CheckTorn (rawFieldType, loaded, inPieces := NOT aligned);
       RETURN loaded;
     END;
   END LoadFieldValue;
@@ -1047,7 +1048,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
         VAR loc: MSIRBitLoc.T;
         BEGIN
           IF BitLoc (p, loc) THEN
-            RETURN MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type));
+            RETURN MSIRType.LoadBitLoc (loc);
           END;
           IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
         END;
@@ -1063,13 +1064,13 @@ PROCEDURE Compile (p: P): MSIR.Value =
            storage (D30). *)
         RETURN LoadFieldValue (addr, fieldType, fieldInfo.type,
                  Expr.LoadNeedsBarrier (p.lhsExpr, fieldInfo.type),
-                 Expr.CopyNeedsBarrier (p));
+                 Expr.CopyNeedsBarrier (p), Expr.IsAligned (p));
     | Class.objField =>
         (* Sub-byte object field: extract it from its bit location. *)
         VAR loc: MSIRBitLoc.T;
         BEGIN
           IF BitLoc (p, loc) THEN
-            RETURN MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type));
+            RETURN MSIRType.LoadBitLoc (loc);
           END;
           IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
         END;
@@ -1085,7 +1086,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
         (* An object field is heap storage (D30). *)
         RETURN LoadFieldValue (addr, fieldType, fieldInfo.type,
                  Expr.LoadNeedsBarrier (NIL, fieldInfo.type),
-                 Expr.CopyNeedsBarrier (p));
+                 Expr.CopyNeedsBarrier (p), Expr.IsAligned (p));
     | Class.enumLit =>
         RETURN Value.Load (p.rhsValue);
     | Class.objTypeMethod =>

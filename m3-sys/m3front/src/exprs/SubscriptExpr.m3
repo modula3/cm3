@@ -945,7 +945,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
        (flat bit-packed data, p277, p269 EI4): no element address. *)
     VAR loc: MSIRBitLoc.T;
     BEGIN
-      IF BitLocElem (p, loc) THEN RETURN MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type)) END;
+      IF BitLocElem (p, loc) THEN RETURN MSIRType.LoadBitLoc (loc) END;
       IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
     END;
     addr := Expr.CompileLValue (p);
@@ -992,15 +992,16 @@ PROCEDURE Compile (p: P): MSIR.Value =
         hasBnds  := Type.GetBounds (stripped, lo, hi);
         doSExt   := hasBnds AND TInt.LT (lo, TInt.Zero);
         IF doSExt
-          THEN RETURN MSIR.BuildSExt (blk, "", loaded, ty);
-          ELSE RETURN MSIR.BuildZExt (blk, "", loaded, ty);
+          THEN loaded := MSIR.BuildSExt (blk, "", loaded, ty);
+          ELSE loaded := MSIR.BuildZExt (blk, "", loaded, ty);
         END;
       ELSE
-        RETURN MSIR.BuildINarrow (blk, "", loaded, ty);
+        loaded := MSIR.BuildINarrow (blk, "", loaded, ty);
       END;
+    ELSE
+      loaded := MSIR.BuildLoad (blk, "", ty, addr);
     END;
-    loaded := MSIR.BuildLoad (blk, "", ty, addr);
-    Type.CheckTorn (p.type, loaded);
+    Type.CheckTorn (p.type, loaded, inPieces := NOT Expr.IsAligned (p));
     RETURN loaded;
   END Compile;
 

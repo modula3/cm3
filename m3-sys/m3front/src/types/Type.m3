@@ -328,21 +328,71 @@ PROCEDURE IsStructured (t: T): BOOLEAN =
   END IsStructured;
 
 (*EXPORTED*)
-PROCEDURE CheckTorn (t: T;  v: MSIR.Value) =
-  VAR min, max: Target.Int;  u: T;  vt: MSIR.T;
+PROCEDURE CheckTorn (t: T;  v: MSIR.Value;  inPieces: BOOLEAN) =
+  VAR min, max: Target.Int;  u: T;  vt: MSIR.T;  check: BOOLEAN;
   BEGIN
-    IF v = NIL OR t = NIL THEN RETURN END;
+    IF v = NIL OR t = NIL OR NOT Host.doRangeChk THEN RETURN END;
     t := Check (t);
-    IF t.info.size <= Target.Word.size OR NOT Host.doRangeChk THEN RETURN END;
-    u := StripPacked (t);
-    IF u.info.class = Class.Subrange AND IsSubtype (u, LInt.T)
-      AND GetBounds (u, min, max) AND CanTear (min, max) THEN
+    IF inPieces OR OddSize (t.info.size) THEN
+      check := HasSpareBits (t) AND GetBounds (StripPacked (t), min, max);
+    ELSIF t.info.size > Target.Word.size THEN
+      u := StripPacked (t);
+      check := u.info.class = Class.Subrange AND IsSubtype (u, LInt.T)
+                 AND GetBounds (u, min, max) AND CanTear (min, max);
+    ELSE
+      check := FALSE;
+    END;
+    IF check THEN
       vt := MSIR.ValueType (v);
       MSIRBuilder.EmitRangeCheck (v, MSIR.ConstIntT (vt, min),
                                   MSIR.ConstIntT (vt, max), unsigned := FALSE,
                                   errCode := ORD (M3CG.RuntimeError.ValueOutOfRange));
     END;
   END CheckTorn;
+
+PROCEDURE OddSize (size: INTEGER): BOOLEAN =
+  (* No integer of the machine has that many bits, so more than a byte of
+     them takes several accesses. *)
+  BEGIN
+    RETURN size > Target.Byte AND size # 16 AND size # 32 AND size # 64;
+  END OddSize;
+
+(*EXPORTED*)
+PROCEDURE HasSpareBits (t: T): BOOLEAN =
+  VAR u: T;  min, max, n, half: Target.Int;
+  BEGIN
+    IF t = NIL THEN RETURN FALSE END;
+    t := Check (t);
+    u := StripPacked (t);
+    IF (u.info.class # Class.Enum AND u.info.class # Class.Subrange)
+      OR NOT GetBounds (u, min, max) THEN RETURN FALSE END;
+    IF TInt.EQ (min, TInt.Zero) THEN
+      (* [0 .. 2^k - 1] uses them all: the rest are always zero *)
+      RETURN NOT (TInt.Add (max, TInt.One, n) AND IsPower2 (n))
+             AND NOT TInt.EQ (max, Target.Integer.max)
+             AND NOT TInt.EQ (max, Target.Longint.max);
+    END;
+    (* so does [-2^k .. 2^k - 1], where 2^k is the weight of the sign *)
+    IF t.info.size >= Target.Longint.size THEN
+      RETURN NOT (TInt.EQ (min, Target.Longint.min)
+                  AND TInt.EQ (max, Target.Longint.max));
+    END;
+    half := TInt.One;
+    FOR i := 1 TO t.info.size - 1 DO
+      IF NOT TInt.Add (half, half, half) THEN RETURN TRUE END;
+    END;
+    RETURN NOT (TInt.Add (max, TInt.One, n) AND TInt.EQ (n, half)
+                AND TInt.Subtract (TInt.Zero, half, n) AND TInt.EQ (n, min));
+  END HasSpareBits;
+
+PROCEDURE IsPower2 (READONLY n: Target.Int): BOOLEAN =
+  VAR p := TInt.One;
+  BEGIN
+    WHILE TInt.LT (p, n) DO
+      IF NOT TInt.Add (p, p, p) THEN RETURN FALSE END;
+    END;
+    RETURN TInt.EQ (p, n);
+  END IsPower2;
 
 PROCEDURE CanTear (READONLY min, max: Target.Int): BOOLEAN =
   (* Can the high word of one value in [min..max] and the low word of another

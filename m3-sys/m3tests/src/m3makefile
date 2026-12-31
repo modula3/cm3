@@ -803,6 +803,7 @@ p_test ("p4", "p499", "a racy read of a LONGINT subrange never gives a value out
 p_test ("p5", "p500", "range checks of LONGINTs against bounds past the range of a 32-bit INTEGER")
 p_test ("p5", "p504", "a copy that races with stores moves each reference, and each value that must stay valid, whole")
 p_test ("p5", "p506", "copies of arrays and records of references while collections run")
+p_test ("p5", "p508", "a racy read of a packed field gives a value of its type, or an error")
 p_test ("p4", "p423", "RAISES clauses are checked at run time on every target")
 p_test ("p3", "p342", "record and array constants with a SET field wider than a word")
 p_test ("p3", "p344", "a procedure with 600 locals")

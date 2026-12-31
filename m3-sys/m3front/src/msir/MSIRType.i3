@@ -139,6 +139,11 @@ PROCEDURE BitsOf(t: Type.T): MSIRBitLoc.Bits;
 (* The value that bits holding a t are, for MSIRBuilder.ExtractBitLoc,
    translated in the order a read of them needs. *)
 
+PROCEDURE LoadBitLoc(READONLY loc: MSIRBitLoc.T): MSIR.Value;
+(* Load the value at loc.  Bits in more than one byte are loaded and stored
+   a byte at a time, so check that the value is one of its type
+   (Type.CheckTorn). *)
+
 (*------------------------------------------------------ field addresses *)
 
 TYPE

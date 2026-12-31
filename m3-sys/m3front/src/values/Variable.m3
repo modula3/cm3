@@ -839,7 +839,7 @@ PROCEDURE LoadWide (t: T): MSIR.Value =
   BEGIN
     IF MSIRBuilder.BitLoc (t.cg_var, loc) THEN
       (* a bit-field WITH alias: extracted from its base at each read *)
-      res := MSIRBuilder.ExtractBitLoc (loc, MSIRType.BitsOf (loc.type));
+      res := MSIRType.LoadBitLoc (loc);
     ELSE
       res := MSIRBuilder.Load (t.cg_var);
     END;

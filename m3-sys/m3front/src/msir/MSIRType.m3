@@ -5,7 +5,7 @@ IMPORT Addr, Reff, Charr, WCharr, Reel, LReel, EReel;
 IMPORT RecordType, Field, M3ID, Value, Text, RefType, ArrayType, TInt;
 IMPORT OpenArrayType, SetType, Method, TipeMap;
 IMPORT EnumType, ObjectType, Fmt, NamedType, ProcType, Formal, ESet;
-IMPORT MSIRPuns, MSIREmit, MSIRBitLoc;
+IMPORT MSIRPuns, MSIREmit, MSIRBitLoc, MSIRBuilder;
 
 (* Per-module translation cache: maps base Type.T pointer → MSIR.T.
    Ensures repeated calls for the same M3 type return the same MSIR.T
@@ -59,7 +59,7 @@ PROCEDURE ByteSize(t: Type.T): INTEGER =
 PROCEDURE CanMix(t: Type.T): BOOLEAN =
   VAR
     info: Type.Info;  u, index, elt: Type.T;  fields: Value.T;
-    field: Field.Info;  min, max, n, half: Target.Int;
+    field: Field.Info;
   BEGIN
     IF t = NIL THEN RETURN FALSE END;
     u := Type.CheckInfo(t, info);
@@ -70,26 +70,7 @@ PROCEDURE CanMix(t: Type.T): BOOLEAN =
       Type.Class.Procedure =>
         RETURN TRUE;
     | Type.Class.Enum, Type.Class.Subrange =>
-        IF NOT Type.GetBounds(u, min, max) THEN RETURN FALSE END;
-        IF TInt.EQ(min, TInt.Zero) THEN
-          (* [0 .. 2^k - 1]: each byte's values are independent *)
-          RETURN NOT (TInt.Add(max, TInt.One, n) AND IsPower2(n))
-                 AND NOT TInt.EQ(max, Target.Integer.max)
-                 AND NOT TInt.EQ(max, Target.Longint.max);
-        END;
-        (* all the values of its bits: [-2^k .. 2^k - 1], where 2^k is the
-           weight of the sign *)
-        EVAL Type.CheckInfo(t, info);
-        IF info.size >= Target.Longint.size THEN
-          RETURN NOT (TInt.EQ(min, Target.Longint.min)
-                      AND TInt.EQ(max, Target.Longint.max));
-        END;
-        half := TInt.One;
-        FOR i := 1 TO info.size - 1 DO
-          IF NOT TInt.Add(half, half, half) THEN RETURN TRUE END;
-        END;
-        RETURN NOT (TInt.Add(max, TInt.One, n) AND TInt.EQ(n, half)
-                    AND TInt.Subtract(TInt.Zero, half, n) AND TInt.EQ(n, min));
+        RETURN Type.HasSpareBits(t);
     | Type.Class.Array =>
         RETURN ArrayType.Split(u, index, elt) AND CanMix(elt);
     | Type.Class.OpenArray =>
@@ -120,15 +101,6 @@ PROCEDURE CopyUnit(t: Type.T): INTEGER =
     END;
     RETURN u;
   END CopyUnit;
-
-PROCEDURE IsPower2(READONLY n: Target.Int): BOOLEAN =
-  VAR p := TInt.One;
-  BEGIN
-    WHILE TInt.LT(p, n) DO
-      IF NOT TInt.Add(p, p, p) THEN RETURN FALSE END;
-    END;
-    RETURN TInt.EQ(p, n);
-  END IsPower2;
 
 PROCEDURE LoadBarrier(t: Type.T;  VAR bytes: INTEGER): MSIR.GcMapBytes =
   VAR info: Type.Info;
@@ -1349,6 +1321,23 @@ PROCEDURE BitsOf(t: Type.T): MSIRBitLoc.Bits =
     END;
     RETURN v;
   END BitsOf;
+
+PROCEDURE LoadBitLoc(READONLY loc: MSIRBitLoc.T): MSIR.Value =
+  VAR v := MSIRBuilder.ExtractBitLoc(loc, BitsOf(loc.type));  oneByte: BOOLEAN;
+  BEGIN
+    IF loc.idx = NIL
+       OR loc.scale MOD Target.Byte = 0 AND loc.scale # 0
+       OR loc.scale = 0 AND loc.width MOD Target.Byte = 0 THEN
+      (* a run-time part, if any, is of whole bytes *)
+      oneByte := loc.bitOff MOD Target.Byte + loc.width <= Target.Byte;
+    ELSE
+      oneByte := loc.bitOff = 0 AND loc.width > 0
+                 AND Target.Byte MOD loc.width = 0
+                 AND (loc.scale = 0 OR loc.scale = loc.width);
+    END;
+    IF NOT oneByte THEN Type.CheckTorn(loc.type, v, inPieces := TRUE) END;
+    RETURN v;
+  END LoadBitLoc;
 
 (*------------------------------------------------------ field addresses *)
 

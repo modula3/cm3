@@ -93,11 +93,21 @@ PROCEDURE CGType (t: T;  in_memory: BOOLEAN := FALSE): M3CG.Type;
 
 PROCEDURE IsStructured (t: T): BOOLEAN;
 
-PROCEDURE CheckTorn (t: T;  v: MSIR.Value);
-(* v was loaded as a 't' from memory that another thread may write.  If 't'
-   is a subrange of LONGINT that takes two loads, and the halves of two of
-   its values can make a value outside it, check v.  Later checks are dropped
-   because 't' is trusted. *)
+PROCEDURE CheckTorn (t: T;  v: MSIR.Value;  inPieces := FALSE);
+(* v was loaded as a 't' from memory that another thread may write.  If that
+   may have taken several accesses, and the pieces of several values of 't'
+   can make a value outside it, check v.  Later checks are dropped because
+   't' is trusted.
+
+   A LONGINT takes two accesses on a 32-bit target.  A packed type of an odd
+   size, such as BITS 24, always takes several, as does anything that is not
+   aligned to its size or that crosses a byte at a bit position: for those,
+   pass inPieces. *)
+
+PROCEDURE HasSpareBits (t: T): BOOLEAN;
+(* 't' is an enumeration or a subrange, and some pattern of its bits is not
+   one of its values.  If not, any mixture of the bits of its values is one
+   of its values too. *)
 (* Always represented as an address on the CG stack (record, array, or large set) *)
 (* PRE: t need not be checked. *) 
 
