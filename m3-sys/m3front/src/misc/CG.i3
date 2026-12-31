@@ -570,6 +570,11 @@ PROCEDURE Copy_n (s: Size;  overlap: BOOLEAN);
    'overlap' is true if the source and destination may partially overlap
    (ie. you need memmove, not just memcpy). *)
 
+PROCEDURE Copy_units (s: Size;  unit: Size);
+(* Copy (s, overlap := FALSE), as loads and stores of 'unit' bits, or of what
+   both addresses are aligned to if it is less, and of fewer at the end.  The
+   two may be the same or apart. *)
+
 PROCEDURE Copy (s: Size;  overlap: BOOLEAN);
 (* Mem[s1.A:s] := Mem[s0.A:s]; pop(2).
    'overlap' is true if the source and destination may partially overlap

@@ -100,6 +100,10 @@ PROCEDURE LoadScalar (t: T);
    pointed to by the address on the CG stack, and to check it with
    CheckTorn *)
 
+PROCEDURE HasSpareBits (t: T): BOOLEAN;
+(* Is t an enumeration or subrange whose bits have values that are no value of
+   t?  Then a mixture of the bits of two values of t can be one. *)
+
 PROCEDURE CheckTorn (t: T);
 (* The value on the CG stack was loaded as a 't' from memory that another
    thread may write.  If 't' is a subrange of LONGINT that takes two loads,

@@ -3462,6 +3462,33 @@ PROCEDURE Copy (s: Size;  overlap: BOOLEAN) =
     END; 
   END Copy;
 
+PROCEDURE Copy_units (s: Size;  unit: Size) =
+  VAR rhs, lhs: Val;  off := 0;
+  BEGIN
+    IF stack [SCheck (1, "Copy_units")].bits # NIL
+       OR stack [SCheck (2, "Copy_units")].bits # NIL
+       OR stack_addr_align (1) MOD Target.Byte # 0
+       OR stack_addr_align (2) MOD Target.Byte # 0 THEN
+      Copy (s, overlap := FALSE);
+      RETURN;
+    END;
+    unit := MIN (unit, GCD (stack_addr_align (1), stack_addr_align (2)));
+    rhs := Pop ();
+    lhs := Pop ();
+    WHILE off < s DO
+      WHILE unit > s - off DO unit := unit DIV 2 END;
+      Push (lhs);
+      Add_offset (off);
+      Push (rhs);
+      Add_offset (off);
+      Load_indirect (Target.Word.cg_type, 0, unit);
+      Store_indirect (Target.Word.cg_type, 0, unit);
+      INC (off, unit);
+    END;
+    Free (lhs);
+    Free (rhs);
+  END Copy_units;
+
 PROCEDURE CopyBits (s: Size) =
 (* Mem[s1.A:s] := Mem[s0.A:s]; pop(2), where either may be at a bit
    position known only at run time, or the copy be wider than a word.  It

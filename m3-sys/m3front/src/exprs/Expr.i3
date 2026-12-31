@@ -68,6 +68,10 @@ PROCEDURE LoadNeedsBarrier (container: T;  loaded: Type.T): BOOLEAN;
    constant.  'container' = NIL means heap storage (a dereference or an
    object field). *)
 
+PROCEDURE IsShared (src: T): BOOLEAN;
+(* Is 'src' a designator of global, heap or indirect storage, which another
+   thread may write? *)
+
 PROCEDURE CopyNeedsBarrier (src: T): BOOLEAN;
 (* PRE: src is checked.  TRUE iff a block copy of the record or array value
    'src' must be followed by the read barrier on the references it copied

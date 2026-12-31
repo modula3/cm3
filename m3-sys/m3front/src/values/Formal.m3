@@ -604,12 +604,20 @@ PROCEDURE ProcName (proc: Expr.T): TEXT =
 
 (*----------------------------------------------------------- caller code ---*)
 
+PROCEDURE CopyFirst (formVal: T;  actExpr: Expr.T): BOOLEAN =
+  (* Must the structured actual 'actExpr' be copied before the call's
+     parameters are passed?  So it must if the copy needs the read barrier, or
+     to move each scalar whole: either may take a call. *)
+  BEGIN
+    RETURN Expr.CopyNeedsBarrier (actExpr)
+           OR Expr.IsShared (actExpr) AND RunTyme.CanMix (formVal.repType);
+  END CopyFirst;
+
 PROCEDURE PrepBarrieredCopy (formVal: T;  actExpr: Expr.T): CG.Val =
   (* Copy the structured actual 'actExpr' of a VALUE or by-value READONLY
      formal, which is not open, into a temporary, with the read barrier on
-     the references the copy loads, and return the temporary's address.
-     The barrier is a call, so the copy is made here, before the call's
-     parameters are passed. *)
+     the references the copy loads and with its scalars whole, and return the
+     temporary's address (CopyFirst). *)
   VAR
     info: Type.Info;
     actRepType := Expr.RepTypeOf (actExpr);
@@ -645,7 +653,7 @@ PROCEDURE PrepArg (formal: Value.T; actExpr: Expr.T) =
         IF Type.IsStructured (formVal.repType)
            AND NOT OpenArrayType.Is (formVal.repType)
            AND NOT RequiresFetch (formVal, actExpr)
-           AND Expr.CopyNeedsBarrier (actExpr) THEN
+           AND CopyFirst (formVal, actExpr) THEN
           formVal.tempCGVal := PrepBarrieredCopy (formVal, actExpr);
         END;
 
@@ -715,7 +723,7 @@ PROCEDURE PrepArg (formal: Value.T; actExpr: Expr.T) =
             IF Type.IsStructured (formVal.repType)
                AND NOT RequiresFetch (formVal, actExpr)
                AND NOT SetType.IsSmallSet (formVal.repType)
-               AND Expr.CopyNeedsBarrier (actExpr) THEN
+               AND CopyFirst (formVal, actExpr) THEN
               IF NOT OpenArrayType.Is (formVal.repType) THEN
                 formVal.tempCGVal := PrepBarrieredCopy (formVal, actExpr);
               ELSE
@@ -1237,7 +1245,13 @@ PROCEDURE RedepthArray (formType, actType: Type.T; eltsCopySize: CARDINAL;
       CG.Load_addr_of (eltsTempVar, 0, eltsAlign);
       CG.Push (actVal);
       IF actDepth > 0 THEN CG.Open_elt_ptr (actTypeInfo.alignment) END;
-      CG.Copy (eltsCopySize, overlap := FALSE);
+      IF barrier
+        THEN RunTyme.EmitCopy (actType, eltsCopySize, overlap := FALSE,
+                               barrier := FALSE);
+        ELSE CG.Copy (eltsCopySize, overlap := FALSE);
+             (* ^from the frame, which no other thread writes, so no scalar
+                need be moved whole; and a call may not come here. *)
+      END;
       IF barrier THEN
         CG.Load_addr_of (eltsTempVar, 0, eltsAlign);
         IF actDepth = 0 THEN

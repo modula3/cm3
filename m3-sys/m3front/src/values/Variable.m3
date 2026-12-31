@@ -1068,7 +1068,8 @@ PROCEDURE CopyOpenArray (arrayType: Type.T;  refType: Type.T) =
     END;
 
     (* copy the elements into the new storage *)
-    CG.Copy_n (pack, overlap := FALSE);
+    RunTyme.EmitCopy_n (OpenArrayType.NonopenEltType (arrayType), pack,
+                        overlap := FALSE, barrier := FALSE);
 
     (* Push new dope pointer for the caller. *) 
     CG.Push (newDopePtr);
