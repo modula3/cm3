@@ -1,7 +1,7 @@
 MODULE Main;
 
 (* A VAR or a READONLY actual less aligned than its type, in a packed field at
-   an odd byte *)
+   an odd byte, directly and by a WITH alias *)
 
 TYPE
   In = RECORD
@@ -28,4 +28,5 @@ VAR o: Out;
 BEGIN
   P (o.in.n);
   Q (o.in.n);
+  WITH n = o.in.n DO  P (n);  Q (n)  END;
 END Main.

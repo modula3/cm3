@@ -50,6 +50,13 @@ PROCEDURE NoteUse (t: T);
 (* A use of "t" by name has been checked.  Notes a use within "t"'s own
    initializer, which needs "t"'s default value stored before it runs. *)
 
+PROCEDURE SetAlignment (t: T;  align: INTEGER);
+(* t, a WITH alias of a designator, has the designator's alignment, which can
+   be less than its type's. *)
+
+PROCEDURE Alignment (t: T): INTEGER;
+(* The alignment SetAlignment gave t, or 0. *)
+
 PROCEDURE SetRepType (t: T;  rep: Type.T);
 (* t, a WITH alias of a packed designator, is represented as the designator
    is (rep, a packed type), not stripped of its packing as other variables

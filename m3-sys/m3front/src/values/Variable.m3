@@ -56,6 +56,7 @@ REVEAL
         indirect    : M3.Flag   := FALSE;
         bit_offset  : INTEGER   := 0;    (* indirect: static bits past the address *)
         bit_align   : INTEGER   := 0;    (* indirect, bit alias: the address's alignment *)
+        alias_align : INTEGER   := 0;     (* SetAlignment *)
         packed_rep  : M3.Flag   := FALSE; (* repType set by SetRepType, kept packed *)
         bit_var     : CG.Var    := NIL;  (* indirect: holds dynamic bits, or NIL *)
         open_ok     : M3.Flag   := FALSE;
@@ -293,6 +294,18 @@ PROCEDURE SetRepType (t: T;  rep: Type.T) =
     t.repType    := rep;
     t.packed_rep := TRUE;
   END SetRepType;
+
+(* EXPORTED *)
+PROCEDURE SetAlignment (t: T;  align: INTEGER) =
+  BEGIN
+    t.alias_align := align;
+  END SetAlignment;
+
+(* EXPORTED *)
+PROCEDURE Alignment (t: T): INTEGER =
+  BEGIN
+    RETURN t.alias_align;
+  END Alignment;
 
 (* Externally dispatched-to *)
 PROCEDURE RepTypeOf (t: T): Type.T =
