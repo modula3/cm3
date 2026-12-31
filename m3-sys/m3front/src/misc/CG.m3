@@ -13,6 +13,8 @@ IMPORT Scanner, Error, Module, RunTyme, WebInfo;
 IMPORT M3, M3CG, M3CG_Ops, M3CG_Check, M3ID, RTIO, RTParams;
 IMPORT Host, Target, TInt, TFloat, TWord, TargetMap, M3RT (**, RTObject **);
 
+VAR in_pieces := FALSE;  (* Loaded_in_pieces *)
+
 VAR debug := FALSE;
 
 CONST
@@ -1552,6 +1554,7 @@ PROCEDURE Load
     best_size  : Size;
     best_type  : Type;
   BEGIN
+    in_pieces := FALSE;
     IF (tsize = s) AND ((base_align+o) MOD talign) = 0 THEN
       (* a full t-size'd and t-align'ed load *)
       SimpleLoad (v, o, t, base_align, addr_align);
@@ -1722,6 +1725,7 @@ x1, x2, x3, x4, x5, x6, x7, x8,x9, x10: ValRec;
 
   BEGIN (* Load_indirect *)
 x1 := stack[SCheck(1,"Load_indirect-x1")];
+    in_pieces := FALSE;
     ForceAddr2SAP (addedOffset);
 x2 := stack[SCheck(1,"Load_indirect-x2")];
     WITH x = stack [SCheck (1, "Load_indirect")] DO
@@ -1827,6 +1831,7 @@ x8 := stack[SCheck(1,"Load_indirect-x8")];
             LoadIndirectSimple (x, fetch_type, addr_align);
 x9 := stack[SCheck(1,"Load_indirect-x9")];
             ForceStacked ();
+            Restack (fetch_type, t);
 x10 := stack[SCheck(1,"Load_indirect-x10")];
 
             (* Runtime compute the full bit offset *)
@@ -2115,6 +2120,7 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
 
             (* stuff the bits *)
             ForceStacked ();
+            Restack (fetch_type, t);
             Swap (); 
             ForceStacked ();
             IF Target.endian = Target.Endian.Little
@@ -2139,6 +2145,7 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
 
             (* stuff the bits *)
             ForceStacked ();
+            Restack (fetch_type, t);
             Swap (); 
             ForceStacked ();
             IF Target.endian = Target.Endian.Little
@@ -2199,6 +2206,7 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
                
             (* Code to compute the full bit offset. *)
             ForceStacked ();
+            Restack (fetch_type, t);
             Swap (); 
             (* Value on top, fetched word below. *) 
             ForceStacked ();
@@ -2339,6 +2347,7 @@ PROCEDURE LoadIndirectBytes (t: Type;  s: Size;  n: INTEGER;
       cg.comment ("LoadIndirectBytes:");
       addr := BytesAddrToTemp (x, bits, bits_is_temp, rel);
       LoadBytes (addr, n, st);
+      in_pieces := n > 1;
       LoadBitPos (bits, rel, n, s);
       cg.extract_n (st, Target.SignedType[t], s);
       FinishLoadIndirect (x, t, addr_align);
@@ -2466,6 +2475,7 @@ PROCEDURE LoadIndirectStraddling (t: Type;  s: Size;  addr_align: Alignment) =
       <* ASSERT n > 0 *>
       addr := StaticBytesAddrToTemp (x, rel);
       LoadBytes (addr, n, st);
+      in_pieces := n > 1;
       IF s < TargetMap.CG_Size [st] THEN
         cg.extract_mn (st, Target.SignedType[t], StraddlePos (rel, n, s), s);
       END;
@@ -2667,6 +2677,7 @@ PROCEDURE LoadIndirectDyn (t: Type;  s: Size;  addr_align: Alignment) =
       cg.comment ("LoadIndirectDyn:");
       DynBytesAddrToTemps (x, addr, rel);
       LoadDynBytes (addr, rel, s, st);
+      in_pieces := TRUE;
       LoadDynPos (rel, s);
       cg.extract_n (st, Target.SignedType[t], s);
       FinishLoadIndirect (x, t, addr_align);
@@ -3824,6 +3835,20 @@ PROCEDURE Boost_addr_alignment (a: Alignment) =
       END;
     END;
   END Boost_addr_alignment;
+
+PROCEDURE Limit_addr_alignment (a: Alignment) =
+  BEGIN
+    WITH x = stack [SCheck (1, "Limit_addr_alignment")] DO
+      x.old_align        := MIN (x.old_align, a);
+      x.addr_align       := GCD (x.addr_align, a);
+      x.base_value_align := GCD (x.base_value_align, a);
+    END;
+  END Limit_addr_alignment;
+
+PROCEDURE Loaded_in_pieces (): BOOLEAN =
+  BEGIN
+    RETURN in_pieces;
+  END Loaded_in_pieces;
 
 (*------------------------------------------------------- procedure calls ---*)
 

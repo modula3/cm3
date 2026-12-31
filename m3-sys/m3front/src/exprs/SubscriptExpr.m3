@@ -12,6 +12,7 @@ IMPORT CG, Expr, ExprRep, ArrayType, Error, Type, Int, LInt;
 IMPORT ArrayExpr, OpenArrayType, Host, EnumExpr;
 IMPORT CheckExpr, SubtractExpr, IntegerExpr, ErrType;
 IMPORT RefType, DerefExpr, Target, TInt, M3RT, RunTyme;
+IMPORT PackedType, QualifyExpr;
 
 TYPE
   P = ExprRep.Tab BRANDED "SubscriptExpr.P" OBJECT
@@ -400,7 +401,8 @@ PROCEDURE CompileLV (p: P; traced := FALSE; StaticOnly: BOOLEAN) =
       IF StaticSs (p, subscript) THEN
         IF subscript # 0 THEN
           CG.Add_offset (subscript * elt_pack (* bits. *));
-        END 
+        END;
+        LimitContainers (p, ta, te, subscript * elt_pack);
       ELSE
         Expr.Compile (p.biased_b);
         IF Type.IsSubtype (tb, LInt.T) THEN
@@ -408,6 +410,7 @@ PROCEDURE CompileLV (p: P; traced := FALSE; StaticOnly: BOOLEAN) =
         END;
         ArrayType.GenIndex (ta);
         CG.Boost_addr_alignment (ArrayType.EltAlign (ta));
+        LimitContainers (p, ta, te, -1);
       END;
 
     ELSE (* p.a has open array type. *) 
@@ -485,9 +488,45 @@ PROCEDURE CompileLV (p: P; traced := FALSE; StaticOnly: BOOLEAN) =
 (* CHECK: Can we just use some CG op directly here? See CG.Index_bits. *)
         ArrayType.GenIndex (ta); 
         CG.Boost_addr_alignment (OpenArrayType.EltAlign (ta));
+        LimitContainers (p, ta, te, -1);
       END;
     END;
   END CompileLV;
+
+(* The address on the CG stack is of an element of the array p.a, of type ta,
+   whose elements are of type te: at bit offset, or at one known only at run
+   time if offset < 0.  Limit its containers, if it is packed, to those in the
+   array: what is around the array may have a lock of its own.  (See
+   QualifyExpr.LimitRecord.) *)
+PROCEDURE LimitContainers (p: P;  ta, te: Type.T;  offset: INTEGER) =
+  VAR
+    rep  := Expr.RepTypeOf (p.a);
+    pack := ArrayType.EltPack (ta);
+    info : Type.Info;
+    size := Target.Word.size;
+  BEGIN
+    IF NOT PackedType.Is (te)
+       OR rep # NIL AND PackedType.Is (rep) (* limited as a whole *)
+       OR pack >= Target.Byte AND NOT Type.IsStructured (te)
+          AND Target.Word.size MOD pack = 0 (* one load *) THEN
+      RETURN;
+    END;
+    IF OpenArrayType.Is (ta) THEN
+      size := Target.Byte;  (* it can be part of anything *)
+    ELSE
+      EVAL Type.CheckInfo (ta, info);
+      IF offset >= 0 THEN
+        size := QualifyExpr.Container (NIL, Expr.Alignment (p.a), 0, info.size,
+                                       offset, te);
+      ELSE
+        WHILE size > Target.Byte AND (info.size MOD size # 0
+                                      OR Expr.Alignment (p.a) MOD size # 0) DO
+          size := size DIV 2;
+        END;
+      END;
+    END;
+    IF size < Target.Word.size THEN CG.Limit_addr_alignment (size) END;
+  END LimitContainers;
 
 (* Externally dispatched-to: *) 
 PROCEDURE IsDesignator (p: P;  <*UNUSED*> lhs: BOOLEAN): BOOLEAN =

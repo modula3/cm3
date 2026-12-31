@@ -44,10 +44,22 @@ TYPE
         genLiteral   := ExprRep.NoLiteral;
         note_write   := NoteWrites;
         checkUseFailure := CheckUseFailure;
+        exprAlign    := NamedExprAlign;
         inFrame      := InFrame;
       END;
 
 VAR cache := ARRAY [0..31] OF P { NIL, .. };
+
+PROCEDURE NamedExprAlign (p: P): Type.BitAlignT =
+  VAR align := 0;
+  BEGIN
+    Resolve (p);
+    IF Value.ClassOf (p.value) = Value.Class.Var THEN
+      align := Variable.Alignment (Value.Base (p.value));
+    END;
+    IF align # 0 THEN RETURN align END;
+    RETURN ExprRep.ExprAlignDefault (p);
+  END NamedExprAlign;
 
 PROCEDURE New (name: M3ID.T;  value: Value.T): Expr.T =
   VAR p: P;  cur_scope := Scope.Top ();    hash := name MOD NUMBER (cache);

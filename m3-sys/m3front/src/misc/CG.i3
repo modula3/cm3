@@ -642,6 +642,16 @@ PROCEDURE Index_bits (bits_addr_align: Alignment := 1;  span: INTEGER := 0;
 PROCEDURE Boost_addr_alignment (a: Alignment);
 (* note that the referent of s0.A has an alignment of at least 'a'. *)
 
+PROCEDURE Limit_addr_alignment (a: Alignment);
+(* s0.A is to be loaded and stored through containers of at most 'a' bits: a
+   wider one that holds the referent of s0.A also holds bits that another
+   thread may store to without a lock on the referent.  A referent that is
+   in no container of 'a' bits is loaded and stored a byte at a time. *)
+
+PROCEDURE Loaded_in_pieces (): BOOLEAN;
+(* The last Load or Load_indirect took several loads, a byte each, so what it
+   loaded may be bits of two values if another thread stored there. *)
+
 PROCEDURE GCD (a, b: INTEGER): INTEGER;
 (* return the greatest x that divides both a and b. *)
 

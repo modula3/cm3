@@ -9,7 +9,7 @@
 MODULE QualifyExpr;
 
 IMPORT M3, M3ID, CG, Expr, ExprRep, Value, Type, Module;
-IMPORT RecordType, ObjectType, OpaqueType, Variable, VarExpr, Scope;
+IMPORT RecordType, ObjectType, OpaqueType, PackedType, Variable, VarExpr, Scope;
 IMPORT EnumType, RefType, DerefExpr, NamedExpr, Error, ProcType;
 IMPORT ErrType, RecordExpr, TypeExpr, MethodExpr, ProcExpr;
 IMPORT Method, Field, Target, M3RT, Host, RunTyme;
@@ -468,6 +468,7 @@ PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
           ELSE Expr.Compile (p.lhsExpr);
         END;
         CG.Add_offset (fieldInfo.offset);
+        LimitRecord (p, fieldInfo);
         Type.LoadScalar (fieldInfo.type);
     | Class.objField =>
         IF p.temp # NIL THEN
@@ -491,6 +492,7 @@ PROCEDURE Compile (p: P; StaticOnly: BOOLEAN) =
         END;
         CG.Add_offset (fieldInfo.offset);
         CG.Boost_addr_alignment (obj_align);
+        LimitObject (p, fieldInfo, obj_offset);
         Type.LoadScalar (fieldInfo.type);
     | Class.objMethod =>
         Method.SplitX (p.rhsValue, method);
@@ -563,6 +565,7 @@ PROCEDURE CompileLV (p: P;  traced: BOOLEAN; StaticOnly: BOOLEAN) =
         Field.Split (p.rhsValue, field);
         Expr.CompileLValue (p.lhsExpr, traced);
         CG.Add_offset (field.offset);
+        LimitRecord (p, field);
     | Class.objField =>
         Field.Split (p.rhsValue, field);
         IF p.temp # NIL THEN
@@ -585,6 +588,7 @@ PROCEDURE CompileLV (p: P;  traced: BOOLEAN; StaticOnly: BOOLEAN) =
         END;
         CG.Add_offset (field.offset);
         CG.Boost_addr_alignment (obj_align);
+        LimitObject (p, field, obj_offset);
     | Class.enumLit,
       Class.objTypeMethod,
       Class.objMethod,
@@ -592,6 +596,112 @@ PROCEDURE CompileLV (p: P;  traced: BOOLEAN; StaticOnly: BOOLEAN) =
         <* ASSERT FALSE *>
     END;
  END CompileLV;
+
+(* A packed field is loaded, and stored, with the smallest aligned integer that
+   holds all its bits (CG.MayFindIntType).  That must not have bits of an
+   unpacked field, or from outside the record: another thread may store those
+   without a lock on this field, and the store of the integer would undo that.
+   (Packed fields that share an integer need one lock between them.)  So the
+   address on the CG stack, of field f of the record or object that p selects
+   it from, is limited to containers that have none (2.2.5). *)
+
+PROCEDURE LimitRecord (p: P;  READONLY f: Field.Info) =
+  VAR
+    rep    := Expr.RepTypeOf (p.lhsExpr);
+    rec    := Type.StripPacked (Expr.TypeOf (p.lhsExpr));
+    info   : Type.Info;
+    fields : Value.T;
+  BEGIN
+    IF NOT RecordType.Split (rec, fields) THEN RETURN END;
+    IF rep # NIL AND PackedType.Is (rep) AND NOT AnyUnpacked (fields) THEN
+      RETURN;  (* the containers of the packed record it is in will do *)
+    END;
+    EVAL Type.CheckInfo (rec, info);
+    Limit (f, Container (fields, Expr.Alignment (p.lhsExpr), 0, info.size,
+                         f.offset, f.type));
+  END LimitRecord;
+
+PROCEDURE LimitObject (p: P;  READONLY f: Field.Info;  first: INTEGER) =
+  (* f.offset is from the start of the object if first >= 0, its offset for the
+     fields of p.holder, and otherwise from the first of those.  They start at
+     a word and are a whole number of words (ObjectType.GetSizes). *)
+  VAR
+    fields := ObjectType.FieldList (p.holder);
+    v      := fields;
+    g      : Field.Info;
+    info   : Type.Info;
+    size   := 0;
+  BEGIN
+    first := MAX (first, 0);
+    WHILE v # NIL DO
+      Field.Split (v, g);
+      EVAL Type.CheckInfo (g.type, info);
+      size := MAX (size, g.offset + info.size);
+      v := v.next;
+    END;
+    size := RecordType.RoundUp (size, Target.Address.size);
+    Limit (f, Container (fields, Target.Address.align, first, first + size,
+                         f.offset, f.type));
+  END LimitObject;
+
+PROCEDURE Limit (READONLY f: Field.Info;  container: INTEGER) =
+  BEGIN
+    IF PackedType.Is (f.type) AND container < Target.Word.size THEN
+      CG.Limit_addr_alignment (container);
+    END;
+  END Limit;
+
+(*EXPORTED*)
+PROCEDURE Container (fields: Value.T;  align, first, end: INTEGER;
+                     offset: INTEGER;  type: Type.T): INTEGER =
+  VAR info: Type.Info;  size, lo, hi: INTEGER;  scalar: BOOLEAN;
+  BEGIN
+    EVAL Type.CheckInfo (type, info);
+    IF info.size <= 0 THEN RETURN Target.Word.size END;
+    scalar := NOT Type.IsStructured (type);
+    IF scalar THEN
+      (* the smallest that holds it is the one CG takes *)
+      size := Target.Byte;
+      WHILE offset DIV size # (offset + info.size - 1) DIV size DO
+        size := 2 * size;
+        IF size > Target.Word.size THEN RETURN Target.Word.size END;
+      END;
+      IF size = Target.Byte THEN RETURN Target.Word.size END;
+    ELSE
+      size := Target.Word.size;
+    END;
+    LOOP
+      lo := offset DIV size * size;
+      hi := (offset + info.size + size - 1) DIV size * size;
+      IF align MOD size = 0 AND first <= lo AND hi <= end
+         AND NOT HoldsUnpacked (fields, lo - first, hi - lo) THEN
+        IF scalar THEN RETURN Target.Word.size ELSE RETURN size END;
+      END;
+      IF scalar OR size = Target.Byte THEN RETURN Target.Byte END;
+      size := size DIV 2;
+    END;
+  END Container;
+
+(* Some of the size bits at start are an unpacked field's. *)
+PROCEDURE HoldsUnpacked (fields: Value.T;  start, size: INTEGER): BOOLEAN =
+  VAR f: Field.Info;  info: Type.Info;
+  BEGIN
+    WHILE fields # NIL DO
+      Field.Split (fields, f);
+      EVAL Type.CheckInfo (f.type, info);
+      IF info.class # Type.Class.Packed
+         AND f.offset < start + size AND start < f.offset + info.size THEN
+        RETURN TRUE;
+      END;
+      fields := fields.next;
+    END;
+    RETURN FALSE;
+  END HoldsUnpacked;
+
+PROCEDURE AnyUnpacked (fields: Value.T): BOOLEAN =
+  BEGIN
+    RETURN HoldsUnpacked (fields, 0, LAST (INTEGER) DIV 2);
+  END AnyUnpacked;
 
 TYPE
   Kind = {Value, Expr, Type, None};

@@ -55,7 +55,8 @@ REVEAL
         stk_type    : BITS (*4*)8 FOR CG.Type := FIRST (CG.Type);
         indirect    : M3.Flag   := FALSE;
         bit_offset  : INTEGER   := 0;    (* indirect: static bits past the address *)
-        bit_align   : INTEGER   := 0;    (* indirect, bit alias: the address's alignment *)
+        bit_align   : INTEGER   := 0;    (* indirect, alias of a packed designator: the address's alignment, else 0 *)
+        alias_align : INTEGER   := 0;     (* SetAlignment *)
         packed_rep  : M3.Flag   := FALSE; (* repType set by SetRepType, kept packed *)
         bit_var     : CG.Var    := NIL;  (* indirect: holds dynamic bits, or NIL *)
         open_ok     : M3.Flag   := FALSE;
@@ -294,6 +295,18 @@ PROCEDURE SetRepType (t: T;  rep: Type.T) =
     t.packed_rep := TRUE;
   END SetRepType;
 
+(* EXPORTED *)
+PROCEDURE SetAlignment (t: T;  align: INTEGER) =
+  BEGIN
+    t.alias_align := align;
+  END SetAlignment;
+
+(* EXPORTED *)
+PROCEDURE Alignment (t: T): INTEGER =
+  BEGIN
+    RETURN t.alias_align;
+  END Alignment;
+
 (* Externally dispatched-to *)
 PROCEDURE RepTypeOf (t: T): Type.T =
   VAR semType: Type.T;
@@ -512,19 +525,14 @@ PROCEDURE LoadLValue (t: T) =
       CG.Load_addr_of
         (t.cg_var, t.offset, CG.GCD (type_info.alignment, t.offset));
     END;
-    IF NOT IsBitAlias (t) THEN CG.Boost_addr_alignment (t.cg_align) END;
+    IF t.bit_align = 0 THEN CG.Boost_addr_alignment (t.cg_align) END;
   END LoadLValue;
 
-PROCEDURE IsBitAlias (t: T): BOOLEAN =
-  BEGIN
-    RETURN (t.bit_offset # 0) OR (t.bit_var # NIL);
-  END IsBitAlias;
-
 PROCEDURE AddrAlign (t: T;  a: INTEGER): INTEGER =
-  (* The alignment of the address an indirect t holds: a, except that a bit
-     alias holds the base of a packed designator, with its own alignment. *)
+  (* The alignment of the address an indirect t holds: a, except that an
+     alias of a packed designator holds its base, with its own alignment. *)
   BEGIN
-    IF IsBitAlias (t) THEN RETURN t.bit_align END;
+    IF t.bit_align # 0 THEN RETURN t.bit_align END;
     RETURN a;
   END AddrAlign;
 
