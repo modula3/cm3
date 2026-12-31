@@ -8,7 +8,7 @@
 
 MODULE SubscriptExpr;
 
-IMPORT M3CG, Expr, ExprRep, ArrayType, Error, Type, Int, LInt;
+IMPORT M3CG, Expr, ExprRep, ArrayType, Error, Type, Int, LInt, QualifyExpr;
 IMPORT ArrayExpr, OpenArrayType, Host, EnumExpr;
 IMPORT CheckExpr, SubtractExpr, IntegerExpr, ErrType;
 IMPORT RefType, DerefExpr, Target, TInt, M3RT;
@@ -841,6 +841,20 @@ PROCEDURE BitLocElem (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
     END;
     loc := MSIRBitLoc.T {base := base,  width := eltPack,  type := p.type,
                          idx := idxVal,  containerBits := info.size};
+    VAR k, unit: INTEGER;
+    BEGIN
+      (* An element known when it is compiled is located as a field is. *)
+      IF info.size > 0 AND StaticSs (p, k)
+         AND 0 <= k AND k < info.size DIV eltPack THEN
+        unit := QualifyExpr.UnitOf (NIL, Expr.Alignment (p.a), 0, info.size,
+                                    k * eltPack, eltPack);
+        IF unit # 0 THEN
+          loc := MSIRBitLoc.T {base := base,  bitOff := k * eltPack,
+                               width := eltPack,  type := p.type,
+                               unit := unit};
+        END;
+      END;
+    END;
     RETURN TRUE;
   END BitLocElem;
 
@@ -902,6 +916,7 @@ PROCEDURE ElemOfBitLoc (p: P;  READONLY aLoc: MSIRBitLoc.T;
     END;
     loc.width := eltPack;
     loc.type  := p.type;
+    MSIRBuilder.NarrowUnit (loc);
     RETURN TRUE;
   END ElemOfBitLoc;
 

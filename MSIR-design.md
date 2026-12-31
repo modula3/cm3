@@ -5376,6 +5376,17 @@ Done 2026-12-30: `MSIROnce`.
   less aligned than its type, so it cannot be passed by reference, is copied
   when it is passed by value, and gives its alignment to a WITH alias (p508
   to p511, e053).
+- **Units.**  Most packed fields need no check: they are loaded with one load
+  of the smallest aligned 16, 32 or 64 bits (up to a word) that hold all of
+  the field, and stored by storing those bits with the field's changed
+  (`MSIRBitLoc.T.unit`, `QualifyExpr.UnitOf`).  A field in one byte is loaded
+  and stored as a byte, as before.  A unit is inside its record, and holds no
+  bits of a field that is not packed, so an unpacked field can have a lock of
+  its own, or none (p510).  Packed fields that share a word share a lock: a
+  store to one can undo another thread's store to the other.  A field with no
+  unit goes a byte at a time and is checked: an element of a packed array at a
+  run-time index, a field of a record aligned to less than the unit, one that
+  crosses a word, or one whose unit an unpacked field is in.
 - **Not covered.**  Copies made by the collector and by `RTMisc.Copy` are
   unchanged.
 

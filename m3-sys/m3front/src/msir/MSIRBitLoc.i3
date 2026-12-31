@@ -37,6 +37,13 @@ TYPE
     containerBits : INTEGER := 0;
       (* idx # NIL, bitOff = 0 and scale 0: the packed array's total bits
          (0 = power-of-two pack) *)
+    unit    : INTEGER    := 0;
+      (* idx = NIL: the bits of an integer that is aligned to its size,
+         counted from base, and that holds the whole field.  The field is
+         loaded with one load of it, and stored by storing it with the
+         field's bits changed, so no other thread sees part of a store.
+         0: there is none that will do, and the field is loaded and stored
+         a byte at a time. *)
     readOnly : BOOLEAN   := FALSE;
       (* base is a copy of a value with no address (e.g. a function result),
          so writes would be lost *)

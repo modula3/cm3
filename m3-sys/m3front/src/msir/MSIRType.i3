@@ -140,8 +140,8 @@ PROCEDURE BitsOf(t: Type.T): MSIRBitLoc.Bits;
    translated in the order a read of them needs. *)
 
 PROCEDURE LoadBitLoc(READONLY loc: MSIRBitLoc.T): MSIR.Value;
-(* Load the value at loc.  Bits in more than one byte are loaded and stored
-   a byte at a time, so check that the value is one of its type
+(* Load the value at loc.  Without a unit, bits in more than one byte are
+   loaded and stored a byte at a time, so check that the value is one of its type
    (Type.CheckTorn). *)
 
 (*------------------------------------------------------ field addresses *)

@@ -449,6 +449,10 @@ PROCEDURE InsertBitFieldDyn  (base: MSIR.Value;  eltPack: INTEGER;
 PROCEDURE FloatAsBits (f: MSIR.Value): MSIR.Value;
 PROCEDURE BitsAsFloat (bits: MSIR.Value;  fT: MSIR.T): MSIR.Value;
 
+PROCEDURE NarrowUnit (VAR loc: MSIRBitLoc.T);
+(* loc has become the location of a part of what it located: make its unit
+   the smallest that holds the part. *)
+
 PROCEDURE ExtractBitLoc (READONLY loc: MSIRBitLoc.T;
                          READONLY v: MSIRBitLoc.Bits): MSIR.Value;
 (* ... ExtractBitLoc gives the value v that the bits are, MSIRType.BitsOf

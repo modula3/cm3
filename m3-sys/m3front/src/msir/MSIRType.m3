@@ -1325,6 +1325,7 @@ PROCEDURE BitsOf(t: Type.T): MSIRBitLoc.Bits =
 PROCEDURE LoadBitLoc(READONLY loc: MSIRBitLoc.T): MSIR.Value =
   VAR v := MSIRBuilder.ExtractBitLoc(loc, BitsOf(loc.type));  oneByte: BOOLEAN;
   BEGIN
+    IF loc.unit # 0 THEN RETURN v END;
     IF loc.idx = NIL
        OR loc.scale MOD Target.Byte = 0 AND loc.scale # 0
        OR loc.scale = 0 AND loc.width MOD Target.Byte = 0 THEN

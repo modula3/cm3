@@ -3814,6 +3814,92 @@ PROCEDURE InsertBitFieldDyn (base: MSIR.Value;  eltPack: INTEGER;
     END;
   END InsertBitFieldDyn;
 
+(*EXPORTED*)
+PROCEDURE NarrowUnit (VAR loc: MSIRBitLoc.T) =
+  VAR half: INTEGER;
+  BEGIN
+    IF loc.idx # NIL THEN loc.unit := 0 END;
+    IF loc.width <= 0 THEN RETURN END;
+    WHILE loc.unit > Target.Byte DO
+      half := loc.unit DIV 2;
+      IF loc.bitOff DIV half # (loc.bitOff + loc.width - 1) DIV half THEN
+        RETURN;
+      END;
+      loc.unit := half;
+    END;
+  END NarrowUnit;
+
+(* The address of the unit that loc's field is in, and the shift that brings
+   the field to the unit's low bits. *)
+PROCEDURE UnitAt (READONLY loc: MSIRBitLoc.T;  VAR shift: INTEGER): MSIR.Value =
+  VAR rel := loc.bitOff MOD loc.unit;
+  BEGIN
+    <*ASSERT loc.idx = NIL AND rel + loc.width <= loc.unit*>
+    shift := FieldShift (rel, loc.width, loc.unit);
+    RETURN MSIR.BuildPtrAdd (curBlock, "", loc.base,
+                             (loc.bitOff - rel) DIV Target.Byte);
+  END UnitAt;
+
+PROCEDURE ExtractUnit (READONLY loc: MSIRBitLoc.T;
+                       READONLY v: MSIRBitLoc.Bits): MSIR.Value =
+  VAR
+    b     := curBlock;
+    t     := MSIR.TI (loc.unit);
+    shift : INTEGER;
+    at    := UnitAt (loc, shift);
+    bits  := MSIR.BuildLoad (b, "", t, at);
+  BEGIN
+    IF shift # 0 THEN
+      bits := MSIR.BuildILShr (b, "", bits, MSIR.ConstInt (t, shift));
+    END;
+    IF shift + loc.width < loc.unit THEN
+      bits := MSIR.BuildIAnd (b, "", bits, UnitMask (loc.unit, loc.width));
+    END;
+    RETURN BitsToValue (bits, loc.unit, loc.width, v);
+  END ExtractUnit;
+
+PROCEDURE InsertUnit (READONLY loc: MSIRBitLoc.T;  rhs: MSIR.Value) =
+  VAR
+    b     := curBlock;
+    t     := MSIR.TI (loc.unit);
+    shift : INTEGER;
+    at    := UnitAt (loc, shift);
+    val   := RhsBits (rhs, loc.width);
+    bits  := MSIR.BitWidth (MSIR.ValueType (val));
+    mask, old: MSIR.Value;
+  BEGIN
+    IF bits > loc.unit THEN
+      val := MSIR.BuildINarrow (b, "", val, t);
+    ELSIF bits < loc.unit THEN
+      val := MSIR.BuildZExt (b, "", val, t);
+    ELSIF NOT MSIR.Equal (MSIR.ValueType (val), t) THEN
+      val := MSIR.RetypeValue (val, t);
+    END;
+    IF loc.width < loc.unit THEN
+      (* only the field's bits: a negative value is all ones above them *)
+      mask := UnitMask (loc.unit, loc.width);
+      val  := MSIR.BuildIAnd (b, "", val, mask);
+      IF shift # 0 THEN
+        val  := MSIR.BuildIShl (b, "", val, MSIR.ConstInt (t, shift));
+        mask := MSIR.BuildIShl (b, "", mask, MSIR.ConstInt (t, shift));
+      END;
+      old := MSIR.BuildLoad (b, "", t, at);
+      val := MSIR.BuildIOr (b, "",
+               MSIR.BuildIAnd (b, "", old,
+                 MSIR.BuildIXor (b, "", mask, MSIR.ConstInt (t, -1))),
+               val);
+    END;
+    MSIR.BuildStore (b, val, at);
+  END InsertUnit;
+
+(* An integer of unit bits whose low width bits are ones. *)
+PROCEDURE UnitMask (unit, width: INTEGER): MSIR.Value =
+  VAR t := MSIR.TI (unit);
+  BEGIN
+    RETURN MSIR.BuildILShr (curBlock, "", MSIR.ConstInt (t, -1),
+                            MSIR.ConstInt (t, unit - width));
+  END UnitMask;
+
 PROCEDURE ExtractBitLoc (READONLY loc: MSIRBitLoc.T;
                          READONLY v: MSIRBitLoc.Bits): MSIR.Value =
   VAR at: MSIR.Value;
@@ -3826,6 +3912,8 @@ PROCEDURE ExtractBitLoc (READONLY loc: MSIRBitLoc.T;
       ELSE
         RETURN ExtractWide (loc.base, BitPosition (loc), 0, loc.width, v);
       END;
+    ELSIF loc.unit # 0 THEN
+      RETURN ExtractUnit (loc, v);
     ELSIF loc.idx = NIL THEN
       RETURN ExtractBitField (loc.base, loc.bitOff, loc.width, v);
     ELSIF IsElementLoc (loc) THEN
@@ -3926,6 +4014,8 @@ PROCEDURE InsertBitLoc (READONLY loc: MSIRBitLoc.T;  rhs: MSIR.Value) =
   BEGIN
     IF loc.readOnly THEN
       Abandon ("store into a bit field of a value with no address");
+    ELSIF loc.unit # 0 THEN
+      InsertUnit (loc, rhs);
     ELSIF loc.idx = NIL THEN
       InsertBitField (loc.base, loc.bitOff, loc.width, rhs);
     ELSIF IsElementLoc (loc) THEN

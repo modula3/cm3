@@ -9,7 +9,7 @@
 
 MODULE AssignStmt;
 
-IMPORT M3CG, Stmt, StmtRep, Expr, Type, Error, Module, Target, TInt;
+IMPORT M3CG, Stmt, StmtRep, Expr, Type, Error, Module, Target, TInt, QualifyExpr;
 IMPORT Token, Scanner, CallStmt, Addr, CheckExpr, ErrType;
 IMPORT Value, ArrayType, ConsExpr;
 IMPORT SetExpr, RecordExpr, ArrayExpr;
@@ -521,7 +521,9 @@ PROCEDURE Compile (p: P) =
     container : MSIR.Value;
     loc       : MSIRBitLoc.T;
   BEGIN
-    IF Expr.BitLoc (p.lhs, loc) THEN
+    IF Expr.BitLoc (p.lhs, loc)
+       OR NOT MSIRBuilder.IsAbandoned ()
+          AND QualifyExpr.UnitLoc (p.lhs, loc) THEN
       (* Sub-byte field or element, or a bit-field WITH alias (`WITH s =
          rec.bitf DO s := v`): no byte address; read-modify-write at its bit
          location, whose base is evaluated once (B8). *)

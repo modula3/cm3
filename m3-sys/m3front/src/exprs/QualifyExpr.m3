@@ -807,10 +807,109 @@ PROCEDURE CompileMethodCall (e: Expr.T;  args: ArgsMSIR;
    RECORD field at a bit offset).  The base is evaluated once.  FALSE,
    emitting nothing, for byte-addressed fields. *)
 PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+  BEGIN
+    RETURN Locate (p, loc, wholeBytes := FALSE);
+  END BitLoc;
+
+(*EXPORTED*)
+PROCEDURE UnitLoc (e: Expr.T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+  BEGIN
+    TYPECASE e OF
+    | NULL => RETURN FALSE;
+    | P(p) => RETURN Locate (p, loc, wholeBytes := TRUE);
+    ELSE      RETURN FALSE;
+    END;
+  END UnitLoc;
+
+(*EXPORTED*)
+PROCEDURE UnitOf (fields: Value.T;  align, first, end: INTEGER;
+                  offset, width: INTEGER): INTEGER =
+  VAR unit := 2 * Target.Byte;  start: INTEGER;
+  BEGIN
+    IF width <= 0
+       OR offset DIV Target.Byte = (offset + width - 1) DIV Target.Byte THEN
+      RETURN 0;
+    END;
+    WHILE unit <= Target.Word.size AND align MOD unit = 0 DO
+      start := offset DIV unit * unit;
+      IF start < first OR start + unit > end THEN RETURN 0 END;
+      IF offset + width <= start + unit THEN
+        IF HoldsUnpacked (fields, start - first, unit) THEN RETURN 0 END;
+        RETURN unit;
+      END;
+      unit := 2 * unit;
+    END;
+    RETURN 0;
+  END UnitOf;
+
+(* Some of the size bits at start are an unpacked field's. *)
+PROCEDURE HoldsUnpacked (fields: Value.T;  start, size: INTEGER): BOOLEAN =
+  VAR f: Field.Info;  info: Type.Info;
+  BEGIN
+    WHILE fields # NIL DO
+      Field.Split (fields, f);
+      EVAL Type.CheckInfo (f.type, info);
+      IF info.class # Type.Class.Packed
+         AND f.offset < start + size AND start < f.offset + info.size THEN
+        RETURN TRUE;
+      END;
+      fields := fields.next;
+    END;
+    RETURN FALSE;
+  END HoldsUnpacked;
+
+(* The unit of field f of the record that p selects it from. *)
+PROCEDURE RecordUnit (p: P;  READONLY f: Field.Info;  width: INTEGER): INTEGER =
+  VAR
+    rec    := Type.StripPacked (Expr.TypeOf (p.lhsExpr));
+    info   : Type.Info;
+    fields : Value.T;
+  BEGIN
+    IF NOT RecordType.Split (rec, fields) THEN RETURN 0 END;
+    EVAL Type.CheckInfo (rec, info);
+    RETURN UnitOf (fields, Expr.Alignment (p.lhsExpr), 0, info.size,
+                   f.offset, width);
+  END RecordUnit;
+
+(* The unit of field f of an object, for storage that has the fields its
+   type declares from bit first.  They are a whole number of words, and
+   start at one (ObjectType.GetSizes). *)
+PROCEDURE ObjectUnit (p: P;  READONLY f: Field.Info;
+                      first, width: INTEGER): INTEGER =
+  VAR
+    fields := ObjectType.FieldList (p.holder);
+    v      := fields;
+    g      : Field.Info;
+    info   : Type.Info;
+    size   := 0;
+  BEGIN
+    WHILE v # NIL DO
+      Field.Split (v, g);
+      EVAL Type.CheckInfo (g.type, info);
+      size := MAX (size, g.offset + info.size);
+      v := v.next;
+    END;
+    size := RecordType.RoundUp (size, Target.Address.size);
+    RETURN UnitOf (fields, Target.Address.align, first, first + size,
+                   first + f.offset, width);
+  END ObjectUnit;
+
+(* p is an ordinal field of whole bytes, not one byte nor aligned to its
+   size. *)
+PROCEDURE IsOddBytes (p: P;  READONLY f: Field.Info;
+                      READONLY info: Type.Info): BOOLEAN =
+  BEGIN
+    RETURN info.class = Type.Class.Packed AND Type.IsOrdinal (f.type)
+       AND NOT Expr.IsAligned (p);
+  END IsOddBytes;
+
+(* BitLoc, or if wholeBytes UnitLoc. *)
+PROCEDURE Locate (p: P;  VAR loc: MSIRBitLoc.T;  wholeBytes: BOOLEAN): BOOLEAN =
   VAR
     fieldInfo : Field.Info;
     fti       : Type.Info;
     inner     : MSIRBitLoc.T;
+    unit      : INTEGER;
   BEGIN
     Resolve (p);
     CASE p.class OF
@@ -844,11 +943,15 @@ PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
           INC (loc.bitOff, fieldInfo.offset);
           loc.width := fti.size;
           loc.type  := fieldInfo.type;
+          MSIRBuilder.NarrowUnit (loc);
           RETURN TRUE;
         END;
         IF MSIRBuilder.IsAbandoned () THEN RETURN FALSE END;
+        unit := RecordUnit (p, fieldInfo, fti.size);
         IF fti.size MOD Target.Byte = 0
-           AND fieldInfo.offset MOD Target.Byte = 0 THEN
+           AND fieldInfo.offset MOD Target.Byte = 0
+           AND NOT (wholeBytes AND unit # 0 AND IsOddBytes (p, fieldInfo, fti)
+                    AND Expr.IsDesignator (p.lhsExpr)) THEN
           RETURN FALSE;
         END;
         loc := MSIRBitLoc.T {};
@@ -868,8 +971,10 @@ PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
             loc.base := MSIR.BuildAlloca (blk, "", MSIR.ValueType (bv));
             MSIR.BuildStore (blk, bv, loc.base);
             loc.readOnly := TRUE;
+            unit := 0;  (* no other thread has the copy *)
           END;
         END;
+        loc.unit   := unit;
         loc.bitOff := fieldInfo.offset;
         loc.width  := fti.size;
         loc.type   := fieldInfo.type;
@@ -884,8 +989,11 @@ PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
             (* The fields' offset is not static (an opaque supertype); it is
                a whole number of bytes, so the field has a byte address
                unless its own offset or size is under a byte. *)
+            unit := ObjectUnit (p, fieldInfo, 0, fti.size);
             IF fti.size MOD Target.Byte = 0
-               AND fieldInfo.offset MOD Target.Byte = 0 THEN
+               AND fieldInfo.offset MOD Target.Byte = 0
+               AND NOT (wholeBytes AND unit # 0
+                        AND IsOddBytes (p, fieldInfo, fti)) THEN
               RETURN FALSE;
             END;
             loc := MSIRBitLoc.T {};
@@ -893,12 +1001,16 @@ PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
             IF loc.base = NIL THEN RETURN FALSE END;
             loc.base   := ObjDataBase (p, loc.base);
             loc.bitOff := fieldInfo.offset;
+            loc.unit   := unit;
             loc.width  := fti.size;
             loc.type   := fieldInfo.type;
             RETURN TRUE;
           END;
+          unit := ObjectUnit (p, fieldInfo, objOff, fti.size);
           IF fti.size MOD Target.Byte = 0
-             AND (objOff + fieldInfo.offset) MOD Target.Byte = 0 THEN
+             AND (objOff + fieldInfo.offset) MOD Target.Byte = 0
+             AND NOT (wholeBytes AND unit # 0
+                      AND IsOddBytes (p, fieldInfo, fti)) THEN
             RETURN FALSE;
           END;
           loc := MSIRBitLoc.T {};
@@ -907,6 +1019,7 @@ PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
           NilChkExpr.Emit (loc.base, p.lhsExpr,
                            objOff + fieldInfo.offset + fti.size);
           loc.bitOff := objOff + fieldInfo.offset;
+          loc.unit   := unit;
           loc.width  := fti.size;
           loc.type   := fieldInfo.type;
           RETURN TRUE;
@@ -914,7 +1027,7 @@ PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
     ELSE
       RETURN FALSE;
     END;
-  END BitLoc;
+  END Locate;
 
 PROCEDURE LoadFieldValue (addr: MSIR.Value;  naturalT: MSIR.T;
                           rawFieldType: Type.T;  barrier: BOOLEAN;
@@ -1048,7 +1161,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
            record): extract it from its bit location. *)
         VAR loc: MSIRBitLoc.T;
         BEGIN
-          IF BitLoc (p, loc) THEN
+          IF Locate (p, loc, wholeBytes := TRUE) THEN
             RETURN MSIRType.LoadBitLoc (loc);
           END;
           IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
@@ -1070,7 +1183,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
         (* Sub-byte object field: extract it from its bit location. *)
         VAR loc: MSIRBitLoc.T;
         BEGIN
-          IF BitLoc (p, loc) THEN
+          IF Locate (p, loc, wholeBytes := TRUE) THEN
             RETURN MSIRType.LoadBitLoc (loc);
           END;
           IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
