@@ -1,0 +1,5 @@
+% Optimized: LLVM's optimizer made use of the wrong claim that these sums,
+% differences and products do not wrap.
+m3_optimize (TRUE)
+implementation ("Main")
+include ("../../Test.common")
