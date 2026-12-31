@@ -2728,10 +2728,14 @@ CONST Prefix = ARRAY OF TEXT {
 (* *(T* )p, whose value the C compiler must keep, and not load again: another
    thread may have changed it.  See MarkOnce.  The load itself is an ordinary
    one; the asm, which is empty, may change the value for all the compiler
-   knows.  Other compilers do a volatile load, as gcc and clang do for a
-   floating-point type, which may not fit "r". *)
+   knows.  Without optimization gcc and clang load only where the program
+   does, and the asm would cost time and space.  Other compilers do a volatile
+   load, as gcc and clang do for a floating-point type, which may not fit
+   "r". *)
 "#define m3_once_volatile(T, p) (*(volatile T*)(p))",
-"#if defined(__GNUC__) || defined(__clang__)",
+"#if (defined(__GNUC__) || defined(__clang__)) && !defined(__OPTIMIZE__)",
+"#define m3_once(T, p) (*(T*)(p))",
+"#elif defined(__GNUC__) || defined(__clang__)",
 "#define m3_once(T, p) __extension__ ({ T m3_v = *(T*)(p); __asm__ (\"\" : \"+r\" (m3_v)); m3_v; })",
 "#else",
 "#define m3_once(T, p) m3_once_volatile(T, p)",
