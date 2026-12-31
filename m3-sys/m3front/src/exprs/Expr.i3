@@ -126,6 +126,10 @@ PROCEDURE Alignment (t: T): Type.BitAlignT;
    Compare to Type.T.info.alignment. 
 *)
 
+PROCEDURE IsMisaligned (t: T): BOOLEAN;
+(* The storage of the designator t, not an open array, is less aligned than
+   its type wants: part of a packed field at an odd offset. *)
+
 
 (*** phase 4 ****)
 

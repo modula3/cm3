@@ -36,6 +36,10 @@ PROCEDURE GetFieldsOffsetAndAlign (t: Type.T;  VAR offset, align: INTEGER);
 PROCEDURE FieldAlignment (t: Type.T): INTEGER;
 (* Return the alignment of 't's fields. *)
 
+PROCEDURE FieldList (t: Type.T): Value.T;
+(* The fields 't' itself declares, not those it inherits: a list through
+   'next', for Field.Split. *)
+
 PROCEDURE Super (t: Type.T): Type.T;
 (* Returns the super type of 't' if 't' is an object and it
    has been typechecked, otherwise NIL *)

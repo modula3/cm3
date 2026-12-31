@@ -1294,5 +1294,13 @@ PROCEDURE Confirm (t: Type.T): P =
     END;
   END Confirm;
 
+(*EXPORTED*)
+PROCEDURE FieldList (t: Type.T): Value.T =
+  VAR p := Confirm (t);
+  BEGIN
+    IF p = NIL THEN RETURN NIL END;
+    RETURN Scope.ToList (p.fields);
+  END FieldList;
+
 BEGIN
 END ObjectType.

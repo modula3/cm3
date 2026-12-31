@@ -20,4 +20,11 @@ PROCEDURE PassObject (e: Expr.T): BOOLEAN;
 
 PROCEDURE MethodType (e: Expr.T): Type.T;
 
+PROCEDURE Container (fields: Value.T;  align, first, end: INTEGER;
+                     offset: INTEGER;  type: Type.T): INTEGER;
+(* The widest containers (CG.Limit_addr_alignment) for the packed field or
+   element of the given type, at bit offset of storage aligned to align bits,
+   that are in the storage's bits first to end - 1 and have none of an
+   unpacked field.  The offsets of the fields, a list, are from first. *)
+
 END QualifyExpr.

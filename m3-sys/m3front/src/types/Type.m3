@@ -364,7 +364,15 @@ PROCEDURE CheckTorn (t: T) =
   VAR min, max: Target.Int;  u: T;
   BEGIN
     t := Check (t);
-    IF t.info.size <= Target.Word.size OR NOT Host.doRangeChk THEN RETURN END;
+    IF NOT Host.doRangeChk THEN RETURN END;
+    IF CG.Loaded_in_pieces () THEN
+      IF HasSpareBits (t) AND GetBounds (t, min, max) THEN
+        CG.Check_range (t.info.stk_type, min, max,
+                        CG.RuntimeError.ValueOutOfRange);
+      END;
+      RETURN;
+    END;
+    IF t.info.size <= Target.Word.size THEN RETURN END;
     u := StripPacked (t);
     IF u.info.class = Class.Subrange AND IsSubtype (u, LInt.T)
       AND GetBounds (u, min, max) AND CanTear (min, max) THEN
@@ -372,6 +380,44 @@ PROCEDURE CheckTorn (t: T) =
                       CG.RuntimeError.ValueOutOfRange);
     END;
   END CheckTorn;
+
+PROCEDURE HasSpareBits (t: T): BOOLEAN =
+  (* Do t's bits have values that are no value of t?  Then a mixture of the
+     bits of two values of t can be one. *)
+  VAR u: T;  min, max, n, half: Target.Int;
+  BEGIN
+    IF t = NIL THEN RETURN FALSE END;
+    t := Check (t);
+    u := StripPacked (t);
+    IF (u.info.class # Class.Enum AND u.info.class # Class.Subrange)
+      OR NOT GetBounds (u, min, max) THEN RETURN FALSE END;
+    IF TInt.EQ (min, TInt.Zero) THEN
+      (* [0 .. 2^k - 1] uses them all: the rest are always zero *)
+      RETURN NOT (TInt.Add (max, TInt.One, n) AND IsPower2 (n))
+             AND NOT TInt.EQ (max, Target.Integer.max)
+             AND NOT TInt.EQ (max, Target.Longint.max);
+    END;
+    (* so does [-2^k .. 2^k - 1], where 2^k is the weight of the sign *)
+    IF t.info.size >= Target.Longint.size THEN
+      RETURN NOT (TInt.EQ (min, Target.Longint.min)
+                  AND TInt.EQ (max, Target.Longint.max));
+    END;
+    half := TInt.One;
+    FOR i := 1 TO t.info.size - 1 DO
+      IF NOT TInt.Add (half, half, half) THEN RETURN TRUE END;
+    END;
+    RETURN NOT (TInt.Add (max, TInt.One, n) AND TInt.EQ (n, half)
+                AND TInt.Subtract (TInt.Zero, half, n) AND TInt.EQ (n, min));
+  END HasSpareBits;
+
+PROCEDURE IsPower2 (READONLY n: Target.Int): BOOLEAN =
+  VAR p := TInt.One;
+  BEGIN
+    WHILE TInt.LT (p, n) DO
+      IF NOT TInt.Add (p, p, p) THEN RETURN FALSE END;
+    END;
+    RETURN TInt.EQ (p, n);
+  END IsPower2;
 
 PROCEDURE CanTear (READONLY min, max: Target.Int): BOOLEAN =
   (* Can the high word of one value in [min..max] and the low word of another

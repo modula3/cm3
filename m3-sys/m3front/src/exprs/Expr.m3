@@ -349,6 +349,15 @@ PROCEDURE Alignment (t: T): Type.BitAlignT =
     RETURN t.align;     
   END Alignment;
 
+(* EXPORTED: *)
+PROCEDURE IsMisaligned (t: T): BOOLEAN =
+  VAR info: Type.Info;
+  BEGIN
+    IF NOT IsDesignator (t) THEN RETURN FALSE END;
+    EVAL Type.CheckInfo (Type.StripPacked (TypeOf (t)), info);
+    RETURN info.class # Type.Class.OpenArray AND Alignment (t) < info.alignment;
+  END IsMisaligned;
+
 (* Multi-use overrides for exprAlign, declared in ExprRep:  *)
 
 PROCEDURE ExprAlignDefault (e: T): Type.BitAlignT =

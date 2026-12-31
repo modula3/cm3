@@ -11,7 +11,7 @@ MODULE WithStmt;
 
 IMPORT M3ID, CG, Expr, Scope, Value, Variable, OpenArrayType;
 IMPORT Type, Stmt, StmtRep, Token, M3RT, Target, Tracer, AssignStmt;
-IMPORT ArrayExpr;
+IMPORT ArrayExpr, PackedType;
 FROM Scanner IMPORT Match, MatchID, GetToken, cur;
 
 TYPE
@@ -158,7 +158,12 @@ PROCEDURE Compile (p: P): Stmt.Outcomes =
           Variable.SetLValue (p.var);
           CG.Free (val);
           IF (bits # NIL) THEN CG.Push (bits) END;
-          IF (static_bits # 0) OR (bits # NIL) THEN
+          IF (static_bits # 0) OR (bits # NIL)
+             OR PackedType.Is (Expr.RepTypeOf (p.expr))
+             OR Expr.IsMisaligned (p.expr) THEN
+            (* The designator can be less aligned than its type, and a packed
+               field's containers may be limited to less than its alignment
+               (QualifyExpr.Container): so are the alias's. *)
             Variable.SetBitLValue (p.var, static_bits, base_align, bits # NIL);
           END;
           IF (bits # NIL) THEN CG.Free (bits) END;
