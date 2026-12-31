@@ -145,11 +145,11 @@ PROCEDURE FixedResult (): Fixed = BEGIN RETURN fixed END FixedResult;
 PROCEDURE ThreeResult (): Three = BEGIN RETURN threes[1] END ThreeResult;
 PROCEDURE BigResult (): Big = BEGIN RETURN big END BigResult;
 
-PROCEDURE FixedValue (d: Fixed): INTEGER =
+<*NOWARN*> PROCEDURE FixedValue (d: Fixed): INTEGER =
   BEGIN INC (d[0], 0);  RETURN BadFixed (d) END FixedValue;
-PROCEDURE ThreeValue (t: Three): INTEGER =
+<*NOWARN*> PROCEDURE ThreeValue (t: Three): INTEGER =
   BEGIN INC (t.x, 0);  RETURN BadThree (t) END ThreeValue;
-PROCEDURE BigValue (b: Big): INTEGER =
+<*NOWARN*> PROCEDURE BigValue (b: Big): INTEGER =
   BEGIN INC (b.s[0], 0);  RETURN BadBig (b) END BigValue;
 
 PROCEDURE ReadFixed (way: Way): INTEGER =
