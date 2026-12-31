@@ -9,3 +9,6 @@ p461  # qemu-user only: as p459; threads allocate while VisitAllRefs stops them
 p464  # qemu-user only: as p459; a thread allocates, with allocation-site tracing, while others walk their stacks
 p466  # qemu-user only: as p459; the WeakCleaner thread is alive while it collects
 p266  # qemu-user only: as p459; its four test threads are alive when it collects
+p494  # qemu-user only: as p459 ("Thread client error: 22"); it collects while two threads read
+p496  # qemu-user only: as p459 ("Thread client error: 22"); a second thread allocates enough to start a collection
+p506  # qemu-user only: as p459 ("Thread client error: 22"); threads copy while the main thread collects
