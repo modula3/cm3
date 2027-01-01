@@ -139,6 +139,8 @@ TYPE
 
 VAR
   auxN:          INTEGER     := 0;
+  bigCopies:     RefSeq.T    := NIL;   (* the current procedure's loads that
+                                          their stores do (FindBigCopies) *)
   cSigs:         REF ARRAY OF CSig := NIL;  (* CSigOf's, per module *)
   cSigN:         INTEGER     := 0;
   tcN:           INTEGER     := 0;   (* module-level counter for TYPECASE tables *)
@@ -669,6 +671,105 @@ PROCEDURE EmitKeepCopy(wr: Wr.T;  addr: MSIR.Value;  n, locIdx: INTEGER) =
     IF locIdx >= 0 THEN Wr.PutText(wr, ", !dbg !" & Fmt.Int(locIdx)) END;
     Wr.PutText(wr, "\n");
   END EmitKeepCopy;
+
+(* LLVM takes time quadratic in an array's length to split a load or store
+   of a whole array into its elements' (InstCombine: 15 s for 100000), and
+   leaves that many instructions.  So a record or array of more than
+   BigCopy bytes is cleared and copied by llvm.memset and llvm.memmove, as
+   C compilers do. *)
+CONST BigCopy = 128;
+
+PROCEDURE IsBig(t: MSIR.T): BOOLEAN =
+  BEGIN
+    RETURN (MSIR.Kind(t) = MSIR.TypeKind.FixedArray
+            OR MSIR.Kind(t) = MSIR.TypeKind.Struct)
+           AND LLSize(t) > BigCopy;
+  END IsBig;
+
+(* The load whose value the store i stores, if i is to do its work. *)
+PROCEDURE BigCopyLoad(i: MSIR.Insn): MSIR.Insn =
+  VAR v := MSIR.ValueOrigin(MSIR.InsnOperand(i, 0));
+  BEGIN
+    FOR k := 0 TO bigCopies.size() - 1 DO
+      VAR ld: MSIR.Insn := bigCopies.get(k);
+      BEGIN
+        IF MSIR.ValueOrigin(MSIR.InsnResult(ld)) = v THEN RETURN ld END;
+      END;
+    END;
+    RETURN NIL;
+  END BigCopyLoad;
+
+PROCEDURE IsBigCopyLoad(i: MSIR.Insn): BOOLEAN =
+  BEGIN
+    FOR k := 0 TO bigCopies.size() - 1 DO
+      IF bigCopies.get(k) = i THEN RETURN TRUE END;
+    END;
+    RETURN FALSE;
+  END IsBigCopyLoad;
+
+(* Set bigCopies to p's loads of a big value whose one use is a store with
+   nothing between them that can write memory or fail. *)
+PROCEDURE FindBigCopies(p: MSIR.Proc) =
+  VAR cand := NEW(RefSeq.T).init();  b: MSIR.Block;  i, st: MSIR.Insn;
+      v: MSIR.Value;  uses: REF ARRAY OF INTEGER;  j: INTEGER;
+  BEGIN
+    bigCopies := NEW(RefSeq.T).init();
+    FOR bi := 0 TO MSIR.ProcBlockCount(p) - 1 DO
+      b := MSIR.ProcBlock(p, bi);
+      FOR k := 0 TO MSIR.BlockInsnCount(b) - 1 DO
+        i := MSIR.BlockInsn(b, k);
+        IF MSIR.InsnOp(i) = MSIR.Op.Load
+           AND IsBig(MSIR.ValueType(MSIR.InsnResult(i))) THEN
+          v := MSIR.ValueOrigin(MSIR.InsnResult(i));
+          j := k + 1;
+          WHILE j < MSIR.BlockInsnCount(b)
+                AND (MSIR.InsnOp(MSIR.BlockInsn(b, j)) = MSIR.Op.Load
+                     OR MSIR.InsnOp(MSIR.BlockInsn(b, j)) = MSIR.Op.FieldAddr
+                     OR MSIR.InsnOp(MSIR.BlockInsn(b, j)) = MSIR.Op.ArrayElemAddr) DO
+            INC(j);
+          END;
+          IF j < MSIR.BlockInsnCount(b) THEN
+            st := MSIR.BlockInsn(b, j);
+            IF MSIR.InsnOp(st) = MSIR.Op.Store
+               AND MSIR.ValueOrigin(MSIR.InsnOperand(st, 0)) = v THEN
+              cand.addhi(i);
+            END;
+          END;
+        END;
+      END;
+    END;
+    IF cand.size() = 0 THEN RETURN END;
+    uses := NEW(REF ARRAY OF INTEGER, cand.size());
+    FOR c := 0 TO LAST(uses^) DO uses[c] := 0 END;
+    FOR bi := 0 TO MSIR.ProcBlockCount(p) - 1 DO
+      b := MSIR.ProcBlock(p, bi);
+      FOR k := 0 TO MSIR.BlockInsnCount(b) - 1 DO
+        i := MSIR.BlockInsn(b, k);
+        FOR u := 0 TO MSIR.InsnUseCount(i) - 1 DO
+          v := MSIR.InsnUse(i, u);
+          IF v # NIL AND MSIR.ValueType(v) # NIL AND IsBig(MSIR.ValueType(v)) THEN
+            v := MSIR.ValueOrigin(v);
+            FOR c := 0 TO LAST(uses^) DO
+              IF MSIR.ValueOrigin(MSIR.InsnResult(cand.get(c))) = v THEN
+                INC(uses[c]);
+              END;
+            END;
+          END;
+        END;
+      END;
+    END;
+    FOR c := 0 TO LAST(uses^) DO
+      IF uses[c] = 1 THEN bigCopies.addhi(cand.get(c)) END;
+    END;
+  END FindBigCopies;
+
+PROCEDURE EmitLocSuffix(wr: Wr.T;  locIdx: INTEGER) =
+  BEGIN
+    IF dbgEnabled AND locIdx >= 0 THEN
+      Wr.PutText(wr, ", !dbg !" & Fmt.Int(locIdx));
+    END;
+    Wr.PutText(wr, "\n");
+  END EmitLocSuffix;
 
 (* "<k x iW>" for the wide set type t, and the shufflevector mask that
    reverses its words. *)
@@ -1418,7 +1519,9 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         Wr.PutText(wr, "\n");
 
     | MSIR.Op.Load =>
-      IF WideSetReversed(MSIR.ValueType(res)) THEN
+      IF IsBigCopyLoad(i) THEN
+        (* its store does it *)
+      ELSIF WideSetReversed(MSIR.ValueType(res)) THEN
         EmitWideSetLoad(wr, MSIR.ValueName(res), MSIR.ValueType(res),
                         LLOpValStr(MSIR.InsnOperand(i, 0)),
                         TbaaText(MSIR.InsnOperand(i, 0), MSIR.ValueType(res)));
@@ -1450,6 +1553,28 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
                          LLOpValStr(MSIR.InsnOperand(i, 1)),
                          TbaaText(MSIR.InsnOperand(i, 1),
                                   MSIR.ValueType(MSIR.InsnOperand(i, 0))));
+      ELSIF IsBig(MSIR.ValueType(MSIR.InsnOperand(i, 0)))
+            AND (MSIR.GetValueKind(MSIR.InsnOperand(i, 0)) = MSIR.ValueKind.ConstNil
+                 OR BigCopyLoad(i) # NIL) THEN
+        VAR ld := BigCopyLoad(i);  al, len: TEXT;
+            t := MSIR.ValueType(MSIR.InsnOperand(i, 0));
+            ip := "i" & Fmt.Int(Target.Integer.size);
+        BEGIN
+          al  := "ptr align " & Fmt.Int(FieldAlign(t)) & " ";
+          len := ", " & ip & " " & Fmt.Int(LLSize(t)) & ", i1 false)";
+          IF ld = NIL THEN
+            Wr.PutText(wr, "  call void @llvm.memset.p0." & ip & "(" & al
+                           & LLOpValStr(MSIR.InsnOperand(i, 1)) & ", i8 0" & len);
+          ELSE
+            Wr.PutText(wr, "  call void @llvm.memmove.p0.p0." & ip & "(" & al
+                           & LLOpValStr(MSIR.InsnOperand(i, 1)) & ", " & al
+                           & LLOpValStr(MSIR.InsnOperand(ld, 0)) & len);
+          END;
+          EmitLocSuffix(wr, locIdx);
+          IF MSIR.InsnOnce(i) OR ld # NIL AND MSIR.InsnOnce(ld) THEN
+            EmitKeepCopy(wr, MSIR.InsnOperand(i, 1), LLSize(t), locIdx);
+          END;
+        END;
       ELSE
         Wr.PutText(wr, "  store ");
         LLTypedVal(wr, MSIR.InsnOperand(i, 0));
@@ -4548,6 +4673,7 @@ PROCEDURE EmitProc(wr: Wr.T;  p: MSIR.Proc) =
 
     curDbgLocIdx := GetProcLocIdx(p);
     curEmitProc  := p;
+    FindBigCopies(p);
 
     (* Inline the entry block (block 0) so param declares land inside it.
        @llvm.dbg.declare instructions must be inside a basic block, not before
@@ -6438,6 +6564,11 @@ PROCEDURE Module(wr: Wr.T;  m: MSIR.Module;  forRuntime: BOOLEAN := FALSE) =
     (* Declare the llvm.dbg.declare intrinsic when variable debug info is present. *)
     IF dbgEnabled AND dbgVarN > 0 THEN
       Wr.PutText(wr, "declare void @llvm.dbg.declare(metadata, metadata, metadata)\n\n");
+    END;
+    (* ... and those of the big clears and copies (BigCopy). *)
+    VAR ip := "i" & Fmt.Int(Target.Integer.size); BEGIN
+      Wr.PutText(wr, "declare void @llvm.memset.p0." & ip & "(ptr, i8, " & ip & ", i1)\n");
+      Wr.PutText(wr, "declare void @llvm.memmove.p0.p0." & ip & "(ptr, ptr, " & ip & ", i1)\n\n");
     END;
 
     (* internal proc definitions — guard against duplicate symbol names that

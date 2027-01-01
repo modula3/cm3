@@ -5417,6 +5417,26 @@ the whole module, as that does.
 
 - **Tests.**  p504.
 
+### O29. MSIRToLLVM clears and copies a large value with memset and memmove.
+
+*Done 2027-01-01.*  MSIR loads and stores a whole record or array as one
+value, and MSIRToLLVM wrote that as one LLVM load or store.  LLVM splits it
+into its elements': InstCombine takes time quadratic in their number, and a
+copy leaves an instruction pair for each.  The zero every local starts with
+made p348's array of 100,000 INTEGERs take 15 s to optimise on ARM64_DARWIN and
+over 90 s on ARM64_LINUX.
+
+A store of zero to, or a copy of, a record or array of more than 128 bytes
+(`BigCopy`) is now `llvm.memset` or `llvm.memmove`, as C compilers write it.
+`FindBigCopies` finds the copies: a load whose one use is a store in its block
+with only loads and address computations between them, so moving the load to
+the store changes nothing.  `memmove`, since the two may overlap.  Values with
+references are copied as O28 says and do not come here; a copy marked by O27
+keeps its `EmitKeepCopy`.
+
+p348 and a program copying arrays of 20,000 elements now optimise in 0.13 s.
+m3core's and libm3's code is unchanged; cm3's `__text` is 0.9% smaller.
+
 ## Cross-references
 
 - `MSIR.md` — strategic narrative.
