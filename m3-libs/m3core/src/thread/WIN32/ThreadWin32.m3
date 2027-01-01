@@ -1103,14 +1103,19 @@ PROCEDURE Init() =
   VAR self: T := NIL;
       me := NEW(Activation);
   BEGIN
-    WinBase.InitializeCriticalSection(ADR(activeLock));
-    WinBase.InitializeCriticalSection(ADR(heapLock));
-    WinBase.InitializeCriticalSection(ADR(perfLock));
-    WinBase.InitializeCriticalSection(ADR(slotLock));
-    WinBase.InitializeCriticalSection(ADR(initLock));
-    WinBase.InitializeCriticalSection(ADR(joinLock));
-    WinBase.InitializeCriticalSection(ADR(heapWaitMutexLock));
-    WinBase.InitializeCriticalSection(ADR(heapWaitConditionLock));
+    (* EXPERIMENTALLY set spin counts to 512 to 1. disable dynamic spin count,
+    * 2. Match SRWLOCK.
+    * It is expected that this narrows the gap with SRWLOCK, slowing down
+    * critical section and explaining its advantage.
+    *)
+    WinBase.InitializeCriticalSectionAndSpinCount(ADR(activeLock), 512);
+    WinBase.InitializeCriticalSectionAndSpinCount(ADR(heapLock), 512);
+    WinBase.InitializeCriticalSectionAndSpinCount(ADR(perfLock), 512);
+    WinBase.InitializeCriticalSectionAndSpinCount(ADR(slotLock), 512);
+    WinBase.InitializeCriticalSectionAndSpinCount(ADR(initLock), 512);
+    WinBase.InitializeCriticalSectionAndSpinCount(ADR(joinLock), 512);
+    WinBase.InitializeCriticalSectionAndSpinCount(ADR(heapWaitMutexLock), 512);
+    WinBase.InitializeCriticalSectionAndSpinCount(ADR(heapWaitConditionLock), 512);
 
     (* This CAN fail under low resources. *)
     threadIndex := TlsAlloc();
