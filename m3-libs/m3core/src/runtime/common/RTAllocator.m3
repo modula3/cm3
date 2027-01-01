@@ -85,7 +85,7 @@ PROCEDURE Clone (ref: REFANY): REFANY
     IF res = NIL THEN DEC(thread.inCritical); RAISE OutOfMemory; END;
     LOOPHOLE(res - ADRSIZE(Header), RefHeader)^ :=
         Header{typecode := def.typecode, dirty := TRUE};
-    RTMisc.Copy(LOOPHOLE(ref, ADDRESS), res, dataSize);
+    CopyElements(LOOPHOLE(ref, ADDRESS), res, dataSize); (* ref^ may change *)
     IF def.kind = ORD (TK.Array) THEN
       (* open array: update the internal pointer *)
       LOOPHOLE(res, UNTRACED REF ADDRESS)^ := res + def.dataSize;
