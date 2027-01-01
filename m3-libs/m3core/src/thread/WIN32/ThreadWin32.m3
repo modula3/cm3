@@ -126,32 +126,21 @@ PROCEDURE DelHandle(VAR a: HANDLE; line: INTEGER) =
     END;
   END DelHandle;
 
+(* RegisterFinalCleanup can fail under low memory, raising out of memory exception.
+* If we publish the new critical section and then RegisterFinalCleanup fails, we are stuck.
+* We can not cleanup the in-use lock, and it will leak.
+* Therefore RegisterFinalCleanup first.
+* In a race, there will be multiple registrations for the same mutex or condition, which is OK?
+*)
 PROCEDURE InitMutex (mutex: Mutex) =
-  VAR lock := NewCriticalSection();
   BEGIN
-    IF lock = NIL THEN
-      IF mutex.lock # NIL THEN (* Someone else won the race. *)
-        RETURN;
-      END;
+    IF mutex.lock # NIL THEN RETURN END;
+    RTHeapRep.RegisterFinalCleanup (mutex, CleanMutex);
+    NewCriticalSection(mutex.lock);
+    IF mutex.lock = NIL THEN
       RuntimeError.Raise (RuntimeError.T.OutOfMemory)
     END;
-    EnterCriticalSection(ADR(initLock));
-    IF mutex.lock # NIL THEN
-      (* Someone else won the race. *)
-      LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
-      RETURN;
-    END;
-    (* We won the race. *)
-    TRY
-      RTHeapRep.RegisterFinalCleanup (mutex, CleanMutex);
-      mutex.lock := lock;
-      lock := NIL;
-    FINALLY
-      LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
-    END;
-  END InitMutex;      
+  END InitMutex;
 
 PROCEDURE CleanCondition (r: REFANY) =
   VAR c := NARROW(r, Condition);
@@ -159,30 +148,19 @@ PROCEDURE CleanCondition (r: REFANY) =
     DelCriticalSection(c.lock);
   END CleanCondition;
 
+(* RegisterFinalCleanup can fail under low memory, raising out of memory exception.
+* If we publish the new critical section and then RegisterFinalCleanup fails, we are stuck.
+* We can not cleanup the in-use lock, and it will leak.
+* Therefore RegisterFinalCleanup first.
+* In a race, there will be multiple registrations for the same mutex or condition, which is OK?
+*)
 PROCEDURE InitCondition (c: Condition) =
-  VAR lock := NewCriticalSection();
   BEGIN
-    IF lock = NIL THEN
-      IF c.lock # NIL THEN (* Someone else won the race. *)
-        RETURN;
-      END;
-      RuntimeError.Raise (RuntimeError.T.OutOfMemory);
-    END;
-    EnterCriticalSection(ADR(initLock));
-    IF c.lock # NIL THEN
-      (* Someone else won the race. *)
-      LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
-      RETURN;
-    END;
-    (* We won the race. *)
-    TRY
-      RTHeapRep.RegisterFinalCleanup (c, CleanCondition);
-      c.lock := lock;
-      lock := NIL;
-    FINALLY
-      LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
+    IF c.lock # NIL THEN RETURN END;
+    RTHeapRep.RegisterFinalCleanup (c, CleanCondition);
+    NewCriticalSection(c.lock);
+    IF c.lock = NIL THEN
+      RuntimeError.Raise (RuntimeError.T.OutOfMemory)
     END;
   END InitCondition;
 
@@ -1107,7 +1085,6 @@ PROCEDURE Init() =
     WinBase.InitializeCriticalSection(ADR(heapLock));
     WinBase.InitializeCriticalSection(ADR(perfLock));
     WinBase.InitializeCriticalSection(ADR(slotLock));
-    WinBase.InitializeCriticalSection(ADR(initLock));
     WinBase.InitializeCriticalSection(ADR(joinLock));
     WinBase.InitializeCriticalSection(ADR(heapWaitMutexLock));
     WinBase.InitializeCriticalSection(ADR(heapWaitConditionLock));
@@ -1138,6 +1115,7 @@ PROCEDURE Init() =
 
     joinMu := NEW(MUTEX);
 
+(* Somewhat out of date comment, as initLock is gone, but static allocation is still good. *)
     (* HeapWaitMutex and HeapWaitCondition have static locks, as the join
        Condition has, so that they are never initialised lazily.  WaitHeap
        locks HeapWaitMutex with the heap lock held, and InitMutex and
