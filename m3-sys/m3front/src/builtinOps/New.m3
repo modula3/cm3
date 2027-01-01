@@ -355,9 +355,9 @@ PROCEDURE GenRecord (t, r: Type.T;  traced: BOOLEAN;
     (* do the user specified initialization *)
     FOR i := 1 TO LAST (ce.args^) DO
       b := KeywordExpr.Split (ce.args[i], key, value); <*ASSERT b*>
-      AssignStmt.PrepForEmit (field.type, value, initializing := TRUE);
       EVAL RecordType.LookUp (r, key, v);
       Field.Split (v, field);
+      AssignStmt.PrepForEmit (field.type, value, initializing := TRUE);
       CG.Push (ce.tmp);
       CG.Boost_addr_alignment (align);
       CG.Add_offset (field.offset);
