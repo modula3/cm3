@@ -12,13 +12,14 @@ IMPORT RTError, RTParams, FloatMode, RuntimeError;
 IMPORT MutexRep, RTHeapRep, RTCollectorSRC, RTIO, WinBase, WinBaseTypes;
 IMPORT ThreadEvent, RTPerfTool, RTProcess, ThreadDebug;
 FROM Compiler IMPORT ThisFile, ThisLine;
-FROM WinNT IMPORT DWORD, HANDLE, SIZE_T;
+FROM WinNT IMPORT DWORD, HANDLE, SIZE_T, DUPLICATE_CLOSE_SOURCE, DUPLICATE_SAME_ACCESS;
 FROM WinBase IMPORT CloseHandle, CreateEvent, CreateThread,
     DuplicateHandle, EnterCriticalSection, GetCurrentProcess, GetCurrentThread,
     GetCurrentThreadId, GetLastError,
     LeaveCriticalSection, PCRITICAL_SECTION, ResumeThread, SetEvent,
     Sleep, SuspendThread, TlsAlloc, TlsGetValue, TlsSetValue,
-    WaitForMultipleObjects, WaitForSingleObject;
+    WaitForMultipleObjects, WaitForSingleObject,
+    WAIT_OBJECT_0, WAIT_TIMEOUT, CREATE_SUSPENDED, TLS_OUT_OF_INDEXES, INFINITE;
 FROM ThreadContext IMPORT PCONTEXT;
 
 (*----------------------------------------- Exceptions, types and globals ---*)
