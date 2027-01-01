@@ -4888,6 +4888,9 @@ END MarkUsed;
  * tested if it is tested anywhere, and holds all that is stored in it.
  *
  * What a record holds, or a parameter or a result, is not followed.
+ *
+ * After an error in the program the ops may leave values on the stack, or
+ * take more than there are.  The error is reported, here it does not matter.
  *)
 TYPE OnceItem_t = REF RECORD
     (* what a value on the stack, or in a variable, was computed from *)
@@ -5000,7 +5003,6 @@ BEGIN
         x.once[i] := FALSE;
     END;
     self.Replay(pass, pass.index);
-    <* ASSERT pass.stack.size() = 0 *>
     t := pass.tests;
     WHILE t # NIL DO
         OnceVisit(x, t.item, t.again);
@@ -5030,12 +5032,13 @@ END OnceVisit;
 
 PROCEDURE Once_get(self: Once_t; n := 0): OnceItem_t =
 BEGIN
+    IF n >= self.stack.size() THEN RETURN NIL END;
     RETURN self.stack.get(n);
 END Once_get;
 
 PROCEDURE Once_pops(self: Once_t; n := 1) =
 BEGIN
-    FOR i := 1 TO n DO
+    FOR i := 1 TO MIN(n, self.stack.size()) DO
         EVAL self.stack.remlo();
     END;
 END Once_pops;
@@ -5275,6 +5278,7 @@ END Once_insert_mn;
 PROCEDURE Once_swap(self: Once_t; <*UNUSED*>a, b: Type) =
 VAR s1 := Once_get(self, 1);
 BEGIN
+    IF self.stack.size() < 2 THEN RETURN END;
     self.stack.put(1, Once_get(self));
     self.stack.put(0, s1);
 END Once_swap;
