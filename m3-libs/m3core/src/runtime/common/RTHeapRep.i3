@@ -263,6 +263,7 @@ VAR worldStoppedBy: UNTRACED REF ThreadState := NIL;
    remain free to use weak refs on subtypes. *)
 
 PROCEDURE RegisterFinalCleanup (r: REFANY; p: PROCEDURE (r: REFANY));
+PROCEDURE RegisterFinalCleanupInternal (r: REFANY; p: PROCEDURE (r: REFANY));
 
 (****** COLLECTOR STATUS AND CONTROL ******)
 

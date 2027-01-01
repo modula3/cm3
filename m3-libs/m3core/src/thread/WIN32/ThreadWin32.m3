@@ -8,7 +8,7 @@
 UNSAFE MODULE ThreadWin32 EXPORTS
 Thread, ThreadF, Scheduler, RTThread, RTOS, RTHooks, ThreadWin32;
 
-IMPORT RTError, RTParams, FloatMode, RuntimeError;
+IMPORT RTOS, RTError, RTParams, FloatMode, RuntimeError;
 IMPORT MutexRep, RTHeapRep, RTCollectorSRC, RTIO, WinBase, WinBaseTypes;
 IMPORT ThreadEvent, RTPerfTool, RTProcess, ThreadDebug;
 FROM Compiler IMPORT ThisFile, ThisLine;
@@ -126,32 +126,58 @@ PROCEDURE DelHandle(VAR a: HANDLE; line: INTEGER) =
     END;
   END DelHandle;
 
-PROCEDURE InitMutex (mutex: Mutex) =
-  VAR lock := NewCriticalSection();
+(* A lock or interlock is needed here.
+* RegisterFinalCleanup uses RTOS.LockHeap so that might as well be here too.
+* Every use of lockVar, mutex.lock, condition.lock is racy.
+* Some reads and writes are under lock, some reads are not under lock.
+* Therefore every use needs to be at least Atomic.Relaxed, possibly Acquire/Release.
+*)
+PROCEDURE InitMutexOrCondition (mutexOrCondition: REFANY; VAR lockVar: PCRITICAL_SECTION; clean: PROCEDURE(r: REFANY)) =
+  VAR lock: PCRITICAL_SECTION;
+      cleanup: PROCEDURE (r: REFANY);
   BEGIN
-    IF lock = NIL THEN
-      IF mutex.lock # NIL THEN (* Someone else won the race. *)
-        RETURN;
-      END;
-      RuntimeError.Raise (RuntimeError.T.OutOfMemory)
+
+    IF lockVar # NIL THEN (* Already initialized, other thread won race. *)
+      RETURN;
     END;
-    EnterCriticalSection(ADR(initLock));
-    IF mutex.lock # NIL THEN
-      (* Someone else won the race. *)
-      LeaveCriticalSection(ADR(initLock));
+
+    (* inline part of RegisterFinalCleanup *)
+    cleanup := clean; (* the language checks here, before anything changes, that "p" is
+                         not a nested procedure *)
+    <* ASSERT mutexOrCondition # NIL *>
+    <* ASSERT cleanup # NIL *>
+
+    lock := NewCriticalSection(lockVar);
+    IF lockVar # NIL THEN (* Already initialized, other thread won race. *)
       DelCriticalSection(lock);
       RETURN;
     END;
-    (* We won the race. *)
+    IF lock = NIL THEN
+      RuntimeError.Raise (RuntimeError.T.OutOfMemory)
+    END;
     TRY
-      RTHeapRep.RegisterFinalCleanup (mutex, CleanMutex);
-      mutex.lock := lock;
-      lock := NIL;
+      RTOS.LockHeap();
+      TRY
+        IF lockVar # NIL THEN (* Already initialized, other thread won race. *)
+          RETURN;
+        END;
+        (* We won the race. *)
+        (* RegisterFinalCleanupInternal can fail under low memory. *)
+        RTHeapRep.RegisterFinalCleanupInternal (mutexOrCondition, clean);
+        lockVar := lock;
+        lock := NIL;
+      FINALLY
+        RTOS.UnlockHeap();
+      END;
     FINALLY
-      LeaveCriticalSection(ADR(initLock));
       DelCriticalSection(lock);
     END;
-  END InitMutex;      
+  END InitMutexOrCondition;
+
+PROCEDURE InitMutex (mutex: Mutex) =
+  BEGIN
+    InitMutexOrCondition (mutex, mutex.lock, CleanMutex);
+  END InitMutex;
 
 PROCEDURE CleanCondition (r: REFANY) =
   VAR c := NARROW(r, Condition);
@@ -160,30 +186,8 @@ PROCEDURE CleanCondition (r: REFANY) =
   END CleanCondition;
 
 PROCEDURE InitCondition (c: Condition) =
-  VAR lock := NewCriticalSection();
   BEGIN
-    IF lock = NIL THEN
-      IF c.lock # NIL THEN (* Someone else won the race. *)
-        RETURN;
-      END;
-      RuntimeError.Raise (RuntimeError.T.OutOfMemory);
-    END;
-    EnterCriticalSection(ADR(initLock));
-    IF c.lock # NIL THEN
-      (* Someone else won the race. *)
-      LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
-      RETURN;
-    END;
-    (* We won the race. *)
-    TRY
-      RTHeapRep.RegisterFinalCleanup (c, CleanCondition);
-      c.lock := lock;
-      lock := NIL;
-    FINALLY
-      LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
-    END;
+    InitMutexOrCondition (c, c.lock, CleanCondition);
   END InitCondition;
 
 PROCEDURE LockMutex (m: Mutex) =

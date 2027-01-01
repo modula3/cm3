@@ -2211,6 +2211,23 @@ PROCEDURE WeakRefToRef (READONLY t: WeakRef): REFANY =
 (* This is RTHeapRep.RegisterFinalCleanup, which registers final cleanup
    for a heap object. *)
 
+PROCEDURE RegisterFinalCleanupInternal (r: REFANY; cleanup: PROCEDURE (r: REFANY)) =
+  BEGIN
+    (* if necessary, expand weakTable *)
+    IF weakFree0 = -1 THEN ExpandWeakTable(); END;
+    (* allocate a new entry *)
+    VAR i := weakFree0;
+    BEGIN
+      weakFree0 := weakTable[i].next;
+      (* set up the entry, without a weak ref *)
+      weakTable[i].r := LOOPHOLE(r, RefReferent);
+      weakTable[i].wp := NIL;
+      weakTable[i].fp := cleanup;
+      weakTable[i].next := weakFinal0;
+      weakFinal0 := i;
+    END;
+  END RegisterFinalCleanupInternal;
+
 PROCEDURE RegisterFinalCleanup (r: REFANY; p: PROCEDURE (r: REFANY)) =
   VAR
     cleanup: PROCEDURE (r: REFANY) := p;
@@ -2221,19 +2238,7 @@ PROCEDURE RegisterFinalCleanup (r: REFANY; p: PROCEDURE (r: REFANY)) =
     <* ASSERT cleanup # NIL *>
     TRY
       RTOS.LockHeap();
-      (* if necessary, expand weakTable *)
-      IF weakFree0 = -1 THEN ExpandWeakTable(); END;
-      (* allocate a new entry *)
-      VAR i := weakFree0;
-      BEGIN
-        weakFree0 := weakTable[i].next;
-        (* set up the entry, without a weak ref *)
-        weakTable[i].r := LOOPHOLE(r, RefReferent);
-        weakTable[i].wp := NIL;
-        weakTable[i].fp := cleanup;
-        weakTable[i].next := weakFinal0;
-        weakFinal0 := i;
-      END;
+      RegisterFinalCleanupInternal (r, p);
     FINALLY
       RTOS.UnlockHeap();
     END;
