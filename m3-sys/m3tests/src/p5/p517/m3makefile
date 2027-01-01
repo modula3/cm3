@@ -1,0 +1,4 @@
+% Optimized: the gcc back end lost the stores only then.
+m3_optimize (TRUE)
+implementation ("Main")
+include ("../../Test.common")
