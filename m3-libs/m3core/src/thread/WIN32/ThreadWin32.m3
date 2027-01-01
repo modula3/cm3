@@ -8,17 +8,17 @@
 UNSAFE MODULE ThreadWin32 EXPORTS
 Thread, ThreadF, Scheduler, RTThread, RTOS, RTHooks, ThreadWin32;
 
-IMPORT AtomicInteger, RTError, RTParams, FloatMode, RuntimeError;
+IMPORT RTError, RTParams, FloatMode, RuntimeError;
 IMPORT MutexRep, RTHeapRep, RTCollectorSRC, RTIO, WinBase, WinBaseTypes;
 IMPORT ThreadEvent, RTPerfTool, RTProcess, ThreadDebug;
 FROM Compiler IMPORT ThisFile, ThisLine;
 FROM WinNT IMPORT DWORD, HANDLE, SIZE_T;
-FROM WinBase IMPORT PSRWLOCK, SRWLOCK;
+FROM WinBase IMPORT PSRWLOCK;
 FROM WinBase IMPORT AcquireSRWLockExclusive, ReleaseSRWLockExclusive;
 FROM WinBase IMPORT CloseHandle, CreateEvent, CreateThread,
     DuplicateHandle, EnterCriticalSection, GetCurrentProcess, GetCurrentThread,
     GetCurrentThreadId, GetLastError,
-    LeaveCriticalSection, ResumeThread, SetEvent,
+    LeaveCriticalSection, PCRITICAL_SECTION, ResumeThread, SetEvent,
     Sleep, SuspendThread, TlsAlloc, TlsGetValue, TlsSetValue,
     WaitForMultipleObjects, WaitForSingleObject;
 FROM ThreadContext IMPORT PCONTEXT;
@@ -32,9 +32,8 @@ CONST OverflowStack = 64 * 1024;
 
 REVEAL
   Mutex = MutexRep.Public BRANDED "MUTEX Win32-1.0" OBJECT
-      lock_private:  SRWLOCK;
-      lock_pointer_private: PSRWLOCK := NIL;
-      holder_threadId := AtomicInteger.T{0}; (* SRWLOCK are not thread reentrant *)
+      lock: PCRITICAL_SECTION := NIL;
+      held: BOOLEAN := FALSE; (* LL = mutex.lock *) (* Because critical sections are thread re-entrant *)
     OVERRIDES
       acquire := LockMutex;
       release := UnlockMutex;
@@ -44,8 +43,7 @@ REVEAL
   (* The threads waiting on the condition, in FIFO order, each parked on
    * its own wait event, as in ThreadPThread.  Signal dequeues the first
    * and sets its event; Broadcast dequeues them all. *)
-      lock_private:  SRWLOCK;
-      lock_pointer_private: PSRWLOCK := NIL;
+      lock: PCRITICAL_SECTION := NIL;
       waiters: Activation := NIL; (* LL = condition.lock; tail of the queue *)
     END;
 
@@ -76,7 +74,7 @@ REVEAL Activation = UNTRACED BRANDED REF RECORD
       alertEvent: HANDLE := NIL;        (* event for blocking during "Wait", "AlertWait", "AlertPause", etc. *)
       waitEvent: HANDLE := NIL;         (* auto-reset; set once each time a Signal or Broadcast
                                          * takes this thread off a condition's queue *)
-      waitingOn: PSRWLOCK := NIL;       (* LL = waitingOn; the lock of the condition
+      waitingOn: PCRITICAL_SECTION := NIL; (* LL = waitingOn; the lock of the condition
                                          * whose queue holds this thread, else NIL *)
       nextWaiter: Activation := NIL;    (* LL = waitingOn; link of the condition's queue,
                                          * a circular list whose origin is its tail
@@ -116,6 +114,12 @@ PROCEDURE Release (m: Mutex) =
     m.release ();
   END Release;
 
+PROCEDURE CleanMutex (r: REFANY) =
+  VAR m := NARROW(r, Mutex);
+  BEGIN
+    DelCriticalSection(m.lock);
+  END CleanMutex;
+
 PROCEDURE DelHandle(VAR a: HANDLE; line: INTEGER) =
   BEGIN
     IF a # NIL THEN
@@ -124,46 +128,81 @@ PROCEDURE DelHandle(VAR a: HANDLE; line: INTEGER) =
     END;
   END DelHandle;
 
-PROCEDURE GetMutexLock(mutex: Mutex):PSRWLOCK=
-  VAR lock := mutex.lock_pointer_private;
+PROCEDURE InitMutex (mutex: Mutex) =
+  VAR lock := NewCriticalSection();
   BEGIN
     IF lock = NIL THEN
-      lock := ADR(mutex.lock_private);
+      IF mutex.lock # NIL THEN (* Someone else won the race. *)
+        RETURN;
+      END;
+      RuntimeError.Raise (RuntimeError.T.OutOfMemory)
     END;
-    RETURN lock;
-  END GetMutexLock;
+    AcquireSRWLockExclusive(ADR(initLock));
+    IF mutex.lock # NIL THEN
+      (* Someone else won the race. *)
+      ReleaseSRWLockExclusive(ADR(initLock));
+      DelCriticalSection(lock);
+      RETURN;
+    END;
+    (* We won the race. *)
+    TRY
+      RTHeapRep.RegisterFinalCleanup (mutex, CleanMutex);
+      mutex.lock := lock;
+      lock := NIL;
+    FINALLY
+      ReleaseSRWLockExclusive(ADR(initLock));
+      DelCriticalSection(lock);
+    END;
+  END InitMutex;      
 
-PROCEDURE GetConditionLock(c: Condition):PSRWLOCK=
-  VAR lock := c.lock_pointer_private;
+PROCEDURE CleanCondition (r: REFANY) =
+  VAR c := NARROW(r, Condition);
+  BEGIN
+    DelCriticalSection(c.lock);
+  END CleanCondition;
+
+PROCEDURE InitCondition (c: Condition) =
+  VAR lock := NewCriticalSection();
   BEGIN
     IF lock = NIL THEN
-      lock := ADR(c.lock_private);
+      IF c.lock # NIL THEN (* Someone else won the race. *)
+        RETURN;
+      END;
+      RuntimeError.Raise (RuntimeError.T.OutOfMemory);
     END;
-    RETURN lock;
-  END GetConditionLock;
+    AcquireSRWLockExclusive(ADR(initLock));
+    IF c.lock # NIL THEN
+      (* Someone else won the race. *)
+      ReleaseSRWLockExclusive(ADR(initLock));
+      DelCriticalSection(lock);
+      RETURN;
+    END;
+    (* We won the race. *)
+    TRY
+      RTHeapRep.RegisterFinalCleanup (c, CleanCondition);
+      c.lock := lock;
+      lock := NIL;
+    FINALLY
+      ReleaseSRWLockExclusive(ADR(initLock));
+      DelCriticalSection(lock);
+    END;
+  END InitCondition;
 
 PROCEDURE LockMutex (m: Mutex) =
-VAR currentThreadId := GetCurrentThreadId();
   BEGIN
     IF perfOn THEN PerfChanged(State.locking) END;
-    IF AtomicInteger.Load(m.holder_threadId, AtomicInteger.Order.Relaxed) = currentThreadId THEN
-      Die(ThisLine(), "attempt to lock mutex already locked by self")
-    END;
-    AcquireSRWLockExclusive(GetMutexLock(m));
-    AtomicInteger.Store(m.holder_threadId, currentThreadId, AtomicInteger.Order.Relaxed);
+    IF m.lock = NIL THEN InitMutex(m) END;
+    AcquireSRWLockExclusive(m.lock);
+    (*IF m.held THEN Die(ThisLine(), "attempt to lock mutex already locked by self") END;*)
+    m.held := TRUE;
     IF perfOn THEN PerfRunning() END;
   END LockMutex;
 
 PROCEDURE UnlockMutex(m: Mutex) =
-VAR holder := AtomicInteger.Load(m.holder_threadId, AtomicInteger.Order.Relaxed);
   BEGIN
-    IF holder = 0 THEN
-      Die(ThisLine(), "attempt to release an unlocked mutex");
-    ELSIF holder # GetCurrentThreadId() THEN
-      Die(ThisLine(), "attempt to release a mutex held by another thread");
-    END;
-    AtomicInteger.Store(m.holder_threadId, 0, AtomicInteger.Order.Relaxed);
-    ReleaseSRWLockExclusive(GetMutexLock(m));
+    IF NOT m.held THEN Die(ThisLine(), "attempt to release an unlocked mutex") END;
+    m.held := FALSE;
+    ReleaseSRWLockExclusive(m.lock);
   END UnlockMutex;
 
 (**********
@@ -215,13 +254,15 @@ PROCEDURE XWait (m: Mutex; c: Condition; self: Activation;
   BEGIN
     IF DEBUG THEN ThreadDebug.XWait(m, c, self); END;
 
+    IF c.lock = NIL THEN InitCondition(c) END;
+    <* ASSERT c.lock # NIL *>
     <* ASSERT self.waitEvent # NIL *>
     <* ASSERT self.alertEvent # NIL *>
 
-    AcquireSRWLockExclusive(GetConditionLock(c));
+    AcquireSRWLockExclusive(c.lock);
       <* ASSERT self.waitingOn = NIL *>
       <* ASSERT self.nextWaiter = NIL *>
-      self.waitingOn := GetConditionLock(c);
+      self.waitingOn := c.lock;
       IF c.waiters = NIL THEN
         self.nextWaiter := self;
       ELSE
@@ -230,7 +271,7 @@ PROCEDURE XWait (m: Mutex; c: Condition; self: Activation;
         tail.nextWaiter := self;
       END;
       c.waiters := self;
-    ReleaseSRWLockExclusive(GetConditionLock(c));
+    ReleaseSRWLockExclusive(c.lock);
 
     m.release();
 
@@ -250,10 +291,10 @@ PROCEDURE XWait (m: Mutex; c: Condition; self: Activation;
       END;
     ELSE
       <* ASSERT alertable AND wait = (WAIT_OBJECT_0 + 1) *>
-      AcquireSRWLockExclusive(GetConditionLock(c));
+      AcquireSRWLockExclusive(c.lock);
       IF self.waitingOn # NIL THEN
         (* Still queued: remove ourselves and raise Alerted. *)
-        <* ASSERT self.waitingOn = GetConditionLock(c) *>
+        <* ASSERT self.waitingOn = c.lock *>
         prev := c.waiters; (* prev # NIL *)
         next := prev.nextWaiter;
         IF next = prev THEN (* Singleton list.  Make it empty. *)
@@ -270,14 +311,14 @@ PROCEDURE XWait (m: Mutex; c: Condition; self: Activation;
         END;
         self.nextWaiter := NIL;
         self.waitingOn := NIL;
-        ReleaseSRWLockExclusive(GetConditionLock(c));
+        ReleaseSRWLockExclusive(c.lock);
       ELSE
         (* A Signal or Broadcast took us off the queue as the alert came.
          * The alert wins: the signal is used up.  Consume the wait event,
-         * which the signaller set before it released GetConditionLock(c), so that it
+         * which the signaller set before it released c.lock, so that it
          * is not left set for our next wait. *)
         <* ASSERT self.nextWaiter = NIL *>
-        ReleaseSRWLockExclusive(GetConditionLock(c));
+        ReleaseSRWLockExclusive(c.lock);
         wait := WaitForSingleObject(self.waitEvent, 0);
         <* ASSERT wait = WAIT_OBJECT_0 *>
       END;
@@ -323,7 +364,10 @@ PROCEDURE Signal (c: Condition) =
   BEGIN
     IF DEBUG THEN ThreadDebug.Signal(c); END;
 
-    AcquireSRWLockExclusive(GetConditionLock(c));
+    IF c.lock = NIL THEN InitCondition(c) END;
+    <* ASSERT c.lock # NIL *>
+
+    AcquireSRWLockExclusive(c.lock);
       t := c.waiters;
       IF t # NIL THEN (* There is a waiting thread to wake up. *)
         t := t.nextWaiter; (* Head (first out) of queue. *)
@@ -334,7 +378,7 @@ PROCEDURE Signal (c: Condition) =
         END;
         WakeWaiter(t);
       END;
-    ReleaseSRWLockExclusive(GetConditionLock(c));
+    ReleaseSRWLockExclusive(c.lock);
   END Signal;
 
 PROCEDURE Broadcast (c: Condition) =
@@ -342,7 +386,10 @@ PROCEDURE Broadcast (c: Condition) =
   BEGIN
     IF DEBUG THEN ThreadDebug.Broadcast(c); END;
 
-    AcquireSRWLockExclusive(GetConditionLock(c));
+    IF c.lock = NIL THEN InitCondition(c) END;
+    <* ASSERT c.lock # NIL *>
+
+    AcquireSRWLockExclusive(c.lock);
       start := c.waiters;
       c.waiters := NIL;
       IF start # NIL THEN
@@ -353,7 +400,7 @@ PROCEDURE Broadcast (c: Condition) =
           t := next;
         UNTIL t = start;
       END;
-    ReleaseSRWLockExclusive(GetConditionLock(c));
+    ReleaseSRWLockExclusive(c.lock);
   END Broadcast;
 
 PROCEDURE Alert(t: T) =
@@ -633,11 +680,9 @@ PROCEDURE Fork(closure: Closure): T =
     TRY
       t := CreateT(act);
       t.closure := closure;
-
- (* Possibly no longer needed: *)
       (* The join Condition uses the static joinLock, so it holds nothing
          to free, and neither does the T: neither needs a cleanup. *)
-      t.join := NEW(Condition, lock_pointer_private := ADR(joinLock));
+      t.join := NEW(Condition, lock := ADR(joinLock));
 
       (* create suspended just so we can store act.handle before it runs;
        * act.handle := CreateThread() is not good enough. *)
@@ -1087,11 +1132,15 @@ PROCEDURE Init() =
 
     joinMu := NEW(MUTEX);
 
- (* Possibly no longer needed: *)
-    (* HeapWaitMutex and HeapWaitCondition have static locks, as the join Condition has.
-       They last as long as the process, so need no cleanup. *)
-    HeapWaitMutex := NEW(MUTEX, lock_pointer_private := ADR(heapWaitMutexLock));
-    HeapWaitCondition := NEW(Condition, lock_pointer_private := ADR(heapWaitConditionLock));
+    (* HeapWaitMutex and HeapWaitCondition have static locks, as the join
+       Condition has, so that they are never initialised lazily.  WaitHeap
+       locks HeapWaitMutex with the heap lock held, and InitMutex and
+       InitCondition hold initLock while RegisterFinalCleanup takes the heap
+       lock: lazy initialisation there takes the two in the opposite order,
+       and deadlocks with any other thread initialising a mutex or a
+       condition.  They last as long as the process, so need no cleanup. *)
+    HeapWaitMutex := NEW(MUTEX, lock := ADR(heapWaitMutexLock));
+    HeapWaitCondition := NEW(Condition, lock := ADR(heapWaitConditionLock));
 
     GetStackBounds(me.stackStart, me.stackEnd);
     IF me.stackStart = NIL OR me.stackEnd = NIL THEN Choke(ThisLine()); END;
