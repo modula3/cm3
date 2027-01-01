@@ -988,7 +988,8 @@ BEGIN
   VAR c1 := Lines (CommonLines1);  c2 := Lines (CommonLines2);
   BEGIN
     prefix := Concat (ARRAY OF REF ARRAY OF TEXT {
-                c1, Lines (LikelyLines), Lines (OnceLoadLines), Lines (M3CLines1), c2, Lines (M3CLines2) });
+                c1, Lines (LikelyLines), Lines (OnceLoadLines), Lines (OnceCopyLines),
+                Lines (M3CLines1), c2, Lines (M3CLines2) });
     cprefix := Concat (ARRAY OF REF ARRAY OF TEXT { c1, c2 });
   END;
   suffix := Lines (SuffixLines);

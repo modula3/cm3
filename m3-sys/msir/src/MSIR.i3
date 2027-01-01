@@ -1452,8 +1452,9 @@ PROCEDURE InsnMakeCopy(i: Insn;  v: Value);
 PROCEDURE InsnDropReadBarrier(i: Insn);
 (* Does i give the traced reference it reads the read barrier? *)
 PROCEDURE InsnHasReadBarrier(i: Insn): BOOLEAN;
-(* A load whose value is tested and then used: a lowering must see that both
-   have one value, not one loaded twice (MSIROnce, which sets it). *)
+(* A load whose value is tested and then used, or a store or a call of memcpy
+   or memmove that copies such a value: a lowering must see that the test and
+   the use have one value, not one loaded twice (MSIROnce, which sets it). *)
 PROCEDURE InsnSetOnce(i: Insn);
 PROCEDURE InsnOnce(i: Insn): BOOLEAN;
 PROCEDURE ProcClearScopes(p: Proc);
@@ -1475,6 +1476,14 @@ PROCEDURE BlockParamsToLoads(b: Block;  READONLY slots: ARRAY OF Value);
    built with the name "") continue after p's, so that they do not repeat
    the names of values moved from p into q. *)
 PROCEDURE ValueBlock(v: Value): Block;
+PROCEDURE ValueProc(v: Value): Proc;         (* Param only: its procedure *)
+PROCEDURE ValueParam(v: Value): INTEGER;     (* Param only: its index *)
+PROCEDURE ValueOrigin(v: Value): Value;
+(* The value that v's instruction, procedure or block has as its result or
+   parameter, of which v may be a RetypeValue; v itself for any other. *)
+PROCEDURE ValueNote(v: Value): REFANY;
+PROCEDURE SetValueNote(v: Value;  note: REFANY);
+(* What a pass notes of v, for itself; NIL at first. *)
 PROCEDURE InsnUseCount(i: Insn): INTEGER;
 PROCEDURE InsnUse(i: Insn;  k: INTEGER): Value;
 PROCEDURE InsnSetUse(i: Insn;  k: INTEGER;  v: Value);

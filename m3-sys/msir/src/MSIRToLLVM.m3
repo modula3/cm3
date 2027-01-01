@@ -653,6 +653,23 @@ PROCEDURE WideSetReversed(t: MSIR.T): BOOLEAN =
     RETURN MSIRLayout.IsWideSet(t) AND Target.endian = Target.Endian.Big;
   END WideSetReversed;
 
+(* The n bytes at addr were just copied there (n < 0: how many isn't known),
+   and must be used as they are, not loaded again from where they came
+   (MSIROnce): the asm, which is empty, may change them for all LLVM knows. *)
+PROCEDURE EmitKeepCopy(wr: Wr.T;  addr: MSIR.Value;  n, locIdx: INTEGER) =
+  VAR a := LLOpValStr(addr);  t := "ptr elementtype([" & Fmt.Int(n) & " x i8]) " & a;
+  BEGIN
+    IF n = 0 THEN RETURN END;
+    IF n > 0
+      THEN Wr.PutText(wr, "  call void asm \"\", \"=*m,*m\"(" & t & ", " & t
+                            & ") nounwind willreturn memory(argmem: readwrite)");
+      ELSE Wr.PutText(wr, "  call void asm sideeffect \"\", \"r,~{memory}\"(ptr " & a
+                            & ") nounwind willreturn");
+    END;
+    IF locIdx >= 0 THEN Wr.PutText(wr, ", !dbg !" & Fmt.Int(locIdx)) END;
+    Wr.PutText(wr, "\n");
+  END EmitKeepCopy;
+
 (* "<k x iW>" for the wide set type t, and the shufflevector mask that
    reverses its words. *)
 PROCEDURE WideSetVec(t: MSIR.T;  VAR mask: TEXT): TEXT =
@@ -1441,6 +1458,10 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
         LLAlign(wr, MSIR.ValueType(MSIR.InsnOperand(i, 0)));
         PutTbaa(wr, MSIR.InsnOperand(i, 1), MSIR.ValueType(MSIR.InsnOperand(i, 0)));
         Wr.PutText(wr, "\n");
+        IF MSIR.InsnOnce(i) THEN
+          EmitKeepCopy(wr, MSIR.InsnOperand(i, 1),
+                       LLSize(MSIR.ValueType(MSIR.InsnOperand(i, 0))), locIdx);
+        END;
       END;
 
     | MSIR.Op.GcDirty =>
@@ -1783,6 +1804,15 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           IF locIdx >= 0
             THEN Wr.PutText(wr, "), !dbg !" & Fmt.Int(locIdx) & "\n");
             ELSE Wr.PutText(wr, ")\n");
+          END;
+          IF MSIR.InsnOnce(i) THEN  (* a memcpy or memmove *)
+            WITH n = MSIR.InsnOperand(i, 2) DO
+              IF MSIR.GetValueKind(n) = MSIR.ValueKind.ConstInt
+                AND MSIR.IntValFits(n)
+                THEN EmitKeepCopy(wr, MSIR.InsnOperand(i, 0), MSIR.GetIntVal(n), locIdx);
+                ELSE EmitKeepCopy(wr, MSIR.InsnOperand(i, 0), -1, locIdx);
+              END;
+            END;
           END;
         END;
 

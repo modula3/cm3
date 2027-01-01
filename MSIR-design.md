@@ -5305,7 +5305,8 @@ the question as it was open from 2026-12-13, with the measurements.
 
 **Asked for by Tony, 2026-12-30, with ordinary accesses staying ordinary.**
 Done 2026-12-30: `MSIROnce`.  Since 2027-01-01 the back ends that take M3CG use
-master's `M3CG_Once` (#1912) instead.
+master's `M3CG_Once` (#1912) instead, and `MSIROnce` follows a value through
+the whole module, as that does.
 
 - **Why.**  In a safe module a race may give a wrong value, and nothing worse
   (`docs/notes/memory-model.md`).  So a value that passed a check must be the
@@ -5317,15 +5318,27 @@ master's `M3CG_Once` (#1912) instead.
   runtime ops are expanded.  It marks a load (`InsnOnce`) of an integer or a reference
   from memory that another thread could write, if the value is tested, itself
   or in a computation, and used again.
+- **Through variables and calls.**  C and LLVM may compile a procedure in line,
+  and may read the source of a copy in place of the copy.  So a tested value is
+  followed back through the whole module: through variables of the frame, whole
+  records and arrays too; from a formal to the actuals, and a VAR formal to the
+  variables it may be; from a call to the results of its procedure; and through
+  block parameters.  Where it was copied from shared memory as part of a record
+  or an array, the store or the `memcpy` is marked.  A variable whose address
+  is stored anywhere counts as tested.  A call through a variable or of a
+  method may be of any procedure in the module that has as many parameters, of
+  the same modes, since MSIR has no one list of the procedures whose address is
+  taken.  That marks a little more than is needed.
 - **How the lowerings keep the value.**  The load is an ordinary one.
   MSIRToLLVM freezes its result: LLVM makes a racing load `undef`, which may
   be a different value at each use, and `freeze` makes it one.  MSIRToC writes
   `m3_once (v)`, an empty asm that may change `v` (`_ReadWriteBarrier` for
-  MSVC; nothing when gcc or clang do not optimize).
+  MSVC; nothing when gcc or clang do not optimize).  For a copy, both write an
+  empty asm that may change the copy, and only that (`m3_once_copy` in C).
 - **The back ends that take M3CG.**  `M3CG_Once`, in m3middle, looks at the
   M3CG that MSIRToM3CG generates, and also follows a value through a
   parameter, a result or a record, since the back end may compile the
-  procedure in line.  `MSIROnce` does not do that yet.  M3C asks it which
+  procedure in line.  M3C asks it which
   loads to keep (`CTarget.OnceLoadLines`).  For `cm3cg`, M3Backend puts
   `M3CG_Once.New` in front, which adds the M3CG op `once`.  The integrated x86
   back end needs nothing: it generates each load once.

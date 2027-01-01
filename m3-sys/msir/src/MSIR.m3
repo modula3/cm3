@@ -357,6 +357,7 @@ REVEAL Value = BRANDED "MSIR.Value" REF RECORD
   textCnt:     INTEGER    := 0;       (* ConstTextLit *)
   structOff:   INTEGER    := -1;      (* StructFieldRef: byte offset in @Mod_M3_info *)
   constFields: REF ARRAY OF Value := NIL;  (* ConstStruct *)
+  note:        REFANY     := NIL;     (* ValueNote *)
 END;
 
 PROCEDURE ConstInt(t: T;  v: INTEGER): Value =
@@ -588,7 +589,7 @@ REVEAL Insn = BRANDED "MSIR.Insn" REF RECORD
   br1Tgt:    Block := NIL;
   br1Args:   REF ARRAY OF Value := NIL;
   usual:     Usual := Usual.Unknown;   (* CondBr *)
-  once:      BOOLEAN := FALSE;         (* Load: InsnOnce *)
+  once:      BOOLEAN := FALSE;         (* Load, Store, Call: InsnOnce *)
   callee:    Proc  := NIL;
   targetType: T    := NIL;        (* Alloca, New, Narrow, Istype, Convert *)
   selector:   TEXT := NIL;        (* method: the method's name *)
@@ -2438,7 +2439,7 @@ PROCEDURE InsnUsual(i: Insn): Usual = BEGIN RETURN i.usual END InsnUsual;
 
 PROCEDURE InsnSetOnce(i: Insn) =
   BEGIN
-    <* ASSERT i.op = Op.Load *>
+    <* ASSERT i.op IN SET OF Op {Op.Load, Op.Store, Op.Call} *>
     i.once := TRUE;
   END InsnSetOnce;
 
@@ -2983,6 +2984,28 @@ PROCEDURE ValueBlock(v: Value): Block =
     END;
     RETURN NIL;
   END ValueBlock;
+
+PROCEDURE ValueProc(v: Value): Proc = BEGIN RETURN v.proc END ValueProc;
+PROCEDURE ValueParam(v: Value): INTEGER = BEGIN RETURN v.paramIdx END ValueParam;
+
+PROCEDURE ValueOrigin(v: Value): Value =
+  BEGIN
+    CASE v.vKind OF
+    | ValueKind.InsnResult =>
+        IF v.insn # NIL AND v.insn.result # NIL THEN RETURN v.insn.result END;
+    | ValueKind.Param =>
+        IF v.proc # NIL THEN RETURN v.proc.paramValues[v.paramIdx] END;
+    | ValueKind.BlockParam =>
+        IF v.block.paramValues # NIL THEN
+          RETURN v.block.paramValues[v.bparamIdx];
+        END;
+    ELSE
+    END;
+    RETURN v;
+  END ValueOrigin;
+
+PROCEDURE ValueNote(v: Value): REFANY = BEGIN RETURN v.note END ValueNote;
+PROCEDURE SetValueNote(v: Value;  note: REFANY) = BEGIN v.note := note END SetValueNote;
 
 PROCEDURE InsnUseCount(i: Insn): INTEGER =
   VAR n := 0;

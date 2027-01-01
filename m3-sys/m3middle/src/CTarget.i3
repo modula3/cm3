@@ -102,7 +102,7 @@ CONST OnceLines = ARRAY OF TEXT {
 "#endif",
 "#endif"};
 
-(* For M3C, which knows from M3CG_Once which loads to keep.  m3_once (T, p) is
+(* For M3C, which knows from M3CG_Once which loads to keep: m3_once (T, p) is
    the T at p, whose value the C compiler must keep, and not load again: another
    thread may have changed it.  The load itself is an ordinary one; the asm,
    which is empty, may change the value for all the compiler knows.  Without
@@ -117,11 +117,13 @@ CONST OnceLoadLines = ARRAY OF TEXT {
 "#define m3_once(T, p) __extension__ ({ T m3_v = *(T*)(p); __asm__ (\"\" : \"+r\" (m3_v)); m3_v; })",
 "#else",
 "#define m3_once(T, p) m3_once_volatile(T, p)",
-"#endif",
+"#endif"};
 
-(* The n bytes at p were just copied from memory: the C compiler must use the
-   copy, and not load from that memory again.  For m3_once_copy_n, n is not a
-   constant. *)
+(* For both: the n bytes at p were just copied from memory, and the C compiler
+   must use the copy, and not load from that memory again.  For
+   m3_once_copy_n, n is not a constant. *)
+CONST OnceCopyLines = ARRAY OF TEXT {
+"#ifndef m3_once_copy",
 "#if (defined(__GNUC__) || defined(__clang__)) && !defined(__OPTIMIZE__)",
 "#define m3_once_copy(p, n) ((void)0)",
 "#define m3_once_copy_n(p) ((void)0)",
@@ -139,6 +141,7 @@ CONST OnceLoadLines = ARRAY OF TEXT {
 "#else",
 "#define m3_once_copy_n(p) do { void* volatile m3_p = (p); (void)m3_p; } while (0)",
 "#define m3_once_copy(p, n) m3_once_copy_n(p)",
+"#endif",
 "#endif"};
 
 END CTarget.

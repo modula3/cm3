@@ -350,6 +350,7 @@ PROCEDURE Insn(wr: Wr.T;  i: MSIR.Insn) =
         Wr.PutText(wr, ", ");
         NameRef(wr, MSIR.InsnOperand(i, 0));
     | MSIR.Op.Store =>
+        IF MSIR.InsnOnce(i) THEN Wr.PutText(wr, " once") END;
         Wr.PutText(wr, " ");
         Value(wr, MSIR.InsnOperand(i, 0));
         Wr.PutText(wr, ", ");

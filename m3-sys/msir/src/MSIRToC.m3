@@ -865,6 +865,9 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
     FOR k := FIRST (CTarget.OnceLines) TO LAST (CTarget.OnceLines) DO
       Wr.PutText (wr, CTarget.OnceLines[k] & "\n");
     END;
+    FOR k := FIRST (CTarget.OnceCopyLines) TO LAST (CTarget.OnceCopyLines) DO
+      Wr.PutText (wr, CTarget.OnceCopyLines[k] & "\n");
+    END;
     FOR k := FIRST (HelperLines) TO LAST (HelperLines) DO
       Wr.PutText (wr, HelperLines[k] & "\n");
     END;
@@ -4746,6 +4749,13 @@ PROCEDURE OddLoad (t: MSIR.T;  a: TEXT): TEXT =
     RETURN Cast (ut, "(" & e & ")");
   END OddLoad;
 
+(* The n bytes at addr were just copied there, and the C compiler must use
+   them, not load again from where they came (MSIROnce). *)
+PROCEDURE KeepCopy (addr: TEXT;  n: INTEGER) =
+  BEGIN
+    IF n > 0 THEN Put ("m3_once_copy(" & addr & ", " & Fmt.Int (n) & ");") END;
+  END KeepCopy;
+
 PROCEDURE GenStore (val, addr: MSIR.Value) =
   VAR t := MSIR.ValueType (val);  lv := Lv (addr, t);  a: INTEGER;
       av := InfoOf (addr);
@@ -4836,12 +4846,20 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
         IF MSIR.InsnOnce (i) THEN
           VAR vi := InfoOf (res);
           BEGIN
-            IF vi.kind = VKind.Local AND vi.uses > 0 AND vi.from = NIL THEN
-              Put ("m3_once(" & vi.c & ");");
+            IF vi.uses > 0 AND vi.from = NIL THEN
+              IF vi.kind = VKind.Local THEN
+                Put ("m3_once(" & vi.c & ");");
+              ELSIF vi.kind = VKind.Agg THEN
+                KeepCopy (vi.c, Size (rt, a));
+              END;
             END;
           END;
         END;
-    | Op.Store => GenStore (MSIR.InsnOperand (i, 0), MSIR.InsnOperand (i, 1));
+    | Op.Store =>
+        GenStore (MSIR.InsnOperand (i, 0), MSIR.InsnOperand (i, 1));
+        IF MSIR.InsnOnce (i) THEN
+          KeepCopy (Op1 (), Size (MSIR.ValueType (MSIR.InsnOperand (i, 0)), a));
+        END;
     | Op.GcStore =>
         IF nOps = 3 AND MSIR.InsnOperand (i, 2) # NIL THEN
           WriteBarrier (MSIR.InsnOperand (i, 2));
@@ -5169,6 +5187,14 @@ PROCEDURE GenInsn (i: MSIR.Insn;  bi: INTEGER) =
                 Put (f & Op0 () & ", " & Op1 () & ", (size_t)"
                      & Val (MSIR.InsnOperand (i, 2)) & ");");
                 Def (res, Op0 ());
+                IF MSIR.InsnOnce (i) THEN
+                  WITH n = MSIR.InsnOperand (i, 2) DO
+                    IF MSIR.GetValueKind (n) = ValueKind.ConstInt AND MSIR.IntValFits (n)
+                      THEN KeepCopy (Op0 (), MSIR.GetIntVal (n));
+                      ELSE Put ("m3_once_copy_n(" & Op0 () & ");");
+                    END;
+                  END;
+                END;
               END;
           | Mem.Zero =>
               Put ("m3_memset(" & Op0 () & ", (int)" & Op1 () & ", (size_t)"
