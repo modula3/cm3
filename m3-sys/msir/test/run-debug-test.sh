@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # run-debug-test.sh: what a debugger sees of a program built through MSIRObj.
 #
-# Builds debug/ unoptimized with the cm3 on PATH, stops in Main.Here with lldb
+# Builds debug-info/ unoptimized with the cm3 on PATH, stops in Main.Here with lldb
 # (Darwin) or gdb, and checks the source line, the argument and the caller's
 # variables against what they must be.  DEBUGGER=lldb or gdb overrides.
 set -u
-cd "$(dirname "$0")/debug" || exit 1
+cd "$(dirname "$0")/debug-info" || exit 1
 case "$(uname -s)" in Darwin) d=lldb ;; *) d=gdb ;; esac
 d=${DEBUGGER:-$d}
 command -v "$d" > /dev/null || { echo "run-debug-test: no $d; skipped"; exit 0; }
