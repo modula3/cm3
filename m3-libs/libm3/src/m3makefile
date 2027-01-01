@@ -12,6 +12,20 @@
 
 import ("m3core")
 
+%------------------------------------------------------------------ options ---
+
+% Every program runs this code, so it is optimized unless asked otherwise:
+% -DM3_LIBS_UNOPTIMIZED leaves it to -O, for debugging the library itself.
+% The integrated back end does not optimize Modula-3, and its C has to stay
+% unoptimized while the bootstrap is d5.12.4 or older: a compiler built by
+% those can lose a register that C keeps a value in across a call (#1887).
+_IntegratedModes = {"IntegratedObject", "IntegratedAssembly", "0", "1"}
+if not defined ("M3_LIBS_UNOPTIMIZED")
+  if not (_IntegratedModes contains M3_BACKEND_MODE)
+    m3_optimize (TRUE)
+  end
+end
+
 %----------------------------------------------- machine dependent packages ---
 
 include_dir ("os")
