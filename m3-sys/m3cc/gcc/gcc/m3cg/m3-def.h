@@ -526,3 +526,5 @@ M3CG (FETCH_AND_XOR,
       UNSIGNED_INTEGER (order))
 M3CG (WIDECHAR_SIZE,
       UNSIGNED_INTEGER(bitsize))
+M3CG (ONCE,
+      VAR (var))

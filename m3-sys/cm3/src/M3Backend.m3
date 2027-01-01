@@ -11,7 +11,7 @@ IMPORT Text, Thread, Wr;
 IMPORT M3C;
 IMPORT LLGen; (* Could be a dummy.  See the m3makefile. *) 
 IMPORT M3CG, Msg, Utils, NTObjFile, M3x86, M3ObjFile;
-IMPORT M3CG_BinWr, M3CG_Ops, M3CG_Tee, M3ID;
+IMPORT M3CG_BinWr, M3CG_Once, M3CG_Ops, M3CG_Tee, M3ID;
 IMPORT Target; 
 
 VAR
@@ -77,7 +77,7 @@ PROCEDURE Open (library (* or program *): TEXT;
         log_name := target_name & "log";
         log_wr := Utils.OpenWriter (log_name, fatal := TRUE);
       END;
-      RETURN TeeBinWr (LLGen.New (log_wr,backend_mode), f_ir_name);
+      RETURN M3CG_Once.New (TeeBinWr (LLGen.New (log_wr,backend_mode), f_ir_name));
     END;
 
     (* Integrated backend: *)
@@ -94,7 +94,7 @@ PROCEDURE Open (library (* or program *): TEXT;
     END;
 
     (* m3cc backend: *)
-    RETURN M3CG_BinWr.New (target_wr);
+    RETURN M3CG_Once.New (M3CG_BinWr.New (target_wr));
   END Open;
 
 (* EXPORTED: *)

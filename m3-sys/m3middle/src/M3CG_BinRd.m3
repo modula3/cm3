@@ -28,7 +28,7 @@ TYPE
     vars   : REF ARRAY OF M3CG.Var;
     procs  : REF ARRAY OF M3CG.Proc;
     labels : REF ARRAY OF M3CG.Label;
-    version: INTEGER;  (* M3CG_Binary.Version or .OldVersion *)
+    version: INTEGER;  (* M3CG_Binary.OldVersion to .Version *)
   END;
 
 TYPE
@@ -38,7 +38,7 @@ TYPE
   END;
 
 CONST
-  CmdMap = ARRAY [Bop.begin_unit..Bop.widechar_size] OF Cmd {
+  CmdMap = ARRAY [Bop.begin_unit..Bop.once] OF Cmd {
     Cmd {Bop.begin_unit, begin_unit},
     Cmd {Bop.end_unit, end_unit},
     Cmd {Bop.import_unit, import_unit},
@@ -204,7 +204,8 @@ CONST
     Cmd {Bop.fetch_and_or,   fetch_and_or},
     Cmd {Bop.fetch_and_and,  fetch_and_and},
     Cmd {Bop.fetch_and_xor,  fetch_and_xor},
-    Cmd {Bop.widechar_size, widechar_size}
+    Cmd {Bop.widechar_size, widechar_size},
+    Cmd {Bop.once, once}
   };
 
 PROCEDURE Inhale (rd: Rd.T;  cg: M3CG.T) =
@@ -223,7 +224,7 @@ PROCEDURE Inhale (rd: Rd.T;  cg: M3CG.T) =
     FOR i := 0 TO LAST(s.labels^) DO s.labels[i] := M3CG.No_label END;
 
     cmd := Scan_int (s);
-    IF (cmd # M3CG_Binary.Version) AND (cmd # M3CG_Binary.OldVersion) THEN
+    IF (cmd < M3CG_Binary.OldVersion) OR (M3CG_Binary.Version < cmd) THEN
       Error (s, "** bad intermediate code version: expected ",
                 Fmt.Int (M3CG_Binary.Version) & ", but found ",
                 Fmt.Int (cmd));
@@ -831,6 +832,12 @@ PROCEDURE free_temp (VAR s: State) =
   BEGIN
     s.cg.free_temp (v);
   END free_temp;
+
+PROCEDURE once (VAR s: State) =
+  VAR v := Scan_var (s);
+  BEGIN
+    s.cg.once (v);
+  END once;
 
 (*---------------------------------------- static variable initialization ---*)
 

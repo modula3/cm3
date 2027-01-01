@@ -224,6 +224,7 @@ REVEAL
       declare_param         := declare_param;
       declare_temp          := declare_temp;
       free_temp             := free_temp;
+      once                  := once;
       begin_init            := begin_init;
       end_init              := end_init;
       init_int              := init_int;
@@ -2186,6 +2187,51 @@ PROCEDURE free_temp (<* UNUSED *> self: U; <* UNUSED *> v: Var) =
   BEGIN
     (* nothing to do *)
   END free_temp;
+
+PROCEDURE once (<* UNUSED *> self: U; v: Var) =
+  (* To LLVM, a load that races with a store is undef, which may be a different
+     value at each use: freeze gives it one value.  But an address must also be
+     hidden from LLVM, by an empty asm that seems to compute it, and so must the
+     contents of an aggregate, by one that seems to write it. *)
+  VAR
+    var                 := NARROW(v, LvVar);
+    val: LLVM.ValueRef;
+  BEGIN
+    IF var.type = Type.Struct THEN
+      EVAL EmptyAsm(var.lv, LLVM.VoidTypeInContext(ctx), "r,~{memory}", TRUE);
+    ELSE
+      val := LLVM.BuildLoad2(builderIR, LLvmType(var.type), var.lv, "once");
+      IF var.type = Type.Addr
+        THEN val := EmptyAsm(val, PtrTy, "=r,0", FALSE);
+        ELSE val := LLVM.BuildFreeze(builderIR, val, "once");
+      END;
+      EVAL LLVM.BuildStore(builderIR, val, var.lv);
+    END;
+  END once;
+
+PROCEDURE EmptyAsm (arg        : LLVM.ValueRef;
+                    result     : LLVM.TypeRef;
+                    constraints: TEXT;
+                    sideEffects: BOOLEAN        ): LLVM.ValueRef =
+  (* An asm without instructions, with the pointer arg as its argument. *)
+  VAR
+    typesArr: TypeArrType;
+    types                  := NewTypeArr(typesArr, 1);
+    argsArr : ValueArrType;
+    args                   := NewValueArr(argsArr, 1);
+    ty      : LLVM.TypeRef;
+    fn      : LLVM.ValueRef;
+  BEGIN
+    typesArr[0] := PtrTy;
+    argsArr[0] := arg;
+    ty := LLVM.FunctionType(result, types, 1, IsVarArg := FALSE);
+    fn := LLVM.GetInlineAsm(
+            ty, "", 0, constraints, Text.Length(constraints),
+            HasSideEffects := sideEffects, IsAlignStack := FALSE,
+            Dialect := LLVM.LLVMInlineAsmDialect.LLVMInlineAsmDialectATT,
+            CanThrow := FALSE);
+    RETURN LLVM.BuildCall2(builderIR, ty, fn, args, 1, "");
+  END EmptyAsm;
 
 (*---------------------------------------- static variable initialization ---*)
 
