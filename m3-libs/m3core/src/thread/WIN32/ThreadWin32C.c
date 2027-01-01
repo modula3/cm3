@@ -487,7 +487,6 @@ CRITICAL_SECTION ThreadWin32__activeLock;   /* global lock for list of active th
 CRITICAL_SECTION ThreadWin32__slotLock;     /* global lock for thread slots table which maps untraced to traced */
 CRITICAL_SECTION ThreadWin32__heapLock;
 CRITICAL_SECTION ThreadWin32__perfLock;
-CRITICAL_SECTION ThreadWin32__initLock;
 CRITICAL_SECTION ThreadWin32__joinLock;     /* the lock of every T's join Condition */
 CRITICAL_SECTION ThreadWin32__heapWaitMutexLock;     /* the lock of HeapWaitMutex */
 CRITICAL_SECTION ThreadWin32__heapWaitConditionLock; /* the lock of HeapWaitCondition */
@@ -499,38 +498,48 @@ EXTERN_CONST m3_uint32_t ThreadWin32__CREATE_SUSPENDED = (m3_uint32_t)CREATE_SUS
 EXTERN_CONST m3_uint32_t ThreadWin32__DUPLICATE_SAME_ACCESS = (m3_uint32_t)DUPLICATE_SAME_ACCESS;
 EXTERN_CONST m3_uint32_t ThreadWin32__INFINITE = (m3_uint32_t)INFINITE;
 
-#if 1
+void ThreadWin32__DelCriticalSection(PCRITICAL_SECTION volatile*);
 
-/* Previously the size of CRITICAL_SECTION is exposed in Modula-3,
- * and paired with a boolean for on-demand initialization.
- * This was efficient, however required rewriting "windows.h"
- * in Modula-3 and is less abstracted than the pthread code.
+/* CRITICAL_SECTION size is not exposed in Modula-3 (less rewriting of windows.h).
+ * And this must be in untraced heap.
  */
-
-PCRITICAL_SECTION
-ThreadWin32__NewCriticalSection(void)
+void ThreadWin32__NewCriticalSection(PCRITICAL_SECTION volatile* ppcs)
 {
-    PCRITICAL_SECTION p = (PCRITICAL_SECTION)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*p));
-    if (p)
-        InitializeCriticalSection(p);
-    return p;
+    PCRITICAL_SECTION pcs = 0;
+
+    if (*ppcs) {
+        /* There was a race, and another thread initialized successfully first. */
+        return;
+    }
+    pcs = (PCRITICAL_SECTION)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*pcs));
+    if (!pcs) {
+        /* Low memory. Caller will throw exception, unless another thread has since initialized. */
+        return;
+    }
+    InitializeCriticalSection(pcs);
+    if (InterlockedCompareExchangePointer((PVOID volatile*)ppcs, pcs/*exchange*/, NULL/*compare*/)) {
+        /* Another thread intialized at about the same time and won the race. We must accept theirs
+        * as it is already published and in use. Delete ours. */
+        ThreadWin32__DelCriticalSection(&pcs);
+        return;
+    }
+    /* This thread initialized and won all races. */
 }
 
 void
 ThreadWin32__DelCriticalSection(
-    PCRITICAL_SECTION * a
+    PCRITICAL_SECTION volatile * a
     )
 {
     PCRITICAL_SECTION b;
     if (!a) return;
-    b = *a;
-    *a = 0;
+    /* In a race, RegisterFinalCleanup is called multiple times for a Mutex or Condition.
+     * Interlocked is maybe unnecessary. */
+    b = (PCRITICAL_SECTION)InterlockedExchangePointer((PVOID volatile*)a, NULL);
     if (!b) return;
     DeleteCriticalSection(b);
     HeapFree(GetProcessHeap(), 0, b);
 }
-
-#endif
 
 /* A thread that has made no GDI or USER call is not a GUI thread and has
  * no GDI batch to flush.  Calling GdiFlush would make it a GUI thread

@@ -29,9 +29,6 @@ FROM WinBaseTypes IMPORT const_UINT32;
 <*EXTERNAL ThreadWin32__slotLock*> VAR slotLock: CRITICAL_SECTION;
     (* Global lock for thread slot table that maps untraced to traced *)
 
-<*EXTERNAL ThreadWin32__initLock*> VAR initLock: CRITICAL_SECTION;
-    (* Global lock for initializing locks *)
-
 <*EXTERNAL ThreadWin32__joinLock*> VAR joinLock: CRITICAL_SECTION;
     (* The lock of every T's join Condition, which therefore needs
        no lock of its own, and no cleanup *)
@@ -91,7 +88,7 @@ PROCEDURE GdiFlushIfGUI();
    and a GUI thread is much slower to exit. *)
 
 <*EXTERNAL ThreadWin32__NewCriticalSection*>
-PROCEDURE NewCriticalSection(): PCRITICAL_SECTION;
+PROCEDURE NewCriticalSection(VAR criticalSection:PCRITICAL_SECTION);
 
 <*EXTERNAL ThreadWin32__DelCriticalSection*>
 PROCEDURE DelCriticalSection(VAR a:PCRITICAL_SECTION);
