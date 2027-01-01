@@ -122,6 +122,12 @@ PROCEDURE CheckLoadTracedBlock (dst, map: ADDRESS;  n, stride: INTEGER);
 
 PROCEDURE CheckStoreTraced (ref: REFANY);
 
+<*EXTERNAL RTMisc__CopyElements*>
+PROCEDURE CopyElements (src, dest: ADDRESS;  len: INTEGER);
+(* Copy 'len' bytes from 'src' to 'dest', which may overlap, never moving part
+   of an element that is aligned to its size (1, 2 or 4 bytes, or a word).
+   For records and arrays with elements that a race must not mix. *)
+
 PROCEDURE NoOp ();
 (* Used to guarantee a landingpad is reachable in cases of try blocks
    having no invokeable procedures. Does nothing. *)

@@ -12,3 +12,4 @@ p266  # qemu-user only: as p459; its four test threads are alive when it collect
 p494  # qemu-user only: as p459 ("Thread client error: 22"); it collects while two threads read
 p496  # qemu-user only: as p459 ("Thread client error: 22"); a second thread allocates enough to start a collection
 p506  # qemu-user only: as p459 ("Thread client error: 22"); threads copy while the main thread collects
+p504  # qemu-user only: as p459; threads copy while another allocates enough to start collections

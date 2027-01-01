@@ -1727,7 +1727,7 @@ PROCEDURE GenCopyOpenArgValueDyn
 (* TODO: call NoteWrite, as needed. *)
 
     IF NOT barrier THEN
-      CG.Copy_n (Target.Byte, overlap := FALSE);
+      RunTyme.EmitCopyBytes (OpenArrayType.NonopenEltType (argRepType));
       RETURN;
     END;
     eltBytes := OpenArrayType.EltPack (argRepType) DIV Target.Byte;
@@ -1739,7 +1739,7 @@ PROCEDURE GenCopyOpenArgValueDyn
     CG.Push (src);
     CG.ForceStacked ();
     CG.Push (nBytes);
-    CG.Copy_n (Target.Byte, overlap := FALSE);
+    RunTyme.EmitCopyBytes (OpenArrayType.NonopenEltType (argRepType));
     CG.Free (src);
     CG.Push (nBytes);
     CG.Load_intt (eltBytes);
@@ -1931,7 +1931,8 @@ PROCEDURE PrepRecurse
                   CG.Open_elt_ptr (eltAlign);
                 END;
                 <* ASSERT argLevelInfo.staticLen >= 0 *>
-                CG.Copy (constrEltPack, overlap := FALSE);
+                RunTyme.EmitCopy (argRepType, constrEltPack,
+                                  overlap := FALSE, barrier := FALSE);
                 IF Expr.CopyNeedsBarrier (wArgExpr) THEN
                   GenPushLHSEltsAddr (top, argFlatOffset, eltAlign);
                   IF argOpenDepth = 0 THEN
@@ -2124,7 +2125,8 @@ PROCEDURE PrepRecurse
   (* CHECK: That this won't straddle word boundary. *)
 		CG.Store_indirect (Target.Integer.cg_type, 0, constrEltPack);
 	      ELSE
-		CG.Copy (constrEltPack, overlap := FALSE);
+		RunTyme.EmitCopy (constrLevelInfo.repType, constrEltPack,
+		                  overlap := FALSE, barrier := FALSE);
 	      END;
 	    END (* WITH constrLevelInfo*);
 
@@ -2340,7 +2342,8 @@ PROCEDURE InnerCompile (top: T; StaticOnly: BOOLEAN) =
         IF top.state < StateTyp.Compiled THEN (* Don't copy twice. *)
           CG.Push (top.finalVal);
           CG.Load_addr_of_temp (top.buildTempVar, 0, top.topRepAlign);
-          CG.Copy (top.totalSize, overlap := FALSE);
+          RunTyme.EmitCopy (top.repType, top.totalSize,
+                            overlap := FALSE, barrier := FALSE);
         END;
         CG.Push (top.finalVal);
         CG.Free (top.finalVal);

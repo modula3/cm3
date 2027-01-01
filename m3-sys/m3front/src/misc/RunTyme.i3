@@ -20,7 +20,8 @@ TYPE
     Abort, AssertFailed, DebugMsg,
     TextLitInfo, TextLitGetChar, TextLitGetWideChar,
     TextLitGetChars, TextLitGetWideChars,
-    CheckLoadTracedRef, CheckLoadTracedBlock, CheckStoreTraced, NoOp
+    CheckLoadTracedRef, CheckLoadTracedBlock, CheckStoreTraced,
+    CopyElements, NoOp
   };
 
 PROCEDURE Import ();
@@ -50,12 +51,31 @@ PROCEDURE EmitCopy (t: M3.Type;  size: INTEGER;  overlap, barrier: BOOLEAN);
 (* CG.Copy (size, overlap) of a value of type 't', followed, if 'barrier',
    by the read barrier on the destination.  A block copy loads every
    reference in the block, so when the source is global, heap or indirect
-   storage each of them needs the barrier, as a single load would. *)
+   storage each of them needs the barrier, as a single load would.
+
+   If 't' CanMix, the copy moves each of its scalars whole.  That may take a
+   call (CopyCalls), which cannot come among the parameters of another. *)
 
 PROCEDURE EmitCopy_n (eltT: M3.Type;  eltPack: INTEGER;
                       overlap, barrier: BOOLEAN);
 (* CG.Copy_n (eltPack, overlap) of elements of type 'eltT', followed, if
    'barrier', by the read barrier on the destination.  PRE: s2.A and s1.A
    are ForceStacked. *)
+
+PROCEDURE EmitCopyBytes (eltT: M3.Type);
+(* CG.Copy_n (Target.Byte, overlap := FALSE) of elements of type 'eltT', whole
+   if 'eltT' CanMix.  PRE: s2.A and s1.A are ForceStacked. *)
+
+PROCEDURE CanMix (t: M3.Type): BOOLEAN;
+(* Could a copy of a 't' that races with a store to it get part of an old
+   value and part of a new one, and so a value that the language could not
+   have made?  True of references, procedures, and enumerations and subranges
+   wider than a byte that do not use every value of their bits, and of a
+   record or array that contains one.  A mixture of two INTEGERs is only a
+   wrong value (docs/notes/memory-model.md). *)
+
+PROCEDURE CopyCalls (t: M3.Type;  size: INTEGER): BOOLEAN;
+(* Does EmitCopy of 'size' bits of a value of type 't' call the runtime, even
+   with no barrier? *)
 
 END RunTyme.

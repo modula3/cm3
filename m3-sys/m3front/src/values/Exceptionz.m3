@@ -142,10 +142,11 @@ PROCEDURE EmitRaise (v: Value.T;  arg: Expr.T) =
       arg_type := info.stk_type;
       Expr.Prep (arg);
       AssignStmt.EmitRTCheck (t.tipe, arg);
-      IF (arg_type # CG.Type.Addr) AND Expr.CopyNeedsBarrier (arg) THEN
+      IF (arg_type # CG.Type.Addr) AND (Expr.CopyNeedsBarrier (arg)
+             OR Expr.IsShared (arg) AND RunTyme.CanMix (expr_type)) THEN
         (* Copy the argument now, with the read barrier on the references
-           the copy loads: the barrier is a call, so it cannot come among
-           the raise call's parameters. *)
+           the copy loads, and with its scalars whole: either may take a
+           call, which cannot come among the raise call's parameters. *)
         Formal.GenCopy (expr_type, barrier := TRUE);
         arg_type := CG.Type.Addr;  (* copied *)
       END;
@@ -429,7 +430,7 @@ PROCEDURE EmitBody (x: Raiser) =
     CG.Push (ptr);
     CG.Boost_addr_alignment (align);
     CG.Load_addr (x.arg, 0, align);
-    CG.Copy (info.size, overlap := FALSE);
+    RunTyme.EmitCopy (t.tipe, info.size, overlap := FALSE, barrier := FALSE);
 
     (* RAISE (e, ptr) *)
     proc := RunTyme.LookUpProc (RunTyme.Hook.RaiseEx);

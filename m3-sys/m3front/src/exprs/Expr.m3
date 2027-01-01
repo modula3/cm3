@@ -188,6 +188,15 @@ PROCEDURE LoadNeedsBarrier (container: T;  loaded: Type.T): BOOLEAN =
   END LoadNeedsBarrier;
 
 (* EXPORTED: *)
+PROCEDURE IsShared (src: T): BOOLEAN =
+  BEGIN
+    IF src = NIL THEN RETURN FALSE END;
+    <* ASSERT src.checked *>
+    RETURN src.isDesignator ()
+           AND NOT (src.inFrame () OR ConstValue (src) # NIL);
+  END IsShared;
+
+(* EXPORTED: *)
 PROCEDURE CopyNeedsBarrier (src: T): BOOLEAN =
   VAR info: Type.Info;  t: Type.T;
   BEGIN
@@ -198,8 +207,7 @@ PROCEDURE CopyNeedsBarrier (src: T): BOOLEAN =
     IF NOT Type.IsStructured (t) THEN RETURN FALSE END;
     EVAL Type.CheckInfo (t, info);
     IF NOT info.isTraced THEN RETURN FALSE END;
-    IF NOT src.isDesignator () THEN RETURN FALSE END;
-    RETURN NOT (src.inFrame () OR ConstValue (src) # NIL);
+    RETURN IsShared (src);
   END CopyNeedsBarrier;
 
 (* EXPORTED: *)

@@ -381,6 +381,7 @@ PROCEDURE CheckTorn (t: T) =
     END;
   END CheckTorn;
 
+(*EXPORTED*)
 PROCEDURE HasSpareBits (t: T): BOOLEAN =
   (* Do t's bits have values that are no value of t?  Then a mixture of the
      bits of two values of t can be one. *)

@@ -579,7 +579,8 @@ PROCEDURE EmitReturn (expr: Expr.T;  fromFinally: BOOLEAN) =
           EVAL Type.CheckInfo (z.type, ret_info);
           Variable.LoadLValue (z.variable);
           CG.Load_addr_of_temp (z.tmp_result, 0, ret_info.alignment);
-          CG.Copy (ret_info.size, overlap := FALSE);
+          RunTyme.EmitCopy (z.type, ret_info.size, overlap := FALSE,
+                            barrier := FALSE);
         END;
         IF (z.type = NIL) THEN
           (* there's no return value *)

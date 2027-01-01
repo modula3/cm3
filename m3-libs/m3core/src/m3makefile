@@ -76,6 +76,9 @@ if defined ("M3_BACKEND_MODE")
   end
 end
 
+% last: it turns on m3_optimize
+include_dir ("runtime/copy")
+
 % m3_option ("-times")
 
 % These are special objects.

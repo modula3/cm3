@@ -6,7 +6,7 @@ MODULE RunTyme;
 
 IMPORT M3ID, Value, ValueRep, Scope, Module, Error, Procedure;
 IMPORT CG, M3RT, Target, TInt, M3;
-IMPORT Host, Type, TipeMap;
+IMPORT Host, Type, TipeMap, ArrayType, OpenArrayType, RecordType, Field;
 
 CONST
   RunTimeModuleName = "RTHooks";
@@ -24,7 +24,8 @@ CONST
     "ReportFault", "AssertFailed", "DebugMsg",
     "TextLitInfo", "TextLitGetChar", "TextLitGetWideChar",
     "TextLitGetChars", "TextLitGetWideChars",
-    "CheckLoadTracedRef", "CheckLoadTracedBlock", "CheckStoreTraced", "NoOp"
+    "CheckLoadTracedRef", "CheckLoadTracedBlock", "CheckStoreTraced",
+    "CopyElements", "NoOp"
   };
 
 VAR
@@ -243,18 +244,148 @@ PROCEDURE PassBlockParam (i: [0..3];  dst: CG.Val;  map: INTEGER;  n: CG.Val;
     END;
   END PassBlockParam;
 
+(*--------------------------------------------- copies that move scalars whole ---*)
+
+CONST
+  MaxInlineBits  = 64 * 8;   (* copy no more than this in line, ... *)
+  MaxInlineUnits = 16;       (* ... in no more pieces than this *)
+
+PROCEDURE CanMix (t: M3.Type): BOOLEAN =
+  VAR info: Type.Info;  u, index, elt: Type.T;  fields: Value.T;  field: Field.Info;
+  BEGIN
+    IF t = NIL THEN RETURN FALSE END;
+    u := Type.CheckInfo (t, info);
+    IF 0 <= info.size AND info.size <= Target.Byte THEN RETURN FALSE END;
+    u := Type.CheckInfo (Type.StripPacked (u), info);
+    CASE info.class OF
+    | Type.Class.Ref, Type.Class.Object, Type.Class.Opaque,
+      Type.Class.Procedure =>
+        RETURN TRUE;
+    | Type.Class.Enum, Type.Class.Subrange =>
+        RETURN Type.HasSpareBits (t);
+    | Type.Class.Array =>
+        RETURN ArrayType.Split (u, index, elt) AND CanMix (elt);
+    | Type.Class.OpenArray =>
+        RETURN CanMix (OpenArrayType.NonopenEltType (u));
+    | Type.Class.Record =>
+        IF NOT RecordType.Split (u, fields) THEN RETURN FALSE END;
+        WHILE fields # NIL DO
+          Field.Split (fields, field);
+          IF CanMix (field.type) THEN RETURN TRUE END;
+          fields := fields.next;
+        END;
+        RETURN FALSE;
+    ELSE
+        RETURN FALSE;
+    END;
+  END CanMix;
+
+PROCEDURE CopyUnit (t: M3.Type): INTEGER =
+  (* The bits to move at once to copy a value of type 't': its alignment, up
+     to a word.  Every scalar in it is in one unit, or is a whole number of
+     them, on a 32-bit target, and is then checked where it is loaded
+     (Type.CheckTorn). *)
+  VAR info: Type.Info;  u := Target.Byte;
+  BEGIN
+    IF OpenArrayType.Is (t) THEN t := OpenArrayType.NonopenEltType (t) END;
+    EVAL Type.CheckInfo (t, info);
+    WHILE u < Target.Word.size AND info.alignment MOD (2 * u) = 0 DO u := 2 * u END;
+    RETURN u;
+  END CopyUnit;
+
+PROCEDURE CopyCalls (t: M3.Type;  size: INTEGER): BOOLEAN =
+  BEGIN
+    RETURN size MOD Target.Byte = 0 AND CanMix (t)
+           AND (size > MaxInlineBits OR size > MaxInlineUnits * CopyUnit (t));
+  END CopyCalls;
+
+PROCEDURE Copy (t: M3.Type;  size: INTEGER;  overlap: BOOLEAN) =
+  (* CG.Copy, moving each scalar whole if 't' CanMix *)
+  VAR src, dst: CG.Val;
+  BEGIN
+    IF CopyCalls (t, size) THEN
+      src := CG.Pop ();
+      dst := CG.Pop ();
+      CallCopyElements (src, dst, NIL, size DIV Target.Byte);
+      CG.Free (src);
+      CG.Free (dst);
+    ELSIF size MOD Target.Byte = 0 AND CanMix (t) THEN
+      CG.Copy_units (size, CopyUnit (t));
+    ELSE
+      CG.Copy (size, overlap);
+    END;
+  END Copy;
+
+PROCEDURE Copy_n (eltT: M3.Type;  eltPack: INTEGER;  overlap: BOOLEAN) =
+  (* CG.Copy_n, moving each scalar whole if 'eltT' CanMix *)
+  VAR n, src, dst: CG.Val;
+  BEGIN
+    IF eltPack MOD Target.Byte # 0 OR NOT CanMix (eltT) THEN
+      CG.Copy_n (eltPack, overlap);
+      RETURN;
+    END;
+    n := CG.Pop ();
+    src := CG.Pop ();
+    dst := CG.Pop ();
+    CallCopyElements (src, dst, n, eltPack DIV Target.Byte);
+    CG.Free (n);
+    CG.Free (src);
+    CG.Free (dst);
+  END Copy_n;
+
+PROCEDURE EmitCopyBytes (eltT: M3.Type) =
+  BEGIN
+    IF CanMix (eltT)
+      THEN Copy_n (eltT, Target.Byte, overlap := FALSE);
+      ELSE CG.Copy_n (Target.Byte, overlap := FALSE);
+    END;
+  END EmitCopyBytes;
+
+PROCEDURE CallCopyElements (src, dst, n: CG.Val;  bytes: INTEGER) =
+  (* RTHooks.CopyElements (src, dst, n * bytes); n = 1 if NIL *)
+  VAR proc := LookUpProc (Hook.CopyElements);
+  BEGIN
+    Procedure.StartCall (proc);
+    IF Target.DefaultCall.args_left_to_right THEN
+      FOR i := 0 TO 2 DO PassCopyParam (i, src, dst, n, bytes) END;
+    ELSE
+      FOR i := 2 TO 0 BY -1 DO PassCopyParam (i, src, dst, n, bytes) END;
+    END;
+    Procedure.EmitCall (proc);
+  END CallCopyElements;
+
+PROCEDURE PassCopyParam (i: [0..2];  src, dst, n: CG.Val;  bytes: INTEGER) =
+  BEGIN
+    CASE i OF
+    | 0 => CG.Push (src);
+           CG.Pop_param (CG.Type.Addr);
+    | 1 => CG.Push (dst);
+           CG.Pop_param (CG.Type.Addr);
+    | 2 => IF n = NIL THEN
+             CG.Load_intt (bytes);
+           ELSE
+             CG.Push (n);
+             IF bytes # 1 THEN
+               CG.Load_intt (bytes);
+               CG.Multiply (Target.Integer.cg_type);
+             END;
+           END;
+           CG.Pop_param (Target.Integer.cg_type);
+    END;
+  END PassCopyParam;
+
 PROCEDURE EmitCopy (t: M3.Type;  size: INTEGER;  overlap, barrier: BOOLEAN) =
   VAR src, dst: CG.Val;
   BEGIN
     IF NOT (barrier AND BlockNeedsBarrier (t)) THEN
-      CG.Copy (size, overlap);
+      Copy (t, size, overlap);
       RETURN;
     END;
     src := CG.Pop ();
     dst := CG.Pop ();
     CG.Push (dst);
     CG.Push (src);
-    CG.Copy (size, overlap);
+    Copy (t, size, overlap);
     CG.Free (src);
     CG.Push (dst);
     CG.Free (dst);
@@ -266,7 +397,7 @@ PROCEDURE EmitCopy_n (eltT: M3.Type;  eltPack: INTEGER;
   VAR n, src, dst: CG.Val;
   BEGIN
     IF NOT (barrier AND BlockNeedsBarrier (eltT)) THEN
-      CG.Copy_n (eltPack, overlap);
+      Copy_n (eltT, eltPack, overlap);
       RETURN;
     END;
     <* ASSERT eltPack MOD Target.Byte = 0 *>
@@ -278,7 +409,7 @@ PROCEDURE EmitCopy_n (eltT: M3.Type;  eltPack: INTEGER;
     CG.Push (src);
     CG.ForceStacked ();
     CG.Push (n);
-    CG.Copy_n (eltPack, overlap);
+    Copy_n (eltT, eltPack, overlap);
     CG.Free (src);
     CG.Push (dst);
     CG.Free (dst);
