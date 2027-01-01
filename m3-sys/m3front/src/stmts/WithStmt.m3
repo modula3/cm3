@@ -121,6 +121,7 @@ PROCEDURE Compile (p: P): Stmt.Outcomes =
     dope_size: INTEGER;
     t, tlhs: Type.T;
     global, indirect, traced: BOOLEAN;
+    temps: CG.HeldTemps := NIL;
   BEGIN
     t := Type.CheckInfo (Value.TypeOf (p.var), info);
 
@@ -145,6 +146,12 @@ PROCEDURE Compile (p: P): Stmt.Outcomes =
         Expr.Prep (p.expr);
         Expr.Compile (p.expr);
         val := CG.Pop ();
+        IF p.kind = Kind.openarray AND NOT Expr.IsDesignator (p.expr) THEN
+          (* The alias copies only the dope: the elements can be in a
+             temporary (SUBARRAY (F (), 1, n)), which the statements of the
+             body must not reuse. *)
+          temps := CG.Hold_temps ();
+        END;
     END;
 
     (* open the new scope *)
@@ -205,6 +212,7 @@ PROCEDURE Compile (p: P): Stmt.Outcomes =
       oc := Stmt.Compile (p.body);
       Scope.Exit (p.scope);
     Scope.Pop (zz);
+    IF temps # NIL THEN CG.Release_held_temps (temps) END;
     RETURN oc;
   END Compile;
 

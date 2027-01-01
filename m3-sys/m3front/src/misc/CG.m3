@@ -589,6 +589,27 @@ PROCEDURE Free_temps () =
     END;
   END Free_temps;
 
+REVEAL HeldTemps = BRANDED "CG.HeldTemps" REF RECORD list: TempWrapper END;
+
+(* EXPORTED: *)
+PROCEDURE Hold_temps (): HeldTemps =
+  VAR t := NEW (HeldTemps, list := busy_temps);
+  BEGIN
+    busy_temps := NIL;
+    RETURN t;
+  END Hold_temps;
+
+(* EXPORTED: *)
+PROCEDURE Release_held_temps (t: HeldTemps) =
+  VAR w := t.list;
+  BEGIN
+    IF (w = NIL) THEN RETURN END;
+    WHILE (w.next # NIL) DO w := w.next END;
+    w.next := busy_temps;
+    busy_temps := t.list;
+    t.list := NIL;
+  END Release_held_temps;
+
 (******
 PROCEDURE Free_one_temp (v: Var) =
   VAR w := busy_temps;  last_w : TempWrapper := NIL;
@@ -1865,6 +1886,18 @@ x10 := stack[SCheck(1,"Load_indirect-x10")];
           LoadIndirectSimple (x, t, addr_align);
           ForceStacked ();
         END
+      ELSIF x.addr_align MOD t_align # 0 AND s <= Target.Word.size
+            AND PackedAs (t) # Type.Void THEN
+        (* A value of another type in a packed field or element: load its
+           bits. *)
+        Load_indirect (PackedAs (t), 0, s);
+        ForceStacked ();
+        IF t = Type.Reel THEN
+          IF Target.Integer.cg_type # Type.Int32 THEN
+            Loophole (Target.Integer.cg_type, Type.Int32);
+          END;
+          Loophole (Type.Int32, t);
+        END;
       ELSE
         Err ("unaligned partial-word load_indirect, type="& Target.TypeNames[t]
             & "  s/a=" & Fmt.Int (s) & "/" & Fmt.Int (x.addr_align));
@@ -1874,6 +1907,20 @@ x10 := stack[SCheck(1,"Load_indirect-x10")];
       END;
     END (*WITH*);
   END Load_indirect;
+
+PROCEDURE PackedAs (t: Type): Type =
+(* The word type whose loads and stores move the bits of a t that is not
+   aligned as a t, or Void. *)
+  BEGIN
+    CASE t OF
+    | Type.Word8, Type.Word16, Type.Word32, Type.Word64,
+      Type.Int8, Type.Int16, Type.Int32, Type.Int64 =>
+        IF StackType[t] # t THEN RETURN StackType[t] END;
+        RETURN Type.Void;
+    | Type.Reel => RETURN Target.Integer.cg_type;
+    ELSE RETURN Type.Void;
+    END;
+  END PackedAs;
 
 PROCEDURE FoldOddBits (VAR x: ValRec;  VAR odd: INTEGER) =
 (* x has run-time bits, and odd is its static offset modulo the container
@@ -2248,6 +2295,17 @@ PROCEDURE Store_indirect (t: Type; addedOffset: Offset;  s: Size) =
               & "  s/a=" & Fmt.Int (s) & "/" & Fmt.Int (x.addr_align));
           IndirectStoreSimple (x, t, t);
           END 
+      ELSIF x.addr_align MOD t_align # 0 AND s <= Target.Word.size
+            AND PackedAs (t) # Type.Void THEN
+        (* as in Load_indirect *)
+        IF t = Type.Reel THEN
+          Loophole (t, Type.Int32);
+          IF Target.Integer.cg_type # Type.Int32 THEN
+            Loophole (Type.Int32, Target.Integer.cg_type);
+          END;
+        END;
+        Store_indirect (PackedAs (t), 0, s);
+        RETURN;
       ELSE
         Err ("unaligned partial-word store_indirect, type="& Target.TypeNames[t]
             & "  s/a=" & Fmt.Int (s) & "/" & Fmt.Int (x.addr_align));
