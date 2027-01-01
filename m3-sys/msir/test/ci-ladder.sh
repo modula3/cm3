@@ -145,10 +145,33 @@ smoke
 log "Stage-3 cm3 rebuilds the compiler (IR only compared)"
 build_through_msir "$WORK/ir-3"
 
+# Do two files that opt wrote (bitcode, unlike cm3's own text) hold the same
+# code?  The same opt on the same input may write a module's table of value
+# names in another order from run to run: LLVM 22 writes m3core's
+# RTPacking_opt.mb six ways, all with one text and one object file.
+same_opt_code() {
+  case $1 in *_opt.mb|*_opt.ib) ;; *) return 1 ;; esac
+  opt -S <"$1" >"$WORK/opt-a.ll" && opt -S <"$2" >"$WORK/opt-b.ll" &&
+    [ -s "$WORK/opt-a.ll" ] && cmp -s "$WORK/opt-a.ll" "$WORK/opt-b.ll"
+}
+
+# List the files that differ between two stages, one diff -rq line each.
+differing() {
+  { diff -rq "$1" "$2" || [ $? = 1 ]; } | while read -r line; do
+    f=$(echo "$line" | sed -n 's/^Files \(.*\) and .* differ$/\1/p')
+    if [ -n "$f" ] && same_opt_code "$f" "$2/${f#"$1/"}"; then
+      echo "same code, another order of names: ${f#"$1/"}" >&2
+    else
+      echo "$line"
+    fi
+  done
+}
+
 log "Fixpoint"
 for pair in "ir-1 ir-2" "ir-2 ir-3"; do
   set -- $pair
-  if diff -rq "$WORK/$1" "$WORK/$2" >"$WORK/diff-$1-$2.txt"; then
+  differing "$WORK/$1" "$WORK/$2" >"$WORK/diff-$1-$2.txt"
+  if [ ! -s "$WORK/diff-$1-$2.txt" ]; then
     echo "$1 == $2 ($(find "$WORK/$1" -type f | wc -l | tr -d ' ') files)"
   else
     fail "fixpoint: $1 and $2 differ ($(wc -l <"$WORK/diff-$1-$2.txt" | tr -d ' ') files)"
