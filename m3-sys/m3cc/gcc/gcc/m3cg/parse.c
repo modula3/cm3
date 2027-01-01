@@ -6970,10 +6970,18 @@ incompatible:
 
 /* var has just been given a value from memory that other threads may write.
    An empty asm that may change var keeps gcc from loading the value again in
-   place of var, as it otherwise may, for example when it spills var.  */
+   place of var, as it otherwise may, for example when it spills var.  It does
+   so only when it optimizes.  */
 M3CG_HANDLER (ONCE)
 {
-  tree out = build_tree_list (build_tree_list (NULL_TREE, build_string (2, "+r")),
+  if (!optimize)
+    return;
+  /* A floating-point value may not fit "r".  */
+  bool in_memory = AGGREGATE_TYPE_P (TREE_TYPE (var)) || FLOAT_TYPE_P (TREE_TYPE (var));
+  if (in_memory)
+    TREE_ADDRESSABLE (var) = true;
+  tree out = build_tree_list (build_tree_list (NULL_TREE,
+                                               build_string (2, in_memory ? "+m" : "+r")),
                               var);
 #if GCC45
   add_stmt (build5 (ASM_EXPR, t_void, build_string (0, ""), out,

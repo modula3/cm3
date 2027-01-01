@@ -11,7 +11,7 @@
 
 MODULE MSIRToM3CG;
 
-IMPORT RTParams, Stdio, MSIR, MSIRPrinter, MSIRRuntime, MSIROnce, M3CG, M3CG_Ops, M3ID, RefSeq, TextIntTbl, M3RT, Target, TargetMap, TFloat, TInt, TWord, TextRefTbl, Fmt,
+IMPORT RTParams, Stdio, MSIR, MSIRPrinter, MSIRRuntime, M3CG, M3CG_Ops, M3ID, RefSeq, TextIntTbl, M3RT, Target, TargetMap, TFloat, TInt, TWord, TextRefTbl, Fmt,
        Text, Word, Wr, Thread, FileWr, OSError, TextSeq, TextArraySort, TextWr;
 
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
@@ -630,7 +630,6 @@ PROCEDURE Lowerable (m: MSIR.Module;  why: Wr.T := NIL): BOOLEAN =
       IF u # NIL THEN Fail (w, "runtime hook not bound: " & u);  RETURN FALSE END;
     END;
     MSIRRuntime.Expand (m, KeepCheck);  (* D31-D36: the runtime ops become code *)
-    MSIROnce.Mark (m);
     Setup (m);
     IF MSIR.ModuleIncomplete (m) # NIL THEN
       Fail (w, "incomplete: " & MSIR.ModuleIncomplete (m));
@@ -1422,7 +1421,6 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T;  loadMap := FALSE) =
   BEGIN
     Int := Target.Integer.cg_type;  Wrd := Target.Word.cg_type;
     MSIRRuntime.Expand (m, KeepCheck);  (* D31-D36; idempotent after Lowerable *)
-    MSIROnce.Mark (m);
     Setup (m);
     cg := c;  (* M3CG.T's methods are revealed by M3CG_Ops *)
     procs := NEW (TextRefTbl.Default).init ();
@@ -2384,10 +2382,6 @@ PROCEDURE Def (v: MSIR.Value) =
       RETURN;
     END;
     cg.store (l.var, 0, ZType (l.t), ZType (l.t));
-    VAR d := MSIR.ValueDefInsn (v);
-    BEGIN
-      IF d # NIL AND MSIR.InsnOnce (d) THEN cg.once (l.var) END;
-    END;
   END Def;
 
 PROCEDURE LabelOf (b: MSIR.Block): M3CG.Label =
@@ -3124,7 +3118,6 @@ PROCEDURE Deferrable (i: MSIR.Insn): BOOLEAN =
   VAR res := MSIR.InsnResult (i);  t: MSIR.T;
   BEGIN
     IF res = NIL OR NOT MSIR.InsnOp (i) IN DeferrableOps THEN RETURN FALSE END;
-    IF MSIR.InsnOnce (i) THEN RETURN FALSE END;  (* it needs a variable *)
     t := MSIR.ValueType (res);
     (* Not a value wider than a word (LONGINT on a 32-bit target): the
        integrated back end keeps those in register pairs, and chains of them

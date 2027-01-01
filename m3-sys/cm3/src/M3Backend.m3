@@ -11,7 +11,7 @@ IMPORT Text, Thread, Wr;
 IMPORT M3C;
 IMPORT LLGen; (* Could be a dummy.  See the m3makefile. *) 
 IMPORT M3CG, Msg, Utils, NTObjFile, M3x86, M3ObjFile;
-IMPORT M3CG_BinWr, M3CG_Ops, M3CG_Tee, M3CG_Wr, M3CG_DoNothing, M3ID;
+IMPORT M3CG_BinWr, M3CG_Once, M3CG_Ops, M3CG_Tee, M3CG_Wr, M3CG_DoNothing, M3ID;
 IMPORT MSIR, MSIREmit, MSIRToM3CG, MSIRToC, RTParams, Stdio, FileWr, OSError;
 IMPORT Target, Host; 
 
@@ -143,7 +143,7 @@ PROCEDURE Open (library (* or program *): TEXT;
         log_name := target_name & "log";
         log_wr := Utils.OpenWriter (log_name, fatal := TRUE);
       END;
-      cg := LLGen.New (log_wr,backend_mode);
+      cg := M3CG_Once.New (LLGen.New (log_wr,backend_mode));
     ELSIF backend_mode IN Target.BackendIntegratedSet THEN
       (* Integrated backend: *)
       <*ASSERT obj_file = NIL *>
@@ -158,7 +158,7 @@ PROCEDURE Open (library (* or program *): TEXT;
     ELSE
       (* m3cc backend, or a stand-alone LLVM translator: the binary M3CG
          file is the target. *)
-      cg := M3CG_BinWr.New (target_wr);
+      cg := M3CG_Once.New (M3CG_BinWr.New (target_wr));
       tee := FALSE;
     END;
 

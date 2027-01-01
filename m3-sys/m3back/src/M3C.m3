@@ -11,7 +11,7 @@ FROM M3CG IMPORT Type, ZType, AType, RType, IType, MType;
 FROM M3CG IMPORT CompareOp, ConvertOp, RuntimeError, MemoryOrder, AtomicOp;
 FROM Target IMPORT CGType;
 FROM M3CG_Ops IMPORT ErrorHandler;
-IMPORT M3CG_MultiPass, M3CG_DoNothing, M3CG_Binary, RTIO;
+IMPORT M3CG_MultiPass, M3CG_DoNothing, M3CG_Binary, M3CG_Once, RTIO;
 IMPORT CharSeq, CharSeqRep, RTParams;
 FROM M3CC IMPORT IntToDec, IntToHex, UIntToHex, INT32;
 IMPORT TextSetDef, Fmt, CTarget;
@@ -69,6 +69,7 @@ T = M3CG_DoNothing.T OBJECT
         procs_pending_output: RefSeq.T := NIL; (*TODO*) (* Proc_t *)
         typeidToType: IntRefTbl.T := NIL;
         pendingTypes: RefSeq.T := NIL; (* Type_t *)
+        once: M3CG_Once.Marks := NIL; (* by op_index: the loads whose value must be kept *)
         temp_vars: REF ARRAY OF Var_t := NIL; (* for check_* to avoid double evaluation, and pop_static_link *)
         current_block: Block_t := NIL;
 
@@ -250,7 +251,6 @@ T = M3CG_DoNothing.T OBJECT
         exchange := exchange;
         compare_exchange := compare_exchange;
         fence := fence;
-        once := once;
         fetch_and_op := fetch_and_op;
     END;
 
@@ -2206,6 +2206,7 @@ TYPE Var_t = M3CG.Var OBJECT
     initAll := FALSE;
     store   := FALSE; (* has a store been seen, i.e. before a load? *)
     loadBeforeStore := FALSE;
+    once := FALSE; (* a structure passed by value: see M3CG_Once *)
 
     METHODS
         Declare(): TEXT := Var_Declare;
@@ -2982,6 +2983,9 @@ BEGIN
     x.comment("begin: imports");
     self.Replay(NEW(Imports_t, self := x), index);
     x.comment("end: imports");
+
+    (* loads whose value is tested and then used *)
+    x.once := M3CG_Once.Mark(self);
 
     (* discover all locals, including temps and params and check_* *)
 
@@ -4811,10 +4815,11 @@ PROCEDURE Locals_declare_param(
     up_level: BOOLEAN;
     <*UNUSED*>frequency: Frequency;
     typename: Name): M3CG.Var =
+VAR param: M3CG.Var;
 BEGIN
     CTarget.ReplaceName (name);
     CTarget.ReplaceName (typename);
-    RETURN declare_param(
+    param := declare_param(
         self.self,
         name,
         byte_size,
@@ -4823,6 +4828,10 @@ BEGIN
         typeid,
         up_level,
         typename);
+    IF param # NIL THEN
+        NARROW(param, Var_t).once := self.self.once[self.self.op_index];
+    END;
+    RETURN param;
 END Locals_declare_param;
 
 PROCEDURE Locals_declare_local(
@@ -5595,11 +5604,6 @@ BEGIN
     self.comment("free_temp");
 END free_temp;
 
-PROCEDURE once(self: T; v: M3CG.Var) =
-BEGIN
-    print(self, "m3_once(" & NameT(NARROW(v, Var_t).name) & ");\n");
-END once;
-
 (*---------------------------------------- static variable initialization ---*)
 
 PROCEDURE begin_init(self: T; <*UNUSED*>v: M3CG.Var) =
@@ -6355,6 +6359,20 @@ BEGIN
         END;
     END;
 
+    (* keep the values of struct params that are tested and used *)
+
+    FOR i := FIRST(params^) TO LAST(params^) DO
+        WITH param = params[i] DO
+            IF param.once AND param.used THEN
+                struct := Var_Name(param);
+                IF param.up_level THEN
+                    struct := frame_name & "." & struct;
+                END;
+                print(self, "m3_once_copy((ADDRESS)&" & struct & ", " & IntToDec(param.byte_size) & ");\n");
+            END;
+        END;
+    END;
+
     (* Some Modula-3 functions with a return type contain infinite loops and no return.
      * Some compilers (Sun) error about this (not merely warn).
      *)
@@ -6684,7 +6702,14 @@ BEGIN
         END;
     END;
     volatile := Text.Length(Var_Volatile(var)) > 0 AND in_mtype # CGType.Struct;
-    IF offset # 0 OR var.cgtype # in_mtype THEN
+    IF self.once[self.op_index] THEN
+        expr := AddressOf(expr);
+        IF offset # 0 THEN
+            expr := cast(expr, type := CGType.Addr);
+            expr := paren(NEW(Expr_t, right := expr, left := IntToExpr(self, offset), c_binop_text := "+"));
+        END;
+        expr := LoadOnce(expr, in_mtype);
+    ELSIF offset # 0 OR var.cgtype # in_mtype THEN
         expr := AddressOf(expr);
         IF offset # 0 THEN
             expr := cast(expr, type := CGType.Addr);
@@ -6778,13 +6803,28 @@ BEGIN
         (* parenthesised: a caller may cast the sum, and a cast binds tighter than + *)
         expr := paren(NEW(Expr_t, right := expr, left := IntToExpr(self, offset), c_binop_text := "+"));
     END;
-    expr := CastAndDeref(expr, type := CGType.Addr, type_text := cgtypeToText[mtype] & "*"); (* cast might be redundant *)
+    IF self.once[self.op_index] THEN
+        expr := LoadOnce(expr, mtype);
+    ELSE
+        expr := CastAndDeref(expr, type := CGType.Addr, type_text := cgtypeToText[mtype] & "*"); (* cast might be redundant *)
+    END;
     IF mtype # ztype THEN
         expr := cast(expr, ztype);
     END;
     expr.cgtype := ztype;
     push(self, ztype, expr);
 END load_indirect;
+
+CONST Floats = SET OF CGType{CGType.Reel, CGType.LReel, CGType.XReel};
+
+PROCEDURE LoadOnce(address: Expr_t; mtype: MType): Expr_t =
+(* The value at address, that the C compiler may not load again: M3CG_Once. *)
+CONST Macro = ARRAY BOOLEAN OF TEXT{"m3_once(", "m3_once_volatile("};
+VAR expr := CTextToExpr(Macro[mtype IN Floats] & cgtypeToText[mtype] & ", " & address.CText() & ")");
+BEGIN
+    expr.cgtype := mtype;
+    RETURN expr;
+END LoadOnce;
 
 PROCEDURE store_indirect(self: T; offset: ByteOffset; ztype: ZType; mtype: MType) =
 (* Mem [s1.A + offset].mtype := s0.ztype; pop (2) *)
@@ -7581,6 +7621,9 @@ BEGIN
     END;
     pop(self, 3);
     print(self, MemCopyOrMove[ORD(overlap)] & "(" & s2.CText() & ", " & s1.CText() & ", " & IntToDec(CG_Bytes[mtype]) & "*(size_t)" & s0.CText() & ");\n");
+    IF self.once[self.op_index] THEN
+        print(self, "m3_once_copy_n(" & s2.CText() & ");\n");
+    END;
 END copy_n;
 
 PROCEDURE copy(self: T; n: INTEGER; mtype: MType; overlap: BOOLEAN) =
@@ -7593,6 +7636,9 @@ BEGIN
     END;
     pop(self, 2);
     print(self, MemCopyOrMove[ORD(overlap)] & "(" & s1.CText() & ", " & s0.CText() & ", " & IntToDec(CG_Bytes[mtype] * n) & ");\n");
+    IF self.once[self.op_index] THEN
+        print(self, "m3_once_copy(" & s1.CText() & ", " & IntToDec(CG_Bytes[mtype] * n) & ");\n");
+    END;
 END copy;
 
 <*NOWARN*>PROCEDURE zero_n(self: T; itype: IType; mtype: MType) =

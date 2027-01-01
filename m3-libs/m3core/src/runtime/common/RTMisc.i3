@@ -12,7 +12,8 @@ INTERFACE RTMisc;
 
 <*EXTERNAL RTMisc__Copy*>
 PROCEDURE Copy (src, dest: ADDRESS; len: INTEGER);
-(* copy len bytes from src to dest *)
+(* copy len bytes from src to dest, in pieces of any size: if another thread
+   may be writing src, and it holds references, use RTHooks.CopyElements *)
 
 <*EXTERNAL RTMisc__CopyElements*>
 PROCEDURE CopyElements (src, dest: ADDRESS; len: INTEGER);

@@ -552,7 +552,7 @@ END declare_raises;
 
 PROCEDURE declare_object(self: T; typeid, super_typeid: TypeUID; brand: TEXT; traced: BOOLEAN; n_fields, n_methods: INTEGER; fields_bit_size: BitSize; field_offset, method_offset : INTEGER; <*UNUSED*>super_typename: Name) =
 BEGIN
-self.Add(NEW(declare_object_t, op := Op.declare_raises, typeid := typeid, super_typeid := super_typeid, brand := brand, traced := traced, n_fields := n_fields, n_methods := n_methods, fields_bit_size := fields_bit_size, field_offset := field_offset, method_offset := method_offset));
+self.Add(NEW(declare_object_t, op := Op.declare_object, typeid := typeid, super_typeid := super_typeid, brand := brand, traced := traced, n_fields := n_fields, n_methods := n_methods, fields_bit_size := fields_bit_size, field_offset := field_offset, method_offset := method_offset));
 END declare_object;
 
 PROCEDURE declare_method(self: T; name: Name; signature: TypeUID) =
@@ -587,7 +587,7 @@ END set_runtime_proc;
 
 PROCEDURE bind_segment(self: T; segment: Var; byte_size: ByteSize; alignment: Alignment; type: Type; exported, inited: BOOLEAN) =
 BEGIN
-self.Add(NEW(bind_segment_t, op := Op.declare_segment, segment := NARROW(segment, var_t).tag, byte_size := byte_size, alignment := alignment, type := type, exported := exported, inited := inited));
+self.Add(NEW(bind_segment_t, op := Op.bind_segment, segment := NARROW(segment, var_t).tag, byte_size := byte_size, alignment := alignment, type := type, exported := exported, inited := inited));
 END bind_segment;
 
 PROCEDURE free_temp(self: T; var: Var) =

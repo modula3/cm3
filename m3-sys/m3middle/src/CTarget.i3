@@ -82,10 +82,13 @@ CONST LikelyLines = ARRAY OF TEXT {
 "#endif"};
 
 (* m3_once (v): v, a local variable just loaded from memory, keeps its value;
-   the C compiler may not load it again in place of v. *)
+   the C compiler may not load it again in place of v.  Without optimization
+   gcc and clang load only where the program does. *)
 CONST OnceLines = ARRAY OF TEXT {
 "#ifndef m3_once",
-"#if defined(__GNUC__) || defined(__clang__)",
+"#if (defined(__GNUC__) || defined(__clang__)) && !defined(__OPTIMIZE__)",
+"#define m3_once(v) ((void)0)",
+"#elif defined(__GNUC__) || defined(__clang__)",
 "#define m3_once(v) __asm__ (\"\" : \"+r\" (v))",
 "#elif defined(_MSC_VER)",
 "#ifdef __cplusplus",
@@ -97,6 +100,45 @@ CONST OnceLines = ARRAY OF TEXT {
 "#else",
 "#define m3_once(v) ((void)0)",
 "#endif",
+"#endif"};
+
+(* For M3C, which knows from M3CG_Once which loads to keep.  m3_once (T, p) is
+   the T at p, whose value the C compiler must keep, and not load again: another
+   thread may have changed it.  The load itself is an ordinary one; the asm,
+   which is empty, may change the value for all the compiler knows.  Without
+   optimization gcc and clang load only where the program does, and the asm
+   would cost time and space.  Other compilers do a volatile load, as gcc and
+   clang do for a floating-point type, which may not fit "r". *)
+CONST OnceLoadLines = ARRAY OF TEXT {
+"#define m3_once_volatile(T, p) (*(volatile T*)(p))",
+"#if (defined(__GNUC__) || defined(__clang__)) && !defined(__OPTIMIZE__)",
+"#define m3_once(T, p) (*(T*)(p))",
+"#elif defined(__GNUC__) || defined(__clang__)",
+"#define m3_once(T, p) __extension__ ({ T m3_v = *(T*)(p); __asm__ (\"\" : \"+r\" (m3_v)); m3_v; })",
+"#else",
+"#define m3_once(T, p) m3_once_volatile(T, p)",
+"#endif",
+
+(* The n bytes at p were just copied from memory: the C compiler must use the
+   copy, and not load from that memory again.  For m3_once_copy_n, n is not a
+   constant. *)
+"#if (defined(__GNUC__) || defined(__clang__)) && !defined(__OPTIMIZE__)",
+"#define m3_once_copy(p, n) ((void)0)",
+"#define m3_once_copy_n(p) ((void)0)",
+"#elif defined(__GNUC__) || defined(__clang__)",
+"#define m3_once_copy(p, n) __asm__ (\"\" : \"+m\" (*(char(*)[n])(p)))",
+"#define m3_once_copy_n(p) __asm__ (\"\" : : \"r\" (p) : \"memory\")",
+"#elif defined(_MSC_VER)",
+"#ifdef __cplusplus",
+"extern \"C\"",
+"#endif",
+"void _ReadWriteBarrier(void);",
+"#pragma intrinsic(_ReadWriteBarrier)",
+"#define m3_once_copy_n(p) do { void* volatile m3_p = (p); (void)m3_p; _ReadWriteBarrier(); } while (0)",
+"#define m3_once_copy(p, n) m3_once_copy_n(p)",
+"#else",
+"#define m3_once_copy_n(p) do { void* volatile m3_p = (p); (void)m3_p; } while (0)",
+"#define m3_once_copy(p, n) m3_once_copy_n(p)",
 "#endif"};
 
 END CTarget.
