@@ -91,7 +91,7 @@ PROCEDURE GdiFlushIfGUI();
    and a GUI thread is much slower to exit. *)
 
 <*EXTERNAL ThreadWin32__NewCriticalSection*>
-PROCEDURE NewCriticalSection(): PCRITICAL_SECTION;
+PROCEDURE NewCriticalSection(VAR lockVar: PCRITICAL_SECTION): PCRITICAL_SECTION;
 
 <*EXTERNAL ThreadWin32__DelCriticalSection*>
 PROCEDURE DelCriticalSection(VAR a:PCRITICAL_SECTION);

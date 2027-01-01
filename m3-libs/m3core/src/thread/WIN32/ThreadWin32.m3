@@ -133,16 +133,26 @@ PROCEDURE DelHandle(VAR a: HANDLE; line: INTEGER) =
 * Therefore every use needs to be at least Atomic.Relaxed, possibly Acquire/Release.
 *)
 PROCEDURE InitMutexOrCondition (mutexOrCondition: REFANY; VAR lockVar: PCRITICAL_SECTION; clean: PROCEDURE(r: REFANY)) =
-  VAR lock: PCRITICAL_SECTION := NIL;
+  VAR lock: PCRITICAL_SECTION;
+      cleanup: PROCEDURE (r: REFANY);
   BEGIN
+
     IF lockVar # NIL THEN (* Already initialized, other thread won race. *)
       RETURN;
     END;
-    lock := NewCriticalSection();
+
+    (* inline part of RegisterFinalCleanup *)
+    cleanup := clean; (* the language checks here, before anything changes, that "p" is
+                         not a nested procedure *)
+    <* ASSERT mutexOrCondition # NIL *>
+    <* ASSERT cleanup # NIL *>
+
+    lock := NewCriticalSection(lockVar);
+    IF lockVar # NIL THEN (* Already initialized, other thread won race. *)
+      DelCriticalSection(lock);
+      RETURN;
+    END;
     IF lock = NIL THEN
-      IF lockVar # NIL THEN (* Already initialized, other thread won race. *)
-        RETURN;
-      END;
       RuntimeError.Raise (RuntimeError.T.OutOfMemory)
     END;
     TRY
@@ -152,8 +162,8 @@ PROCEDURE InitMutexOrCondition (mutexOrCondition: REFANY; VAR lockVar: PCRITICAL
           RETURN;
         END;
         (* We won the race. *)
-        (* RegisterFinalCleanup can fail under low memory. *)
-        RTHeapRep.RegisterFinalCleanup (mutexOrCondition, clean);
+        (* RegisterFinalCleanupInternal can fail under low memory. *)
+        RTHeapRep.RegisterFinalCleanupInternal (mutexOrCondition, clean);
         lockVar := lock;
         lock := NIL;
       FINALLY

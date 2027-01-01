@@ -508,8 +508,9 @@ EXTERN_CONST m3_uint32_t ThreadWin32__INFINITE = (m3_uint32_t)INFINITE;
  */
 
 PCRITICAL_SECTION
-ThreadWin32__NewCriticalSection(void)
+ThreadWin32__NewCriticalSection(PCRITICAL_SECTION* lockVar)
 {
+    PrefetchForWrite(lockVar);
     PCRITICAL_SECTION p = (PCRITICAL_SECTION)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*p));
     if (p)
         InitializeCriticalSection(p);
