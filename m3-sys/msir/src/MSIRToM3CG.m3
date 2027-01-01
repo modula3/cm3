@@ -15,8 +15,8 @@ IMPORT RTParams, Stdio, MSIR, MSIRPrinter, MSIRRuntime, M3CG, M3CG_Ops, M3ID, Re
        Text, Word, Wr, Thread, FileWr, OSError, TextSeq, TextArraySort, TextWr;
 
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
-IMPORT MSIRLayout, MSIREHPlan;
-FROM MSIREHPlan IMPORT Sel_Exc, Sel_Return, FirstTarget, IsProtected,
+IMPORT MSIRLayout, MSIREHPlan, MSIROutline;
+FROM MSIREHPlan IMPORT Sel_Exc, Sel_Return, FirstTarget, IsProtected, HasPad,
      HandlerOwner, FirstFinally;
 FROM MSIRLayout IMPORT Seg, Item, Loc, Backing, CharsItem, BytesItem,
      ProcInfoItem, ModuleInfoItem, GlobalsItem, SpaceItem, ImportsItem,
@@ -1421,6 +1421,9 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T;  loadMap := FALSE) =
   BEGIN
     Int := Target.Integer.cg_type;  Wrd := Target.Word.cg_type;
     MSIRRuntime.Expand (m, KeepCheck);  (* D31-D36; idempotent after Lowerable *)
+    IF NOT Target.Has_stack_walker AND NOT RTParams.IsPresent ("nomsircleanup") THEN
+      MSIROutline.ForFrames (m);
+    END;
     Setup (m);
     cg := c;  (* M3CG.T's methods are revealed by M3CG_Ops *)
     procs := NEW (TextRefTbl.Default).init ();
@@ -1458,8 +1461,10 @@ PROCEDURE Lower (m: MSIR.Module;  c: M3CG.T;  loadMap := FALSE) =
     IF NOT noTypes THEN DeclareTypes (m) END;  (* B52 *)
     IF exFrame THEN
       FOR pi := 0 TO MSIR.ModuleProcCount (m) - 1 DO
-        IF MSIR.ProcScopeCount (MSIR.ModuleProc (m, pi)) > 1 THEN
-          DeclareFrameImports ();
+        FOR k := 1 TO MSIR.ProcScopeCount (MSIR.ModuleProc (m, pi)) - 1 DO
+          IF HasPad (MSIR.ProcScopeAt (MSIR.ModuleProc (m, pi), k)) THEN
+            DeclareFrameImports ();
+          END;
         END;
       END;
     END;
@@ -2421,14 +2426,16 @@ PROCEDURE LabelOf (b: MSIR.Block): M3CG.Label =
 TYPE
   EHScope = REF RECORD
     s       : MSIR.Scope;
-    pad     : M3CG.Label := M3CG.No_label;  (* protected scopes *)
+    pad     : M3CG.Label := M3CG.No_label;  (* protected scopes; not ex_frame's
+                                               without one (HasPad) *)
     act     : M3CG.Var := NIL;              (* protected: the activation *)
     arg     : M3CG.Var := NIL;              (* ex_stack Finally: its argument *)
     sel     : M3CG.Var := NIL;              (* Finally: the outcome *)
     x       : MSIREHPlan.Exits;             (* its outcomes *)
     placed  := FALSE;                       (* its blocks have been emitted *)
-    frame   : M3CG.Var := NIL;              (* ex_frame: its EF1 frame *)
-    jbuf    : M3CG.Var := NIL;              (* ex_frame: its jmp_buf's address *)
+    frame   : M3CG.Var := NIL;              (* ex_frame: its frame *)
+    jbuf    : M3CG.Var := NIL;              (* ex_frame: its jmp_buf's address,
+                                               if it has a pad *)
   END;
 
 (* On a target without ex_stack (Target.Has_stack_walker FALSE) the scopes
@@ -2438,6 +2445,9 @@ TYPE
    calls setjmp on a jmp_buf allocated at the procedure's entry; a raise
    longjmps back, the runtime having already unlinked the frame, to the
    scope's "pad" label, where the activation is the frame's info field.
+   FINALLY code that is a procedure (MSIROutline.ForFrames) and a LOCK need
+   no pad (HasPad): the runtime calls the one and releases the other's mutex,
+   from an EF2 or EF4 frame, and there is no setjmp.
    Calls are plain calls.  Leaving a protected scope normally unlinks its
    frame with RTHooks.PopEFrame; the rest (handler dispatch, the Finally
    selector, end_finally) is as for ex_stack. *)
@@ -2488,7 +2498,15 @@ PROCEDURE SetupScopes (p: MSIR.Proc): BOOLEAN =
       s := MSIR.ProcScopeAt (p, k);
       e := NEW (EHScope, s := s, x := plan[k]);
       eh[k] := e;
-      IF IsProtected (s) THEN
+      IF exFrame AND IsProtected (s) AND NOT HasPad (s) THEN
+        VAR size := M3RT.EF2_SIZE;
+        BEGIN
+          IF MSIREHPlan.FrameClass (s) = M3RT.HandlerClass.Lock THEN size := M3RT.EF4_SIZE END;
+          e.frame := cg.declare_local (M3ID.NoID, B (size), Target.Address.bytes,
+                                       M3CG.Type.Struct, 0, TRUE, FALSE,
+                                       M3CG.Never);
+        END;
+      ELSIF IsProtected (s) THEN
         e.pad := cg.next_label ();
         e.act := cg.declare_local (M3ID.NoID, Target.Address.bytes,
                                    Target.Address.bytes, Addr, 0, TRUE,
@@ -2508,7 +2526,7 @@ PROCEDURE SetupScopes (p: MSIR.Proc): BOOLEAN =
                                       FALSE, M3CG.Never);
         END;
       END;
-      IF MSIR.ScopeKindOf (s) = MSIR.ScopeKind.Finally THEN
+      IF MSIR.ScopeKindOf (s) = MSIR.ScopeKind.Finally AND OneOutcome (e) = None THEN
         e.sel := cg.declare_local (M3ID.NoID, Target.Integer.bytes,
                                    Target.Integer.bytes, Int, 0, TRUE,
                                    FALSE, M3CG.Never);
@@ -2523,6 +2541,21 @@ PROCEDURE SetupScopes (p: MSIR.Proc): BOOLEAN =
     FOR k := 0 TO LAST (placedBlk^) DO placedBlk[k] := FALSE END;
     RETURN TRUE;
   END SetupScopes;
+
+(* If only one outcome can enter Finally scope e's FINALLY code, which then
+   needs no selector, its code; else None.  (An exception does not enter it
+   if the scope has no pad.) *)
+CONST None = -1;
+PROCEDURE OneOutcome (e: EHScope): INTEGER =
+  BEGIN
+    IF NOT exFrame OR HasPad (e.s) THEN RETURN None END;
+    IF e.x.returns THEN
+      IF e.x.targets.size () = 0 THEN RETURN Sel_Return END;
+    ELSIF e.x.targets.size () = 1 THEN
+      RETURN FirstTarget;
+    END;
+    RETURN None;
+  END OneOutcome;
 
 (* Emit the blocks of scope s in their original order, each child scope's
    blocks together where its first block falls. *)
@@ -2563,6 +2596,7 @@ PROCEDURE PlaceChild (p: MSIR.Proc;  c: MSIR.Scope) =
     IF NOT exFrame THEN cg.end_try () END;
     curScope := MSIR.ScopeParent (c);
     curPad := PadOf (curScope);
+    IF e.pad = M3CG.No_label THEN RETURN END;
     cg.set_label (e.pad, barrier := TRUE);
     IF exFrame THEN
       (* reached by longjmp: the activation is the frame's info field *)
@@ -2679,7 +2713,7 @@ PROCEDURE UsesAllocaDyn (m: MSIR.Module): BOOLEAN =
 PROCEDURE AllocJmpbufs () =
   BEGIN
     FOR k := 0 TO LAST (eh^) DO
-      IF eh[k].frame # NIL THEN
+      IF eh[k].jbuf # NIL THEN
         cg.start_call_direct (allocaProc, 0, Addr);
         cg.load (jmpbufSize, 0, Wrd, Wrd);
         cg.pop_param (Wrd);
@@ -2690,7 +2724,7 @@ PROCEDURE AllocJmpbufs () =
   END AllocJmpbufs;
 
 (* Entering protected scope e: link its frame and capture the machine state;
-   a raise comes back from setjmp to e's pad. *)
+   a raise comes back from setjmp to e's pad, if it has one. *)
 PROCEDURE LinkFrame (e: EHScope) =
   VAR class: M3RT.HandlerClass;
       q := ProcFor (MSIR.ModuleRtHook(mod, MSIR.RtHook.PushEFrame));
@@ -2703,6 +2737,14 @@ PROCEDURE LinkFrame (e: EHScope) =
     | M3RT.HandlerClass.Except =>
         cg.load_address (SegVar (lay.cseg), MSIRLayout.HandlesOff (lay, e.s));
         cg.store (e.frame, B (M3RT.EF1_handles), Addr, Addr);
+    | M3RT.HandlerClass.Cleanup =>
+        Push (MSIR.ConstProcRef (MSIR.ScopeCleanup (e.s)));
+        cg.store (e.frame, B (M3RT.EF2_handler), Addr, Addr);
+        Push (MSIR.ScopeCleanupEnv (e.s));
+        cg.store (e.frame, B (M3RT.EF2_frame), Addr, Addr);
+    | M3RT.HandlerClass.Lock =>
+        Push (MSIR.ScopeMutex (e.s));
+        cg.store (e.frame, B (M3RT.EF4_mutex), Addr, Addr);
     ELSE
     END;
     PushInt (ORD (class));
@@ -2711,6 +2753,7 @@ PROCEDURE LinkFrame (e: EHScope) =
     cg.load_address (e.frame, 0);
     cg.pop_param (Addr);
     cg.call_direct (q, M3CG.Type.Void);
+    IF e.jbuf = NIL THEN RETURN END;  (* no pad *)
     cg.load (e.jbuf, 0, Addr, Addr);
     cg.store (e.frame, B (M3RT.EF1_jmpbuf), Addr, Addr);
     cg.start_call_direct (setjmpProc, 0, Int);
@@ -2942,6 +2985,7 @@ PROCEDURE StoreArgBack (act, arg: M3CG.Var) =
 
 PROCEDURE SetSel (e: EHScope;  code: INTEGER) =
   BEGIN
+    IF e.sel = NIL THEN <* ASSERT code = OneOutcome (e) *>  RETURN END;
     PushInt (code);
     cg.store (e.sel, 0, Int, Int);
   END SetSel;
@@ -3010,11 +3054,19 @@ PROCEDURE EndFinally (code: MSIR.Scope) =
   VAR f := EHOf (MSIR.ScopeOwner (code));  out := MSIR.ScopeParent (f.s);
       next: M3CG.Label;
   BEGIN
-    next := cg.next_label ();
-    TestSel (f, Sel_Exc, next);
-    IF f.arg # NIL THEN StoreArgBack (f.act, f.arg) END;
-    Reraise (f);
-    cg.set_label (next);
+    IF f.sel = NIL THEN
+      IF f.x.returns THEN Leave (out, NIL, NIL, TRUE, NIL);
+      ELSE Leave (out, f.x.targets.get (0), NIL, FALSE, NIL);
+      END;
+      RETURN;
+    END;
+    IF f.pad # M3CG.No_label THEN
+      next := cg.next_label ();
+      TestSel (f, Sel_Exc, next);
+      IF f.arg # NIL THEN StoreArgBack (f.act, f.arg) END;
+      Reraise (f);
+      cg.set_label (next);
+    END;
     FOR k := 0 TO f.x.targets.size () - 1 DO
       next := cg.next_label ();
       TestSel (f, FirstTarget + k, next);

@@ -41,7 +41,7 @@ IMPORT Expr, Error, Scanner, Target, TInt, M3RT, Fmt;
      PF2^                  EF2_*, EF2_SIZE
      PF3^                  EF3_*, EF3_SIZE
      PF4^                  EF4_*, EF4_SIZE
-     ScopeKind             HandlerClass, element by element
+     ScopeKind             HandlerClass, element by element (it may have more)
      Alloca_jmpbuf         Target.Alloca_jmpbuf
 
    RTExFrame is compiled only for targets that use ex_frame, so its frames
@@ -286,7 +286,7 @@ PROCEDURE CheckRTExFrame (s: Scope.T) =
 CONST
   HandlerClassNames = ARRAY M3RT.HandlerClass OF TEXT {
     "Except", "ExceptElse", "Finally", "FinallyProc",
-    "Raises", "RaisesNone", "Lock" };
+    "Raises", "RaisesNone", "Lock", "Cleanup" };
 
 (*------------------------------------------------------------ checks ---*)
 
@@ -364,7 +364,9 @@ PROCEDURE Align (m3rt: TEXT;  align: INTEGER) =
 PROCEDURE Enum (s: Scope.T;  unit, name, m3rt: TEXT;
                 READONLY elts: ARRAY OF TEXT) =
   (* "unit.name" is an enumeration with the elements of M3RT's "m3rt",
-     "elts", in order. *)
+     "elts", in order.  It may have more after them: kinds a later compiler
+     makes, which a runtime built by this one must know too, since an
+     upgrade builds the new runtime with the old compiler first. *)
   VAR v := Find (s, unit, name, Value.Class.Type);  t: Type.T;  e: Value.T;
   BEGIN
     IF v = NIL THEN RETURN END;
@@ -374,7 +376,7 @@ PROCEDURE Enum (s: Scope.T;  unit, name, m3rt: TEXT;
                         & m3rt & " is");
       RETURN;
     END;
-    IF EnumType.NumElts (t) # NUMBER (elts) THEN
+    IF EnumType.NumElts (t) < NUMBER (elts) THEN
       Fail (v.origin, Fmt.F ("%s.%s has %s elements, but M3RT.%s has %s",
                              unit, name, Fmt.Int (EnumType.NumElts (t)),
                              m3rt, Fmt.Int (NUMBER (elts))));

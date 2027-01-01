@@ -830,6 +830,10 @@ PROCEDURE Scopes(wr: Wr.T;  p: MSIR.Proc) =
       CASE MSIR.ScopeKindOf(s) OF
       | MSIR.ScopeKind.Finally =>
           Wr.PutText(wr, "; finally " & LabelOf(MSIR.ScopeFinally(s)));
+          IF MSIR.ScopeIsLock(s) THEN Wr.PutText(wr, "; lock") END;
+          IF MSIR.ScopeCleanup(s) # NIL THEN
+            Wr.PutText(wr, "; cleanup @" & MSIR.ProcName(MSIR.ScopeCleanup(s)));
+          END;
       | MSIR.ScopeKind.Except =>
           Wr.PutText(wr, ";");
           FOR h := 0 TO MSIR.ScopeHandlerCount(s) - 1 DO

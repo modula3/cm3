@@ -162,6 +162,7 @@ PROCEDURE EmitFinally (body, finally: Stmt.T;  obj: MSIR.Value;
     Scanner.offset := fOrigin;
     MSIRBuilder.GenLocation();
     IF obj # NIL THEN
+      MSIR.ScopeSetLock(s);
       EVAL MSIRBuilder.EmitMethodCall("", obj, midx, MSIR.TVoid(),
                                       ARRAY OF MSIR.Value{}, "release",
                                       objUid);

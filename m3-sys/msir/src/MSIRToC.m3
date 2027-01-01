@@ -10,7 +10,7 @@ MODULE MSIRToC;
 
 IMPORT MSIR, MSIRPrinter, MSIRRuntime, MSIROnce, MSIRLayout, MSIREHPlan, MSIROutline,
        CTarget, M3CG, M3ID, M3RT, Target, TInt, TWord, TextRefTbl, Text, Fmt, Wr,
-       TextWr, Thread, Word, Stdio, RefSeq;
+       TextWr, Thread, Word, Stdio, RefSeq, RTParams;
 FROM MSIR IMPORT Op, TypeKind, ValueKind;
 FROM MSIRLayout IMPORT Seg, Item, Loc, CharsItem, BytesItem, ProcInfoItem,
      ModuleInfoItem, GlobalsItem, SpaceItem, ImportsItem, TypecellItem,
@@ -784,7 +784,10 @@ PROCEDURE Lower (m: MSIR.Module;  wr: Wr.T) =
        writes itself; idempotent *)
     MSIRRuntime.Expand (m, KeepCheck);
     MSIROnce.Mark (m);
-    IF Target.Has_SEH OR outlineFinally THEN OutlineSEH (m) END;
+    IF Target.Has_SEH OR outlineFinally THEN OutlineSEH (m)
+    ELSIF NOT Target.Has_stack_walker AND NOT RTParams.IsPresent ("nomsircleanup") THEN
+      MSIROutline.ForFrames (m);
+    END;
     (* Lowerable judged m before the expansion; its result must be what it
        judged.  If not, Lowerable is wrong: say why, and stop. *)
     VAR w := NewWhy (m, Stdio.stderr);
@@ -1091,12 +1094,13 @@ PROCEDURE ProcRef (p: MSIR.Proc): TEXT =
    offsets, each checked at compile time (D24). *)
 TYPE RT = {ModuleInfo, ProcInfo, ImportInfo, TypeLink, Revelation,
            ExceptionDesc, Typecell, ObjectTypecell, ArrayTypecell,
-           EF, EF1, EF3, Activation};
+           EF, EF1, EF2, EF3, EF4, Activation};
 
 CONST RTName = ARRAY RT OF TEXT {
   "m3_ModuleInfo", "m3_ProcInfo", "m3_ImportInfo", "m3_TypeLink",
   "m3_Revelation", "m3_ExceptionDesc", "m3_Typecell", "m3_ObjectTypecell",
-  "m3_ArrayTypecell", "m3_EF", "m3_EF1", "m3_EF3", "m3_Activation" };
+  "m3_ArrayTypecell", "m3_EF", "m3_EF1", "m3_EF2", "m3_EF3", "m3_EF4",
+  "m3_Activation" };
 
 (* A field's C type: ADDRESS, INTEGER, a byte, or a 64-bit fingerprint's
    eight bytes. *)
@@ -1197,6 +1201,15 @@ PROCEDURE RTFields (r: RT): REF ARRAY OF RTField =
     | RT.EF => Set (ARRAY OF RTField {
         RTField {"next", M3RT.EF_next, FK.Ptr},
         RTField {"eclass", M3RT.EF_class, FK.Int} });
+    | RT.EF2 => Set (ARRAY OF RTField {
+        RTField {"next", M3RT.EF_next, FK.Ptr},
+        RTField {"eclass", M3RT.EF_class, FK.Int},
+        RTField {"handler", M3RT.EF2_handler, FK.Ptr},
+        RTField {"env", M3RT.EF2_frame, FK.Ptr} });
+    | RT.EF4 => Set (ARRAY OF RTField {
+        RTField {"next", M3RT.EF_next, FK.Ptr},
+        RTField {"eclass", M3RT.EF_class, FK.Int},
+        RTField {"mutex", M3RT.EF4_mutex, FK.Ptr} });
     | RT.EF3 => Set (ARRAY OF RTField {
         RTField {"next", M3RT.EF_next, FK.Ptr},
         RTField {"eclass", M3RT.EF_class, FK.Int},
@@ -1252,7 +1265,9 @@ PROCEDURE RTSize (r: RT): INTEGER =
     | RT.ArrayTypecell => RETURN B (M3RT.ATC_SIZE);
     | RT.EF => RETURN B (M3RT.EF_SIZE);
     | RT.EF1 => RETURN B (M3RT.EF1_SIZE);
+    | RT.EF2 => RETURN B (M3RT.EF2_SIZE);
     | RT.EF3 => RETURN B (M3RT.EF3_SIZE);
+    | RT.EF4 => RETURN B (M3RT.EF4_SIZE);
     | RT.Activation => RETURN B (M3RT.EA_SIZE);
     END;
   END RTSize;
@@ -2668,8 +2683,11 @@ PROCEDURE IsSymbol (v: MSIR.Value): BOOLEAN =
    An Except scope's pad dispatches on the exception's uid to its handler
    or re-raises; a Finally scope's records Sel_Exc and runs its FINALLY
    code, whose end_finally continues the outcome its selector holds
-   (MSIREHPlan).  Leaving scopes normally unlinks their frames at once
-   (RTHooks.PopEFrame of the outermost one's next).  A procedure with a
+   (MSIREHPlan).  Most FINALLY code, and every LOCK, needs no pad: the
+   runtime calls the code, a procedure, or releases the mutex itself
+   (MSIROutline.ForFrames); such a scope links an EF2 or EF4 frame and calls
+   no setjmp (MSIREHPlan.HasPad).  Leaving scopes normally unlinks their
+   frames at once (RTHooks.PopEFrame of the outermost one's next).  A procedure with a
    RAISES check links an EF3 (or, for RAISES {}, an EF) frame at its entry
    and unlinks it at each return.
 
@@ -2687,9 +2705,10 @@ TYPE
   EHS = REF RECORD
     s      : MSIR.Scope;
     x      : MSIREHPlan.Exits;
-    frame  : TEXT := NIL;   (* protected: its EF1 *)
-    jb     : TEXT := NIL;   (* protected: its jmp_buf *)
-    pad    : TEXT := NIL;   (* protected: its pad's label *)
+    frame  : TEXT := NIL;   (* protected: its frame, *)
+    rt     := RT.EF1;       (* of this type *)
+    jb     : TEXT := NIL;   (* protected, with a pad: its jmp_buf *)
+    pad    : TEXT := NIL;   (* and the pad's label *)
     sel    : TEXT := NIL;   (* Finally: its selector, if read *)
     ends   := FALSE;        (* Finally: its code ends with end_finally *)
     (* ex_seh only (SEH section below) *)
@@ -2784,12 +2803,12 @@ PROCEDURE ActOf (e: EHS): TEXT =
   END ActOf;
 
 (* Does block b run where a longjmp may come back to a setjmp of its
-   procedure: in a protected scope? *)
+   procedure: in a protected scope with a pad? *)
 PROCEDURE InProtected (b: MSIR.Block): BOOLEAN =
   VAR s := MSIR.BlockScope (b);
   BEGIN
     WHILE s # NIL DO
-      IF MSIREHPlan.IsProtected (s) THEN RETURN TRUE END;
+      IF MSIREHPlan.HasPad (s) THEN RETURN TRUE END;
       s := MSIR.ScopeParent (s);
     END;
     RETURN FALSE;
@@ -2798,13 +2817,12 @@ PROCEDURE InProtected (b: MSIR.Block): BOOLEAN =
 (* p's scopes and RAISES frame, named; its slots that must be volatile. *)
 PROCEDURE SetupEH (p: MSIR.Proc) =
   VAR n := MSIR.ProcScopeCount (p);  plan: MSIREHPlan.T;  s: MSIR.Scope;
-      e: EHS;  returns := FALSE;  rt := MSIR.ProcResultType (p);
+      e: EHS;  returns, pads := FALSE;  rt := MSIR.ProcResultType (p);
       b: MSIR.Block;  i: MSIR.Insn;  vi: VInfo;  prot: BOOLEAN;  op: Op;
   BEGIN
     ehs := NIL;  rframe := NIL;  retSlot := NIL;
     IF NOT ehOn THEN RETURN END;
     IF seh THEN SetupSEH (p);  RETURN END;
-    usesSetjmp := usesSetjmp OR n > 1;
     IF n > 1 THEN
       plan := MSIREHPlan.Plan (p);
       ehs := NEW (REF ARRAY OF EHS, n);
@@ -2812,7 +2830,12 @@ PROCEDURE SetupEH (p: MSIR.Proc) =
         s := MSIR.ProcScopeAt (p, k);
         e := NEW (EHS, s := s, x := plan[k]);
         ehs[k] := e;
-        IF MSIREHPlan.IsProtected (s) THEN
+        IF MSIREHPlan.IsProtected (s) AND NOT MSIREHPlan.HasPad (s) THEN
+          IF MSIR.ScopeCleanup (s) # NIL THEN e.rt := RT.EF2 ELSE e.rt := RT.EF4 END;
+          rtUsed[e.rt] := TRUE;
+          e.frame := Unique ("_frame");
+        ELSIF MSIREHPlan.IsProtected (s) THEN
+          pads := TRUE;  usesSetjmp := TRUE;
           rtUsed[RT.EF1] := TRUE;
           e.frame := Unique ("_frame");  e.jb := Unique ("_jmpbuf");
           e.pad := Unique ("L__pad");
@@ -2828,7 +2851,12 @@ PROCEDURE SetupEH (p: MSIR.Proc) =
           IF MSIR.InsnOp (i) = Op.EndFinally THEN
             e := EHOf (MSIR.ScopeOwner (MSIR.BlockScope (b)));
             e.ends := TRUE;
-            IF e.sel = NIL THEN e.sel := Unique ("_sel") END;
+            (* no exception enters FINALLY code without a pad, and then one
+               outcome needs no selector *)
+            IF e.sel = NIL
+               AND (e.pad # NIL OR e.x.targets.size () + ORD (e.x.returns) > 1) THEN
+              e.sel := Unique ("_sel");
+            END;
           ELSIF MSIR.InsnOp (i) = Op.HandlerActivation THEN
             e := EHOf (MSIREHPlan.HandlerOwner (MSIR.BlockScope (b)));
             IF MSIR.ScopeKindOf (e.s) = MSIR.ScopeKind.Finally AND e.sel = NIL THEN
@@ -2859,7 +2887,7 @@ PROCEDURE SetupEH (p: MSIR.Proc) =
         rclass := M3RT.HandlerClass.Raises;  rtUsed[RT.EF3] := TRUE;
       END;
     END;
-    IF n <= 1 THEN RETURN END;
+    IF NOT pads THEN RETURN END;  (* no setjmp *)
     (* the slots code in a protected scope changes or lets out, and the
        slots whose address the procedure lets out anywhere (a callee may
        change them while a setjmp waits) *)
@@ -2931,7 +2959,7 @@ PROCEDURE VolIfOut (v: MSIR.Value;  use: MSIR.Scope) =
     IF vi = NIL OR vi.scope = NIL OR vi.kind = VKind.Alloca THEN RETURN END;
     x := vi.scope;
     WHILE x # NIL DO
-      IF MSIREHPlan.IsProtected (x) AND NOT Within (use, x) THEN
+      IF MSIREHPlan.HasPad (x) AND NOT Within (use, x) THEN
         vi.volatile := TRUE;  RETURN;
       END;
       x := MSIR.ScopeParent (x);
@@ -2954,8 +2982,8 @@ PROCEDURE DeclareEH () =
       FOR k := 0 TO LAST (ehs^) DO
         WITH e = ehs[k] DO
           IF e.frame # NIL THEN
-            Wr.PutText (decls, "  volatile " & RTName[RT.EF1] & " " & e.frame
-                               & ";\n  m3_jmp_buf " & e.jb & ";\n");
+            Wr.PutText (decls, "  volatile " & RTName[e.rt] & " " & e.frame & ";\n");
+            IF e.jb # NIL THEN Wr.PutText (decls, "  m3_jmp_buf " & e.jb & ";\n") END;
           END;
           IF e.sel # NIL THEN
             Wr.PutText (decls, "  volatile " & IntC & " " & e.sel & " = 0;\n");
@@ -2995,7 +3023,7 @@ PROCEDURE PopRaisesFrame () =
   END PopRaisesFrame;
 
 (* Entering protected scope e: link its frame, and set the place a raise
-   comes back to; setjmp's second return goes to e's pad. *)
+   comes back to, if it has a pad; setjmp's second return goes to it. *)
 PROCEDURE LinkFrame (e: EHS) =
   VAR class := MSIREHPlan.FrameClass (e.s);
   BEGIN
@@ -3003,10 +3031,16 @@ PROCEDURE LinkFrame (e: EHS) =
     | M3RT.HandlerClass.Finally => Put (e.frame & ".info_exception = 0;");
     | M3RT.HandlerClass.Except =>
         Put (e.frame & ".handles = " & SegAddr (lay.cseg, MSIRLayout.HandlesOff (lay, e.s)) & ";");
+    | M3RT.HandlerClass.Cleanup =>
+        Put (e.frame & ".handler = (ADDRESS)" & Val (MSIR.ConstProcRef (MSIR.ScopeCleanup (e.s))) & ";");
+        Put (e.frame & ".env = (ADDRESS)" & Val (MSIR.ScopeCleanupEnv (e.s)) & ";");
+    | M3RT.HandlerClass.Lock =>
+        Put (e.frame & ".mutex = (ADDRESS)" & Val (MSIR.ScopeMutex (e.s)) & ";");
     ELSE
     END;
     Put (e.frame & ".eclass = " & Fmt.Int (ORD (class)) & ";");
     Put (HookSym (MSIR.RtHook.PushEFrame) & "((ADDRESS)&" & e.frame & ");");
+    IF e.jb = NIL THEN RETURN END;
     Put (e.frame & ".jmpbuf = (ADDRESS)" & e.jb & ";");
     Put ("if (m3_setjmp(" & e.jb & ") != 0) goto " & e.pad & ";");
   END LinkFrame;
@@ -3080,9 +3114,14 @@ PROCEDURE EndFinally (code: MSIR.Scope) =
       Put ("goto " & RefLabel (f.fendL) & ";");
       RETURN;
     END;
-    Put ("if (" & f.sel & " == " & Fmt.Int (MSIREHPlan.Sel_Exc) & ") {");
-    Reraise (f);
-    Put ("}");
+    IF seh OR f.pad # NIL THEN
+      Put ("if (" & f.sel & " == " & Fmt.Int (MSIREHPlan.Sel_Exc) & ") {");
+      Reraise (f);
+      Put ("}");
+    ELSIF f.x.targets.size () = 1 AND NOT f.x.returns THEN
+      Leave (out, f.x.targets.get (0), NIL, FALSE, NIL);
+      RETURN;
+    END;
     FOR k := 0 TO f.x.targets.size () - 1 DO
       Put ("if (" & f.sel & " == " & Fmt.Int (MSIREHPlan.FirstTarget + k) & ") {");
       Leave (out, f.x.targets.get (k), NIL, FALSE, NIL);

@@ -38,11 +38,30 @@ INTERFACE MSIROutline;
 
 IMPORT MSIR;
 
-PROCEDURE Finally (m: MSIR.Module;  p: MSIR.Proc;  fc: MSIR.Scope): MSIR.Proc;
+PROCEDURE Finally (m: MSIR.Module;  p: MSIR.Proc;  fc: MSIR.Scope;
+                   viaEnv := FALSE): MSIR.Proc;
 (* Move FinallyCode scope fc of p, with its blocks and the scopes in it,
    into a new procedure, added to m with internal linkage, and return it.
    fc stays in p, its owner's FINALLY code now a call of the new procedure
    and the continuation of each of its outcomes.  No value fc's blocks
-   define may be used outside them, and no branch may enter them. *)
+   define may be used outside them, and no branch may enter them.
+
+   viaEnv: the new procedure has one parameter, the address of a record (an
+   alloca of p's) with the values it uses, which p fills on entry to the TRY
+   FINALLY; so the runtime can call it too (MSIR.ScopeSetCleanup).  The
+   FINALLY code must then have no way out but its end, and use no value
+   made in the TRY FINALLY's body. *)
+
+PROCEDURE ForFrames (m: MSIR.Module);
+(* For ex_frame, where a TRY costs a setjmp, and what its procedure keeps in
+   registers, each time it is entered, unless the runtime can do what the
+   TRY does for an exception without coming back to the procedure:
+   - FINALLY code moves into a procedure of its own (Finally, viaEnv), which
+     the runtime calls for an exception, and p for the other exits.  Not if
+     the FINALLY code can RETURN or EXIT, which would have to continue in p,
+     or reads the exception (handler.activation);
+   - a LOCK's mutex is released by the runtime for an exception; the release
+     in p is for the other exits.
+   Before the module is laid out, and after MSIRRuntime.Expand. *)
 
 END MSIROutline.

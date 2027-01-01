@@ -40,6 +40,11 @@ PROCEDURE TargetCode (x: Exits;  target: MSIR.Block): INTEGER;
 PROCEDURE IsProtected (s: MSIR.Scope): BOOLEAN;
 (* An Except or Finally scope. *)
 
+PROCEDURE HasPad (s: MSIR.Scope): BOOLEAN;
+(* Under ex_frame: does an exception in protected scope s come back to the
+   procedure, by longjmp?  Not if the runtime runs its FINALLY code itself
+   (MSIR.ScopeCleanup) or releases its mutex (MSIR.ScopeMutex). *)
+
 PROCEDURE HandlerOwner (s: MSIR.Scope): MSIR.Scope;
 (* The protected scope whose handler or FINALLY code s is in, the nearest
    if several enclose s: an Except scope for handler code, a Finally scope
@@ -55,8 +60,8 @@ PROCEDURE FirstFinally (from: MSIR.Scope;  target: MSIR.Block;
    first, or NIL if the exit leaves no Finally scope. *)
 
 PROCEDURE FrameClass (s: MSIR.Scope): M3RT.HandlerClass;
-(* The class of protected scope s's ex_frame frame: Finally, ExceptElse
-   (it has an ELSE handler), or Except (it handles the exceptions its
+(* The class of protected scope s's ex_frame frame: Cleanup, Lock (these
+   have no pad), Finally, ExceptElse (it has an ELSE handler), or Except (it handles the exceptions its
    handler list names). *)
 
 END MSIREHPlan.

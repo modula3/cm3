@@ -2,7 +2,7 @@
 
 MODULE MSIROutline;
 
-IMPORT MSIR, MSIRLayout, Fmt, Text, RefSeq, TextRefTbl;
+IMPORT MSIR, MSIRLayout, MSIREHPlan, Target, Fmt, Text, RefSeq, TextRefTbl;
 FROM MSIR IMPORT Op;
 
 VAR serial := 0;                (* names the blocks Finally makes *)
@@ -100,7 +100,8 @@ PROCEDURE NewName (m: MSIR.Module;  p: MSIR.Proc): TEXT =
     RETURN name;
   END NewName;
 
-PROCEDURE Finally (m: MSIR.Module;  p: MSIR.Proc;  fc: MSIR.Scope): MSIR.Proc =
+PROCEDURE Finally (m: MSIR.Module;  p: MSIR.Proc;  fc: MSIR.Scope;
+                   viaEnv := FALSE): MSIR.Proc =
   VAR
     f       := MSIR.ScopeOwner (fc);
     entry   := MSIR.ScopeEntry (fc);
@@ -120,6 +121,8 @@ PROCEDURE Finally (m: MSIR.Module;  p: MSIR.Proc;  fc: MSIR.Scope): MSIR.Proc =
     nParams: INTEGER;  q: MSIR.Proc;  resT: MSIR.T;
     line := 0;  fresh := FALSE;
     i32 := MSIR.TI (32);
+    env: MSIR.Value := NIL;  capVals: REF ARRAY OF MSIR.Value;
+    ptrT := MSIR.TPtr (MSIR.TVoid ());
 
   PROCEDURE DefinedIn (v: MSIR.Value): BOOLEAN =
     VAR r: REFANY;
@@ -268,6 +271,7 @@ PROCEDURE Finally (m: MSIR.Module;  p: MSIR.Proc;  fc: MSIR.Scope): MSIR.Proc =
 
     (* q: the captures, then each exit's slots' addresses. *)
     nParams := caps.size ();
+    IF viaEnv THEN nParams := 1 END;
     FOR k := 0 TO exits.size () - 1 DO
       e := exits.get (k);
       e.first := nParams;
@@ -276,12 +280,17 @@ PROCEDURE Finally (m: MSIR.Module;  p: MSIR.Proc;  fc: MSIR.Scope): MSIR.Proc =
     VAR params := NEW (REF ARRAY OF MSIR.Param, nParams);
         names := NEW (TextRefTbl.Default).init ();  n: TEXT;
     BEGIN
+      IF viaEnv THEN
+        <* ASSERT nParams = 1 AND exits.size () <= 1 *>
+        params[0] := MSIR.Param {"c.env", ptrT, MSIR.ParamMode.ByValue};
+      ELSE
       FOR k := 0 TO caps.size () - 1 DO
         v := caps.get (k);
         n := CapName (v, k);
         IF names.get (n, ref) THEN n := n & "_" & Fmt.Int (k) END;
         EVAL names.put (n, NIL);
         params[k] := MSIR.Param {n, MSIR.ValueType (v), MSIR.ParamMode.ByValue};
+      END;
       END;
       FOR k := 0 TO exits.size () - 1 DO
         e := exits.get (k);
@@ -358,7 +367,49 @@ PROCEDURE Finally (m: MSIR.Module;  p: MSIR.Proc;  fc: MSIR.Scope): MSIR.Proc =
       END;
     END;
 
-    (* Its uses of p's values are uses of q's parameters. *)
+    (* What q has for each of p's values: a parameter, or a load from the
+       record, which p fills at the start of the TRY FINALLY's body. *)
+    capVals := NEW (REF ARRAY OF MSIR.Value, caps.size ());
+    IF NOT viaEnv THEN
+      FOR k := 0 TO LAST (capVals^) DO capVals[k] := MSIR.ProcParam (q, k) END;
+    ELSIF caps.size () > 0 THEN
+      VAR off := NEW (REF ARRAY OF INTEGER, caps.size ());  size, a := 0;
+          old: REF ARRAY OF MSIR.Insn;  body := MSIR.ScopeEntry (f);
+      BEGIN
+        FOR k := 0 TO LAST (off^) DO
+          VAR sz := MSIRLayout.Size (MSIR.ValueType (caps.get (k)), a);
+          BEGIN
+            <* ASSERT sz >= 0 AND a <= Target.Word.bytes *>
+            size := (size + a - 1) DIV a * a;
+            off[k] := size;
+            INC (size, sz);
+          END;
+        END;
+        old := MSIR.BlockTakeInsns (pEntry);
+        env := MSIR.BuildAlloca (pEntry, "", MSIR.TFixedArray (
+                 (size + Target.Word.bytes - 1) DIV Target.Word.bytes,
+                 MSIR.TI (Target.Word.size)));
+        FOR k := 0 TO LAST (old^) DO MSIR.BlockAppendInsn (pEntry, old[k]) END;
+        old := MSIR.BlockTakeInsns (body);
+        FOR k := 0 TO LAST (off^) DO
+          MSIR.BuildStore (body, caps.get (k), MSIR.BuildPtrAdd (body, "", env, off[k]));
+        END;
+        FOR k := 0 TO LAST (old^) DO MSIR.BlockAppendInsn (body, old[k]) END;
+        old := MSIR.BlockTakeInsns (entryQ);
+        FOR k := 0 TO LAST (off^) DO
+          r := MSIR.BuildPtrAdd (entryQ, "", MSIR.ProcParam (q, 0), off[k]);
+          v := caps.get (k);
+          IF MSIR.HoldsGcRef (MSIR.ValueType (v)) THEN
+            capVals[k] := MSIR.BuildUnbarrieredLoad (entryQ, "", MSIR.ValueType (v), r);
+          ELSE
+            capVals[k] := MSIR.BuildLoad (entryQ, "", MSIR.ValueType (v), r);
+          END;
+        END;
+        FOR k := 0 TO LAST (old^) DO MSIR.BlockAppendInsn (entryQ, old[k]) END;
+      END;
+    END;
+
+    (* Its uses of p's values are uses of those. *)
     FOR k := 0 TO region.size () - 1 DO
       b := region.get (k);
       FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
@@ -367,7 +418,7 @@ PROCEDURE Finally (m: MSIR.Module;  p: MSIR.Proc;  fc: MSIR.Scope): MSIR.Proc =
           v := MSIR.InsnUse (i, u);
           IF Local (v) AND capIdx.get (MSIR.ValueName (v), ref) AND ref # NIL
              AND NOT DefinedIn (v) THEN
-            r := MSIR.ProcParam (q, NARROW (ref, REF INTEGER)^);
+            r := capVals[NARROW (ref, REF INTEGER)^];
             IF NOT MSIR.Equal (MSIR.ValueType (r), MSIR.ValueType (v)) THEN
               r := MSIR.RetypeValue (r, MSIR.ValueType (v));
             END;
@@ -432,7 +483,13 @@ PROCEDURE Finally (m: MSIR.Module;  p: MSIR.Proc;  fc: MSIR.Scope): MSIR.Proc =
     MSIR.ScopeSetFinally (f, call);
     VAR args := NEW (REF ARRAY OF MSIR.Value, nParams);
     BEGIN
-      FOR k := 0 TO caps.size () - 1 DO args[k] := caps.get (k) END;
+      IF viaEnv THEN
+        IF env = NIL THEN env := MSIR.ConstNil (ptrT) END;
+        args[0] := env;
+        MSIR.ScopeSetCleanup (f, q, env);
+      ELSE
+        FOR k := 0 TO caps.size () - 1 DO args[k] := caps.get (k) END;
+      END;
       FOR k := 0 TO exits.size () - 1 DO
         e := exits.get (k);
         FOR j := 0 TO LAST (e.types^) DO
@@ -494,6 +551,91 @@ PROCEDURE Continue (e: Exit;  b: MSIR.Block) =
     | ExitKind.Unwind => MSIR.BuildUnwindTo (b, e.target, vals^);
     END;
   END Continue;
+
+PROCEDURE ForFrames (m: MSIR.Module) =
+  VAR p: MSIR.Proc;  s, f: MSIR.Scope;  k := 0;  j: INTEGER;
+  BEGIN
+    (* A scope's parent comes before it, so the outermost first; what is in
+       the code moved is done in its new procedure, added to m. *)
+    WHILE k < MSIR.ModuleProcCount (m) DO
+      p := MSIR.ModuleProc (m, k);
+      j := 1;
+      WHILE MSIR.ProcBlockCount (p) > 0 AND j < MSIR.ProcScopeCount (p) DO
+        s := MSIR.ProcScopeAt (p, j);
+        IF MSIR.ScopeKindOf (s) = MSIR.ScopeKind.FinallyCode THEN
+          f := MSIR.ScopeOwner (s);
+          IF MSIR.ScopeIsLock (f) THEN
+            MSIR.ScopeSetMutex (f, Released (p, s));
+          ELSIF MSIR.ScopeCleanup (f) = NIL AND Callable (p, f, s) THEN
+            EVAL Finally (m, p, s, viaEnv := TRUE);
+          END;
+        END;
+        INC (j);
+      END;
+      INC (k);
+    END;
+  END ForFrames;
+
+(* The mutex the FINALLY code fc of a LOCK releases: the first argument of
+   its one indirect call; or NIL. *)
+PROCEDURE Released (p: MSIR.Proc;  fc: MSIR.Scope): MSIR.Value =
+  VAR mu: MSIR.Value := NIL;  b: MSIR.Block;  i: MSIR.Insn;
+  BEGIN
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      IF In (fc, b) THEN
+        FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+          i := MSIR.BlockInsn (b, ii);
+          IF MSIR.InsnOp (i) = Op.CallIndirect THEN
+            <* ASSERT mu = NIL *>
+            mu := MSIR.InsnOperand (i, 1);
+          END;
+        END;
+      END;
+    END;
+    (* a value the FINALLY code makes is no use on entry to the LOCK *)
+    WHILE mu # NIL AND Local (mu) AND MSIR.ValueBlock (mu) # NIL AND In (fc, MSIR.ValueBlock (mu)) DO
+      i := MSIR.ValueDefInsn (mu);
+      IF i = NIL OR MSIR.InsnOp (i) # Op.Convert THEN RETURN NIL END;
+      mu := MSIR.InsnOperand (i, 0);
+    END;
+    RETURN mu;
+  END Released;
+
+(* Can the runtime run FINALLY code fc, f's, by calling a procedure? *)
+PROCEDURE Callable (p: MSIR.Proc;  f, fc: MSIR.Scope): BOOLEAN =
+  VAR b, d: MSIR.Block;  i: MSIR.Insn;  v: MSIR.Value;  a: INTEGER;
+  BEGIN
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      IF In (fc, b) THEN
+        FOR ii := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+          i := MSIR.BlockInsn (b, ii);
+          CASE MSIR.InsnOp (i) OF
+          | Op.RetThroughEnvelope => RETURN FALSE;
+          | Op.UnwindTo =>
+              IF NOT In (fc, MSIR.InsnBrTarget (i, 0)) THEN RETURN FALSE END;
+          | Op.HandlerActivation =>
+              IF MSIREHPlan.HandlerOwner (MSIR.BlockScope (b)) = f THEN RETURN FALSE END;
+          ELSE
+          END;
+          FOR u := 0 TO MSIR.InsnUseCount (i) - 1 DO
+            v := MSIR.InsnUse (i, u);
+            IF Local (v) THEN
+              d := MSIR.ValueBlock (v);
+              IF d # NIL AND NOT In (fc, d)
+                 AND MSIR.ScopeIsAncestor (f, MSIR.BlockScope (d)) THEN
+                RETURN FALSE;
+              END;
+              IF MSIRLayout.Size (MSIR.ValueType (v), a) < 0
+                 OR a > Target.Word.bytes THEN RETURN FALSE END;
+            END;
+          END;
+        END;
+      END;
+    END;
+    RETURN TRUE;
+  END Callable;
 
 BEGIN
 END MSIROutline.

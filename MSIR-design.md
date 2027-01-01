@@ -2215,8 +2215,9 @@ tags the top bit instead (below).
   one closure made by hand, keeps building it in the marker encoding
   (Tony, 2026-12-28).  It serves only `FinallyProc` frames (a FINALLY
   clause compiled as a nested procedure), which only master's front end
-  makes, and every compiler that makes them uses the marker; msir's front
-  end compiles every FINALLY inline.  So it runs only for code an older
+  makes, and every compiler that makes them uses the marker; msir makes
+  `Cleanup` frames, which hold a plain procedure and no closure (O24,
+  *FINALLY and LOCK without setjmp*).  So it runs only for code an older
   compiler built, as in a bootstrap's first stage on an ex_frame target,
   where that compiler also compiled RTExFrame.  (An earlier version of
   this branch learned the encoding at run time instead, from a closure
@@ -3485,7 +3486,9 @@ discipline; nothing below is duplicated between back ends):
    lowers them to `ex_frame`, against RTExFrame's contract, so its units
    and MSIRToM3CG's (M3C's) interoperate in one program; on an `ex_stack`
    target a unit with EH still falls back ("EH on an ex_stack target").
-   - *Frames:* a protected scope (TRY EXCEPT, TRY FINALLY, LOCK) links an
+   - *Frames:* a protected scope (TRY EXCEPT, TRY FINALLY, LOCK; since
+     2027-01-02 most FINALLYs and every LOCK link a smaller frame and call
+     no setjmp: *FINALLY and LOCK without setjmp*) links an
      EF1 frame (`m3_EF1`, a C struct from M3RT's offsets with the
      activation inline, like the other runtime records) by
      `RTHooks.PushEFrame` at its entry block and calls `m3_setjmp` on a
@@ -4816,6 +4819,34 @@ discipline; nothing below is duplicated between back ends):
    exception is still a `return` or `goto` out of the `__finally` (C4532,
    7o's choice), now on ARM64 too, where CI's m3tests pass with it
    (p474's `RetDiscard`, `ExitDiscard`; r014).
+
+   *FINALLY and LOCK without setjmp* (ex_frame; 2027-01-02, branch
+   `msir-finally-proc`).  Under ex_frame MSIRToM3CG and MSIRToC run
+   `MSIROutline.ForFrames` after `MSIRRuntime.Expand`.  The IR keeps the
+   FINALLY scopes the front end made; this is a choice of the lowering, and
+   ex_stack and SEH are not changed.
+   - *FINALLY.*  Its code moves into a procedure q (`Finally`, `viaEnv`) with
+     one parameter, the address of a record in p that holds the values the
+     code uses; p fills it on entry to the TRY.  The frame is of a new class,
+     `Cleanup` (M3RT.HandlerClass, RTExFrame.ScopeKind; EF2's layout: q and
+     the record's address).  For an exception the runtime calls q and goes on
+     raising, so p needs no setjmp, no pad and no activation; for the other
+     exits p calls q itself.  There is no closure, so nothing depends on a
+     target's closure encoding (O18).  FINALLY code that can RETURN or EXIT,
+     that reads the exception, or that uses a value made in the TRY's body
+     keeps its setjmp: it may have to continue in p.
+   - *LOCK.*  The front end marks the scope (`ScopeSetLock`).  Its frame is
+     master's `Lock` (EF4), from which the runtime releases the mutex; the
+     release in p stays inline for the other exits.
+   - *The selector* goes too where only one exit enters the FINALLY code.
+     In MSIRToC a scope without a pad makes nothing `volatile`.
+   - *Upgrading.*  The runtime must know `Cleanup` before code that uses it
+     runs, which concierge's order gives.  `M3RTCheck` now accepts a
+     ScopeKind with more elements than the compiler's HandlerClass, so that
+     an older compiler can build a newer runtime.  A compiler from before
+     this change, with the stricter check, cannot build this m3core on an
+     ex_frame target: start from a release bootstrap there.
+   - *Test:* p525.  `@M3nomsircleanup` keeps the setjmps, to bisect.
 
 7f. *The std packages through MSIRToC in plain C on two targets* (the
    step 7 plan's step 7f).  *Done (2026-12-29, branch `msirc-7f`; on

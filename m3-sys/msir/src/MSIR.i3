@@ -557,6 +557,20 @@ PROCEDURE ScopeSetFinally(s: Scope;  entry: Block);
 PROCEDURE ScopeFinally(s: Scope): Block;            (* NIL unless Finally *)
 PROCEDURE ScopeIsAncestor(a, s: Scope): BOOLEAN;    (* a = s or encloses s *)
 
+PROCEDURE ScopeSetLock(s: Scope);
+PROCEDURE ScopeIsLock(s: Scope): BOOLEAN;
+(* Finally scope s is a LOCK's: its FINALLY code calls the mutex's release
+   method, and does nothing else. *)
+
+(* How a Finally scope's FINALLY code runs for an exception under ex_frame,
+   if it needs no setjmp (MSIROutline.ForFrames sets these, for the
+   lowerings; the other exits run the FINALLY code in the procedure). *)
+PROCEDURE ScopeSetCleanup(s: Scope;  q: Proc;  env: Value);
+PROCEDURE ScopeCleanup(s: Scope): Proc;             (* the runtime calls it... *)
+PROCEDURE ScopeCleanupEnv(s: Scope): Value;         (* with this argument *)
+PROCEDURE ScopeSetMutex(s: Scope;  mu: Value);
+PROCEDURE ScopeMutex(s: Scope): Value;              (* the runtime releases it *)
+
 (*--------------------------------------------------------------- Module *)
 
 TYPE Module <: REFANY;

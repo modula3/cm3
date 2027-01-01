@@ -25,6 +25,12 @@ PROCEDURE IsProtected (s: MSIR.Scope): BOOLEAN =
              MSIR.ScopeKind.Except, MSIR.ScopeKind.Finally };
   END IsProtected;
 
+PROCEDURE HasPad (s: MSIR.Scope): BOOLEAN =
+  BEGIN
+    RETURN IsProtected (s) AND MSIR.ScopeCleanup (s) = NIL
+             AND MSIR.ScopeMutex (s) = NIL;
+  END HasPad;
+
 PROCEDURE HandlerOwner (s: MSIR.Scope): MSIR.Scope =
   BEGIN
     WHILE s # NIL DO
@@ -120,6 +126,8 @@ PROCEDURE PlanExits (t: T;  p: MSIR.Proc) =
 PROCEDURE FrameClass (s: MSIR.Scope): M3RT.HandlerClass =
   BEGIN
     IF MSIR.ScopeKindOf (s) = MSIR.ScopeKind.Finally THEN
+      IF MSIR.ScopeCleanup (s) # NIL THEN RETURN M3RT.HandlerClass.Cleanup END;
+      IF MSIR.ScopeMutex (s) # NIL THEN RETURN M3RT.HandlerClass.Lock END;
       RETURN M3RT.HandlerClass.Finally;
     END;
     FOR k := 0 TO MSIR.ScopeHandlerCount (s) - 1 DO

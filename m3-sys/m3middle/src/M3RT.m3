@@ -57,7 +57,7 @@ PROCEDURE Init () =
       EF1_SIZE       := EF1_jmpbuf + Target.Jumpbuf_size;
     END;
 
-    (* FinallyProc frames *)
+    (* FinallyProc and Cleanup frames *)
     EF2_handler    := EF_SIZE;            (* : ADDRESS (PROC) *)
     EF2_frame      := EF2_handler + AP;   (* : ADDRESS *)
     EF2_SIZE       := EF2_frame + AP;

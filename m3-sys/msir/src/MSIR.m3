@@ -1032,6 +1032,10 @@ REVEAL Scope = BRANDED "MSIR.Scope" REF RECORD
   entry:    Block := NIL;
   handlers: RefSeq.T := NIL;                      (* elements: REF Handler *)
   finally:  Block := NIL;
+  lock:     BOOLEAN := FALSE;
+  cleanup:  Proc := NIL;
+  env:      Value := NIL;
+  mutex:    Value := NIL;
 END;
 
 TYPE HandlerRef = REF Handler;
@@ -1089,6 +1093,15 @@ PROCEDURE ScopeHandler(s: Scope;  i: INTEGER): Handler =
 PROCEDURE ScopeSetFinally(s: Scope;  entry: Block) =
   BEGIN s.finally := entry END ScopeSetFinally;
 PROCEDURE ScopeFinally(s: Scope): Block = BEGIN RETURN s.finally END ScopeFinally;
+
+PROCEDURE ScopeSetLock(s: Scope) = BEGIN s.lock := TRUE END ScopeSetLock;
+PROCEDURE ScopeIsLock(s: Scope): BOOLEAN = BEGIN RETURN s.lock END ScopeIsLock;
+PROCEDURE ScopeSetCleanup(s: Scope;  q: Proc;  env: Value) =
+  BEGIN s.cleanup := q;  s.env := env END ScopeSetCleanup;
+PROCEDURE ScopeCleanup(s: Scope): Proc = BEGIN RETURN s.cleanup END ScopeCleanup;
+PROCEDURE ScopeCleanupEnv(s: Scope): Value = BEGIN RETURN s.env END ScopeCleanupEnv;
+PROCEDURE ScopeSetMutex(s: Scope;  mu: Value) = BEGIN s.mutex := mu END ScopeSetMutex;
+PROCEDURE ScopeMutex(s: Scope): Value = BEGIN RETURN s.mutex END ScopeMutex;
 
 PROCEDURE ScopeIsAncestor(a, s: Scope): BOOLEAN =
   BEGIN

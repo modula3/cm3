@@ -52,7 +52,7 @@ TYPE
   HandlerClass = { Except, ExceptElse,
                    Finally, FinallyProc,
                    Raises, RaisesNone,
-                   Lock };
+                   Lock, Cleanup };
 
 VAR (* RT0.RaiseActivation *)
   EA_exception   : CARDINAL; (* : ADDRESS *)
@@ -80,7 +80,7 @@ VAR (* Except, ExceptElse, and Finally  frames *)
   EF1_jmpbuf     : CARDINAL;  (* : jmp_buf *)
   EF1_SIZE       : CARDINAL;
 
-VAR (* FinallyProc frames *)
+VAR (* FinallyProc and Cleanup frames *)
   EF2_handler    : CARDINAL;  (* : ADDRESS (PROC) *)
   EF2_frame      : CARDINAL;  (* : ADDRESS *)
   EF2_SIZE       : CARDINAL;

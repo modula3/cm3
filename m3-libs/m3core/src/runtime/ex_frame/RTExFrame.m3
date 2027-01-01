@@ -21,11 +21,12 @@ TYPE
   ScopeKind = { Except, ExceptElse,
                 Finally, FinallyProc,
                 Raises, RaisesNone,
-                Lock };
+                Lock, Cleanup };
 
 TYPE
   ExceptionList = UNTRACED REF (*ARRAY OF*) RT0.ExceptionUID;
   FinallyProc   = PROCEDURE (VAR a: RT0.RaiseActivation) RAISES ANY;
+  CleanupProc   = PROCEDURE (env: ADDRESS) RAISES ANY;
 
 TYPE (* RaisesNone *)
   Frame = UNTRACED REF RECORD (* EF *)
@@ -42,12 +43,13 @@ TYPE (* Except, ExceptElse, Finally *)
     jmpbuf    : ADDRESS; (* allocated with alloca *)
   END;
 
-TYPE (* FinallyProc *)
+TYPE (* FinallyProc, Cleanup *)
   PF2 = UNTRACED REF RECORD (* EF2 *)
     next    : Frame;
     class   : INTEGER;      (* ORD(ScopeKind) *)
     handler : ADDRESS;      (* the procedure *)
-    frame   : ADDRESS;      (* static link for the handler *)
+    frame   : ADDRESS;      (* static link for the handler; Cleanup: its
+                               argument *)
   END;
 
 TYPE (* Raises *)
@@ -99,6 +101,7 @@ PROCEDURE Raise (VAR act: RT0.RaiseActivation) RAISES ANY =
           ResumeRaise (act);
       | ORD (ScopeKind.Finally),
         ORD (ScopeKind.FinallyProc),
+        ORD (ScopeKind.Cleanup),
         ORD (ScopeKind.Lock) =>
           (* ignore for this pass *)
       | ORD (ScopeKind.Raises),
@@ -146,6 +149,8 @@ PROCEDURE ResumeRaise (VAR a: RT0.RaiseActivation) RAISES ANY =
           END;
       | ORD (ScopeKind.FinallyProc) =>
           InvokeFinallyHandler (f, a);
+      | ORD (ScopeKind.Cleanup) =>
+          InvokeCleanup (f);
       | ORD (ScopeKind.Lock) =>
           ReleaseLock (f);
       | ORD (ScopeKind.Raises), ORD (ScopeKind.RaisesNone) =>
@@ -219,9 +224,9 @@ PROCEDURE InvokeFinallyHandler (f: Frame;  VAR a: RT0.RaiseActivation) RAISES AN
     (* build a nested procedure closure, in the marker encoding: only
        master's front end makes FinallyProc frames (a FINALLY clause
        compiled as a nested procedure), and every compiler that makes them
-       encodes closures with the marker.  msir's front end compiles every
-       FINALLY inline, so with its compilers this runs only for code an
-       older compiler built, as in a bootstrap's first stage
+       encodes closures with the marker.  msir's compilers make Cleanup
+       frames instead (InvokeCleanup), so with them this runs only for code
+       an older compiler built, as in a bootstrap's first stage
        (MSIR-design O18). *)
     cl.marker := RT0.ClosureMarker;
     cl.proc   := p.handler;
@@ -237,6 +242,23 @@ PROCEDURE CallProc (p: FinallyProc;  VAR a: RT0.RaiseActivation) RAISES ANY =
   BEGIN
     p (a);
   END CallProc;
+
+PROCEDURE InvokeCleanup (f: Frame) RAISES ANY =
+  (* Run a FINALLY clause that is a procedure of its own (MSIROutline): no
+     closure, a plain procedure whose argument is the address of what it
+     uses of the procedure the clause is in. *)
+  VAR p := LOOPHOLE (f, PF2);  q := LOOPHOLE (p.handler, CleanupProc);
+  BEGIN
+    IF DEBUG THEN
+      RTIO.PutText ("--> CLEANUP:");
+      RTIO.PutText ("  frame=");  RTIO.PutAddr (p);
+      RTIO.PutText ("  proc=");   RTIO.PutAddr (p.handler);
+      RTIO.PutText ("\n");
+      RTIO.Flush ();
+    END;
+    RTThread.SetCurrentHandlers (f.next); (* cut to the new handler *)
+    q (p.frame);
+  END InvokeCleanup;
 
 PROCEDURE ReleaseLock (f: Frame) =
   VAR p := LOOPHOLE (f, PF4);
@@ -303,7 +325,7 @@ PROCEDURE DumpStack () =
           RTIO.PutText (" TRY-EXCEPT-ELSE ");
       | ORD (ScopeKind.Finally) =>
           RTIO.PutText (" TRY-FINALLY ");
-      | ORD (ScopeKind.FinallyProc) =>
+      | ORD (ScopeKind.FinallyProc), ORD (ScopeKind.Cleanup) =>
           VAR x := LOOPHOLE (f, PF2); BEGIN
             RTIO.PutText (" TRY-FINALLY  proc = ");
             RTIO.PutAddr (x.handler);
