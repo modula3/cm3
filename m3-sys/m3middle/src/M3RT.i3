@@ -11,6 +11,11 @@
 
     Note that all runtime structures have their fields naturally aligned.
 
+    The runtime declares these structures in Modula-3, in RT0 and (the
+    EF frames) RTExFrame, and m3core.h declares RT0's in C, with static
+    assertions that transcribe Init's formulas.  A change here needs the
+    same change in all of them.
+
     see also m3-libs/m3core/src/runtime/ex*
 *)
 
@@ -85,7 +90,6 @@ VAR (* Except, ExceptElse, and Finally  frames *)
 VAR (* FinallyProc frames *)
   EF2_handler    : CARDINAL;  (* : ADDRESS (PROC) *)
   EF2_frame      : CARDINAL;  (* : ADDRESS *)
-  EF2_info       : CARDINAL;  (* : ADDRESS *)
   EF2_SIZE       : CARDINAL;
 
 VAR (* Raises frames *)

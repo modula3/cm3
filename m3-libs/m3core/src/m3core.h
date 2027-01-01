@@ -1306,6 +1306,124 @@ struct RT0__Module
     INTEGER          gc_flags;       // 48 96
 };
 
+/* The C declarations of RT0's records above, checked against M3RT, the
+   compiler's copy of the runtime's layouts (m3-sys/m3middle/src/M3RT.m3).
+   The M3RT_ macros transcribe M3RT.Init's formulas, in bits, with M3RT_IP
+   and M3RT_AP the sizes of INTEGER and ADDRESS: a change to M3RT.Init needs
+   the same change here.  TypeLink and the brand record have no M3RT
+   constants and are not checked. */
+
+#define M3RT_IP (8 * sizeof (INTEGER))
+#define M3RT_AP (8 * sizeof (ADDRESS))
+
+#define M3RT_MI_file           0
+#define M3RT_MI_type_cells     (M3RT_MI_file           + M3RT_AP)
+#define M3RT_MI_type_cell_ptrs (M3RT_MI_type_cells     + M3RT_AP)
+#define M3RT_MI_full_rev       (M3RT_MI_type_cell_ptrs + M3RT_AP)
+#define M3RT_MI_part_rev       (M3RT_MI_full_rev       + M3RT_AP)
+#define M3RT_MI_proc_info      (M3RT_MI_part_rev       + M3RT_AP)
+#define M3RT_MI_try_scopes     (M3RT_MI_proc_info      + M3RT_AP)
+#define M3RT_MI_var_map        (M3RT_MI_try_scopes     + M3RT_AP)
+#define M3RT_MI_gc_map         (M3RT_MI_var_map        + M3RT_AP)
+#define M3RT_MI_imports        (M3RT_MI_gc_map         + M3RT_AP)
+#define M3RT_MI_link_state     (M3RT_MI_imports        + M3RT_AP)
+#define M3RT_MI_binder         (M3RT_MI_link_state     + M3RT_IP)
+#define M3RT_MI_gc_flags       (M3RT_MI_binder         + M3RT_AP)
+#define M3RT_MI_SIZE           (M3RT_MI_gc_flags       + M3RT_IP)
+
+#define M3RT_II_import 0
+#define M3RT_II_binder (M3RT_II_import + M3RT_AP)
+#define M3RT_II_next   (M3RT_II_binder + M3RT_AP)
+#define M3RT_II_SIZE   (M3RT_II_next   + M3RT_AP)
+
+#define M3RT_PI_proc 0
+#define M3RT_PI_name (M3RT_PI_proc + M3RT_AP)
+#define M3RT_PI_SIZE (M3RT_PI_name + M3RT_AP)
+
+#define M3RT_RV_lhs_id 0
+#define M3RT_RV_rhs_id (M3RT_RV_lhs_id + M3RT_IP)
+#define M3RT_RV_SIZE   (M3RT_RV_rhs_id + M3RT_IP)
+
+#define M3RT_TC_typecode      0
+#define M3RT_TC_selfID        (M3RT_TC_typecode      + M3RT_IP)
+#define M3RT_TC_fp            (M3RT_TC_selfID        + M3RT_IP)
+#define M3RT_TC_traced        (M3RT_TC_fp            + 64)
+#define M3RT_TC_kind          (M3RT_TC_traced        + 8)
+#define M3RT_TC_link_state    (M3RT_TC_kind          + 8)
+#define M3RT_TC_dataAlignment (M3RT_TC_link_state    + 8)
+#define M3RT_TC_dataSize      (M3RT_TC_traced        + M3RT_IP)
+#define M3RT_TC_type_map      (M3RT_TC_dataSize      + M3RT_IP)
+#define M3RT_TC_gc_map        (M3RT_TC_type_map      + M3RT_AP)
+#define M3RT_TC_type_desc     (M3RT_TC_gc_map        + M3RT_AP)
+#define M3RT_TC_initProc      (M3RT_TC_type_desc     + M3RT_AP)
+#define M3RT_TC_brand         (M3RT_TC_initProc      + M3RT_AP)
+#define M3RT_TC_name          (M3RT_TC_brand         + M3RT_AP)
+#define M3RT_TC_next          (M3RT_TC_name          + M3RT_AP)
+#define M3RT_TC_SIZE          (M3RT_TC_next          + M3RT_AP)
+
+/* A C11 or C++11 static assertion where the compiler has one (MSVC's C mode
+   may not), else M3_STATIC_ASSERT's negative array size. */
+#if defined (__cplusplus) && (__cplusplus >= 201103L || (defined (_MSC_VER) && _MSC_VER >= 1600))
+#define M3_STATIC_ASSERT_MSG(expr, msg) static_assert (expr, msg)
+#elif defined (__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define M3_STATIC_ASSERT_MSG(expr, msg) _Static_assert (expr, msg)
+#else
+#define M3_STATIC_ASSERT_MSG(expr, msg) M3_STATIC_ASSERT (expr)
+#endif
+
+/* Field f of struct T is at M3RT's offset m; struct T is M3RT's size m. */
+#define M3RT_FIELD(T, f, m) \
+  M3_STATIC_ASSERT_MSG (offsetof (struct T, f) * 8 == (m), \
+                        #T "." #f " is not where M3RT's " #m " puts it")
+#define M3RT_SIZE(T, m) \
+  M3_STATIC_ASSERT_MSG (sizeof (struct T) * 8 == (m), \
+                        #T " is not the size M3RT's " #m " gives")
+
+M3RT_FIELD (RT0__Module, file,           M3RT_MI_file);
+M3RT_FIELD (RT0__Module, type_cells,     M3RT_MI_type_cells);
+M3RT_FIELD (RT0__Module, type_cell_ptrs, M3RT_MI_type_cell_ptrs);
+M3RT_FIELD (RT0__Module, full_rev,       M3RT_MI_full_rev);
+M3RT_FIELD (RT0__Module, partial_rev,    M3RT_MI_part_rev);
+M3RT_FIELD (RT0__Module, proc_info,      M3RT_MI_proc_info);
+M3RT_FIELD (RT0__Module, try_scopes,     M3RT_MI_try_scopes);
+M3RT_FIELD (RT0__Module, var_map,        M3RT_MI_var_map);
+M3RT_FIELD (RT0__Module, gc_map,         M3RT_MI_gc_map);
+M3RT_FIELD (RT0__Module, imports,        M3RT_MI_imports);
+M3RT_FIELD (RT0__Module, link_state,     M3RT_MI_link_state);
+M3RT_FIELD (RT0__Module, binder,         M3RT_MI_binder);
+M3RT_FIELD (RT0__Module, gc_flags,       M3RT_MI_gc_flags);
+M3RT_SIZE  (RT0__Module,                 M3RT_MI_SIZE);
+
+M3RT_FIELD (RT0__Import, import, M3RT_II_import);
+M3RT_FIELD (RT0__Import, binder, M3RT_II_binder);
+M3RT_FIELD (RT0__Import, next,   M3RT_II_next);
+M3RT_SIZE  (RT0__Import,         M3RT_II_SIZE);
+
+M3RT_FIELD (RT0__Proc, proc, M3RT_PI_proc);
+M3RT_FIELD (RT0__Proc, name, M3RT_PI_name);
+M3RT_SIZE  (RT0__Proc,       M3RT_PI_SIZE);
+
+M3RT_FIELD (RT0__Revelation, lhs_id, M3RT_RV_lhs_id);
+M3RT_FIELD (RT0__Revelation, rhs_id, M3RT_RV_rhs_id);
+M3RT_SIZE  (RT0__Revelation,         M3RT_RV_SIZE);
+
+M3RT_FIELD (RT0__Typecell, typecode,      M3RT_TC_typecode);
+M3RT_FIELD (RT0__Typecell, selfID,        M3RT_TC_selfID);
+M3RT_FIELD (RT0__Typecell, fp,            M3RT_TC_fp);
+M3RT_FIELD (RT0__Typecell, traced,        M3RT_TC_traced);
+M3RT_FIELD (RT0__Typecell, kind,          M3RT_TC_kind);
+M3RT_FIELD (RT0__Typecell, link_state,    M3RT_TC_link_state);
+M3RT_FIELD (RT0__Typecell, dataAlignment, M3RT_TC_dataAlignment);
+M3RT_FIELD (RT0__Typecell, dataSize,      M3RT_TC_dataSize);
+M3RT_FIELD (RT0__Typecell, type_map,      M3RT_TC_type_map);
+M3RT_FIELD (RT0__Typecell, gc_map,        M3RT_TC_gc_map);
+M3RT_FIELD (RT0__Typecell, type_desc,     M3RT_TC_type_desc);
+M3RT_FIELD (RT0__Typecell, initProc,      M3RT_TC_initProc);
+M3RT_FIELD (RT0__Typecell, brand_ptr,     M3RT_TC_brand);
+M3RT_FIELD (RT0__Typecell, name,          M3RT_TC_name);
+M3RT_FIELD (RT0__Typecell, next,          M3RT_TC_next);
+M3RT_SIZE  (RT0__Typecell,                M3RT_TC_SIZE);
+
 #endif
 
 #ifndef _WIN32

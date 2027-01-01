@@ -72,8 +72,7 @@ PROCEDURE Init () =
     (* FinallyProc frames *)
     EF2_handler    := EF_SIZE;            (* : ADDRESS (PROC) *)
     EF2_frame      := EF2_handler + AP;   (* : ADDRESS *)
-    EF2_info       := EF2_frame + AP;     (* : ADDRESS *)
-    EF2_SIZE       := EF2_info + AP;
+    EF2_SIZE       := EF2_frame + AP;
 
     (* Raises frames *)
     EF3_raises     := EF_SIZE;            (* : ADDRESS *)
