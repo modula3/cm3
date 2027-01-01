@@ -20,7 +20,7 @@ INTERFACE M3CG_Once;
    may compile the procedure in line.  A procedure called through a variable
    may be any one whose address is taken. *)
 
-IMPORT M3CG_MultiPass;
+IMPORT M3CG, M3CG_MultiPass;
 
 TYPE
   Marks = REF ARRAY OF BOOLEAN;
@@ -31,5 +31,9 @@ TYPE
 
 PROCEDURE Mark (ops: M3CG_MultiPass.T): Marks;
 (* ops must have seen its end_unit. *)
+
+PROCEDURE New (child: M3CG.T): M3CG.T;
+(* A code generator that passes each operation on to child, all of them at
+   end_unit, and uses the operation once to keep what the marked ones load. *)
 
 END M3CG_Once.

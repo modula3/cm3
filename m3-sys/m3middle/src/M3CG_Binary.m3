@@ -204,6 +204,7 @@ CONST
     Desc { "fetch_and_and", Op.fetch_and_and },
     Desc { "fetch_and_xor", Op.fetch_and_xor },
     Desc { "widechar_size", Op.widechar_size },
+    Desc { "once", Op.once },
 
     (* The rest are not in the file form, see M3CG_Binary.i3 for why, but the data is useful. *)
     Desc { "set_error_handler", Op.set_error_handler },

@@ -67,6 +67,7 @@ invoke := FALSE;
         bind_segment := bind_segment;
         declare_temp   := declare_temp;
         free_temp := free_temp;
+        once := once;
         widechar_size := widechar_size;
         begin_init := begin_init;
         end_init := end_init;
@@ -442,6 +443,12 @@ PROCEDURE free_temp (self: U;  v: Var) =
 *)
     self.child.free_temp (v);
   END free_temp;
+
+PROCEDURE once (self: U;  v: Var) =
+  BEGIN
+    CheckVar (self, v);
+    self.child.once (v);
+  END once;
 
 PROCEDURE widechar_size (self:U; size: INTEGER) =
   BEGIN 

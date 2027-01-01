@@ -51,6 +51,7 @@ REVEAL
     declare_param := declare_param;
     declare_temp :=declare_temp;
     free_temp := free_temp;
+    once := once;
     begin_init := begin_init;
     end_init := end_init;
     init_int := init_int;
@@ -424,6 +425,11 @@ PROCEDURE free_temp (xx: T;  v: Var) =
   BEGIN
     xx.child.free_temp (v);
   END free_temp;
+
+PROCEDURE once (xx: T;  v: Var) =
+  BEGIN
+    xx.child.once (v);
+  END once;
 
 (*---------------------------------------- static variable initialization ---*)
 

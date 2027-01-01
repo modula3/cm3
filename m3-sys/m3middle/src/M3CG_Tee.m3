@@ -64,6 +64,7 @@ TYPE
     declare_param := declare_param;
     declare_temp :=declare_temp;
     free_temp := free_temp;
+    once := once;
     begin_init := begin_init;
     end_init := end_init;
     init_int := init_int;
@@ -503,6 +504,13 @@ PROCEDURE free_temp (xx: U;  v: Var) =
     xx.child.free_temp (vp.v1);
     xx.child2.free_temp (vp.v2);
   END free_temp;
+
+PROCEDURE once (xx: U;  v: Var) =
+  VAR vp: VarPair := v;
+  BEGIN
+    xx.child.once (vp.v1);
+    xx.child2.once (vp.v2);
+  END once;
 
 (*---------------------------------------- static variable initialization ---*)
 

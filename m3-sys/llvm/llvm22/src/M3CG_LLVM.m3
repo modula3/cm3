@@ -224,6 +224,7 @@ REVEAL
       declare_param         := declare_param;
       declare_temp          := declare_temp;
       free_temp             := free_temp;
+      once                  := once;
       begin_init            := begin_init;
       end_init              := end_init;
       init_int              := init_int;
@@ -2186,6 +2187,10 @@ PROCEDURE free_temp (<* UNUSED *> self: U; <* UNUSED *> v: Var) =
   BEGIN
     (* nothing to do *)
   END free_temp;
+
+PROCEDURE once (<* UNUSED *> self: U; <* UNUSED *> v: Var) =
+  BEGIN
+  END once;
 
 (*---------------------------------------- static variable initialization ---*)
 

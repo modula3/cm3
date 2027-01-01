@@ -74,6 +74,7 @@ TYPE
         declare_param  := declare_param;
         declare_temp   := declare_temp;
         free_temp := free_temp;
+        once := once;
         declare_exception := declare_exception;
         widechar_size := widechar_size;
         begin_init := begin_init;
@@ -804,6 +805,12 @@ PROCEDURE free_temp (u: U;  v: Var) =
     Cmd   (u, Bop.free_temp);
     VName (u, v);
   END free_temp;
+
+PROCEDURE once (u: U;  v: Var) =
+  BEGIN
+    Cmd   (u, Bop.once);
+    VName (u, v);
+  END once;
 
 (*---------------------------------------- static variable initialization ---*)
 

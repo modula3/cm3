@@ -2,8 +2,10 @@
 
 MODULE M3CG_Once;
 
-IMPORT M3CG_MultiPass;
-FROM M3CG IMPORT Type, ZType;
+IMPORT M3CG, M3CG_MultiPass, M3ID, Target, TargetMap;
+<*NOWARN*> IMPORT M3CG_Ops;  (* reveals M3CG.T *)
+FROM M3CG IMPORT Name, ByteSize, ByteOffset, Alignment, Type, MType, ZType,
+  IType, TypeUID, Frequency, Var, Proc;
 FROM M3CG_Binary IMPORT Op;
 FROM Target IMPORT CGType;
 
@@ -580,6 +582,156 @@ PROCEDURE Largest (VAR s: State;  type: ZType) =
     END;
     Combine (s, 2);
   END Largest;
+
+(*------------------------------------------------------------- code generator ---*)
+
+TYPE
+  (* buffers the operations *)
+  Buffer = M3CG_MultiPass.T OBJECT
+    target: M3CG.T;
+  OVERRIDES
+    end_unit := EndUnit;
+  END;
+
+  (* passes them on *)
+  Out = M3CG.T OBJECT
+    ops     : REF ARRAY OF M3CG_MultiPass.op_t;
+    marks   : Marks;
+    i       := 0;                          (* the operation *)
+    proc    := 0;                          (* whose formals are declared *)
+    formals : Formals := NIL;              (* the marked ones *)
+  OVERRIDES
+    declare_procedure := DeclareProcedure;
+    declare_param     := DeclareParam;
+    begin_procedure   := BeginProcedure;
+    load              := Load_;
+    load_indirect     := LoadIndirect_;
+    copy              := Copy;
+    copy_n            := CopyN;
+  END;
+
+  Formals = REF RECORD
+    proc: INTEGER;
+    var : Var;
+    next: Formals;
+  END;
+
+PROCEDURE New (child: M3CG.T): M3CG.T =
+  BEGIN
+    RETURN NEW (Buffer, target := child).Init ();
+  END New;
+
+PROCEDURE EndUnit (self: Buffer) =
+  VAR out: Out;
+  BEGIN
+    M3CG_MultiPass.end_unit (self);
+    out := NEW (Out, child := self.target, ops := self.data,
+                marks := Mark (self));
+    self.Replay (out, out.i);
+  END EndUnit;
+
+PROCEDURE DeclareProcedure (self: Out;  n: Name;  n_params: INTEGER;
+                            return_type: Type;  lev: INTEGER;
+                            cc: Target.CallingConvention;
+                            exported: BOOLEAN;  parent: Proc;
+                            return_typeid: TypeUID;
+                            return_typename: Name): Proc =
+  BEGIN
+    self.proc := NARROW (self.ops[self.i], M3CG_MultiPass.op_tag_t).tag;
+    RETURN self.child.declare_procedure (n, n_params, return_type, lev, cc,
+                                         exported, parent, return_typeid,
+                                         return_typename);
+  END DeclareProcedure;
+
+PROCEDURE DeclareParam (self: Out;  n: Name;  s: ByteSize;  a: Alignment;
+                        t: Type;  m3t: TypeUID;  in_memory, up_level: BOOLEAN;
+                        f: Frequency;  typename: Name): Var =
+  VAR v := self.child.declare_param (n, s, a, t, m3t, in_memory, up_level, f,
+                                     typename);
+  BEGIN
+    IF self.marks[self.i] THEN
+      self.formals := NEW (Formals, proc := self.proc, var := v,
+                           next := self.formals);
+    END;
+    RETURN v;
+  END DeclareParam;
+
+PROCEDURE BeginProcedure (self: Out;  p: Proc) =
+  VAR
+    proc := NARROW (self.ops[self.i], M3CG_MultiPass.begin_procedure_t).proc;
+    f := self.formals;
+  BEGIN
+    self.child.begin_procedure (p);
+    WHILE f # NIL DO
+      IF f.proc = proc THEN self.child.once (f.var); END;
+      f := f.next;
+    END;
+  END BeginProcedure;
+
+PROCEDURE Load_ (self: Out;  v: Var;  o: ByteOffset;  t: MType;  u: ZType) =
+  BEGIN
+    self.child.load (v, o, t, u);
+    Keep (self, u);
+  END Load_;
+
+PROCEDURE LoadIndirect_ (self: Out;  o: ByteOffset;  t: MType;  u: ZType) =
+  BEGIN
+    self.child.load_indirect (o, t, u);
+    Keep (self, u);
+  END LoadIndirect_;
+
+PROCEDURE Keep (self: Out;  t: ZType) =
+  BEGIN
+    IF self.marks[self.i] THEN Once (self, Temp (self, t), t); END;
+  END Keep;
+
+PROCEDURE Copy (self: Out;  n: INTEGER;  t: MType;  overlap: BOOLEAN) =
+  VAR source: Var;
+  BEGIN
+    IF self.marks[self.i] THEN
+      source := Temp (self, CGType.Addr);
+      HideTarget (self);
+      self.child.load (source, 0, CGType.Addr, CGType.Addr);
+    END;
+    self.child.copy (n, t, overlap);
+  END Copy;
+
+PROCEDURE CopyN (self: Out;  u: IType;  t: MType;  overlap: BOOLEAN) =
+  VAR n, source: Var;
+  BEGIN
+    IF self.marks[self.i] THEN
+      n := Temp (self, u);
+      source := Temp (self, CGType.Addr);
+      HideTarget (self);
+      self.child.load (source, 0, CGType.Addr, CGType.Addr);
+      self.child.load (n, 0, u, u);
+    END;
+    self.child.copy_n (u, t, overlap);
+  END CopyN;
+
+PROCEDURE HideTarget (self: Out) =
+  (* A compiler that doesn't know which variable is the target of a copy can't
+     use the source in its place. *)
+  BEGIN
+    Once (self, Temp (self, CGType.Addr), CGType.Addr);
+  END HideTarget;
+
+PROCEDURE Temp (self: Out;  t: ZType): Var =
+  (* Pop a value into a new temporary.  It isn't freed: a back end may leave
+     a load of it on its stack for some time. *)
+  VAR v := self.child.declare_temp (TargetMap.CG_Bytes[t],
+                                    TargetMap.CG_Align_bytes[t], t,
+                                    in_memory := FALSE, typename := M3ID.NoID);
+  BEGIN
+    self.child.store (v, 0, t, t);
+    RETURN v;
+  END Temp;
+
+PROCEDURE Once (self: Out;  v: Var;  t: ZType) =
+  BEGIN
+    self.child.once (v);
+    self.child.load (v, 0, t, t);
+  END Once;
 
 BEGIN
 END M3CG_Once.

@@ -280,6 +280,14 @@ free_temp (v: Var);
 (* Release the space occupied by temp 'v' prior to its containing end_procedure,
    so that it may be reused by other new temporaries. *)
 
+once (v: Var);
+(* Whatever uses the value of 'v', a temp of this procedure or a formal that is
+   a structure passed by value, must use the value that it has now.  The back
+   end, or the compiler that takes its output, may not get it again in another
+   way, such as from the memory it was loaded from, which other threads may
+   write.  If 'v' is an address, it may not be assumed to be the same address as
+   the one that was stored in 'v'.  See M3CG_Once. *)
+
 (*---------------------------------------- static variable initialization ---*)
 
 (* Global variables will be initialized only once.  All of their init_*
