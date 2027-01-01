@@ -89,22 +89,38 @@ need two barriers:
 
 - **Use the value it checked.** A value read from memory that another thread
   could change, and then checked (a subscript, a reference tested for `NIL`, a
-  `NARROW`, a `TYPECASE`, the selector of a `CASE`), is read once.
+  `NARROW`, a `TYPECASE`, the selector of a `CASE`), is read once.  C, gcc and
+  LLVM may all load an ordinary variable again instead of keeping its value, so
+  the compiler finds the loads that this matters for (`M3CG_Once`), also through
+  calls and through copies in the frame, and tells them not to.  Tests p503 and
+  p520.
 - **Read and write words whole.** An aligned word, and so any reference, is
   loaded and stored with one instruction.  Where we generate C, that comes from
   the compilers we use and not from C, which promises nothing about an ordinary
   access in a race.
+- **Copy references whole.** A copy of a record or an array moves each reference
+  in one piece, and so each other value that a mixture of two could take outside
+  its type (`RunTyme.CanMix`).  Long copies call `RTHooks.CopyElements`, because
+  C doesn't say how `memcpy` moves its bytes.  Test p504.
+- **Check what it reads in pieces.** Some packed fields, and a `LONGINT` on a
+  32-bit target, take several loads.  If the pieces of two values could make one
+  outside the type, the result is checked, and a race can then raise
+  `ValueOutOfRange`.  Tests p499 and p508.
 - **Not invent writes.** A write that the program doesn't make could overwrite
-  another thread's, in a program with no races.
+  another thread's, in a program with no races.  So a store to a packed field
+  leaves the unpacked fields next to it alone.  Test p510.
+
+None of this makes the accesses themselves atomic or ordered.
 
 ## What isn't guaranteed yet
 
-- **Reading a checked value once.** The C that cm3 generates uses ordinary loads,
-  and C lets a compiler load such a value again after the check.
-- **Whole words in copies.** Records and arrays may be copied with `memcpy`, and C
-  doesn't promise that it copies a word at a time.  That matters for references,
-  and for subranges and enumerations wider than a byte, whose checks the compiler
-  drops because it trusts the type.
 - **Unsafe code behind safe interfaces.** The unsafe modules of m3core and libm3
   have to cope with whatever a racing safe program passes them.  Nobody has gone
   through them with that in mind.
+- **Whole numbers in copies.** Arrays of `INTEGER` or `REAL`, and records of
+  them, are still copied with `memcpy`.  In a race an element could be part of
+  one value and part of another.  That is a wrong value, but still one of its
+  type.
+- **Optimization across modules.** The compiler looks at one module at a time to
+  find the values to read once.  An optimizer that puts procedures of one module
+  in line in another (LTO) could undo that.  No cm3 configuration uses one.
