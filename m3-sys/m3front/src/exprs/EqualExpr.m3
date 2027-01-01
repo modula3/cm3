@@ -495,16 +495,8 @@ PROCEDURE CompileTest (x1, x2 : CG.Val;
       CompileArray (x1, x2, u1, u2, false, freq);
 
     ELSIF (u1_info.class = Type.Class.Set) THEN
-      CG.Push (x1);
-      IF (u1_info.size <= Target.Integer.size) THEN
-        CG.Load_indirect
-          (Target.Word.cg_type, 0, Target.Integer.size, u1_info.alignment);
-      END;
-      CG.Push (x2);
-      IF (u1_info.size <= Target.Integer.size) THEN
-        CG.Load_indirect
-          (Target.Word.cg_type, 0, Target.Integer.size, u2_info.alignment);
-      END;
+      LoadSet (x1, t1);
+      LoadSet (x2, t2);
       CG.Set_compare (u1_info.size, CG.Cmp.EQ);
       CG.If_false (false, freq);
 
@@ -521,14 +513,31 @@ PROCEDURE CompileTest (x1, x2 : CG.Val;
       EVAL Type.CheckInfo (t1, u1_info);  (* can't ignore BITS FOR *)
       EVAL Type.CheckInfo (t2, u2_info);
       CG.Push (x1);
-      CG.Boost_addr_alignment (Target.Address.align);
+      IF u1_info.stk_type # CG.Type.Reel THEN  (* it may be packed *)
+        CG.Boost_addr_alignment (Target.Address.align);
+      END;
       CG.Load_indirect (u1_info.stk_type, 0, u1_info.size, u1_info.alignment);
       CG.Push (x2);
-      CG.Boost_addr_alignment (Target.Address.align);
+      IF u2_info.stk_type # CG.Type.Reel THEN  (* it may be packed *)
+        CG.Boost_addr_alignment (Target.Address.align);
+      END;
       CG.Load_indirect (u2_info.stk_type, 0, u2_info.size, u2_info.alignment);
       CG.If_compare (u1_info.stk_type, CG.Cmp.NE, false, freq);
     END;
   END CompileTest;
+
+PROCEDURE LoadSet (x: CG.Val;  t: Type.T) =
+(* The set of type t at x: a word, or the address of a larger one.  A packed
+   set (BITS 4 FOR SET OF [0 .. 3]) has only its own bits at x. *)
+  VAR info: Type.Info;
+  BEGIN
+    EVAL Type.CheckInfo (Type.Base (t), info);
+    CG.Push (x);
+    IF (info.size <= Target.Integer.size) THEN
+      EVAL Type.CheckInfo (t, info);
+      CG.Load_indirect (Target.Word.cg_type, 0, info.size, info.alignment);
+    END;
+  END LoadSet;
 
 PROCEDURE CompileArray (p1, p2 : CG.Val;
                         t1, t2 : Type.T;

@@ -851,12 +851,12 @@ PROCEDURE GenFloat (formVal: T;  actExpr: Expr.T) =
       CG.Load_nil ();
       CG.Pop_param (CG.Type.Addr);
     ELSE
-      <* ASSERT Expr.Alignment (actExpr) MOD Target.Byte = 0 *>
       CASE formVal.mode OF
       | Mode.mVALUE =>
           Expr.Compile (actExpr);
           CG.Pop_param (Type.CGType (formVal.type, in_memory := TRUE));
       | Mode.mVAR =>
+          <* ASSERT Expr.Alignment (actExpr) MOD Target.Byte = 0 *>
           Expr.CompileAddress (actExpr, traced := TRUE);
           CG.Pop_param (CG.Type.Addr);
           Expr.NoteWrite (actExpr);
@@ -1351,6 +1351,24 @@ PROCEDURE RedepthArray (formType, actType: Type.T; eltsCopySize: CARDINAL;
 
     CG.Free (actVal);
   END RedepthArray;
+
+(*EXPORTED*)
+PROCEDURE GenPackedCopy (size: INTEGER) =
+  VAR copyVar: CG.Var;
+  BEGIN
+    <* ASSERT size <= Target.Word.size *>
+    copyVar := CG.Declare_temp (Target.Word.size, Target.Word.align,
+                                Target.Word.cg_type, in_memory := TRUE);
+    CG.Load_indirect (Target.Word.cg_type, 0, size);
+    IF Target.endian = Target.Endian.Big AND size < Target.Word.size THEN
+      (* The bits start at the copy's first byte, which holds the word's
+         high-order bits. *)
+      CG.Load_intt (Target.Word.size - size);
+      CG.Shift_left (Target.Word.cg_type);
+    END;
+    CG.Store_int (Target.Word.cg_type, copyVar);
+    CG.Load_addr_of (copyVar, 0, Target.Word.align);
+  END GenPackedCopy;
 
 (*EXPORTED*)
 PROCEDURE GenCopy (type: Type.T;  barrier := FALSE) =

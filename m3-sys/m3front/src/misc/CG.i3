@@ -222,6 +222,15 @@ PROCEDURE Free_temp (v: Var);
 PROCEDURE Free_temps ();
 (* free "temps" (CG.Vars) that are marked busy. *)
 
+TYPE HeldTemps <: REFANY;
+
+PROCEDURE Hold_temps (): HeldTemps;
+(* The temps that are marked busy: Free_temps does not free them until after
+   Release_held_temps, so a value in one of them outlives its statement. *)
+
+PROCEDURE Release_held_temps (t: HeldTemps);
+(* t's temps are marked busy again. *)
+
 (* NOTE: This naming is very confusing.  A CG.Var and CG.Val are different
          things.  But both are referred-to in many places as "temporaries",
          "temps", "tmps", etc.  Declare_temp, Free_temp and Free_temps refer

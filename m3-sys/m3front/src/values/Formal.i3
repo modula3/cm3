@@ -51,6 +51,11 @@ PROCEDURE GenCopy (t: Type.T;  barrier := FALSE);
 (* Load the address of a temporary that holds the value of type 't'
    that is currently on top of the stack. *)
 
+PROCEDURE GenPackedCopy (size: INTEGER);
+(* The address on top of the stack is of a record or array of 'size' bits, at
+   most a word, that need not start at a byte.  Replace it by the address of
+   a word-aligned temporary that holds a copy. *)
+
 
 (* Whereas method check handles only a formal, the following handle
    actual/formal matchups for single parameter or list of parameters,

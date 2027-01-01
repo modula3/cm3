@@ -142,6 +142,11 @@ PROCEDURE EmitRaise (v: Value.T;  arg: Expr.T) =
       arg_type := info.stk_type;
       Expr.Prep (arg);
       AssignStmt.EmitRTCheck (t.tipe, arg);
+      IF Type.IsStructured (expr_type)
+         AND Expr.Alignment (arg) MOD Target.Byte # 0 THEN
+        (* a packed field or element: byte copies cannot take it *)
+        Formal.GenPackedCopy (info.size);
+      END;
       IF (arg_type # CG.Type.Addr) AND (Expr.CopyNeedsBarrier (arg)
              OR Expr.IsShared (arg) AND RunTyme.CanMix (expr_type)) THEN
         (* Copy the argument now, with the read barrier on the references
