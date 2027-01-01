@@ -77,7 +77,7 @@ PROCEDURE Open (library (* or program *): TEXT;
         log_name := target_name & "log";
         log_wr := Utils.OpenWriter (log_name, fatal := TRUE);
       END;
-      RETURN TeeBinWr (LLGen.New (log_wr,backend_mode), f_ir_name);
+      RETURN M3CG_Once.New (TeeBinWr (LLGen.New (log_wr,backend_mode), f_ir_name));
     END;
 
     (* Integrated backend: *)
