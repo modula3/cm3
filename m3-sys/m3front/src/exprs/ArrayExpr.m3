@@ -28,7 +28,7 @@ IMPORT M3, M3ID, M3CG, Expr, ExprRep, Error, Type, ArrayType, PackedType;
 IMPORT KeywordExpr, RangeExpr, NamedExpr, OpenArrayType, RefType, Module;
 IMPORT IntegerExpr, EnumExpr, ConsExpr, SubrangeType, Target, TInt, Int, M3Buf;
 IMPORT AssignStmt, M3RT, ErrType;
-IMPORT MSIR, MSIRBuilder, MSIRType, MSIREmit, RecordExpr, SetExpr, Value;
+IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, MSIREmit, RecordExpr, SetExpr, Value;
 IMPORT AddressExpr;
 
 (* Monitor sequencing of operations: *)
@@ -1376,6 +1376,19 @@ PROCEDURE HeapTempType (p: T;  innerT: Type.T): Type.T =
     RETURN p.refType;
   END HeapTempType;
 
+PROCEDURE ElementAddr (e: Expr.T): MSIR.Value =
+(* The address of e, an element of an open constructor that is an array.  A
+   packed one (an element of ARRAY OF BITS 4 FOR ARRAY [0 .. 3] OF BITS 1 FOR
+   BOOLEAN) may start at a bit that is not a byte's first, and so have no
+   address: that of a copy, then. *)
+  VAR loc: MSIRBitLoc.T;  v: MSIR.Value;
+  BEGIN
+    IF NOT Expr.BitLoc (e, loc) THEN RETURN Expr.CompileLValue (e) END;
+    v := MSIRType.LoadBitLoc (loc);
+    IF v = NIL THEN RETURN NIL END;
+    RETURN MSIRBuilder.Spill (v);
+  END ElementAddr;
+
 PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
                               e0: MSIR.Value): MSIR.Value =
 (* An open-typed constructor whose elements are DYNAMIC open-array values —
@@ -1446,7 +1459,7 @@ PROCEDURE DynOpenConstructor (p: T;  innerT: Type.T;
       BEGIN
         IF i = 0 AND e0 # NIL
           THEN lvI := e0;
-          ELSE lvI := Expr.CompileLValue (arg);
+          ELSE lvI := ElementAddr (arg);
         END;
         IF lvI = NIL THEN
           MSIRBuilder.Abandon ("open constructor: dynamic element has no lvalue");
@@ -1749,7 +1762,7 @@ BEGIN
      deeper open nesting (each level's element build re-enters here). *)
   IF innerT # NIL AND OpenArrayType.Is (innerT)
      AND p.args # NIL AND p.eltCt > 0 THEN
-    VAR e0 := Expr.CompileLValue (p.args^[0]);
+    VAR e0 := ElementAddr (p.args^[0]);
     BEGIN
       IF e0 # NIL AND MSIR.Kind (MSIR.ValueType (e0)) = MSIR.TypeKind.Ptr THEN
         VAR ceT := MSIR.EltType (MSIR.ValueType (e0));
@@ -1775,7 +1788,7 @@ BEGIN
                 BEGIN
                   IF i = 0
                     THEN src := e0;
-                    ELSE src := Expr.CompileLValue (arg);
+                    ELSE src := ElementAddr (arg);
                   END;
                   IF src # NIL AND i > 0 THEN
                     src := StaticEltsOf (p, arg, src, ceT);

@@ -737,6 +737,12 @@ p_test ("p4", "p434", "records of every small size returned from C, and records,
 p_test ("p5", "p513", "records with packed fields passed to and returned from C by value")
 p_test ("p5", "p518", "p379, optimized: a constant element in the second byte of a register")
 p_test ("p5", "p519", "NEW of a record with array and record constructors for its fields")
+p_test ("p5", "p521", "SUBARRAY of a function's result, and WITH of an array in a temporary")
+p_test ("p5", "p522", "records, arrays, sets and REALs in packed fields that do not start at a byte")
+p_test ("p5", "p523", "an open array constructor whose elements are packed arrays of less than a byte")
+if equal (WORD_SIZE, "64BITS")
+  p_test ("p5", "p524", "a REAL packed at a bit that is not a multiple of 32")
+end
 p_test ("p4", "p435", "a LONGREAL literal whose low bytes are a REAL literal's gets its own slot")
 p_test ("p4", "p436", "fields of no size: no C member, and the later fields at their offsets")
 p_test ("p4", "p445", "stores into LONGREAL variables of library interfaces whose import links are only 4-aligned (#1717)")

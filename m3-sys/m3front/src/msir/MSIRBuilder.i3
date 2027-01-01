@@ -453,6 +453,9 @@ PROCEDURE NarrowUnit (VAR loc: MSIRBitLoc.T);
 (* loc has become the location of a part of what it located: make its unit
    the smallest that holds the part. *)
 
+PROCEDURE Spill(v: MSIR.Value): MSIR.Value;
+(* v, at the address of a fresh temporary. *)
+
 PROCEDURE ExtractBitLoc (READONLY loc: MSIRBitLoc.T;
                          READONLY v: MSIRBitLoc.Bits): MSIR.Value;
 (* ... ExtractBitLoc gives the value v that the bits are, MSIRType.BitsOf
