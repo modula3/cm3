@@ -105,7 +105,7 @@ jobs:
       if: matrix.target == 'AMD64_LINUX'
       run: |
         sudo apt-get update --quiet
-        sudo apt-get install --quiet --assume-yes ninja-build binutils-gold libunwind-dev llvm-22
+        sudo apt-get install --quiet --assume-yes ninja-build binutils-gold libunwind-dev llvm-22 gdb
         sudo ln -sf /usr/bin/llc-22 /usr/local/bin/llc
         sudo ln -sf /usr/bin/opt-22 /usr/local/bin/opt
         sudo ln -sf /usr/bin/llvm-config-22 /usr/local/bin/llvm-config
@@ -119,7 +119,7 @@ jobs:
         LLVM_URL: https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-Linux-ARM64.tar.xz
       run: |
         sudo apt-get update --quiet
-        sudo apt-get install --quiet --assume-yes ninja-build
+        sudo apt-get install --quiet --assume-yes ninja-build gdb
         mkdir -p "$RUNNER_TEMP/llvm"
         curl --location --silent --fail "$LLVM_URL" |
           tar Jxf - --directory="$RUNNER_TEMP/llvm" --strip-components=1 --wildcards '*/bin/llc' '*/bin/opt'
@@ -155,6 +155,12 @@ jobs:
       run: m3-sys/msir/test/ci-ladder.sh
       env:
         WORK: ${{ runner.temp }}/msir-ladder
+
+    # The same test runs with lldb on a Mac; not here, where lldb may not be
+    # allowed to start a program.
+    - name: What gdb shows of a program
+      if: endsWith(matrix.target, '_LINUX')
+      run: m3-sys/msir/test/run-debug-test.sh
 
     - name: m3tests report
       if: always() && hashFiles('m3-sys/m3tests/m3tests-results.xml') != ''

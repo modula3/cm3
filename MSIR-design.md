@@ -9573,6 +9573,31 @@ of these LLVM 22's DIBuilder emits (standalone `DISubrangeType` is
 recent).  The language tag stays C99 until lldb can take a Modula-3
 plugin (MSIR-ROADMAP.md §3 item 3).
 
+*Done 2027-01-02: what lldb and gdb got wrong.*  `m3-sys/msir/test/run-debug-test.sh`
+builds a small program at MSIRObj, stops in it with lldb (Darwin) or gdb and
+checks 19 things they show; msir CI runs it with gdb.
+- The source file is found: a unit's `DIFile` is the path cm3 was given and
+  the directory it ran in.
+- A formal is right at the entry breakpoint: everything up to the last store
+  of a parameter into its slot has line 0, so the debugger stops after it.
+- Every formal is there, VALUE, VAR and READONLY, and every variable of an
+  outer procedure, in source order: each has a slot of its own (`%dbg.N`) if
+  it is not already in memory.  A `dbg.declare` of a parameter's value is
+  lost at the first call.
+- Sets of up to a word are enumerations of flags over the domain
+  (`Red | Blue`), since gdb cannot print a `DW_TAG_set_type` ("Unhandled type
+  code 11").  Larger sets are still words.
+- Packed arrays of up to 256 elements are records of bit fields (`[3] = 5`).
+  LLVM has a bit stride for arrays only from 21.
+- Open arrays are arrays whose data location and count come from the dope
+  (gdb).  lldb does not follow them, so on Darwin they are a record of a
+  typed `data` pointer and `count`.
+- EXTENDED on AMD64_LINUX is a typedef of `_Float128`, the name by which gdb
+  knows a 128-bit float from an x87 one.
+
+Still open from the list above: subranges with their bounds (one-byte
+integers show a character too), WIDECHAR, signatures, the WITH alias.
+
 *What DWARF cannot say, or says only awkwardly (recorded 2026-12-04).*
 The pass above covers what DWARF has tags for.  These have none, and
 while a process is live `RTDebug.Format` covers them from the typecode

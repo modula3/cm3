@@ -601,10 +601,12 @@ PROCEDURE Begin (p: T;  name: TEXT;  ca: CaptureAnalysis.T): BOOLEAN =
     IF MSIRType.ResultByRef (resultT) THEN
       resultDbg := MSIRType.DbgType (result);
     END;
-    (* a capture passed by address is described as a VAR formal is *)
+    (* a capture is described to a debugger: one passed by address as a VAR
+       formal is, one passed by value as a VALUE formal is *)
     FOR i := 0 TO NUMBER (capParams^) - 1 DO
       WITH t = capParams[i].type DO
-        IF MSIR.Kind (t) = MSIR.TypeKind.Ptr
+        IF caps[i].value # NIL
+           OR MSIR.Kind (t) = MSIR.TypeKind.Ptr
            AND MSIR.Kind (MSIR.EltType (t)) # MSIR.TypeKind.Void
            AND NOT MSIRBuilder.CapturedBitField (caps[i].var) THEN
           caps[i].dbg := MSIRType.DbgType (Value.TypeOf (src[i].var));

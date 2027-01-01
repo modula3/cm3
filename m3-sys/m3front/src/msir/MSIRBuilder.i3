@@ -68,7 +68,7 @@ PROCEDURE BeginProc(name: TEXT;
    whether it is written (passed by reference), the MSIR type of its
    storage (NIL if none), its value's ZType if it is a read-only scalar
    passed by value (else NIL), its parameter's name, and, for BeginProc,
-   the debug type of a capture passed by address. *)
+   the variable's debug type. *)
 TYPE
   Capture = RECORD
     var:     Var;

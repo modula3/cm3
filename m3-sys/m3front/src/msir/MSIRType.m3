@@ -1084,6 +1084,15 @@ PROCEDURE DbgType(t: Type.T): MSIR.DbgT =
         BEGIN
           IF OpenArrayType.Split(u, elt) AND elt # NIL THEN
             MSIR.DbgSetOpenOf(d, DbgType(elt));
+            VAR ei: Type.Info;
+            BEGIN
+              (* an element packed narrower than its type *)
+              EVAL Type.CheckInfo(Type.StripPacked(elt), ei);
+              IF OpenArrayType.OpenDepth(u) = 1
+                 AND OpenArrayType.EltPack(u) # ei.size THEN
+                MSIR.DbgSetArrayStride(d, OpenArrayType.EltPack(u));
+              END;
+            END;
           END;
         END;
         NoteUID(d, t);             (* the open array's own UID, named or not *)

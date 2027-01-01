@@ -421,7 +421,9 @@ PROCEDURE BeginProc(name: TEXT;
       (* A capture passed by address is the captured variable, to a
          debugger as to the code: describe it as a VAR formal is. *)
       FOR i := 0 TO nCaptures - 1 DO
-        IF CaptureHasDbg(caps[i], params[nRes + i]) THEN
+        IF caps[i].value # NIL THEN
+          MSIR.SetParamDbgValue(curProc, nRes + i, caps[i].dbg);
+        ELSIF CaptureHasDbg(caps[i], params[nRes + i]) THEN
           MSIR.SetParamDbgType(curProc, nRes + i, caps[i].dbg);
         END;
       END;

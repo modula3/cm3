@@ -12,7 +12,7 @@
 
 MODULE MSIRToLLVM;
 
-IMPORT RTParams;
+IMPORT RTParams, OSError;
 IMPORT MSIR, Wr, Fmt, Thread, Text, RefSeq, TextWr, Word;
 IMPORT Target, TFloat, TInt, TWord, M3RT, Process, MSIREH, MSIRRuntime, MSIROnce, MSIRPrinter;
 IMPORT MSIRCAbi, MSIRLayout;
@@ -61,6 +61,7 @@ TYPE DbgVarEntry  = RECORD
   typeMetaIdx: INTEGER;     (* DWARF type metadata index (-1 to skip) *)
   metaIdx:     INTEGER;     (* !DILocalVariable metadata index *)
   isParam:     BOOLEAN;     (* TRUE => allocaVal is a param value, not alloca *)
+  byValue:     BOOLEAN := FALSE;  (* ... the variable's value, not its address *)
   argNo:       INTEGER;     (* > 0: a formal parameter's 1-based number *)
   artificial:  BOOLEAN;     (* the hidden result parameter *)
 END;
@@ -74,7 +75,7 @@ TYPE DbgTypeEntry = RECORD
                                3 = open-array dope, 4 = object body,
                                5 = object pointer; from an MSIR.DbgT also
                                6 = basic, 7 = typedef, 8 = pointer,
-                               9 = procedure pointer *)
+                               9 = procedure pointer, 10 = open array *)
   dbg:           MSIR.DbgT; (* the debug type an entry was built from, or NIL *)
   name:          TEXT;      (* its name, overriding the MSIR type's *)
   enc:           TEXT;      (* kind 6: the DW_ATE_ encoding *)
@@ -97,7 +98,8 @@ TYPE DbgChildEntry = RECORD
   value:   INTEGER;      (* ordinal value *)
   (* shared: *)
   metaIdx: INTEGER;
-  bitField: BOOLEAN;     (* member narrower than its type: a bit field *)
+  bitField: BOOLEAN;     (* member narrower than its type: a bit field;
+                            enumerator: a set's element, value its bit *)
 END;
 
 VAR
@@ -115,6 +117,11 @@ VAR
   dbgChildN:     INTEGER := 0;
   dbgEnabled:    BOOLEAN := FALSE;
   curDbgLocIdx:  INTEGER := -1;    (* line:0 loc index for current proc *)
+  dbgWaiting:    RefSeq.T := NIL;  (* the allocas that start the procedure, the
+                                      last first, until they are declared *)
+  dbgPrologueEnd: INTEGER := -1;   (* the last insn to store a parameter *)
+  inDbgPrologue: BOOLEAN := FALSE; (* before it: no line of the source, so that
+                                      a breakpoint on the procedure follows *)
   curEmitProc:   MSIR.Proc := NIL; (* proc being emitted — per-insn !dbg lookup *)
   (* pre-computed metadata indices set by BuildDebugInfo: *)
   dbgNsIdx:      INTEGER := -1;    (* DINamespace *)
@@ -1497,7 +1504,9 @@ PROCEDURE EmitInsn(wr: Wr.T;  i: MSIR.Insn) =
           END;
           LLAllocaAlign(wr, MSIR.InsnTargetType(i));
           Wr.PutText(wr, "\n");
-          IF varIdx >= 0 AND locIdx >= 0 THEN
+          IF varIdx >= 0 AND locIdx >= 0 AND dbgWaiting # NIL THEN
+            dbgWaiting.addlo(i);
+          ELSIF varIdx >= 0 AND locIdx >= 0 THEN
             (* a slot holding the variable's address (a WITH alias) puts
                the variable one dereference further *)
             VAR expr := "!DIExpression()";
@@ -3293,7 +3302,7 @@ PROCEDURE HasText(t, sub: TEXT): BOOLEAN =
 PROCEDURE InsnDbgLocIdx(i: MSIR.Insn): INTEGER =
   VAR sl := MSIR.InsnSrcLine(i);
   BEGIN
-    IF sl > 0 AND dbgEnabled AND curEmitProc # NIL THEN
+    IF sl > 0 AND dbgEnabled AND curEmitProc # NIL AND NOT inDbgPrologue THEN
       VAR idx := GetDbgLocMetaIdx(curEmitProc, sl);
       BEGIN
         IF idx >= 0 THEN RETURN idx END;
@@ -3360,7 +3369,8 @@ PROCEDURE GetOrBuildOpenArrayDvType(rank: INTEGER; VAR metaN: INTEGER): INTEGER 
       cname    : TEXT;
   BEGIN
     FOR k := 0 TO dbgTypeN - 1 DO
-      IF dbgTypes[k].kind = 3 AND dbgTypes[k].totalBits = totalBits THEN
+      IF dbgTypes[k].kind = 3 AND dbgTypes[k].dbg = NIL
+         AND dbgTypes[k].totalBits = totalBits THEN
         RETURN dbgTypes[k].metaIdx;
       END;
     END;
@@ -3582,15 +3592,30 @@ PROCEDURE GetDbgTypeRefD(d: MSIR.DbgT;  VAR metaN: INTEGER): INTEGER =
   VAR eidx: INTEGER;
   BEGIN
     IF d = NIL OR dbgBtBase < 0 THEN RETURN -1 END;
-    IF MSIR.DbgKindOf(d) = MSIR.DbgKind.FromType THEN
+    IF MSIR.DbgKindOf(d) = MSIR.DbgKind.FromType AND MSIR.DbgOpenOf(d) = NIL THEN
       RETURN GetDbgTypeRef(MSIR.DbgMSIRType(d), metaN);
     END;
     FOR k := 0 TO dbgTypeN - 1 DO
       IF dbgTypes[k].dbg = d THEN RETURN dbgTypes[k].metaIdx END;
     END;
     IF NOT RoomForType() THEN RETURN dbgBtBase + 8 END;
+    IF MSIR.DbgOpenOf(d) # NIL THEN RETURN OpenArrayOf(d, metaN) END;
     CASE MSIR.DbgKindOf(d) OF
     | MSIR.DbgKind.Basic =>
+        IF MSIR.DbgSetOf(d) # NIL AND IsSmallSet(d, eidx, metaN) THEN
+          RETURN dbgTypes[eidx].metaIdx;
+        ELSIF MSIR.DbgEnc(d) = MSIR.DbgEncoding.Float AND MSIR.DbgBits(d) > 64 THEN
+          (* gdb takes a float this wide for the x87's unless it has C's name *)
+          eidx := NewDbgType(7, d, metaN);
+          VAR b := NewDbgType(6, NIL, metaN);
+          BEGIN
+            dbgTypes[b].name := "_Float128";
+            dbgTypes[b].enc := DbgEncName[MSIR.DbgEnc(d)];
+            dbgTypes[b].totalBits := MSIR.DbgBits(d);
+            dbgTypes[eidx].baseTypeRef := dbgTypes[b].metaIdx;
+          END;
+          RETURN dbgTypes[eidx].metaIdx;
+        END;
         eidx := NewDbgType(6, d, metaN);
         dbgTypes[eidx].enc := DbgEncName[MSIR.DbgEnc(d)];
         dbgTypes[eidx].totalBits := MSIR.DbgBits(d);
@@ -3621,6 +3646,10 @@ PROCEDURE GetDbgTypeRefD(d: MSIR.DbgT;  VAR metaN: INTEGER): INTEGER =
           END;
         END;
     | MSIR.DbgKind.Array =>
+        IF MSIR.DbgArrayStride(d) > 0 AND MSIR.DbgArrayStride(d) < Target.Integer.size
+           AND MSIR.DbgArrayCount(d) <= MaxPackedElts THEN
+          RETURN PackedArray(d, metaN);
+        END;
         eidx := NewDbgType(1, d, metaN);
         dbgTypes[eidx].elemsTupleIdx := metaN;  INC(metaN);
         (* through a temporary: the call may grow dbgTypes *)
@@ -3667,6 +3696,182 @@ PROCEDURE GetDbgTypeRefD(d: MSIR.DbgT;  VAR metaN: INTEGER): INTEGER =
     END;
     RETURN dbgTypes[eidx].metaIdx;
   END GetDbgTypeRefD;
+
+CONST MaxPackedElts = 256;
+
+(* An array of elements packed narrower than their type: a record with a bit
+   field for each, named as its element is ("[3]"), which every debugger and
+   every LLVM understands (not so an array type's DW_AT_bit_stride). *)
+PROCEDURE PackedArray(d: MSIR.DbgT;  VAR metaN: INTEGER): INTEGER =
+  VAR eidx := NewDbgType(0, d, metaN);  n := MSIR.DbgArrayCount(d);
+      stride := MSIR.DbgArrayStride(d);  elt: INTEGER;
+  BEGIN
+    dbgTypes[eidx].elemsTupleIdx := metaN;  INC(metaN);
+    dbgTypes[eidx].totalBits :=
+      (n * stride + Target.Byte - 1) DIV Target.Byte * Target.Byte;
+    elt := GetDbgTypeRefD(MSIR.DbgBase(d), metaN);
+    dbgTypes[eidx].childBase := dbgChildN;
+    FOR i := 0 TO n - 1 DO
+      IF RoomForChild() THEN
+        dbgChildren[dbgChildN] := DbgChildEntry{kind := 0,
+            name := "[" & Fmt.Int(MSIR.DbgArrayLo(d) + i) & "]", typeRef := elt,
+            size := stride, offset := i * stride, count := 0, value := 0,
+            metaIdx := metaN, bitField := TRUE};
+        INC(dbgChildN);  INC(metaN);  INC(dbgTypes[eidx].childCount);
+      END;
+    END;
+    RETURN dbgTypes[eidx].metaIdx;
+  END PackedArray;
+
+(* Is d, a set that fits a word, of a type whose elements can be named?
+   Then eidx is its entry: an enumeration with a value for each element, its
+   bit in the set, which debuggers print as the elements or'd together. *)
+PROCEDURE IsSmallSet(d: MSIR.DbgT;  VAR eidx, metaN: INTEGER): BOOLEAN =
+  VAR dom := MSIR.DbgSetOf(d);  e := dom;  lo, hi: Target.Int;  uid: INTEGER;
+      first, last := 0;  name: TEXT;
+
+  PROCEDURE Add (name: TEXT;  value: INTEGER) =
+    BEGIN
+      IF RoomForChild() THEN
+        dbgChildren[dbgChildN] := DbgChildEntry{kind := 2, name := name,
+            typeRef := -1, size := 0, offset := 0, count := 0, value := value,
+            metaIdx := metaN, bitField := TRUE};
+        INC(dbgChildN);  INC(metaN);  INC(dbgTypes[eidx].childCount);
+      END;
+    END Add;
+
+  BEGIN
+    WHILE MSIR.DbgKindOf(e) = MSIR.DbgKind.Alias DO e := MSIR.DbgBase(e) END;
+    IF MSIR.DbgSubrange(dom, lo, hi, uid) THEN
+      IF NOT (TInt.ToInt(lo, first) AND TInt.ToInt(hi, last)) THEN RETURN FALSE END;
+    ELSIF MSIR.DbgKindOf(e) = MSIR.DbgKind.Enum THEN
+      last := MSIR.DbgLabelCount(e) - 1;
+    ELSE
+      RETURN FALSE;
+    END;
+    IF last < first OR last - first >= MSIR.DbgBits(d) THEN RETURN FALSE END;
+    eidx := NewDbgType(2, d, metaN);
+    dbgTypes[eidx].elemsTupleIdx := metaN;  INC(metaN);
+    dbgTypes[eidx].totalBits := MSIR.DbgBits(d);
+    dbgTypes[eidx].childBase := dbgChildN;
+    (* its values are unsigned: LLVM takes that from the type under it *)
+    VAR b := NewDbgType(6, NIL, metaN);
+    BEGIN
+      dbgTypes[b].name := "SET";
+      dbgTypes[b].enc := DbgEncName[MSIR.DbgEncoding.Unsigned];
+      dbgTypes[b].totalBits := MSIR.DbgBits(d);
+      dbgTypes[eidx].baseTypeRef := dbgTypes[b].metaIdx;
+    END;
+    Add("{}", 0);
+    FOR i := first TO last DO
+      IF MSIR.DbgKindOf(e) = MSIR.DbgKind.Enum AND i < MSIR.DbgLabelCount(e) THEN
+        name := MSIR.DbgLabel(e, i);
+      ELSIF MSIR.DbgKindOf(e) = MSIR.DbgKind.Basic
+            AND MSIR.DbgEnc(e) = MSIR.DbgEncoding.Char
+            AND i >= ORD(' ') AND i <= ORD('~') AND i # ORD('"') AND i # ORD('\\') THEN
+        name := "'" & Text.FromChar(VAL(i, CHAR)) & "'";
+      ELSE
+        name := Fmt.Int(i);
+      END;
+      Add(name, Word.Shift(1, i - first));
+    END;
+    RETURN TRUE;
+  END IsSmallSet;
+
+PROCEDURE EnumValue(READONLY ch: DbgChildEntry): TEXT =
+  BEGIN
+    IF ch.bitField THEN RETURN Fmt.Unsigned(ch.value, 10) & ", isUnsigned: true" END;
+    RETURN Fmt.Int(ch.value);
+  END EnumValue;
+
+(* The open array type d, described by its dope.  lldb can't follow a dope
+   from an array type, so for Darwin it is the dope's record, whose first
+   field points to the elements; elsewhere it is an array (kind 10) whose
+   elements and sizes the debugger reads through the dope. *)
+PROCEDURE OpenArrayOf(d: MSIR.DbgT;  VAR metaN: INTEGER): INTEGER =
+  VAR rank := 1;  elt := MSIR.DbgOpenOf(d);  eidx, r, p, base: INTEGER;  e: MSIR.DbgT;
+      packed := MSIR.DbgArrayStride(d) > 0;
+
+  PROCEDURE Member (name: TEXT;  typeRef, size, offset: INTEGER) =
+    BEGIN
+      IF RoomForChild() THEN
+        dbgChildren[dbgChildN] := DbgChildEntry{kind := 0, name := name,
+            typeRef := typeRef, size := size, offset := offset, count := 0,
+            value := 0, metaIdx := metaN, bitField := FALSE};
+        INC(dbgChildN);  INC(metaN);
+      END;
+    END Member;
+
+  BEGIN
+    LOOP
+      e := elt;
+      WHILE MSIR.DbgKindOf(e) = MSIR.DbgKind.Alias DO e := MSIR.DbgBase(e) END;
+      IF MSIR.DbgOpenOf(e) = NIL THEN EXIT END;
+      packed := packed OR MSIR.DbgArrayStride(e) > 0;
+      elt := MSIR.DbgOpenOf(e);  INC(rank);
+    END;
+    IF packed THEN
+      (* no address for an element *)
+      RETURN GetOrBuildOpenArrayDvType(rank, metaN);
+    ELSIF OnDarwin() THEN
+      eidx := NewDbgType(3, d, metaN);
+      dbgTypes[eidx].elemsTupleIdx := metaN;  INC(metaN);
+      dbgTypes[eidx].totalBits := Target.Address.size + rank * Target.Integer.size;
+      r := GetDbgTypeRefD(elt, metaN);
+      p := NewDbgType(8, NIL, metaN);
+      dbgTypes[p].baseTypeRef := r;
+      base := dbgChildN;
+      Member("data", dbgTypes[p].metaIdx, Target.Address.size, 0);
+      FOR k := 0 TO rank - 1 DO
+        VAR n := "count";
+        BEGIN
+          IF rank > 1 THEN n := n & Fmt.Int(k) END;
+          Member(n, dbgBtBase, Target.Integer.size,
+                 Target.Address.size + k * Target.Integer.size);
+        END;
+      END;
+      dbgTypes[eidx].childBase := base;
+      dbgTypes[eidx].childCount := dbgChildN - base;
+    ELSE
+      eidx := NewDbgType(10, d, metaN);
+      dbgTypes[eidx].elemsTupleIdx := metaN;  INC(metaN);
+      dbgTypes[eidx].childCount := rank;     (* their subranges' nodes: *)
+      dbgTypes[eidx].totalBits := metaN;  INC(metaN, rank);
+      r := GetDbgTypeRefD(elt, metaN);
+      dbgTypes[eidx].baseTypeRef := r;
+    END;
+    RETURN dbgTypes[eidx].metaIdx;
+  END OpenArrayOf;
+
+PROCEDURE OnDarwin(): BOOLEAN =
+  BEGIN
+    RETURN Target.System_name # NIL
+       AND (Text.Equal(Target.System_name, "ARM64_DARWIN")
+            OR Text.Equal(Target.System_name, "AMD64_DARWIN"));
+  END OnDarwin;
+
+(* Kind 10: its elements are where the dope's first word points, and the
+   size of dimension k is its word k + 1. *)
+PROCEDURE EmitOpenArrayType(wr: Wr.T;  READONLY e: DbgTypeEntry) =
+  BEGIN
+    Wr.PutText(wr, "!" & Fmt.Int(e.metaIdx)
+      & " = !DICompositeType(tag: DW_TAG_array_type, baseType: !"
+      & Fmt.Int(e.baseTypeRef) & ", elements: !" & Fmt.Int(e.elemsTupleIdx)
+      & ", dataLocation: !DIExpression(DW_OP_push_object_address, DW_OP_deref))\n");
+    Wr.PutText(wr, "!" & Fmt.Int(e.elemsTupleIdx) & " = !{");
+    FOR k := 0 TO e.childCount - 1 DO
+      IF k > 0 THEN Wr.PutText(wr, ", ") END;
+      Wr.PutText(wr, "!" & Fmt.Int(e.totalBits + k));
+    END;
+    Wr.PutText(wr, "}\n");
+    FOR k := 0 TO e.childCount - 1 DO
+      Wr.PutText(wr, "!" & Fmt.Int(e.totalBits + k)
+        & " = !DISubrange(lowerBound: 0, upperBound: !DIExpression("
+        & "DW_OP_push_object_address, DW_OP_plus_uconst, "
+        & Fmt.Int((M3RT.OA_sizes + k * Target.Integer.size) DIV Target.Byte)
+        & ", DW_OP_deref, DW_OP_constu, 1, DW_OP_minus))\n");
+    END;
+  END EmitOpenArrayType;
 
 (* A type entry's annotations field, and its nodes. *)
 PROCEDURE Annotations(READONLY e: DbgTypeEntry): TEXT =
@@ -3868,21 +4073,19 @@ PROCEDURE GetOrBuildEnumType(t: MSIR.T; VAR metaN: INTEGER): INTEGER =
     RETURN dbgTypes[eidx].metaIdx;
   END GetOrBuildEnumType;
 
-PROCEDURE SplitPath(path: TEXT;  VAR dir: TEXT;  VAR base: TEXT) =
-  VAR last := -1;
-      n    := Text.Length(path);
+(* A path as the contents of an LLVM string. *)
+PROCEDURE LLPath(path: TEXT): TEXT =
+  VAR r := "";  c: CHAR;
   BEGIN
-    FOR i := 0 TO n - 1 DO
-      IF Text.GetChar(path, i) = '/' THEN last := i END;
+    FOR i := 0 TO Text.Length(path) - 1 DO
+      c := Text.GetChar(path, i);
+      IF    c = '\\' THEN r := r & "\\5C";
+      ELSIF c = '"'  THEN r := r & "\\22";
+      ELSE r := r & Text.FromChar(c);
+      END;
     END;
-    IF last < 0 THEN
-      dir  := ".";
-      base := path;
-    ELSE
-      dir  := Text.Sub(path, 0, last);
-      base := Text.Sub(path, last + 1);
-    END;
-  END SplitPath;
+    RETURN r;
+  END LLPath;
 
 (* Return the metadata index for 'file', adding it if not yet seen.
    nextMetaN is incremented only when a new file is registered. *)
@@ -4108,8 +4311,23 @@ PROCEDURE BuildDebugInfo(m: MSIR.Module) =
                 dbgVars[dbgVarN].typeMetaIdx := typeMetaIdx;
                 dbgVars[dbgVarN].metaIdx     := metaN;
                 dbgVars[dbgVarN].isParam     := TRUE;
+                dbgVars[dbgVarN].byValue     := FALSE;
                 dbgVars[dbgVarN].argNo       := pi + 1;
                 dbgVars[dbgVarN].artificial  := TRUE;
+                INC(dbgVarN);  INC(metaN);
+              ELSIF MSIR.ParamDbgValue(p, pi) # NIL AND RoomForVar()
+                 AND (Target.endian = Target.Endian.Little
+                      OR DbgTotalBits(MSIR.ParamDbgValue(p, pi))
+                           = TotalBitsOf(ptype))
+              THEN
+                (* an enclosing procedure's variable, its value *)
+                typeMetaIdx := GetDbgTypeRefD(MSIR.ParamDbgValue(p, pi), metaN);
+                dbgVars[dbgVarN] := DbgVarEntry{allocaVal := pval,
+                    varName := ParamDisplayName(nm), spIdx := spIdx,
+                    fileIdx := fileIdx, line := pline,
+                    typeMetaIdx := typeMetaIdx, metaIdx := metaN,
+                    isParam := TRUE, byValue := TRUE, argNo := pi + 1,
+                    artificial := FALSE};
                 INC(dbgVarN);  INC(metaN);
               ELSIF NOT IsInternalVarName("%" & nm)
                  AND MSIR.ParamDbgType(p, pi) # NIL
@@ -4130,6 +4348,7 @@ PROCEDURE BuildDebugInfo(m: MSIR.Module) =
                 dbgVars[dbgVarN].typeMetaIdx := typeMetaIdx;
                 dbgVars[dbgVarN].metaIdx     := metaN;
                 dbgVars[dbgVarN].isParam     := TRUE;
+                dbgVars[dbgVarN].byValue     := FALSE;
                 dbgVars[dbgVarN].argNo       := pi + 1;
                 dbgVars[dbgVarN].artificial  := FALSE;
                 INC(dbgVarN);  INC(metaN);
@@ -4149,6 +4368,7 @@ PROCEDURE BuildDebugInfo(m: MSIR.Module) =
                 dbgVars[dbgVarN].typeMetaIdx := typeMetaIdx;
                 dbgVars[dbgVarN].metaIdx     := metaN;
                 dbgVars[dbgVarN].isParam     := TRUE;
+                dbgVars[dbgVarN].byValue     := FALSE;
                 dbgVars[dbgVarN].argNo       := pi + 1;
                 dbgVars[dbgVarN].artificial  := FALSE;
                 INC(dbgVarN);  INC(metaN);
@@ -4249,6 +4469,82 @@ PROCEDURE DwarfLanguage(): TEXT =
     RETURN "DW_LANG_C99";
   END DwarfLanguage;
 
+(* Does i, in a procedure's first block, put a parameter in its slot? *)
+PROCEDURE TakesParam(i: MSIR.Insn): BOOLEAN =
+  BEGIN
+    CASE MSIR.InsnOp(i) OF
+    | MSIR.Op.Store =>
+        RETURN MSIR.GetValueKind(MSIR.InsnOperand(i, 0)) = MSIR.ValueKind.Param
+           AND IsAlloca(MSIR.InsnOperand(i, 1));
+    | MSIR.Op.Call =>
+        RETURN MSIR.InsnOperandCount(i) = 3
+           AND Text.Equal(MSIR.ProcName(MSIR.InsnCallee(i)), "memcpy")
+           AND MSIR.GetValueKind(MSIR.InsnOperand(i, 1)) = MSIR.ValueKind.Param
+           AND IsAlloca(MSIR.InsnOperand(i, 0));
+    ELSE RETURN FALSE;
+    END;
+  END TakesParam;
+
+PROCEDURE IsAlloca(v: MSIR.Value): BOOLEAN =
+  VAR d := MSIR.ValueDefInsn(v);
+  BEGIN
+    RETURN d # NIL AND MSIR.InsnOp(d) = MSIR.Op.Alloca;
+  END IsAlloca;
+
+(* After the allocas that start p: a slot for each parameter that is, or
+   points to, a source variable, since a register's value is lost to the
+   debugger at the first call (an optimizer removes the slots); then the
+   declarations of p's variables, formals first, in source order, the order
+   in which debuggers list them. *)
+PROCEDURE DeclareDbgVars(wr: Wr.T;  p: MSIR.Proc) =
+  VAR sp := GetProcMetaIdx(p);  n := 0;  i: MSIR.Insn;  key: INTEGER;
+      order := NEW(REF ARRAY OF RECORD key: INTEGER;  text: TEXT END,
+                   dbgVarN + dbgWaiting.size());
+
+  PROCEDURE Add (var: INTEGER;  slot, expr: TEXT) =
+    VAR k := n;
+    BEGIN
+      key := dbgVars[var].argNo;
+      IF key = 0 THEN key := 100000 + dbgVars[var].line END;
+      WHILE k > 0 AND order[k - 1].key > key DO order[k] := order[k - 1];  DEC(k) END;
+      order[k].key := key;
+      order[k].text := "  call void @llvm.dbg.declare(metadata ptr " & slot
+        & ", metadata !" & Fmt.Int(dbgVars[var].metaIdx)
+        & ", metadata !DIExpression(" & expr & ")), !dbg !"
+        & Fmt.Int(curDbgLocIdx) & "\n";
+      INC(n);
+    END Add;
+
+  BEGIN
+    FOR j := 0 TO dbgVarN - 1 DO
+      IF dbgVars[j].isParam AND dbgVars[j].spIdx = sp THEN
+        VAR slot := "%dbg." & Fmt.Int(j);  v := dbgVars[j].allocaVal;
+        BEGIN
+          Wr.PutText(wr, "  " & slot & " = alloca ");
+          LLType(wr, MSIR.ValueType(v));
+          Wr.PutText(wr, "\n  store ");
+          LLTypedVal(wr, v);
+          Wr.PutText(wr, ", ptr " & slot & "\n");
+          IF dbgVars[j].byValue THEN Add(j, slot, "") ELSE Add(j, slot, "DW_OP_deref") END;
+        END;
+      END;
+    END;
+    FOR k := 0 TO dbgWaiting.size() - 1 DO
+      i := dbgWaiting.get(k);
+      FOR j := 0 TO dbgVarN - 1 DO
+        IF dbgVars[j].allocaVal = MSIR.InsnResult(i) THEN
+          IF MSIR.AllocaDbgIndirect(i)
+            THEN Add(j, MSIR.ValueName(MSIR.InsnResult(i)), "DW_OP_deref");
+            ELSE Add(j, MSIR.ValueName(MSIR.InsnResult(i)), "");
+          END;
+          EXIT;
+        END;
+      END;
+    END;
+    FOR k := 0 TO n - 1 DO Wr.PutText(wr, order[k].text) END;
+    dbgWaiting := NIL;
+  END DeclareDbgVars;
+
 (* Emit all DWARF metadata nodes at the end of the module .ll output. *)
 PROCEDURE EmitDebugMetadata(wr: Wr.T) =
   CONST
@@ -4266,7 +4562,7 @@ PROCEDURE EmitDebugMetadata(wr: Wr.T) =
       "DW_ATE_address" };
     BBits = ARRAY [0..NBT-1] OF INTEGER { 64, 64, 32, 32, 1, 32, 64, 8, 64 };
   VAR cuFileIdx: INTEGER;
-      dir, base: TEXT;
+      dir: TEXT;
   BEGIN
     IF dbgFileN = 0 OR dbgEntryN = 0 THEN RETURN END;
     cuFileIdx := dbgFiles[0].metaIdx;
@@ -4399,8 +4695,11 @@ PROCEDURE EmitDebugMetadata(wr: Wr.T) =
           (* Enum: DW_TAG_enumeration_type with DIEnumerator children *)
           Wr.PutText(wr, "!" & Fmt.Int(e.metaIdx)
             & " = !DICompositeType(tag: DW_TAG_enumeration_type"
-            & ", name: \""    & nm & "\""
-            & ", size: "      & Fmt.Int(e.totalBits)
+            & ", name: \""    & nm & "\"");
+          IF e.baseTypeRef >= 0 THEN
+            Wr.PutText(wr, ", baseType: !" & Fmt.Int(e.baseTypeRef));
+          END;
+          Wr.PutText(wr, ", size: "      & Fmt.Int(e.totalBits)
             & ", elements: !" & Fmt.Int(e.elemsTupleIdx)
             & Annotations(e) & ")\n");
           EmitAnnotations(wr, e);
@@ -4415,9 +4714,11 @@ PROCEDURE EmitDebugMetadata(wr: Wr.T) =
             BEGIN
               Wr.PutText(wr, "!" & Fmt.Int(ch.metaIdx)
                 & " = !DIEnumerator(name: \"" & ch.name & "\""
-                & ", value: " & Fmt.Int(ch.value) & ")\n");
+                & ", value: " & EnumValue(ch) & ")\n");
             END;
           END;
+        ELSIF e.kind = 10 THEN
+          EmitOpenArrayType(wr, e);
         ELSIF e.kind = 3 THEN
           (* kind = 3: OpenArray dope-vector — DW_TAG_structure_type with
              {data: ADDRESS, count: INTEGER} or {data, count0, count1, ...} fields *)
@@ -4529,12 +4830,15 @@ PROCEDURE EmitDebugMetadata(wr: Wr.T) =
       END;
     END;
 
-    (* DIFile nodes. *)
+    (* DIFile nodes: a file's name as cm3 was given it, relative to the
+       build directory, where the compiler runs (as a C compiler does). *)
+    TRY dir := Process.GetWorkingDirectory();
+    EXCEPT OSError.E => dir := ".";
+    END;
     FOR j := 0 TO dbgFileN - 1 DO
-      SplitPath(dbgFiles[j].name, dir, base);
       Wr.PutText(wr, "!" & Fmt.Int(dbgFiles[j].metaIdx)
-        & " = !DIFile(filename: \"" & base
-        & "\", directory: \""       & dir & "\")\n");
+        & " = !DIFile(filename: \"" & LLPath(dbgFiles[j].name)
+        & "\", directory: \""       & LLPath(dir) & "\")\n");
     END;
 
     (* DINamespace — wraps all procs in the module so LLDB exposes Module::Proc. *)
@@ -4683,28 +4987,25 @@ PROCEDURE EmitProc(wr: Wr.T;  p: MSIR.Proc) =
     BEGIN
       Wr.PutText(wr, MSIR.BlockLabel(b0) & ":\n");
       EmitCAbiBuffers(wr, p);
-      (* Emit @llvm.dbg.declare for open-array param formals (ptr-typed params,
-         no alloca — declare points directly at the param value). *)
-      IF dbgEnabled THEN
-        VAR procSpIdx  := GetProcMetaIdx(p);
-            procLocIdx := curDbgLocIdx;
-        BEGIN
-          IF procSpIdx >= 0 AND procLocIdx >= 0 THEN
-            FOR j := 0 TO dbgVarN - 1 DO
-              IF dbgVars[j].isParam AND dbgVars[j].spIdx = procSpIdx THEN
-                Wr.PutText(wr, "  call void @llvm.dbg.declare(metadata ptr ");
-                LLOpVal(wr, dbgVars[j].allocaVal);
-                Wr.PutText(wr, ", metadata !" & Fmt.Int(dbgVars[j].metaIdx)
-                  & ", metadata !DIExpression()), !dbg !"
-                  & Fmt.Int(procLocIdx) & "\n");
-              END;
-            END;
-          END;
+      dbgPrologueEnd := -1;
+      IF dbgEnabled AND curDbgLocIdx >= 0 THEN
+        dbgWaiting := NEW(RefSeq.T).init();
+        FOR k := 0 TO n0 - 1 DO
+          IF TakesParam(MSIR.BlockInsn(b0, k)) THEN dbgPrologueEnd := k END;
         END;
       END;
       FOR k := 0 TO n0 - 1 DO
-        EmitInsnDbg(wr, MSIR.BlockInsn(b0, k));
+        VAR i := MSIR.BlockInsn(b0, k);
+        BEGIN
+          IF dbgWaiting # NIL AND MSIR.InsnOp(i) # MSIR.Op.Alloca THEN
+            DeclareDbgVars(wr, p);
+          END;
+          inDbgPrologue := k <= dbgPrologueEnd;
+          EmitInsnDbg(wr, i);
+        END;
       END;
+      inDbgPrologue := FALSE;
+      dbgWaiting := NIL;
       IF n0 = 0 OR NOT MSIR.BlockIsTerminated(b0) THEN
         Wr.PutText(wr, "  unreachable\n");
       END;

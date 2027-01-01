@@ -392,6 +392,9 @@ PROCEDURE AllocaDbgLine (i: Insn): INTEGER;
 PROCEDURE SetParamDbgType (p: Proc;  i: INTEGER;  d: DbgT;  line: INTEGER := 0);
 PROCEDURE ParamDbgType (p: Proc;  i: INTEGER): DbgT;
 PROCEDURE ParamDbgLine (p: Proc;  i: INTEGER): INTEGER;
+(* A variable of an enclosing procedure, passed to p by value: its type. *)
+PROCEDURE SetParamDbgValue (p: Proc;  i: INTEGER;  d: DbgT);
+PROCEDURE ParamDbgValue (p: Proc;  i: INTEGER): DbgT;
 TYPE BlockParam = RECORD name: TEXT;  type: T  END;
 
 (*-------------------------------------------------------------- Procedure *)

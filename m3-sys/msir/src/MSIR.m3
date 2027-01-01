@@ -828,6 +828,7 @@ REVEAL Proc = BRANDED "MSIR.Proc" REF RECORD
   srcLine:     INTEGER := 0;     (* 1-based line number; 0 = no location *)
   paramDbg:    REF ARRAY OF DbgT := NIL;  (* by-reference formals' debug types *)
   paramDbgLine: REF ARRAY OF INTEGER := NIL;  (* ... and declaration lines *)
+  paramDbgVal: REF ARRAY OF DbgT := NIL;  (* captured values' debug types *)
 END;
 
 (*------------------------------------------------------------ Debug types *)
@@ -1005,6 +1006,21 @@ PROCEDURE ParamDbgType (p: Proc;  i: INTEGER): DbgT =
     IF p.paramDbg = NIL OR i < 0 OR i > LAST (p.paramDbg^) THEN RETURN NIL END;
     RETURN p.paramDbg[i];
   END ParamDbgType;
+
+PROCEDURE SetParamDbgValue (p: Proc;  i: INTEGER;  d: DbgT) =
+  BEGIN
+    IF p = NIL OR p.params = NIL OR i < 0 OR i > LAST (p.params^) THEN RETURN END;
+    IF p.paramDbgVal = NIL THEN
+      p.paramDbgVal := NEW (REF ARRAY OF DbgT, NUMBER (p.params^));
+    END;
+    p.paramDbgVal[i] := d;
+  END SetParamDbgValue;
+
+PROCEDURE ParamDbgValue (p: Proc;  i: INTEGER): DbgT =
+  BEGIN
+    IF p.paramDbgVal = NIL OR i < 0 OR i > LAST (p.paramDbgVal^) THEN RETURN NIL END;
+    RETURN p.paramDbgVal[i];
+  END ParamDbgValue;
 
 (*-------------------------------------------------------------- EH scopes *)
 
