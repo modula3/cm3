@@ -14,7 +14,7 @@ IMPORT Text, Fmt, CaptureAnalysis;
 IMPORT M3, M3CG, Expr, ExprRep, Type, Error, IntegerExpr, EnumExpr;
 IMPORT RangeExpr, KeywordExpr, SetType, AssignStmt, CheckExpr;
 IMPORT M3ID, Target, TInt, TWord, Bool, M3Buf;
-IMPORT MSIR, MSIRBuilder, MSIRType;
+IMPORT MSIR, MSIRBuilder, MSIRType, MSIREmit;
 
 TYPE
   Node = REF RECORD
@@ -38,6 +38,8 @@ TYPE
         mapped      : BOOLEAN;
         is_const    : BOOLEAN;
         broken      : BOOLEAN;
+        image       : MSIR.Value := NIL;   (* of a wide constant: its words' *)
+        imageUnit   : MSIR.Module := NIL;  (* address, in this unit *)
       OVERRIDES
         typeOf       := ExprRep.NoType;
         repTypeOf    := ExprRep.NoType;
@@ -779,6 +781,14 @@ PROCEDURE Compile (p: P): MSIR.Value =
        expression still yields a type-correct result. *)
     EVAL CheckUseFailure (p);
 
+    IF info.size > Target.Word.size AND p.nOthers <= 0 THEN
+      (* A wide constant is data. *)
+      result := Image (p, ti);
+      IF result # NIL THEN
+        RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "", ti, result);
+      END;
+    END;
+
     IF info.size <= Target.Word.size THEN
       (* Single-word set: iterate constant tree nodes to accumulate a LONGINT mask.
          The left/right tables (precomputed in Init) give word masks for each bit range. *)
@@ -863,6 +873,70 @@ PROCEDURE Compile (p: P): MSIR.Value =
     RETURN result;
   END Compile;
 
+PROCEDURE Image (p: P;  ti: MSIR.T): MSIR.Value =
+(* The address of the words of p, a wide constant set, as one of a ti; NIL if
+   it has no literal.  One image in each unit. *)
+  VAR m := MSIREmit.CurrentModule ();  words: REF ARRAY OF MSIR.Value;
+  BEGIN
+    IF m = NIL THEN RETURN NIL END;
+    IF p.imageUnit # m THEN
+      words := LiteralWords (p);
+      IF words = NIL THEN RETURN NIL END;
+      p.image := MSIRBuilder.ConstArrayGlobal (MSIR.TI (Grain), words^);
+      p.imageUnit := m;
+    END;
+    RETURN MSIR.RetypeValue (p.image, MSIR.TPtr (ti));
+  END Image;
+
+PROCEDURE LiteralWords (p: P): REF ARRAY OF MSIR.Value =
+(* The i{Grain} words of p, a constant set wider than a word, word 0 the
+   lowest bits; NIL if p has elements that aren't constant, or are out of
+   range. *)
+  VAR info: Type.Info;
+      nWords    : INTEGER;
+      wmask     : REF ARRAY OF Target.Int;
+      words     : REF ARRAY OF MSIR.Value;
+      wTy       := MSIR.TI (Grain);
+      n         : Node;
+      curWordNo := 0;
+      curMask   := TInt.Zero;
+      loW, loB, hiW, hiB: INTEGER;
+      tmp       : Target.Int;
+  BEGIN
+    IF p.broken THEN RETURN NIL END;
+    EVAL Type.CheckInfo (p.tipe, info);
+    IF NOT p.mapped THEN EVAL BuildMap (p, p) END;
+    IF p.nOthers > 0 THEN RETURN NIL END;
+    IF AssignStmt.DoGenRTAbort (p.RTErrorCode) THEN RETURN NIL END;
+    nWords := info.size DIV Grain;
+    wmask := NEW (REF ARRAY OF Target.Int, nWords);
+    words := NEW (REF ARRAY OF MSIR.Value, nWords);
+    n := p.tree;
+    FOR i := 0 TO nWords - 1 DO wmask [i] := TInt.Zero END;
+    WHILE (n # NIL) DO
+      loW := (n.min - p.minI) DIV Grain;  loB := (n.min - p.minI) MOD Grain;
+      hiW := (n.max - p.minI) DIV Grain;  hiB := (n.max - p.minI) MOD Grain;
+      IF (loW # curWordNo) THEN
+        wmask [curWordNo] := curMask;
+        curWordNo := loW;  curMask := TInt.Zero;
+      END;
+      IF (loW # hiW) THEN
+        TWord.Or (curMask, left [loB], tmp);  wmask [loW] := tmp;
+        FOR i := loW + 1 TO hiW - 1 DO wmask [i] := full END;
+        curWordNo := hiW;  curMask := right [hiB];
+      ELSE
+        TWord.And (left [loB], right [hiB], tmp);
+        TWord.Or (curMask, tmp, curMask);
+      END;
+      n := n.next;
+    END;
+    wmask [curWordNo] := curMask;
+    FOR i := 0 TO nWords - 1 DO
+      words [i] := MSIR.ConstIntT (wTy, wmask [i]);
+    END;
+    RETURN words;
+  END LiteralWords;
+
 PROCEDURE GenLiteral (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
 (* Return a PURE constant MSIR value for a fully-constant set, suitable for
    a static/global initializer (emits NO IR).  Single-word sets → a
@@ -892,41 +966,10 @@ PROCEDURE GenLiteral (p: P;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
         RETURN MSIR.ConstIntT (ti, cur);
       END;
     ELSE
-      (* Multi-word: per-word masks, emitted as a ConstAggArray of i{Grain}
-         words. *)
-      VAR nWords    := info.size DIV Grain;
-          wmask     := NEW (REF ARRAY OF Target.Int, nWords);
-          words     := NEW (REF ARRAY OF MSIR.Value, nWords);
-          wTy       := MSIR.TI (Grain);
-          n         := p.tree;
-          curWordNo := 0;
-          curMask   := TInt.Zero;
-          loW, loB, hiW, hiB: INTEGER;
-          tmp       : Target.Int;
+      VAR words := LiteralWords (p);
       BEGIN
-        FOR i := 0 TO nWords - 1 DO wmask [i] := TInt.Zero END;
-        WHILE (n # NIL) DO
-          loW := (n.min - p.minI) DIV Grain;  loB := (n.min - p.minI) MOD Grain;
-          hiW := (n.max - p.minI) DIV Grain;  hiB := (n.max - p.minI) MOD Grain;
-          IF (loW # curWordNo) THEN
-            wmask [curWordNo] := curMask;
-            curWordNo := loW;  curMask := TInt.Zero;
-          END;
-          IF (loW # hiW) THEN
-            TWord.Or (curMask, left [loB], tmp);  wmask [loW] := tmp;
-            FOR i := loW + 1 TO hiW - 1 DO wmask [i] := full END;
-            curWordNo := hiW;  curMask := right [hiB];
-          ELSE
-            TWord.And (left [loB], right [hiB], tmp);
-            TWord.Or (curMask, tmp, curMask);
-          END;
-          n := n.next;
-        END;
-        wmask [curWordNo] := curMask;
-        FOR i := 0 TO nWords - 1 DO
-          words [i] := MSIR.ConstIntT (wTy, wmask [i]);
-        END;
-        RETURN MSIR.ConstAggArray (MSIR.TFixedArray (nWords, wTy), words^);
+        RETURN MSIR.ConstAggArray (MSIR.TFixedArray (NUMBER (words^), MSIR.TI (Grain)),
+                                   words^);
       END;
     END;
   END GenLiteral;

@@ -3300,6 +3300,44 @@ PROCEDURE Invokes (b: MSIR.Block): BOOLEAN =
 
 TYPE Use = REF RECORD n := 0;  blk: MSIR.Block := NIL;  idx, k := -1 END;
 
+(* An open array's size and its elements' address are read from its dope.  If
+   the dope was loaded from where it never changes -- a parameter's dope, or
+   the one that starts an open array on the heap -- take the dope's address
+   instead, as the CG walk does.  A load left without uses is not generated
+   (ChooseDeferred); otherwise it would copy the whole dope to a temporary
+   at each use of the array.  A dope in the procedure's own frame is copied:
+   the next turn of a loop may write it again before the value is used. *)
+PROCEDURE ReadDopesInPlace (p: MSIR.Proc) =
+  VAR b: MSIR.Block;  i, d: MSIR.Insn;  v, a: MSIR.Value;
+  BEGIN
+    FOR bi := 0 TO MSIR.ProcBlockCount (p) - 1 DO
+      b := MSIR.ProcBlock (p, bi);
+      FOR j := 0 TO MSIR.BlockInsnCount (b) - 1 DO
+        i := MSIR.BlockInsn (b, j);
+        IF MSIR.InsnOp (i) IN SET OF Op {Op.OpenArraySize, Op.OpenArrayElemAddr} THEN
+          v := MSIR.InsnOperand (i, 0);  d := MSIR.ValueDefInsn (v);
+          IF d # NIL AND MSIR.InsnOp (d) = Op.Load THEN
+            a := MSIR.InsnOperand (d, 0);
+            IF FixedDope (a) THEN MSIR.InsnSetUse (i, 0, a) END;
+          END;
+        END;
+      END;
+    END;
+  END ReadDopesInPlace;
+
+(* Is a the address of a dope that nothing writes while p can use a? *)
+PROCEDURE FixedDope (a: MSIR.Value): BOOLEAN =
+  VAR d := MSIR.ValueDefInsn (a);  t := MSIR.ValueType (a);
+  BEGIN
+    IF NOT IsPtr (t) OR MSIR.EltType (t) = NIL
+       OR MSIR.Kind (MSIR.EltType (t)) # TypeKind.OpenArray THEN
+      RETURN FALSE;
+    END;
+    IF d = NIL THEN RETURN MSIR.GetValueKind (a) = ValueKind.Param END;
+    (* a reference, traced or not, in a variable *)
+    RETURN MSIR.InsnOp (d) = Op.Load;
+  END FixedDope;
+
 (* Choose p's deferred values (into deferred). *)
 PROCEDURE ChooseDeferred (p: MSIR.Proc) =
   VAR
@@ -4741,6 +4779,7 @@ PROCEDURE GenProc (p: MSIR.Proc) =
       EXCEPT Wr.Failure, Thread.Alerted => END;
     END;
     ResetPools ();
+    IF NOT noTrees THEN ReadDopesInPlace (p) END;
     ChooseDeferred (p);
     EVAL paramVars.get (sym, r);
     pv := r;
@@ -5723,6 +5762,7 @@ PROCEDURE GenInsn (i: MSIR.Insn) =
            data the open-array dope describes *)
         VAR oa := MSIR.InsnOperand (i, 0);  t := MSIR.ValueType (oa);
         BEGIN
+          IF IsPtr (t) THEN t := MSIR.EltType (t) END;  (* ReadDopesInPlace *)
           Push (oa);
           cg.load_indirect (B (M3RT.OA_elt_ptr), Addr, Addr);
           PushAs (MSIR.InsnOperand (i, 1), Int);

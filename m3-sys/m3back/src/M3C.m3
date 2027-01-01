@@ -4366,7 +4366,6 @@ CONST Ops = ARRAY OF Op{
         Op.insert,
         Op.insert_n,
         Op.insert_mn,
-        Op.pop,
         Op.copy,
         Op.copy_n,
         Op.fence,
@@ -4472,7 +4471,7 @@ TYPE HelperFunctions_t = M3CG_DoNothing.T OBJECT
         set_le, set_lt, extract := FALSE;
         cvt_int := ARRAY ConvertOp OF BOOLEAN{FALSE, ..};
         shift, rotate, rotate_left, rotate_right, div, mod, min, max, abs,
-        insert, sign_extend, pop, check_range, xor := SET OF CGType{};
+        insert, sign_extend, check_range, xor := SET OF CGType{};
         compare := ARRAY CompareOp OF SET OF CGType{ SET OF CGType{}, .. };
     END;
 METHODS
@@ -4495,7 +4494,6 @@ OVERRIDES
     insert := HelperFunctions_insert;
     insert_n := HelperFunctions_insert_n;
     insert_mn := HelperFunctions_insert_mn;
-    pop := HelperFunctions_pop;
     fence := HelperFunctions_fence;
     store_ordered := HelperFunctions_store_ordered;
     load_ordered := HelperFunctions_load_ordered;
@@ -4702,8 +4700,9 @@ BEGIN
     HelperFunctions_extract(self, type, sign_extend);
 END HelperFunctions_extract_n;
 
-PROCEDURE HelperFunctions_extract_mn(self: HelperFunctions_t; type: IType; sign_extend: BOOLEAN; <*UNUSED*>offset: CARDINAL; <*UNUSED*>count: CARDINAL) =
+PROCEDURE HelperFunctions_extract_mn(self: HelperFunctions_t; type: IType; sign_extend: BOOLEAN; offset: CARDINAL; count: CARDINAL) =
 BEGIN
+    IF IsCast(offset, count) THEN RETURN END;
     HelperFunctions_extract(self, type, sign_extend);
 END HelperFunctions_extract_mn;
 
@@ -4725,14 +4724,6 @@ PROCEDURE HelperFunctions_insert_mn(self: HelperFunctions_t; type: IType; <*UNUS
 BEGIN
     HelperFunctions_insert(self, type);
 END HelperFunctions_insert_mn;
-
-PROCEDURE HelperFunctions_pop(self: HelperFunctions_t; type: CGType) =
-(* The value goes into a volatile local, so that it is still computed (e.g. a
-   load done only for its nil check); C++20 deprecates a volatile parameter. *)
-CONST text = "#define m3_pop_T(T) static void __stdcall m3_pop_##T(T a) { volatile T b = a; (void)b; }";
-BEGIN
-    HelperFunctions_helper_with_type(self, "pop", type, self.data.pop, text);
-END HelperFunctions_pop;
 
 PROCEDURE HelperFunctions_atomics(self: HelperFunctions_t) =
 (* The C for the atomic operations (CTarget.AtomicsHelper), printed once,
@@ -7533,12 +7524,28 @@ BEGIN
     push(self, type, CTextToExpr("m3_sign_extend_" & cgtypeToText[type] & "(" & value.CText() & ", " & count.CText() & ")"));
 END do_sign_extend;
 
+PROCEDURE IsCast(offset, count: CARDINAL): BOOLEAN =
+(* Does extracting these bits convert the value to a C integer type? *)
+BEGIN
+    RETURN offset = 0 AND (count = 8 OR count = 16 OR count = 32);
+END IsCast;
+
 PROCEDURE extract_mn(self: T; type: IType; sign_extend: BOOLEAN; offset, count: CARDINAL) =
 (* s0.type := Word.Extract(s0.type, offset, count);
     IF sign_extend THEN SignExtend s0 END; *)
 BEGIN
     IF debug THEN
       self.comment("extract_mn");
+    END;
+    IF IsCast(offset, count) THEN
+      (* C compilers see through a cast, but not m3_sign_extend. *)
+      VAR value := cast(get(self, 0), type);  narrow := "UINT";
+      BEGIN
+        IF sign_extend THEN narrow := "INT" END;
+        pop(self);
+        push(self, type, CTextToExpr("((" & cgtypeToText[type] & ")(" & narrow & IntToDec(count) & ")(" & value.CText() & "))"));
+      END;
+      RETURN;
     END;
     load_host_integer(self, Target.Word.cg_type, offset);
     load_host_integer(self, Target.Word.cg_type, count);
@@ -7599,13 +7606,20 @@ END swap;
 
 PROCEDURE cg_pop(self: T; type: CGType) =
 (* pop(1) (i.e. discard s0) *)
-VAR s0 := cast(get(self, 0), type);
+VAR s0 := get(self, 0);
 BEGIN
     IF debug THEN
       self.comment("pop");
     END;
     pop(self);
-    print(self, "m3_pop_" & cgtypeToText[type] & "(" & s0.CText() & ");\n");
+    IF s0.expr_type = ExprType.Variable THEN
+      (* Nothing to evaluate: what a check leaves, for example. *)
+      RETURN;
+    END;
+    s0 := cast(s0, type);
+    (* The value goes into a volatile local, so that it is still computed
+       (e.g. a load done only for its nil check). *)
+    print(self, "{ volatile " & cgtypeToText[type] & " m3_pop = " & s0.CText() & "; (void)m3_pop; }\n");
 END cg_pop;
 
 CONST MemCopyOrMove = ARRAY OF TEXT{"m3_memcpy", "m3_memmove"};
