@@ -43,7 +43,6 @@ TYPE
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := ExprRep.NotWritable;
         staticLength := StaticLength;
-        usesAssignProtocol := UsesAssignProtocol;
         useCanSucceed := UseCanSucceed;
         checkUseFailure := CheckUseFailure;
         capture          := Capture;
@@ -223,15 +222,6 @@ PROCEDURE StaticLength (p: P): Expr.lengthTyp =
     IF p.base = NIL THEN RETURN Expr.lengthInvalid END;
     RETURN p.base.staticLength () (* Delegate.*);
   END StaticLength;
-
-(* Externally dispatched-to: *)
-PROCEDURE UsesAssignProtocol (p: P): BOOLEAN =
-  BEGIN
-    IF p = NIL THEN RETURN FALSE END;
-    InnerSeal (p);
-    IF p.base = NIL THEN RETURN FALSE END;
-    RETURN p.base.usesAssignProtocol () (* Delegate.*);
-  END UsesAssignProtocol;
 
 (* Externally dispatched-to: *)
 PROCEDURE UseCanSucceed (p: P): BOOLEAN =

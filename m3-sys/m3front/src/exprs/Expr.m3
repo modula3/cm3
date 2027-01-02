@@ -31,7 +31,6 @@ PROCEDURE Init (t: T) =
     t.type                 := NIL;
     t.align                := Target.UnknownAlign (* => uncached. *);
     t.checked              := FALSE;
-    t.doDirectAssign       := FALSE;
     t.isNamedConst         := FALSE;
   END Init;
 
@@ -100,12 +99,6 @@ PROCEDURE StaticLengthDefault (t: T): lengthTyp =
     ELSE RETURN lengthInvalid
     END
   END StaticLengthDefault;
-
-(* EXPORTED: (ExprRep)*)
-PROCEDURE UsesAssignProtocolDefault (<*UNUSED*>t: T): BOOLEAN =
-  BEGIN
-    RETURN FALSE
-  END UsesAssignProtocolDefault;
 
 (* EXPORTED: (ExprRep)*)
 PROCEDURE DefaultUseCanSucceed (<*UNUSED*>e: M3.Expr): BOOLEAN =

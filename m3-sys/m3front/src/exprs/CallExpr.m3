@@ -60,7 +60,6 @@ REVEAL
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := NoteWrites;
         exprAlign    := CallExprAlign;
-        usesAssignProtocol := UsesAssignProtocol;
         capture           := Capture;
         compile           := Compile;
         compileLV := CompileLV;
@@ -115,7 +114,6 @@ PROCEDURE NewMethodList (minArgs, maxArgs: INTEGER;
                          builtinAlign : BuiltinAlign := BuiltinAlignDefault;
                          compilerBitLoc : CompilerBitLoc := NIL;
                          capturer     : Capturer := NIL;
-                   (* usesAssignProtocol : Predicate; *)
                         ): MethodList =
   VAR m: MethodList;
   BEGIN
@@ -329,11 +327,6 @@ PROCEDURE BuiltinAlignDefault (p: T): Type.BitAlignT =
     resultType := Type.CheckInfo (TypeOf (p), resultInfo);
     RETURN resultInfo.alignment; 
   END BuiltinAlignDefault; 
-
-PROCEDURE UsesAssignProtocol (<*UNUSED*>p: T): BOOLEAN =
-  BEGIN
-    RETURN FALSE
-  END UsesAssignProtocol;
 
 PROCEDURE NoteWrites (p: T) =
   BEGIN

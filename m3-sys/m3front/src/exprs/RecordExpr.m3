@@ -12,7 +12,7 @@ MODULE RecordExpr;
 
 IMPORT M3, M3ID, M3CG, Error, Type, RecordType, Target;
 IMPORT Value, Field, AssignStmt, M3Buf;
-IMPORT Expr, ExprRep, KeywordExpr, RangeExpr, ArrayExpr, CaptureAnalysis;
+IMPORT Expr, ExprRep, KeywordExpr, RangeExpr, CaptureAnalysis;
 IMPORT MSIR, MSIRBuilder, MSIRType, Text, ArrayType;
 
 TYPE
@@ -54,7 +54,6 @@ TYPE
         genLiteral := GenLiteral;
         packConst    := PackConst;
         note_write   := ExprRep.NotWritable;
-        usesAssignProtocol := UsesAssignProtocol;
         useCanSucceed := UseCanSucceed;
         checkUseFailure := CheckUseFailure;
         capture  := Capture;
@@ -93,7 +92,6 @@ PROCEDURE Copy (p: P): Expr.T =
     new.type := p.type;
     new.align := p.align;
     new.checked := p.checked;
-    new.doDirectAssign := p.doDirectAssign;
     new.isNamedConst := p.isNamedConst;
 
     (* Fields of P: *)
@@ -257,7 +255,6 @@ PROCEDURE Check (p: P;  VAR cs: Expr.CheckState) =
               (z.name,
                "Expression is not assignable to record constructor field  (2.6.8).");
           ELSE
-            ArrayExpr.NoteUseTargetVar (e);
 
             AssignStmt.CheckStaticRTErrExec
               (z.type, e, cs,
@@ -313,16 +310,6 @@ PROCEDURE NeedsAddress (<*UNUSED*> p: P) =
   BEGIN
     (* yep, we already know all records get memory addresses *)
   END NeedsAddress;
-
-(* Externally dispatched-to: *)
-PROCEDURE UsesAssignProtocol (p: P): BOOLEAN =
-(* PRE: p has been checked but not Prepped. *)
-  BEGIN
-    <*ASSERT p.checked*>
-    EVAL Evaluate (p);
-    IF p.is_const THEN RETURN FALSE END;
-    RETURN p.doDirectAssign
-  END UsesAssignProtocol;
 
 (* Externally dispatched-to: *)
 PROCEDURE Evaluate (p: P): Expr.T =

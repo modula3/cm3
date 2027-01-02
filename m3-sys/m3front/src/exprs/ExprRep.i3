@@ -18,7 +18,6 @@ REVEAL
     repType              : M3.Type;
     align                : INTEGER; 
     checked              : BOOLEAN;
-    doDirectAssign       : BOOLEAN;
     isNamedConst         : BOOLEAN;
   METHODS
     typeOf       (): M3.Type                       := NoType;
@@ -68,7 +67,6 @@ REVEAL
     (* Put this constant in the image of a packed one (Expr.PackConst). *)
     exprAlign    (): Type.BitAlignT                := ExprAlignDefault;
     staticLength (): Expr.lengthTyp                := StaticLengthDefault;
-    usesAssignProtocol (): BOOLEAN                 := UsesAssignProtocolDefault;
     useCanSucceed (): BOOLEAN                      := DefaultUseCanSucceed;
     (* FALSE for a use that is a statically detected runtime error; emits
        nothing. *)
@@ -152,7 +150,6 @@ PROCEDURE ExprAlignArg0    (e: Ta): Type.BitAlignT;
   (* ^Inherit alignment from argument zero. *)  
 
 PROCEDURE StaticLengthDefault (e: M3.Expr): Expr.lengthTyp;
-PROCEDURE UsesAssignProtocolDefault (e: M3.Expr): BOOLEAN;
 PROCEDURE DefaultUseCanSucceed (e: M3.Expr): BOOLEAN;
 PROCEDURE DefaultCheckUseFailure (e: M3.Expr): BOOLEAN;
 PROCEDURE NoBitLoc (e: M3.Expr;  VAR loc: MSIRBitLoc.T;

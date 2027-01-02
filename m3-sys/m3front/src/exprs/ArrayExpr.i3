@@ -26,16 +26,6 @@ PROCEDURE NoteTargetType (expr: Expr.T; type: Type.T);
    If so, arrange for it to be compiled having type 'type'. *)
 (* Will look through a ConsExpr. *)
 
-PROCEDURE NoteUseTargetVar (expr: Expr.T);
-(* NOOP if expr is not an array constructor.  Otherwise: *)
-(* PRE: expr is top-level *)
-(* Arrange to use LHS from the CG stack to set nonstatic shape components. *)
-(* Will look through a ConsExpr. *)
-
-(* Assigning expr requires a RT array shape check by the assignment: expr
-   is not an array constructor that takes care of the shape checks itself. *)
-(* Will look through a ConsExpr. *)
-
 PROCEDURE Is (expr: Expr.T): BOOLEAN;
 (* Purely syntactic. Will not look through a ConsExpr. *)
 

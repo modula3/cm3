@@ -116,8 +116,6 @@ TYPE
     RTErrorCode       := M3CG.RuntimeError.Unknown;
     topEltsAlign      : Type.BitAlignT; (* The entire block of elements. *)
     inConstArea       : BOOLEAN;
-    useTargetVar      : BOOLEAN := FALSE;
-    useTargetVarLocked: BOOLEAN := FALSE;
   OVERRIDES
     typeOf       := TypeOf;
     repTypeOf    := RepTypeOf;
@@ -134,7 +132,6 @@ TYPE
     packConst    := PackConst;
     note_write   := ExprRep.NotWritable;
     staticLength := StaticLength;
-    usesAssignProtocol := UsesAssignProtocol;
     useCanSucceed := UseCanSucceed;
     checkUseFailure := CheckUseFailure;
     capture  := Capture;
@@ -152,8 +149,6 @@ PROCEDURE New (type: Type.T; args: Expr.List; dots: BOOLEAN): Expr.T =
     constr.tipe         := type;
     constr.semType      := type;
     constr.targetType   := NIL;
-    constr.useTargetVar := FALSE;
-    constr.useTargetVarLocked := FALSE;
     WITH b = ArrayType.Split (type, constr.semIndexType, constr.semEltType)
     DO <* ASSERT b *> (* Which also implies type is an array type. *) END; 
     constr.repType      := NIL;
@@ -515,7 +510,6 @@ PROCEDURE CheckRecurse
                   END;
                 ELSE (* Arg is not an array constructor. *)
                   Error.Count (priorErrCt, priorWarnCt);
-                  NoteUseTargetVar (argExpr);
                   AssignStmt.CheckStaticRTErrExec
                     (constr.semEltType, argExpr, cs,
                      (*VAR*)Code := RTErrorCode, (*VAR*)Msg := RTErrorMsg);
@@ -1212,53 +1206,6 @@ PROCEDURE RepTypeOf (constr: T): Type.T =
   END RepTypeOf;
 
 (* --- Prep --- *)
-
-(* EXPORTED: *)
-PROCEDURE NoteUseTargetVar (expr: Expr.T) =
-(* NOOP if expr is not an array constructor.  Otherwise: *)
-(* PRE: expr is top-level *)
-(* Arrange to use LHS from the CG stack to set nonstatic shape components. *)
-(* Will look through a ConsExpr. *)
-  VAR top: T;
-  BEGIN
-    top := ArrayConstrExpr (expr);
-    IF top = NIL THEN RETURN END;
-    <* ASSERT NOT top.isNested *>
-    IF top.state >= StateTyp.Prepped THEN  (* Called too late. *)
-      Error.Info
-        ("ArrayExpr.NoteUseTargetVar called too late"
-         & " -- harmless but for possible efficiency loss." );
-      RETURN
-    END;
-    <* ASSERT NOT top.useTargetVarLocked *>
-    top.useTargetVar := TRUE;
-  END NoteUseTargetVar;
-
-PROCEDURE UseTargetVar (top: T): BOOLEAN =
-(* SIDE EFFECTS !! *)
-(* PRE: top is top-level. *)
-  BEGIN
-    <* ASSERT NOT top.isNested *>
-    IF top.isNamedConst THEN RETURN FALSE END;
-    top.useTargetVarLocked := TRUE;
-    RETURN top.useTargetVar;
-  END UseTargetVar;
-  
-(* Externally dispatched-to: *)
-PROCEDURE UsesAssignProtocol (expr: Expr.T): BOOLEAN =
-(* PRE: IF expr is an array constructor, THEN it is top-level. *)
-(* Will look through a ConsExpr. *)
-  VAR top: T;
-  BEGIN
-    top := ArrayConstrExpr (expr);
-    IF top = NIL THEN RETURN FALSE END;
-    <* ASSERT NOT top.isNested *>
-    IF top.is_const THEN  (* The constant protocol. *)
-      RETURN FALSE
-    END;
-    IF top.doDirectAssign THEN RETURN TRUE END;
-    RETURN UseTargetVar (top)     
-  END UsesAssignProtocol;
 
 (* -------------------------- Compile --------------------- *)
 
