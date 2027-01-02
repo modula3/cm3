@@ -482,7 +482,6 @@ void ThreadWin32__ProcessLive(char *bottom, void (*p)(char *start, char *limit))
 /* m3_uint32_t, not DWORD: ThreadWin32.i3 declares these UINT32. */
 #define threadIndex ThreadWin32__threadIndex
 
-m3_uint32_t threadIndex = (m3_uint32_t)TLS_OUT_OF_INDEXES;
 CRITICAL_SECTION ThreadWin32__activeLock;   /* global lock for list of active threads */
 CRITICAL_SECTION ThreadWin32__slotLock;     /* global lock for thread slots table which maps untraced to traced */
 CRITICAL_SECTION ThreadWin32__heapLock;
@@ -491,13 +490,6 @@ CRITICAL_SECTION ThreadWin32__initLock;
 CRITICAL_SECTION ThreadWin32__joinLock;     /* the lock of every T's join Condition */
 CRITICAL_SECTION ThreadWin32__heapWaitMutexLock;     /* the lock of HeapWaitMutex */
 CRITICAL_SECTION ThreadWin32__heapWaitConditionLock; /* the lock of HeapWaitCondition */
-
-EXTERN_CONST m3_uint32_t ThreadWin32__TLS_OUT_OF_INDEXES = (m3_uint32_t)TLS_OUT_OF_INDEXES;
-EXTERN_CONST m3_uint32_t ThreadWin32__WAIT_OBJECT_0 = (m3_uint32_t)WAIT_OBJECT_0;
-EXTERN_CONST m3_uint32_t ThreadWin32__WAIT_TIMEOUT = (m3_uint32_t)WAIT_TIMEOUT;
-EXTERN_CONST m3_uint32_t ThreadWin32__CREATE_SUSPENDED = (m3_uint32_t)CREATE_SUSPENDED;
-EXTERN_CONST m3_uint32_t ThreadWin32__DUPLICATE_SAME_ACCESS = (m3_uint32_t)DUPLICATE_SAME_ACCESS;
-EXTERN_CONST m3_uint32_t ThreadWin32__INFINITE = (m3_uint32_t)INFINITE;
 
 #if 1
 
