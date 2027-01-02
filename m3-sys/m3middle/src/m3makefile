@@ -14,6 +14,7 @@ import ("sysutils")
 include_dir (OS_TYPE)
 
 Module ("Target")
+Module ("CTarget")
 Module ("TargetMap")
 Module ("TInt")
 Module ("TWord")
