@@ -1488,6 +1488,9 @@ TYPE
 <*EXTERNAL InitializeCriticalSection:WINAPI*>
 PROCEDURE InitializeCriticalSection (lpCriticalSection: PCRITICAL_SECTION);
 
+<*EXTERNAL InitializeCriticalSectionAndSpinCount:WINAPI*>
+PROCEDURE InitializeCriticalSectionAndSpinCount (criticalSection: PCRITICAL_SECTION; spinCount: UINT32);
+
 <*EXTERNAL EnterCriticalSection:WINAPI*>
 PROCEDURE EnterCriticalSection (lpCriticalSection: PCRITICAL_SECTION);
 
