@@ -11,7 +11,7 @@ MODULE Field;
 IMPORT M3, WebInfo, Value, ValueRep, Type, Expr, Error;
 IMPORT AssignStmt, Module, M3Buf;
 
-REVEAL
+TYPE
   T = Value.T BRANDED OBJECT
         index   : INTEGER;
         offset  : INTEGER;

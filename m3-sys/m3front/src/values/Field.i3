@@ -9,8 +9,6 @@ INTERFACE Field;
 
 IMPORT M3ID, Type, Value, Expr;
 
-TYPE T <: Value.T;
-
 TYPE
   Info = RECORD
     name   : M3ID.T;

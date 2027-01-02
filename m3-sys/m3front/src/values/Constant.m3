@@ -14,7 +14,7 @@ IMPORT ArrayExpr, ExprRep, MSIR, MSIRBuilder, MSIREmit, MSIRType;
 IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
 
-REVEAL
+TYPE
   T = Value.T BRANDED "Constant.T" OBJECT
         tipe       : Type.T;
         repType    : Type.T;
@@ -77,7 +77,7 @@ PROCEDURE Create (name: M3ID.T): T =
 
 (* EXPORTED: *)
 PROCEDURE Declare (name: TEXT;  value: Expr.T;  reserved: BOOLEAN;
-                   scope: Scope.T := NIL): T =
+                   scope: Scope.T := NIL): Value.T =
   VAR t := Create (M3ID.Add (name));
   BEGIN
     t.tipe := Expr.TypeOf (value);

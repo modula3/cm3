@@ -10,13 +10,10 @@ INTERFACE Constant;
 
 IMPORT Expr, Decl, Scope, Value;
 
-TYPE
-  T <: Value.T;
-
 PROCEDURE ParseDecl (READONLY att: Decl.Attributes);
 
 PROCEDURE Declare (name: TEXT;  value: Expr.T;  reserved: BOOLEAN;
-                   scope: Scope.T := NIL): T;
+                   scope: Scope.T := NIL): Value.T;
 (* Declare in scope, or in the current scope if it is NIL. *)
 
 END Constant.

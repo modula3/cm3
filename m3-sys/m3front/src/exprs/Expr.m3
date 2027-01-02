@@ -280,13 +280,13 @@ PROCEDURE NameAnonConstr
    non-Modula3 name, for IR information only. *)
 
 (* To use the value of an anonymous constructor from a different unit,
-   we need a Constant.T ahead of the constructor expression to
+   we need a constant ahead of the constructor expression to
    provide mechanism for that, and a NamedExpr.T ahead of the
-   Constant.T to turn it back into an expression.  This will look
+   constant to turn it back into an expression.  This will look
    like a named constant with a non-Modula3 name. *)
 
   VAR name: TEXT;
-  VAR namedConst: Constant.T;
+  VAR namedConst: Value.T;
   VAR newExpr: T;
   BEGIN
     IF ArrayExpr.IsAnon (Constr)
