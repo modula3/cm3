@@ -8,15 +8,17 @@
 UNSAFE MODULE ThreadWin32 EXPORTS
 Thread, ThreadF, Scheduler, RTThread, RTOS, RTHooks, ThreadWin32;
 
-IMPORT RTError, RTParams, FloatMode, RuntimeError;
+IMPORT Cstdlib, RTError, RTParams, FloatMode, RuntimeError;
 IMPORT MutexRep, RTHeapRep, RTCollectorSRC, RTIO, WinBase, WinBaseTypes;
 IMPORT ThreadEvent, RTPerfTool, RTProcess, ThreadDebug;
 FROM Compiler IMPORT ThisFile, ThisLine;
 FROM WinNT IMPORT DWORD, HANDLE, SIZE_T;
+FROM WinBase IMPORT CRITICAL_SECTION, PCRITICAL_SECTION, SRWLOCK, PSRWLOCK;
+FROM WinBase IMPORT AcquireSRWLockExclusive, ReleaseSRWLockExclusive;
 FROM WinBase IMPORT CloseHandle, CreateEvent, CreateThread,
-    DuplicateHandle, EnterCriticalSection, GetCurrentProcess, GetCurrentThread,
-    GetCurrentThreadId, GetLastError,
-    LeaveCriticalSection, PCRITICAL_SECTION, ResumeThread, SetEvent,
+    DeleteCriticalSection, DuplicateHandle, EnterCriticalSection, GetCurrentProcess, GetCurrentThread,
+    GetCurrentThreadId, GetLastError, InitializeCriticalSection, InitializeSRWLock,
+    LeaveCriticalSection, ResumeThread, SetEvent, SetThreadStackGuarantee,
     Sleep, SuspendThread, TlsAlloc, TlsGetValue, TlsSetValue,
     WaitForMultipleObjects, WaitForSingleObject;
 FROM ThreadContext IMPORT PCONTEXT;
@@ -28,10 +30,11 @@ VAR default_stack: DWORD := 8192;
 (* Stack kept for reporting a stack overflow, as in RTSignal. *)
 CONST OverflowStack = 64 * 1024;
 
+(* Mutex can be moved, therefore contains no interior pointers. *)
 REVEAL
   Mutex = MutexRep.Public BRANDED "MUTEX Win32-1.0" OBJECT
-      lock: PCRITICAL_SECTION := NIL;
-      held: BOOLEAN := FALSE; (* LL = mutex.lock *) (* Because critical sections are thread re-entrant *)
+      lock: PSRWLOCK := NIL;
+      holder := 0; (* LL = mutex.lock *) (* Because SRWLOCK are not thread re-entrant *)
     OVERRIDES
       acquire := LockMutex;
       release := UnlockMutex;
@@ -115,7 +118,8 @@ PROCEDURE Release (m: Mutex) =
 PROCEDURE CleanMutex (r: REFANY) =
   VAR m := NARROW(r, Mutex);
   BEGIN
-    DelCriticalSection(m.lock);
+    Cstdlib.free(m.lock);
+    m.lock := NIL;
   END CleanMutex;
 
 PROCEDURE DelHandle(VAR a: HANDLE; line: INTEGER) =
@@ -127,7 +131,7 @@ PROCEDURE DelHandle(VAR a: HANDLE; line: INTEGER) =
   END DelHandle;
 
 PROCEDURE InitMutex (mutex: Mutex) =
-  VAR lock := NewCriticalSection();
+  VAR lock := LOOPHOLE(Cstdlib.calloc(1, BYTESIZE(SRWLOCK)), PSRWLOCK);
   BEGIN
     IF lock = NIL THEN
       IF mutex.lock # NIL THEN (* Someone else won the race. *)
@@ -135,11 +139,12 @@ PROCEDURE InitMutex (mutex: Mutex) =
       END;
       RuntimeError.Raise (RuntimeError.T.OutOfMemory)
     END;
+    InitializeSRWLock(lock);
     EnterCriticalSection(ADR(initLock));
     IF mutex.lock # NIL THEN
       (* Someone else won the race. *)
       LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
+      Cstdlib.free(lock);
       RETURN;
     END;
     (* We won the race. *)
@@ -149,18 +154,19 @@ PROCEDURE InitMutex (mutex: Mutex) =
       lock := NIL;
     FINALLY
       LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
+      Cstdlib.free(lock);
     END;
   END InitMutex;      
 
 PROCEDURE CleanCondition (r: REFANY) =
   VAR c := NARROW(r, Condition);
   BEGIN
-    DelCriticalSection(c.lock);
+    Cstdlib.free(c.lock);
+    c.lock := NIL;
   END CleanCondition;
 
 PROCEDURE InitCondition (c: Condition) =
-  VAR lock := NewCriticalSection();
+  VAR lock := LOOPHOLE(Cstdlib.calloc(1, BYTESIZE(CRITICAL_SECTION)), PCRITICAL_SECTION);
   BEGIN
     IF lock = NIL THEN
       IF c.lock # NIL THEN (* Someone else won the race. *)
@@ -168,11 +174,13 @@ PROCEDURE InitCondition (c: Condition) =
       END;
       RuntimeError.Raise (RuntimeError.T.OutOfMemory);
     END;
+    InitializeCriticalSection(lock);
     EnterCriticalSection(ADR(initLock));
     IF c.lock # NIL THEN
       (* Someone else won the race. *)
       LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
+      DeleteCriticalSection(lock);
+      Cstdlib.free(lock);
       RETURN;
     END;
     (* We won the race. *)
@@ -182,25 +190,32 @@ PROCEDURE InitCondition (c: Condition) =
       lock := NIL;
     FINALLY
       LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
+      IF lock # NIL THEN DeleteCriticalSection(lock) END;
+      Cstdlib.free(lock);
     END;
   END InitCondition;
 
 PROCEDURE LockMutex (m: Mutex) =
+  VAR threadId := GetCurrentThreadId();
   BEGIN
     IF perfOn THEN PerfChanged(State.locking) END;
     IF m.lock = NIL THEN InitMutex(m) END;
-    EnterCriticalSection(m.lock);
-    IF m.held THEN Die(ThisLine(), "attempt to lock mutex already locked by self") END;
-    m.held := TRUE;
+    IF m.holder = threadId THEN Die(ThisLine(), "attempt to lock mutex already locked by self") END; (* racy *)
+    AcquireSRWLockExclusive(m.lock);
+    m.holder := threadId; (* racy *)
     IF perfOn THEN PerfRunning() END;
   END LockMutex;
 
 PROCEDURE UnlockMutex(m: Mutex) =
+  VAR threadId := GetCurrentThreadId();
+      holder := m.holder; (* racy, if there is a bug *)
   BEGIN
-    IF NOT m.held THEN Die(ThisLine(), "attempt to release an unlocked mutex") END;
-    m.held := FALSE;
-    LeaveCriticalSection(m.lock);
+    IF holder # threadId THEN
+      IF holder = 0 THEN Die(ThisLine(), "attempt to release an unlocked mutex");
+      ELSE Die(ThisLine(), "attempt to release a mutex held by another thread"); END;
+    END;
+    m.holder := 0;
+    ReleaseSRWLockExclusive(m.lock);
   END UnlockMutex;
 
 (**********
@@ -593,7 +608,7 @@ PROCEDURE ThreadBase (param: ADDRESS): DWORD =
     (* Keep stack for the report of a stack overflow (RTSignal). *)
     VAR size: WinBaseTypes.UINT32 := OverflowStack;
     BEGIN
-      EVAL WinBase.SetThreadStackGuarantee (ADR (size));
+      EVAL SetThreadStackGuarantee (ADR (size));
     END;
 
     (* add to the list of active threads *)
@@ -1109,7 +1124,6 @@ PROCEDURE Init() =
     WinBase.InitializeCriticalSection(ADR(slotLock));
     WinBase.InitializeCriticalSection(ADR(initLock));
     WinBase.InitializeCriticalSection(ADR(joinLock));
-    WinBase.InitializeCriticalSection(ADR(heapWaitMutexLock));
     WinBase.InitializeCriticalSection(ADR(heapWaitConditionLock));
 
     (* This CAN fail under low resources. *)

@@ -499,39 +499,6 @@ EXTERN_CONST m3_uint32_t ThreadWin32__CREATE_SUSPENDED = (m3_uint32_t)CREATE_SUS
 EXTERN_CONST m3_uint32_t ThreadWin32__DUPLICATE_SAME_ACCESS = (m3_uint32_t)DUPLICATE_SAME_ACCESS;
 EXTERN_CONST m3_uint32_t ThreadWin32__INFINITE = (m3_uint32_t)INFINITE;
 
-#if 1
-
-/* Previously the size of CRITICAL_SECTION is exposed in Modula-3,
- * and paired with a boolean for on-demand initialization.
- * This was efficient, however required rewriting "windows.h"
- * in Modula-3 and is less abstracted than the pthread code.
- */
-
-PCRITICAL_SECTION
-ThreadWin32__NewCriticalSection(void)
-{
-    PCRITICAL_SECTION p = (PCRITICAL_SECTION)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*p));
-    if (p)
-        InitializeCriticalSection(p);
-    return p;
-}
-
-void
-ThreadWin32__DelCriticalSection(
-    PCRITICAL_SECTION * a
-    )
-{
-    PCRITICAL_SECTION b;
-    if (!a) return;
-    b = *a;
-    *a = 0;
-    if (!b) return;
-    DeleteCriticalSection(b);
-    HeapFree(GetProcessHeap(), 0, b);
-}
-
-#endif
-
 /* A thread that has made no GDI or USER call is not a GUI thread and has
  * no GDI batch to flush.  Calling GdiFlush would make it a GUI thread
  * (a win32k system call converts the caller), and a GUI thread is much

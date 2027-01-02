@@ -9,7 +9,7 @@ UNSAFE INTERFACE ThreadWin32;
 
 FROM ThreadF IMPORT State;
 FROM ThreadContext IMPORT PCONTEXT;
-FROM WinBase IMPORT PCRITICAL_SECTION, CRITICAL_SECTION;
+FROM WinBase IMPORT SRWLOCK, CRITICAL_SECTION;
 FROM WinNT IMPORT BOOL, HANDLE, UINT32;
 FROM WinBaseTypes IMPORT const_UINT32;
 
@@ -43,9 +43,9 @@ FROM WinBaseTypes IMPORT const_UINT32;
 (*------------------------------------------------------------- collector ---*)
 (* synchronization for the allocator and collector *)
 
-<*EXTERNAL ThreadWin32__heapLock*> VAR heapLock: CRITICAL_SECTION;
+<*EXTERNAL ThreadWin32__heapLock*> VAR heapLock: CRITICAL_SECTION; (* thread reentrant, unlike SRWLOCK *)
 
-<*EXTERNAL ThreadWin32__heapWaitMutexLock*> VAR heapWaitMutexLock: CRITICAL_SECTION;
+<*EXTERNAL ThreadWin32__heapWaitMutexLock*> VAR heapWaitMutexLock: SRWLOCK;
 <*EXTERNAL ThreadWin32__heapWaitConditionLock*> VAR heapWaitConditionLock: CRITICAL_SECTION;
     (* The locks of HeapWaitMutex and HeapWaitCondition, which WaitHeap
        uses with the heap lock held, so they are never initialised lazily *)
@@ -89,12 +89,6 @@ PROCEDURE GdiFlushIfGUI();
 (* Flush the calling thread's GDI batch if it is a GUI thread (one that has
    used GDI or USER).  GdiFlush itself would make any thread a GUI thread,
    and a GUI thread is much slower to exit. *)
-
-<*EXTERNAL ThreadWin32__NewCriticalSection*>
-PROCEDURE NewCriticalSection(): PCRITICAL_SECTION;
-
-<*EXTERNAL ThreadWin32__DelCriticalSection*>
-PROCEDURE DelCriticalSection(VAR a:PCRITICAL_SECTION);
 
 <*EXTERNAL ThreadWin32__TLS_OUT_OF_INDEXES*> VAR TLS_OUT_OF_INDEXES: const_UINT32;
 <*EXTERNAL ThreadWin32__WAIT_OBJECT_0*> VAR WAIT_OBJECT_0: const_UINT32;
