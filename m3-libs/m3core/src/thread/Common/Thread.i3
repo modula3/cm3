@@ -20,6 +20,24 @@ TYPE
    is empty.  It is a checked runtime error to pass the "NIL" "Mutex",
    "Condition", or "T" to any procedure in this interface. *)
 
+(* \paragraph*{Sharing variables between threads.} Two threads "race" on
+   a variable if both access it, at least one of them writes it, and
+   nothing orders the two accesses.  What orders them is releasing a
+   "Mutex" and then acquiring it, "Fork", "Join", or the operations of
+   the atomic interfaces ("AtomicInteger", "AtomicBoolean",
+   "AtomicRefany" and so on), whose own accesses never race with each
+   other.
+
+   A program with no races behaves as if the steps of its threads were
+   interleaved in some order, unless it asks the atomic operations for a
+   weaker one.
+
+   A race is a programming error.  In a safe module it can give wrong
+   values, but nothing worse: a read may give an old value, and a record
+   or an array may be read partly old and partly new.  It can't defeat a
+   runtime check or damage the heap.  In an unsafe module a race is an
+   unchecked runtime error. *)
+
 TYPE Closure = OBJECT METHODS apply(): REFANY END;
 
 PROCEDURE Fork(cl: Closure): T;
