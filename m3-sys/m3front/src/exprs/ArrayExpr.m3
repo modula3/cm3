@@ -1057,6 +1057,15 @@ PROCEDURE Represent (top: T) =
             levelInfo.staticLen := 0;
           END;
           IF levelInfo.staticLen = 0 THEN empty := TRUE END;
+
+          (* Develop shallowestDynDepth and deepestDynDepth. *)
+          IF levelInfo.staticLen = Expr.lengthNonStatic THEN
+            (* All cousins at 'depth' are open and nonstatic. *)
+            top.deepestDynDepth := depth;
+            IF top.shallowestDynDepth < 0 THEN
+              top.shallowestDynDepth := depth;
+            END
+          END;
         END;
       END;
     END;
@@ -1108,17 +1117,6 @@ PROCEDURE Represent (top: T) =
       top.repType := Type.StripPacked (repSuccType);
       top.levels ^[0].repType := top.repType;
       EltPackAndCount (top);
-      IF top.shallowestDynDepth >= 0 THEN
-        WITH levelInfo = top.levels ^[top.deepestDynDepth] DO
-          IF OpenArrayType.EltPack (levelInfo.repType) MOD Target.Byte # 0 THEN
-            Error.Int
-              ( top . deepestDynDepth,
-                "CM3 restriction: Elements of dynamic-length array "
-                & "constructor must have byte-multiple size. Dimension:" );
-            top.broken := TRUE;
-          END;
-        END (*WITH*);
-      END;
     ELSE (* repType is targetType. Just copy targetType component pointers. *)
          (* Do it outside in. *)
       repType := top.targetType;
@@ -1134,21 +1132,21 @@ PROCEDURE Represent (top: T) =
             levelInfo.repType := repType;
           END;
           levelInfo.repIndexType := repIndexType;
-
-          (* Develop shallowestDynDepth and deepestDynDepth. *)
-          IF levelInfo.staticLen = Expr.lengthNonStatic THEN
-            (* All cousins at 'depth' are open and nonstatic. *)
-            top.deepestDynDepth := depth;
-            IF top.shallowestDynDepth < 0 THEN
-              top.shallowestDynDepth := depth;
-            END
-          END;
           repType := repEltType;              
         END (*WITH*);
       END (*FOR*);
 
       EltPackAndCount (top);
     END (*ELSE targetType # NIL*);
+
+    IF top.shallowestDynDepth >= 0
+       AND top.levels ^[top.deepestDynDepth].levEltPack MOD Target.Byte # 0 THEN
+      Error.Int
+        ( top . deepestDynDepth,
+          "CM3 restriction: Elements of dynamic-length array "
+          & "constructor must have byte-multiple size. Dimension:" );
+      top.broken := TRUE;
+    END;
 
     (* Compute representation sizes. *)
     IF top.shallowestDynDepth >= 0

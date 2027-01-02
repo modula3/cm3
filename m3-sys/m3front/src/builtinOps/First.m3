@@ -9,6 +9,7 @@
 MODULE First;
 
 IMPORT CG, CallExpr, Expr, ExprRep, Type, Procedure, Error, ArrayType;
+IMPORT M3ID, NamedExpr, Value;
 IMPORT Int, LInt, EnumType, IntegerExpr, EnumExpr, TypeExpr;
 IMPORT Reel, LReel, EReel, ReelExpr, Target, TInt;
 
@@ -68,9 +69,14 @@ PROCEDURE DoCheck (name: TEXT;  ce: CallExpr.T) =
     ce.type := Type.Base (index);
   END DoCheck;
 
-PROCEDURE Prep (<*UNUSED*> ce: CallExpr.T) =
+PROCEDURE Prep (ce: CallExpr.T) =
+  VAR e := ce.args[0];  t, index, element: Type.T;
   BEGIN
-    (* skip *)
+    IF NOT TypeExpr.Split (e, t)
+       AND ArrayType.Split (Expr.TypeOf (e), index, element)
+       AND (index = NIL) THEN (* open array *)
+      Expr.Prep (e);
+    END;
   END Prep;
 
 PROCEDURE Compile (ce: CallExpr.T) =
@@ -83,7 +89,16 @@ PROCEDURE Compile (ce: CallExpr.T) =
     Type.Compile (t);
     IF ArrayType.Split (t, index, element) THEN t := index END;
 
-    IF (t = NIL) THEN (* open array *)
+    IF (t = NIL) THEN (* open array: evaluated, though its value isn't used *)
+      Expr.Compile (e);
+      IF ArrayType.Split (Expr.RepTypeOf (e), index, element)
+         AND (index = NIL) THEN
+        (* Read its length, as NUMBER does, so that a NIL reference is caught. *)
+        CG.Open_size (0);
+        CG.Discard (Target.Integer.cg_type);
+      ELSE
+        CG.Discard (Type.CGType (Expr.TypeOf (e)));
+      END;
       CG.Load_integer (Target.Integer.cg_type, TInt.Zero);
     ELSIF Type.GetBounds (t, min, max) THEN (* ordinal type *)
       IF Type.IsSubtype (t, LInt.T)
@@ -102,14 +117,31 @@ PROCEDURE Compile (ce: CallExpr.T) =
   END Compile;
 
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
-  VAR t, index, elem: Type.T;  e: Expr.T;
+  VAR t, index, elem: Type.T;  e: Expr.T;  name: M3ID.T;  value: Value.T;
   BEGIN
     e := ce.args[0];
     IF TypeExpr.Split (e, t) THEN RETURN FirstOfType (t) END;
     t := Expr.TypeOf (e);
     IF NOT ArrayType.Split (t, index, elem) THEN RETURN NIL END;
+    IF (index = NIL) AND NOT NamedExpr.Split (e, name, value)
+       AND (Expr.ConstValue (e) = NIL) THEN
+      (* FIRST (open array value) is 0, but the array is evaluated. *)
+      RETURN NIL;
+    END;
     RETURN FirstOfType (t);
   END Fold;
+
+PROCEDURE GetBounds (ce: CallExpr.T;  VAR min, max: Target.Int) =
+  VAR index, elem: Type.T;
+  BEGIN
+    IF ArrayType.Split (Expr.TypeOf (ce.args[0]), index, elem)
+       AND (index = NIL) THEN
+      min := TInt.Zero;
+      max := TInt.Zero;
+    ELSE
+      CallExpr.NoBounds (ce, min, max);
+    END;
+  END GetBounds;
 
 PROCEDURE FirstOfType (t: Type.T): Expr.T =
   VAR min, max: Target.Int;  elem, t_base: Type.T;
@@ -148,7 +180,7 @@ PROCEDURE Initialize () =
                                  CallExpr.PrepNoBranch,
                                  CallExpr.NoBranch,
                                  Fold,
-                                 CallExpr.NoBounds,
+                                 GetBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
