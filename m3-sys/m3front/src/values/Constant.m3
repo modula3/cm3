@@ -227,24 +227,37 @@ PROCEDURE UseImage (t: T): MSIR.Value =
     RETURN v;
   END UseImage;
 
+(* The address of t, for a use of it in a procedure: of its image, or, if it
+   is an open array, of a dope over that.  Each use has its own dope: a
+   constant is no designator, so two READONLY formals that it is passed to
+   are different variables (p271).  NIL as for Image. *)
+PROCEDURE UseAddr (t: T): MSIR.Value =
+  VAR image := UseImage (t);
+  BEGIN
+    IF image # NIL AND OpenArrayType.OpenDepth (t.tipe) > 0 THEN
+      RETURN ArrayExpr.ConstDope (t.valExpr, t.tipe, image);
+    END;
+    RETURN image;
+  END UseAddr;
+
 (* Externally dispatched-to: t's value, that of its image if it has one.
    Any other constant is compiled where it is used. *)
 PROCEDURE Load (t: T): MSIR.Value =
-  VAR image := UseImage (t);
+  VAR addr := UseAddr (t);
   BEGIN
-    IF image # NIL THEN
+    IF addr # NIL THEN
       RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "",
-                             MSIR.EltType (MSIR.ValueType (image)), image);
+                             MSIR.EltType (MSIR.ValueType (addr)), addr);
     END;
     IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
     RETURN Expr.Compile (t.valExpr);
   END Load;
 
-(* Externally dispatched-to: the address of t's image; or, for a set or a
+(* Externally dispatched-to: the address of t's image or dope; or, for a set or a
    scalar, or a record without an image, the constructor's own address if it
    has one, and otherwise that of a temporary. *)
 PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value =
-  VAR lv := UseImage (t);
+  VAR lv := UseAddr (t);
   BEGIN
     IF lv # NIL OR MSIRBuilder.IsAbandoned () THEN RETURN lv END;
     lv := Expr.CompileLValue (t.valExpr);
@@ -271,7 +284,7 @@ PROCEDURE DeclareImage (t: T) =
   BEGIN
     IF m = NIL OR NOT t.structured OR t.imported THEN RETURN END;
     IF OpenArrayType.OpenDepth (t.tipe) > 0 THEN
-      image := ArrayExpr.ConstDope (t.valExpr, Image (t));
+      image := ArrayExpr.ConstDope (t.valExpr, t.tipe, Image (t));
     ELSIF IsArray (t) THEN
       image := Image (t);
     ELSE

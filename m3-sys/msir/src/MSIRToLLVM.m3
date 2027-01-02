@@ -1264,7 +1264,9 @@ PROCEDURE EmitOAElemAddr(wr: Wr.T;  i: MSIR.Insn) =
      row-major data (the M3 runtime dope contract).  The element address is
      data + ((i0*n1 + i1)*n2 + ...)*sizeof(elt) — the flat index needs the
      dope's inner dimension sizes at runtime.  (A multi-index GEP on a plain
-     pointer does NOT mean that; the old rank>1 emission was wrong.) *)
+     pointer does NOT mean that; the old rank>1 emission was wrong.)  The
+     element type is its form in memory: a wide set is its words, whose size
+     LLVM's iN would round up to its alignment. *)
   VAR
     res     := MSIR.InsnResult(i);
     oaV     := MSIR.InsnOperand(i, 0);
@@ -1281,7 +1283,7 @@ PROCEDURE EmitOAElemAddr(wr: Wr.T;  i: MSIR.Insn) =
 
     IF rank = 1 THEN
       Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = getelementptr inbounds ");
-      LLType(wr, eltType);
+      LLMemType(wr, eltType);
       Wr.PutText(wr, ", ptr " & dataPtr & ", ");
       LLTypedVal(wr, MSIR.InsnOperand(i, 1));
       Wr.PutText(wr, "\n");
@@ -1303,7 +1305,7 @@ PROCEDURE EmitOAElemAddr(wr: Wr.T;  i: MSIR.Insn) =
         END;
       END;
       Wr.PutText(wr, "  " & MSIR.ValueName(res) & " = getelementptr inbounds ");
-      LLType(wr, eltType);
+      LLMemType(wr, eltType);
       Wr.PutText(wr, ", ptr " & dataPtr & ", " & ip & " " & flat & "\n");
     END;
   END EmitOAElemAddr;

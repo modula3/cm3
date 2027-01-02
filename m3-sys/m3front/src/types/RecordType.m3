@@ -11,7 +11,7 @@ MODULE RecordType;
 
 IMPORT M3, M3ID, M3CG, Type, TypeRep, Scope, Expr, Value, Token;
 IMPORT Error, Field, Ident, PackedType, Target, TipeDesc;
-IMPORT Word, M3Buf;
+IMPORT Word, M3Buf, AssignStmt, OpenArrayType;
 IMPORT MSIR, MSIRBuilder, MSIRType;
 IMPORT WebInfo;
 FROM Scanner IMPORT Match, GetToken, cur;
@@ -481,6 +481,15 @@ PROCEDURE StoreDefault (t: Type.T;  dfault: Expr.T;  base: MSIR.Value;
     IF info.class IN SET OF Type.Class {Type.Class.Record, Type.Class.Array}
        AND bitOff MOD Target.Byte = 0 AND info.size MOD Target.Byte = 0
        AND info.size > 0 THEN
+      IF OpenArrayType.Is (Type.Base (Expr.TypeOf (dfault))) THEN
+        (* an open array for a fixed array field: its elements *)
+        v := AssignStmt.FixedArrayValue (t, dfault, Expr.Compile (dfault));
+        IF v = NIL THEN RETURN END;
+        b := MSIRBuilder.CurrentBlock ();
+        MSIR.BuildStore (b, v, MSIR.RetypeValue (Type.ByteAddr (b, base, bitOff),
+                                                 MSIR.TPtr (MSIR.ValueType (v))));
+        RETURN;
+      END;
       VAR lv := Expr.CompileLValue (dfault);
       BEGIN
         IF lv # NIL THEN

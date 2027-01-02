@@ -11,7 +11,7 @@ MODULE Expr EXPORTS Expr, ExprRep;
 
 IMPORT M3, M3ID, M3Buf, Type, Scanner, ExprParse;
 IMPORT Target, TInt, ErrType, Error;
-IMPORT NamedExpr, ConsExpr, OpenArrayType, ArrayType, Value;
+IMPORT NamedExpr, ConsExpr, Value;
 IMPORT Bool, Int;
 IMPORT SetExpr, RecordExpr, ArrayExpr;
 IMPORT Constant, RTTypeSRC, Host, Module;
@@ -78,27 +78,6 @@ PROCEDURE RepTypeOf (t: T): Type.T =
     END;
     RETURN stripped.repType;
   END RepTypeOf;
-
-(* EXPORTED: *)
-PROCEDURE StaticLength (t: T): lengthTyp =
-  BEGIN
-    IF (t = NIL) THEN RETURN lengthInvalid END;
-    RETURN t.staticLength ();
-  END StaticLength;
-
-(* EXPORTED: (ExprRep)*)
-PROCEDURE StaticLengthDefault (t: T): lengthTyp =
-  VAR exprType: Type.T := RepTypeOf (t);
-  BEGIN
-    IF exprType = NIL THEN
-      RETURN lengthInvalid
-    ELSIF OpenArrayType.Is (exprType) THEN
-      RETURN lengthNonStatic
-    ELSIF NOT ArrayType.Is (exprType) THEN
-      RETURN lengthNonArray
-    ELSE RETURN lengthInvalid
-    END
-  END StaticLengthDefault;
 
 (* EXPORTED: (ExprRep)*)
 PROCEDURE DefaultUseCanSucceed (<*UNUSED*>e: M3.Expr): BOOLEAN =

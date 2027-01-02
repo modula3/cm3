@@ -232,9 +232,8 @@ PROCEDURE CompileLV (ce: CallExpr.T;  VAR container: MSIR.Value): MSIR.Value =
       basePtr := Expr.HeapLValue (base, container);
       IF basePtr = NIL THEN RETURN NIL END;
     ELSE
-      (* An open array: the address of its dope {elements, n0, ...}, a new
-         one if the array is a constructor or constant laid out flat. *)
-      dopeAddr := ArrayExpr.OpenLValue (base, container);
+      (* An open array: the address of its dope {elements, n0, ...}. *)
+      dopeAddr := Expr.HeapLValue (base, container);
       IF dopeAddr = NIL THEN RETURN NIL END;
       blk := MSIRBuilder.CurrentBlock ();
       basePtr := MSIR.BuildLoad (blk, "", ptrT,

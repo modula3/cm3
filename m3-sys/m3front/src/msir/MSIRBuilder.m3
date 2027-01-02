@@ -1851,6 +1851,11 @@ PROCEDURE EmitShapeCheck(n, m: MSIR.Value;  errCode: INTEGER) =
   VAR f: TEXT;  line: INTEGER;
   BEGIN
     IF NOT InProc() OR n = NIL OR m = NIL THEN RETURN END;
+    IF MSIR.GetValueKind(n) = MSIR.ValueKind.ConstInt
+       AND MSIR.GetValueKind(m) = MSIR.ValueKind.ConstInt
+       AND MSIR.GetIntVal(n) = MSIR.GetIntVal(m) THEN
+      RETURN;  (* known to hold *)
+    END;
     Scanner.Here(f, line);
     MSIR.BuildShapeCheck(CurrentBlock(), n, m, errCode, line);
   END EmitShapeCheck;

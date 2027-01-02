@@ -10,7 +10,7 @@ MODULE Formal;
 
 IMPORT M3, M3ID, M3CG, Value, ValueRep, Type, Error, Expr, ProcType;
 IMPORT KeywordExpr, OpenArrayType, RefType, CheckExpr, PackedType;
-IMPORT ArrayType, ArrayExpr, Host, NarrowExpr, NamedExpr, M3Buf, Tracer;
+IMPORT ArrayType, Host, NarrowExpr, M3Buf, Tracer;
 IMPORT Variable, Procedure, UserProc, Target, M3RT;
 IMPORT RTIO, RTParams;
 IMPORT MSIR, MSIRBuilder, MSIRType, TInt, AssignStmt;
@@ -935,9 +935,9 @@ PROCEDURE ArgValue (formalValue: Value.T;  actual: Expr.T;
 
 PROCEDURE GenValueOpenArg (form: T;  actual: Expr.T): MSIR.Value =
   (* VALUE open-array formal: caller-side copy.
-     Dispatch is based on the MSIR lvalue type, not the M3 type, because array
-     constructors like ARRAY OF T{e1,...,en} can have M3 type ARRAY OF T (open)
-     but an MSIR lvalue that is a flat [n x T] fixed array. *)
+     An open actual whose dope is known, that of a constructor or a
+     constant, has a static size, and is copied to the frame; any other's
+     copy is in the heap. *)
   VAR
     formType   := form.type;
     actType    := Type.Base (Expr.TypeOf (actual));
@@ -958,31 +958,27 @@ PROCEDURE GenValueOpenArg (form: T;  actual: Expr.T): MSIR.Value =
     eltPackBits: INTEGER;
     totalBytes : INTEGER;
     lval       : MSIR.Value;
-    lvalT      : MSIR.T;
-    lvalEltT   : MSIR.T;
+    known      : REF ARRAY OF MSIR.Value;
   BEGIN
     IF actDepth > 0 THEN
-      (* M3 type says open actual.  Get the lvalue first and check MSIR layout. *)
       lval := Expr.CompileLValue (actual);
       IF lval = NIL THEN RETURN NIL END;
-      lvalT := MSIR.ValueType (lval);
-      lvalEltT := NIL;
-      IF MSIR.Kind (lvalT) = MSIR.TypeKind.Ptr THEN
-        lvalEltT := MSIR.EltType (lvalT);
-      END;
-      IF lvalEltT # NIL AND MSIR.Kind (lvalEltT) = MSIR.TypeKind.FixedArray THEN
-        (* The actual's MSIR lvalue is a flat fixed array (e.g., an array
-           constructor ARRAY OF T{e1,...,en} whose M3 type appears open).
-           Walk the MSIR type to get per-dimension lengths. *)
+      known := MSIR.KnownDope (lval);
+      IF known # NIL THEN
         VAR dimSizes := NEW (REF ARRAY OF INTEGER, formDepth);
         BEGIN
           eltPackBits := OpenArrayType.EltPack (formType);
-          IF NOT ArrayExpr.FlatSizes (lval, actual, 0, eltPackBits,
-                                          dimSizes^) THEN
-            RETURN NIL;
+          innerT := actType;
+          FOR k := 0 TO formDepth - 1 DO
+            EVAL ArrayType.Split (innerT, indexT, eltT);
+            IF k < actDepth THEN
+              dimSizes[k] := MSIR.GetIntVal (known[1 + k]);
+            ELSIF NOT TInt.ToInt (Type.Number (indexT), dimSizes[k]) THEN
+              RETURN NIL;
+            END;
+            innerT := eltT;
           END;
-          lval := ArrayExpr.FlatData (lval, dimSizes^, eltPackBits);
-          IF lval = NIL THEN RETURN NIL END;
+          lval := known[0];
           totalElts := 1;
           FOR k := 0 TO formDepth - 1 DO
             totalElts := totalElts * dimSizes[k];
@@ -1134,7 +1130,7 @@ PROCEDURE GenValueOpenArg (form: T;  actual: Expr.T): MSIR.Value =
           EVAL TInt.ToInt (Type.Number (indexT), sizes[k]);
           innerT := eltT;
         END;
-        dataPtr := ArrayExpr.FlatData (dataPtr, sizes^, eltPackBits);
+        dataPtr := ArrayType.FlatData (dataPtr, sizes^, eltPackBits);
         IF dataPtr = NIL THEN RETURN NIL END;
       END;
     END;
@@ -1195,8 +1191,6 @@ PROCEDURE GenOpenArg (form: T;  actual: Expr.T): MSIR.Value =
   BEGIN
     IF formDepth <= actDepth THEN
       VAR lval     : MSIR.Value;
-          lvalT    : MSIR.T;
-          lvalEltT : MSIR.T;
           cont     : MSIR.Value;  (* heap object holding the actual *)
       BEGIN
         lval := Expr.HeapLValue (actual, cont);
@@ -1215,22 +1209,7 @@ PROCEDURE GenOpenArg (form: T;  actual: Expr.T): MSIR.Value =
             END;
           END;
         END;
-        lvalT    := MSIR.ValueType (lval);
-        lvalEltT := NIL;
-        IF MSIR.Kind (lvalT) = MSIR.TypeKind.Ptr THEN
-          lvalEltT := MSIR.EltType (lvalT);
-        END;
-        IF lvalEltT = NIL OR MSIR.Kind (lvalEltT) # MSIR.TypeKind.FixedArray THEN
-          RETURN lval;  (* genuine dope vector pointer, pass as-is *)
-        END;
-        (* A constructor or constant of open type laid out flat, with no
-           dope: build one.  A named constant's has a home in the module, as
-           the C back end lays out constant open values (p269's
-           CheckConstOpenness counts on a dope that is not on the stack). *)
-        RETURN ArrayExpr.DopeOverFlat (
-                 lval, actual, 0, formDepth, OpenArrayType.EltPack (formType),
-                 static := Expr.ConstValue (actual) # NIL
-                           AND NamedExpr.Is (actual));
+        RETURN lval;
       END;
     END;
     flds := NEW (REF ARRAY OF MSIR.Field, 1 + formDepth);
@@ -1246,16 +1225,6 @@ PROCEDURE GenOpenArg (form: T;  actual: Expr.T): MSIR.Value =
          dope, then append the static counts from the inner fixed type. *)
       VAR dopeAddr := Expr.CompileLValue (actual); BEGIN
         IF dopeAddr = NIL THEN RETURN NIL END;
-        IF ArrayExpr.IsFlat (dopeAddr) THEN
-          (* A constructor or constant of open type laid out flat, with no
-             dope to read (ARRAY OF A3 {a, b} for ARRAY OF ARRAY OF
-             INTEGER): all the sizes are in its layout. *)
-          RETURN ArrayExpr.DopeOverFlat (
-                   dopeAddr, actual, 0, formDepth,
-                   OpenArrayType.EltPack (formType),
-                   static := Expr.ConstValue (actual) # NIL
-                             AND NamedExpr.Is (actual));
-        END;
         b := MSIRBuilder.CurrentBlock ();
         dataPtr := MSIR.BuildLoad (b, "", ptrT,
                      MSIRBuilder.BuildPtrByteOff (b, "", dopeAddr, 0));

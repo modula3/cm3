@@ -358,62 +358,20 @@ PROCEDURE NoteWrites (p: P) =
 
 (* MSIR support: fixed (non-open) 1-D subscript only for v0. The index is
    already biased to 0..N-1 in p.biased_b. *)
-PROCEDURE CheckIndex (p: P;  idx, oa: MSIR.Value) =
+PROCEDURE CheckIndex (idx, oa: MSIR.Value) =
   (* With Host.doRangeChk, fault unless idx is below the length of
-     dimension 0 of oa, the value of p.a, an open array (or a constant one
-     compiled to a fixed array).  Unsigned, so a negative idx faults too. *)
+     dimension 0 of oa, an open array.  Unsigned, so a
+     negative idx faults too. *)
   VAR blk := MSIRBuilder.CurrentBlock ();
       len, i: MSIR.Value;
   BEGIN
     IF NOT Host.doRangeChk OR idx = NIL THEN RETURN END;
-    CASE MSIR.Kind (MSIR.ValueType (oa)) OF
-    | MSIR.TypeKind.OpenArray, MSIR.TypeKind.FixedArray =>
-        len := ArrayExpr.OpenSize (p.a, oa, 0);
-        IF len = NIL THEN RETURN END;
-    ELSE
-      RETURN;
-    END;
+    IF MSIR.Kind (MSIR.ValueType (oa)) # MSIR.TypeKind.OpenArray THEN RETURN END;
+    len := MSIR.BuildOpenArraySize (blk, "", oa, 0);
     i := MSIRBuilder.CoerceToMSIR (blk, idx, MSIR.ValueType (len));
     MSIRBuilder.EmitSubscriptCheck (i, len,
                                     ORD (M3CG.RuntimeError.SubscriptOutOfRange));
   END CheckIndex;
-
-PROCEDURE CheckFlatIndex (idx: MSIR.Value;  n: INTEGER) =
-  (* As CheckIndex, for an array of n elements. *)
-  VAR intT := MSIR.TI (Target.Integer.size);
-  BEGIN
-    IF NOT Host.doRangeChk OR idx = NIL THEN RETURN END;
-    MSIRBuilder.EmitSubscriptCheck (
-      MSIRBuilder.CoerceToMSIR (MSIRBuilder.CurrentBlock (), idx, intT),
-      MSIR.ConstInt (intT, n), ORD (M3CG.RuntimeError.SubscriptOutOfRange));
-  END CheckFlatIndex;
-
-PROCEDURE FlatElem (p: P;  flat, idxVal: MSIR.Value): MSIR.Value =
-  (* p.a has an open array type but is laid out flat at "flat", with no dope
-     (a constructor or constant whose shape is static): the address of its
-     element idxVal.  An element that is itself an open array gets a dope
-     here, so what a subscript yields is laid out as its type says. *)
-  VAR elem, dope: MSIR.Value;  mt: MSIR.T;
-  BEGIN
-    CheckFlatIndex (idxVal,
-      ArrayExpr.FlatLength (p.a, flat, OpenArrayType.EltPack (p.taBase)));
-    elem := MSIR.BuildArrayElemAddr (MSIRBuilder.CurrentBlock (), "", flat,
-                                     idxVal);
-    IF p.lhsOpenDepth <= 1 THEN RETURN elem END;
-    IF NOT ArrayExpr.IsFlat (elem) THEN
-      MSIRBuilder.Abandon ("open array laid out flat: element is not an array");
-      RETURN NIL;
-    END;
-    dope := ArrayExpr.DopeOverFlat (elem, p.a, 1, p.lhsOpenDepth - 1,
-                                        OpenArrayType.EltPack (p.taBase));
-    IF dope = NIL THEN RETURN NIL END;
-    mt := MSIRType.Translate (p.type);
-    IF mt = NIL OR MSIR.Kind (mt) # MSIR.TypeKind.OpenArray THEN
-      RETURN MSIRBuilder.BuildPtrByteOff (MSIRBuilder.CurrentBlock (), "",
-                                          dope, 0);
-    END;
-    RETURN MSIR.RetypeValue (dope, MSIR.TPtr (mt));
-  END FlatElem;
 
 PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
   VAR blk: MSIR.Block;
@@ -458,9 +416,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
       BEGIN
         oaBase := Expr.HeapLValue (p.a, container);
         oaBase_outer := oaBase;  (* save for depth-2+ fix *)
-        IF ArrayExpr.IsFlat (oaBase) THEN
-          RETURN FlatElem (p, oaBase, idxVal);
-        ELSIF oaBase # NIL THEN
+        IF oaBase # NIL THEN
           VAR oaBaseT := MSIR.ValueType (oaBase);
           BEGIN
             IF MSIR.Kind (oaBaseT) = MSIR.TypeKind.GcRef THEN
@@ -489,19 +445,8 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
       IF oa = NIL THEN RETURN NIL END;
       blk := MSIRBuilder.CurrentBlock ();
       (* The subscript indexes dimension 0 of what is left of the array. *)
-      CheckIndex (p, idxVal, oa);
+      CheckIndex (idxVal, oa);
       blk := MSIRBuilder.CurrentBlock ();
-      (* CONST open arrays may compile to FixedArray in MSIR (size known at
-         compile time).  Spill to an alloca and use BuildArrayElemAddr so the
-         element address is computed without needing a dope vector. *)
-      IF MSIR.Kind (MSIR.ValueType (oa)) = MSIR.TypeKind.FixedArray THEN
-        VAR tmp := MSIR.BuildAlloca (blk, "", MSIR.ValueType (oa));
-        BEGIN
-          MSIR.BuildStore (blk, oa, tmp);
-          blk := MSIRBuilder.CurrentBlock ();
-          RETURN MSIR.BuildArrayElemAddr (blk, "", tmp, idxVal);
-        END;
-      END;
       (* FLAT rank-N model (M3 runtime dope contract): the MSIR open-array rank
          now equals the remaining M3 open depth; data is flat row-major.  A
          PARTIAL subscript (rank > 1) consumes dimension 0 and yields a rank-1
@@ -732,7 +677,7 @@ PROCEDURE OpenChain (p: P;  VAR oa, idx: MSIR.Value): BOOLEAN =
       IF NOT OpenChain (p.leftSs, oa, left) THEN RETURN FALSE END;
     ELSE
       (* the outermost array: the address of its dope, or its dope *)
-      base := ArrayExpr.OpenLValue (p.a, cont);
+      base := Expr.HeapLValue (p.a, cont);
       IF base # NIL THEN
         eltT := MSIR.EltType (MSIR.ValueType (base));
         IF MSIR.Kind (eltT) # MSIR.TypeKind.OpenArray THEN

@@ -8,7 +8,7 @@
 
 INTERFACE ArrayType;
 
-IMPORT Type;
+IMPORT Type, MSIR;
 
 PROCEDURE Parse (): Type.T;
 
@@ -73,6 +73,24 @@ PROCEDURE PaddedRowsByElement (a, b: Type.T): BOOLEAN;
    formal's layout, still is, as is an open array of padded rows (ARRAY OF
    Row) against an open array of open arrays: each needs a strided dope
    (#1559). *)
+
+PROCEDURE FlatData (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
+                    eltPack: INTEGER): MSIR.Value;
+(* "flat" is the address of a fixed array of the given sizes, whose elements
+   take eltPack bits.  The address of the elements laid out as a dope
+   addresses them.  That is "flat", except for elements under a byte in rows
+   that do not fill their bytes: seen through a dope such elements lie side
+   by side across all the open dimensions, and in a fixed array each row
+   starts on a byte.  For those it is the address of a copy with the rows
+   side by side.  NIL after Abandon. *)
+
+PROCEDURE UnflatData (dst, src: MSIR.Value;
+                      READONLY sizes: ARRAY OF INTEGER;  eltPack: INTEGER);
+(* The inverse of FlatData: store into the fixed array at "dst", whose rows
+   may each start on a byte, the elements at "src", side by side as a dope
+   addresses them, of the given sizes.  Each row's padding is left as it
+   was.  Where the rows fill their bytes the two layouts are one and the
+   elements are copied as they stand. *)
 
 PROCEDURE TotalDepth (t: Type.T): INTEGER;
 (* Total number of dimensions of t, open + fixed.

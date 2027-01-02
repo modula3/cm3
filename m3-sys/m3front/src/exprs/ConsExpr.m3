@@ -42,7 +42,6 @@ TYPE
         isZeroes     := IsZeroes;
         genFPLiteral := ExprRep.NoFPLiteral;
         note_write   := ExprRep.NotWritable;
-        staticLength := StaticLength;
         useCanSucceed := UseCanSucceed;
         checkUseFailure := CheckUseFailure;
         capture          := Capture;
@@ -213,15 +212,6 @@ PROCEDURE IsZeroes (p: P;  <*UNUSED*> lhs: BOOLEAN): BOOLEAN =
     InnerSeal (p);
     RETURN Expr.IsZeroes (p.base);
   END IsZeroes;
-
-(* Externally dispatched-to: *)
-PROCEDURE StaticLength (p: P): Expr.lengthTyp =
-  BEGIN
-    IF p = NIL THEN RETURN Expr.lengthInvalid END;
-    InnerSeal (p);
-    IF p.base = NIL THEN RETURN Expr.lengthInvalid END;
-    RETURN p.base.staticLength () (* Delegate.*);
-  END StaticLength;
 
 (* Externally dispatched-to: *)
 PROCEDURE UseCanSucceed (p: P): BOOLEAN =

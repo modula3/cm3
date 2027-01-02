@@ -95,7 +95,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
       (* open array *)
       oa := Expr.Compile (e);
       IF oa = NIL THEN RETURN NIL END;
-      RETURN ArrayExpr.OpenSize (e, oa, 0);
+      RETURN MSIR.BuildOpenArraySize (MSIRBuilder.CurrentBlock (), "", oa, 0);
     END;
     mt := MSIRType.Translate (Card.T);
     IF mt = NIL THEN MSIRBuilder.Abandon ("NUMBER: cannot translate CARDINAL"); RETURN NIL END;

@@ -79,8 +79,7 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
       (* open array: its number of elements - 1 *)
       oa := Expr.Compile (e);
       IF oa = NIL THEN RETURN NIL END;
-      sz  := ArrayExpr.OpenSize (e, oa, 0);
-      IF sz = NIL THEN RETURN NIL END;
+      sz  := MSIR.BuildOpenArraySize (MSIRBuilder.CurrentBlock (), "", oa, 0);
       one := MSIR.ConstInt (MSIR.ValueType (sz), 1);
       RETURN MSIR.BuildISub (MSIRBuilder.CurrentBlock (), "", sz, one);
     END;

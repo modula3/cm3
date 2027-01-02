@@ -8686,7 +8686,8 @@ open (Tony, 2026-12-01).
   in place (`SubscriptExpr.FlatElemMSIR`) and gives a row its dope, so
   what a subscript yields is laid out as its type says.  This also ends a
   cost: `Names[i]` loaded and stored the whole table to index it.
-  m3tests p361.
+  m3tests p361.  **Superseded by B115**, which gives every such value a
+  dope and removes these procedures.
 - **B85. Open arrays of open arrays of elements under a byte (fixed).**
   NEW allocates such an array with its elements side by side across all
   the open dimensions (16 by 3 of `BITS 4 FOR` is 24 bytes), and the CG
@@ -8977,7 +8978,7 @@ output of the 24 read against the language by hand.  Found and fixed:
   ARRAY OF INTEGER`), `Formal.GenOpenArgMSIR` read the address of the
   elements and the open sizes from the actual's dope, and the constructor
   has none (B84): the first element was taken for the address.  A crash.
-  `ArrayExpr.DopeOverFlatMSIR` builds the dope.  m3tests p383.  The CG
+  The constructor now has a dope of its own (B115).  m3tests p383.  The CG
   walk cannot compile these calls.
 
 - **B94. A record of whole bytes whose fields are not where their own
@@ -9105,7 +9106,7 @@ All fifteen now compile, and give master's output where master is right.
   addresses the elements side by side across all its open dimensions.
   Where a row did not fill its bytes the two disagree, and that was a
   compile error.  The dope is now given a copy with the rows side by
-  side (`ArrayExpr.FlatDataMSIR`), made where the dope is built: for an
+  side (`ArrayType.FlatData`), made where the dope is built: for an
   actual, for an element of the constructor, for an equality.  Two
   faults came out with it.  The test for "fills its bytes" took all the
   dimensions below the first together, so three open dimensions with
@@ -9345,9 +9346,8 @@ its inventory).  Rules first, where one was decided:
   bytes to MSIR, and its MSIR length a number of bytes.  NUMBER, LAST,
   BITSIZE and the subscript check of a constructor that is not constant,
   and `=` of open arrays, took it for the number of elements.
-  `ArrayExpr.OpenSize` and `FlatSizes` give the number of elements; the
-  front end must not take it from `MSIR.FixedArrayLen`.  m3tests p476,
-  p486.
+  The number of elements is in the array's dope (B115); the front end must
+  not take it from `MSIR.FixedArrayLen`.  m3tests p476, p486.
 - **B112. Smaller ones.**  An element of a set constructor was narrowed to
   the set's width before its range check, so `S {257}` was `S {1}`
   (p475).  CompareSwap and IsLockFree yielded an `i1` where BOOLEAN
@@ -9410,6 +9410,29 @@ its inventory).  Rules first, where one was decided:
   quotient that overflows to infinity still gives an infinity or a NaN,
   which is the formula's value; the report allows a method that avoids
   that, and none is used.  m3tests p491.
+- **B115. An open array always has a dope.**  B84 left the elements of a
+  constant or constructor of open array type with no dope, and every place
+  that takes an array had to ask whether it had one.  B93 and B111 are
+  places that did not.  Now, as in SRC and on master, an expression whose
+  type is an open array is a dope wherever it is used, and only
+  `ArrayExpr` knows that it lays out the elements first, flat, to build the
+  rows of a larger constructor.  So `IsFlat`, `FlatSizes`, `FlatLength`,
+  `DopeOverFlat`, `OpenLValue` and `OpenSize` are no longer exported, nor
+  is `Expr.StaticLength` needed.
+  - A constant's dope is constant data (`ArrayExpr.ConstDope`), one for
+    each use: passed READONLY, a constant is not a designator, so two uses
+    of it must not have the same address (p271).
+  - The dope costs nothing where its contents are known.
+    `MSIR.NoteDope` records them, and `BuildOpenArraySize` and
+    `BuildOpenArrayElemAddr` then give the length as a constant and the
+    element as a fixed array's, without reading the dope.
+  - Found with it: `SET OF [0..190]`, 24 bytes, was 32 bytes apart as an
+    element of an open array in LLVM, which rounds an i192 up to its
+    alignment (`MSIRToLLVM.EmitOAElemAddr`); a constant with an empty row
+    (`ARRAY OF ARRAY OF INTEGER {ARRAY OF INTEGER {}}`) could not be passed
+    to a procedure; and a constructor given to a fixed array with padded
+    rows failed an assertion (`ArrayExpr.CheckFixedOpenEltPack`).
+  m3tests p527 and p528.
 
 - **The CG walk's own bugs the probes found**, on master.  Fixed there:
   B77 (#1477), B76 (#1478), B80 (#1479); `NUMBER` and `LAST` of a
@@ -9709,8 +9732,8 @@ MSIR (`ArrayType.PaddedRowsByElement`: MSIR -> M3CG or an MSIR mode of the
 LLVM path, and the padded side a fixed array) the restriction is lifted
 for `=`/`#`, assignment either way, an initial value, `RETURN`, and a VALUE
 parameter either way: the fixed side repacked with its rows side by side
-(`ArrayExpr.FlatDataMSIR`, which already served `=` and constructors) or
-unpacked into its padded rows (`ArrayExpr.UnflatDataMSIR`), from
+(`ArrayType.FlatData`, which already served `=` and constructors) or
+unpacked into its padded rows (`ArrayType.UnflatData`), from
 `AssignStmt.CopyPaddedMSIR`, `FixedArrayValueMSIR` (RETURN, RAISE, NEW,
 record constructors), `Variable.StoreInitMSIR` and `Formal`'s VALUE
 paths.  It stays a restriction for VAR and READONLY formals, which see the

@@ -13,7 +13,7 @@ MODULE RecordExpr;
 IMPORT M3, M3ID, M3CG, Error, Type, RecordType, Target;
 IMPORT Value, Field, AssignStmt, M3Buf;
 IMPORT Expr, ExprRep, KeywordExpr, RangeExpr, CaptureAnalysis;
-IMPORT MSIR, MSIRBuilder, MSIRType, Text, ArrayType;
+IMPORT MSIR, MSIRBuilder, MSIRType, Text, ArrayType, OpenArrayType;
 
 TYPE
   Info = RECORD
@@ -473,9 +473,17 @@ PROCEDURE CompileLV (p: P;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
                  AND MSIR.Kind (MSIR.FixedArrayElt (ft)) = MSIR.TypeKind.I8 THEN
                 (* Field is itself a [N x i8] aggregate (nested packed record or
                    packed array).  Copy its bytes into the outer byte array. *)
-                VAR srcPtr  := Expr.CompileLValue (info.expr);
+                VAR srcPtr  : MSIR.Value;
                     srcBytes := (fti.size + 7) DIV 8;
                 BEGIN
+                  IF OpenArrayType.Is (Type.Base (Expr.TypeOf (info.expr))) THEN
+                    (* an open array: its shape checked, its elements *)
+                    srcPtr := AssignStmt.FixedArrayValue (fieldInfo.type,
+                                info.expr, Expr.Compile (info.expr));
+                    IF srcPtr # NIL THEN srcPtr := MSIRBuilder.Spill (srcPtr) END;
+                  ELSE
+                    srcPtr := Expr.CompileLValue (info.expr);
+                  END;
                   IF srcPtr = NIL THEN RETURN NIL END;
                   FOR j := 0 TO srcBytes - 1 DO
                     b := MSIRBuilder.CurrentBlock ();

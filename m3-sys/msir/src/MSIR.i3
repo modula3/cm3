@@ -1526,6 +1526,14 @@ PROCEDURE ProcInheritNames(q, p: Proc);
 PROCEDURE BuildOpenArraySize(b: Block;  name: TEXT;
                              oa: Value;  dim: INTEGER): Value;
 
+(* ptr is the address of a dope that is never stored to again, and its
+   contents are {data, n0, n1, ...}, the sizes constants.  The size and
+   elem_addr of an open array loaded through ptr are then made of those, as
+   a fixed array's are, with no op that reads the dope.  KnownDope: what was
+   noted of ptr, or NIL. *)
+PROCEDURE NoteDope(ptr: Value;  READONLY contents: ARRAY OF Value);
+PROCEDURE KnownDope(ptr: Value): REF ARRAY OF Value;
+
 (* `openarray.elem_addr oa, idx0[, idx1...]` — pointer arithmetic.
    Result: ptr (element type).  Number of indices must equal rank. *)
 PROCEDURE BuildOpenArrayElemAddr(b: Block;  name: TEXT;

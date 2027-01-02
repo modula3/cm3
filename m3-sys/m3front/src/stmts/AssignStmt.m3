@@ -337,7 +337,7 @@ PROCEDURE CopyPadded (tlhs, trhs: Type.T;  lhsPtr, rhsVal: MSIR.Value) =
         src := MSIR.BuildAlloca (b, "", MSIR.ValueType (rhsVal));
         MSIR.BuildStore (b, rhsVal, src);
       END;
-      src := ArrayExpr.FlatData (src, sizes^, eltPack);
+      src := ArrayType.FlatData (src, sizes^, eltPack);
       IF src = NIL THEN RETURN END;
       b := MSIRBuilder.CurrentBlock ();
       data := MSIR.BuildLoad (b, "", MSIR.TPtr (MSIR.TVoid ()),
@@ -347,7 +347,7 @@ PROCEDURE CopyPadded (tlhs, trhs: Type.T;  lhsPtr, rhsVal: MSIR.Value) =
                               0 (* elements under a byte *));
     ELSE
       (* the open rhs's elements into the fixed lhs, row by row *)
-      ArrayExpr.UnflatData (lhsPtr, MSIRBuilder.OpenArrayDataPtr (b, rhsVal),
+      ArrayType.UnflatData (lhsPtr, MSIRBuilder.OpenArrayDataPtr (b, rhsVal),
                                 sizes^, eltPack);
     END;
   END CopyPadded;
@@ -363,12 +363,10 @@ PROCEDURE LoadedFrom (v: MSIR.Value): MSIR.Value =
 
 (* Dimension k (the outermost is 0) of the array value rhsVal, whose M3
    type is open there.  From the dope where only that knows it; a constant
-   where rhsVal's MSIR type fixes it (the known shape of a constructor or a
-   constant).  NIL if it cannot be had: the last level of an array of
-   elements smaller than a byte, which MSIR holds as bytes, unless the
-   front end knows the length (k = 0, staticLen). *)
-PROCEDURE RhsDim (rhsVal: MSIR.Value;  k, depth, pack, staticLen: INTEGER)
-  : MSIR.Value =
+   where rhsVal's MSIR type fixes it (the known shape of a constructor).
+   NIL if it cannot be had: the last level of an array of elements smaller
+   than a byte, which MSIR holds as bytes. *)
+PROCEDURE RhsDim (rhsVal: MSIR.Value;  k, depth, pack: INTEGER): MSIR.Value =
   VAR
     t    := MSIR.ValueType (rhsVal);
     intT := MSIR.TI (Target.Integer.size);
@@ -390,12 +388,7 @@ PROCEDURE RhsDim (rhsVal: MSIR.Value;  k, depth, pack, staticLen: INTEGER)
     FOR j := rank TO k DO
       IF wt # NIL AND MSIR.Kind (wt) = MSIR.TypeKind.FixedArray THEN
         IF j = k THEN
-          IF k = depth - 1 AND pack < Target.Byte THEN
-            IF k = 0 AND staticLen >= 0 THEN
-              RETURN MSIR.ConstInt (intT, staticLen);
-            END;
-            RETURN NIL;
-          END;
+          IF k = depth - 1 AND pack < Target.Byte THEN RETURN NIL END;
           RETURN MSIR.ConstInt (intT, MSIR.FixedArrayLen (wt));
         END;
         wt := MSIR.FixedArrayElt (wt);
@@ -461,8 +454,7 @@ PROCEDURE EmitShapeChecks (lhsRepType: Type.T;  rhsExpr: Expr.T;
         l := MSIR.ConstInt (intT, n);
       END;
       IF rhsIndexType = NIL THEN
-        r := RhsDim (rhsVal, depth, rhsDepth, pack,
-                         Expr.StaticLength (rhsExpr));
+        r := RhsDim (rhsVal, depth, rhsDepth, pack);
       ELSIF TInt.ToInt (Type.Number (rhsIndexType), n) THEN
         r := MSIR.ConstInt (intT, n);
       END;

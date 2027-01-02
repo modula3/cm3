@@ -252,6 +252,134 @@ PROCEDURE LayoutsDiffer (a, b: Type.T): BOOLEAN =
        AND (RowsArePadded (a, depth) OR RowsArePadded (b, depth));
   END LayoutsDiffer;
 
+CONST RowChunk = 56;  (* bits copied at a time: 7 + 56 <= 64 *)
+
+(* Whether the array laid out flat at "flat", of the given sizes, has rows
+   that do not fill their bytes, so that its layout is not a dope's; and if
+   so the number of rows, the bits of each row's elements, and the bytes
+   from one row to the next. *)
+PROCEDURE PaddedRows (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
+                      eltPack: INTEGER;
+                      VAR rows, rowBits, rowBytes: INTEGER): BOOLEAN =
+  VAR d := NUMBER (sizes);  rowT: MSIR.T;  wb: INTEGER;
+  BEGIN
+    IF eltPack <= 0 OR eltPack >= Target.Byte OR d < 2 THEN RETURN FALSE END;
+    rows := 1;
+    FOR k := 0 TO d - 2 DO rows := rows * sizes[k] END;
+    rowBits := sizes[d - 1] * eltPack;
+    IF rows <= 1 THEN RETURN FALSE END;
+    (* The bytes from one row to the next: those of the row's type, which
+       are the bytes its elements fill, or more. *)
+    rowBytes := (rowBits + Target.Byte - 1) DIV Target.Byte;
+    rowT := MSIR.EltType (MSIR.ValueType (flat));
+    FOR k := 0 TO d - 2 DO
+      IF rowT # NIL AND MSIR.Kind (rowT) = MSIR.TypeKind.FixedArray
+        THEN rowT := MSIR.FixedArrayElt (rowT);
+        ELSE rowT := NIL;
+      END;
+    END;
+    IF rowT # NIL AND MSIR.Kind (rowT) = MSIR.TypeKind.FixedArray THEN
+      wb := MSIR.BitWidth (MSIR.FixedArrayElt (rowT));
+      IF 0 < wb AND wb <= Target.Byte THEN  (* bytes, or a BOOLEAN in each *)
+        rowBytes := MAX (rowBytes, MSIR.FixedArrayLen (rowT));
+      END;
+    END;
+    RETURN rowBytes * Target.Byte # rowBits;
+  END PaddedRows;
+
+(* EXPORTED: *)
+PROCEDURE FlatData (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
+                    eltPack: INTEGER): MSIR.Value =
+  VAR
+    intT := MSIR.TI (Target.Integer.size);
+    rows, rowBits, rowBytes, total, full, tail, wb: INTEGER;
+    b: MSIR.Block;  copy, r, c, src, pos, at, v: MSIR.Value;
+    l, lc: MSIRBuilder.CountedLoop;
+  BEGIN
+    IF NOT PaddedRows (flat, sizes, eltPack, rows, rowBits, rowBytes) THEN
+      RETURN flat;
+    END;
+    total    := (rows * rowBits + Target.Byte - 1) DIV Target.Byte;
+    full     := rowBits DIV RowChunk;
+    tail     := rowBits MOD RowChunk;
+    b := MSIRBuilder.CurrentBlock ();
+    IF b = NIL THEN RETURN NIL END;
+    copy := MSIR.BuildAlloca (b, "", MSIR.TI (Target.Byte));
+    IF total > 1 THEN MSIR.AllocaSetCount (copy, total) END;
+    MSIRBuilder.EmitZeroBytes (copy, total);
+    r := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, rows), l);
+    IF r = NIL THEN RETURN NIL END;
+    b := MSIRBuilder.CurrentBlock ();
+    src := MSIR.BuildPtrAddDyn (b, "", flat,
+             MSIR.BuildIMul (b, "", r, MSIR.ConstInt (intT, rowBytes)));
+    pos := MSIR.BuildIMul (b, "", r, MSIR.ConstInt (intT, rowBits));
+    IF full > 0 THEN
+      c := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, full), lc);
+      IF c = NIL THEN RETURN NIL END;
+      b := MSIRBuilder.CurrentBlock ();
+      at := MSIR.BuildIMul (b, "", c, MSIR.ConstInt (intT, RowChunk));
+      v := MSIRBuilder.ExtractRawAt (src, at, RowChunk);
+      MSIRBuilder.InsertBitsAt (copy,
+        MSIR.BuildIAdd (MSIRBuilder.CurrentBlock (), "", pos, at), RowChunk, v);
+      MSIRBuilder.EndCountedLoop (lc);
+    END;
+    IF tail > 0 THEN
+      v := MSIRBuilder.ExtractRawBits (src, full * RowChunk, tail, wb);
+      MSIRBuilder.InsertBitsAt (copy,
+        MSIR.BuildIAdd (MSIRBuilder.CurrentBlock (), "", pos,
+                        MSIR.ConstInt (intT, full * RowChunk)),
+        tail, v);
+    END;
+    MSIRBuilder.EndCountedLoop (l);
+    RETURN copy;
+  END FlatData;
+
+(* EXPORTED: *)
+PROCEDURE UnflatData (dst, src: MSIR.Value;
+                      READONLY sizes: ARRAY OF INTEGER;  eltPack: INTEGER) =
+  VAR
+    intT := MSIR.TI (Target.Integer.size);
+    rows, rowBits, rowBytes, full, tail, n: INTEGER;
+    b: MSIR.Block;  r, c, row, pos, at, v: MSIR.Value;
+    l, lc: MSIRBuilder.CountedLoop;
+  BEGIN
+    IF NOT PaddedRows (dst, sizes, eltPack, rows, rowBits, rowBytes) THEN
+      n := 1;
+      FOR k := 0 TO LAST (sizes) DO n := n * sizes[k] END;
+      IF eltPack > 0 THEN
+        MSIRBuilder.EmitMemcpy (dst, src, (n * eltPack + Target.Byte - 1)
+                                            DIV Target.Byte,
+                                0 (* elements under a byte *));
+      END;
+      RETURN;
+    END;
+    full := rowBits DIV RowChunk;
+    tail := rowBits MOD RowChunk;
+    r := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, rows), l);
+    IF r = NIL THEN RETURN END;
+    b := MSIRBuilder.CurrentBlock ();
+    row := MSIR.BuildPtrAddDyn (b, "", dst,
+             MSIR.BuildIMul (b, "", r, MSIR.ConstInt (intT, rowBytes)));
+    pos := MSIR.BuildIMul (b, "", r, MSIR.ConstInt (intT, rowBits));
+    IF full > 0 THEN
+      c := MSIRBuilder.BeginCountedLoop (MSIR.ConstInt (intT, full), lc);
+      IF c = NIL THEN RETURN END;
+      b := MSIRBuilder.CurrentBlock ();
+      at := MSIR.BuildIMul (b, "", c, MSIR.ConstInt (intT, RowChunk));
+      v := MSIRBuilder.ExtractRawAt (src, MSIR.BuildIAdd (b, "", pos, at),
+                                     RowChunk);
+      MSIRBuilder.InsertBitsAt (row, at, RowChunk, v);
+      MSIRBuilder.EndCountedLoop (lc);
+    END;
+    IF tail > 0 THEN
+      b := MSIRBuilder.CurrentBlock ();
+      at := MSIR.ConstInt (intT, full * RowChunk);
+      v := MSIRBuilder.ExtractRawAt (src, MSIR.BuildIAdd (b, "", pos, at), tail);
+      MSIRBuilder.InsertBitsAt (row, at, tail, v);
+    END;
+    MSIRBuilder.EndCountedLoop (l);
+  END UnflatData;
+
 (* EXPORTED: *)
 PROCEDURE EltsAreBitAddressed (t: Type.T): BOOLEAN =
 (* PRE: t is Checked. *)

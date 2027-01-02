@@ -58,64 +58,12 @@ PROCEDURE ConstArray (constExpr: Expr.T): MSIR.Value;
    Returns a pointer to it, suitable as an lvalue, or NIL after Abandon.
    Constant keeps one for each named constant. *)
 
-PROCEDURE ConstDope (constExpr: Expr.T;  image: MSIR.Value): MSIR.Value;
-(* For an open-array constant whose elements are at image (ConstArray's): a
-   constant global holding its dope {image, NUMBER ..}, as CG lays out the
-   constant's contents; NIL if it has no MSIR form. *)
-
-PROCEDURE IsFlat (lv: MSIR.Value): BOOLEAN;
-(* lv is the address of an MSIR fixed array.  A constructor or constant of
-   open array type whose shape is static is laid out so: flat, with no
-   dope. *)
-
-PROCEDURE FlatSizes (flat: MSIR.Value;  e: Expr.T;  skip, eltPack: INTEGER;
-                     VAR sizes: ARRAY OF INTEGER): BOOLEAN;
-(* e is an expression of open array type laid out flat, and "flat" the
-   address of its value (or the value itself), or, with skip > 0, of an
-   element "skip" dimensions down.  Set sizes to the numbers of elements of the NUMBER (sizes)
-   dimensions from there: those of e's constructor or concrete type, else
-   the MSIR lengths ("eltPack" is the open type's element pack, for
-   elements under a byte).  FALSE after Abandon if the storage has fewer
-   dimensions.  A dope takes the address FlatData gives, not "flat". *)
-
-PROCEDURE FlatData (flat: MSIR.Value;  READONLY sizes: ARRAY OF INTEGER;
-                    eltPack: INTEGER): MSIR.Value;
-(* The address of the elements at "flat", of the sizes FlatSizes found,
-   laid out as a dope addresses them.  That is "flat", except for elements
-   under a byte in rows that do not fill their bytes: seen through a dope
-   such elements lie side by side across all the open dimensions, and laid
-   out flat each row starts on a byte.  For those it is the address of a
-   copy with the rows side by side.  NIL after Abandon. *)
-
-PROCEDURE UnflatData (dst, src: MSIR.Value;
-                      READONLY sizes: ARRAY OF INTEGER;  eltPack: INTEGER);
-(* The inverse of FlatData: store into "dst", an array laid out flat
-   whose rows may each start on a byte, the elements at "src", side by side
-   as a dope addresses them, of the given sizes.  Each row's padding is
-   left as it was.  Where the rows fill their bytes the two layouts are one
-   and the elements are copied as they stand. *)
-
-PROCEDURE DopeOverFlat (flat: MSIR.Value;  e: Expr.T;
-                        skip, depth, eltPack: INTEGER;
-                        static := FALSE): MSIR.Value;
-(* Build a dope of "depth" dimensions over the value at "flat", with the
-   sizes FlatSizes finds, and return the dope's address.  "static" gives
-   the dope a home in the module, for a named constant.  NIL after
-   Abandon. *)
-
-PROCEDURE OpenLValue (e: Expr.T;  VAR container: MSIR.Value): MSIR.Value;
-(* The address of the dope of e, an expression of open array type: e's own
-   lvalue, or a new dope over it if e is laid out flat.  NIL if e has no
-   lvalue. *)
-
-PROCEDURE FlatLength (e: Expr.T;  flat: MSIR.Value;
-                      eltPack: INTEGER): INTEGER;
-(* The number of elements of e, laid out flat at "flat". *)
-
-PROCEDURE OpenSize (e: Expr.T;  v: MSIR.Value;  dim: INTEGER): MSIR.Value;
-(* v is the value of e, an expression of open array type: the number of
-   elements of its dimension "dim", from v if v is a dope, else as FlatSizes
-   finds it (never v's MSIR length, which for elements under a byte is a
-   number of bytes).  NIL after Abandon. *)
+PROCEDURE ConstDope (constExpr: Expr.T;  type: Type.T;
+                     image: MSIR.Value): MSIR.Value;
+(* For a constant of the open array type "type", with the value constExpr,
+   whose elements are at image (ConstArray's):
+   the address of a dope {elements, NUMBER ...} over them, a new one each
+   time.  It is constant data, as are the elements, unless these are under a
+   byte in rows that must be repacked, as ArrayType.FlatData does. *)
 
 END ArrayExpr.

@@ -342,6 +342,7 @@ PROCEDURE SetFixedArrayLo(t: T; lo: INTEGER) = BEGIN t.arrayLo := lo  END SetFix
 REVEAL Value = BRANDED "MSIR.Value" REF RECORD
   type:        T          := NIL;
   name:        TEXT       := NIL;
+  dope:        REF ARRAY OF Value := NIL;  (* NoteDope *)
   vKind:       ValueKind;
   intVal:      INTEGER    := 0;      (* ConstInt: tVal, if intFits *)
   tVal:        Target.Int := TInt.Zero;  (* ConstInt: the value *)
@@ -493,6 +494,7 @@ PROCEDURE RetypeValue(v: Value;  t: T): Value =
     w.textCnt     := v.textCnt;
     w.structOff   := v.structOff;
     w.constFields := v.constFields;
+    w.dope        := v.dope;
     RETURN w;
   END RetypeValue;
 
@@ -3193,6 +3195,29 @@ PROCEDURE BuildRetThroughEnvelope(b: Block;  value: Value) =
 
 (*-------------------------------------- Open arrays / runtime-check builders *)
 
+PROCEDURE NoteDope(ptr: Value;  READONLY contents: ARRAY OF Value) =
+  BEGIN
+    ptr.dope  := NEW (REF ARRAY OF Value, NUMBER (contents));
+    ptr.dope^ := contents;
+  END NoteDope;
+
+PROCEDURE KnownDope(ptr: Value): REF ARRAY OF Value =
+  BEGIN
+    RETURN ptr.dope;
+  END KnownDope;
+
+PROCEDURE DopeOf(oa: Value): REF ARRAY OF Value =
+  (* The contents of the dope oa, an open array, if it was loaded from one
+     that NoteDope knows. *)
+  VAR d: REF ARRAY OF Value;
+  BEGIN
+    IF oa.vKind # ValueKind.InsnResult OR oa.insn = NIL
+       OR oa.insn.op # Op.Load THEN RETURN NIL END;
+    d := oa.insn.operands[0].dope;
+    IF d # NIL AND NUMBER (d^) # oa.type.openArrayRank + 1 THEN RETURN NIL END;
+    RETURN d;
+  END DopeOf;
+
 PROCEDURE BuildOpenArraySize(b: Block;  name: TEXT;
                              oa: Value;  dim: INTEGER): Value =
   VAR
@@ -3204,6 +3229,9 @@ PROCEDURE BuildOpenArraySize(b: Block;  name: TEXT;
        "BuildOpenArraySize: operand must be openarray" *>
     <* ASSERT 0 <= dim AND dim < oa.type.openArrayRank,
        "BuildOpenArraySize: dim out of range" *>
+    VAR d := DopeOf (oa); BEGIN
+      IF d # NIL THEN RETURN d[dim + 1] END;
+    END;
     i.op := Op.OpenArraySize;
     ops[0] := oa;
     ops[1] := dimVal;
@@ -3225,6 +3253,21 @@ PROCEDURE BuildOpenArrayElemAddr(b: Block;  name: TEXT;
        "BuildOpenArrayElemAddr: operand must be openarray" *>
     <* ASSERT nIdx = oa.type.openArrayRank,
        "BuildOpenArrayElemAddr: index count must equal rank" *>
+    VAR d := DopeOf (oa);  t := oa.type.elt;  a: Value;  zero := TRUE; BEGIN
+      IF d # NIL THEN
+        FOR k := 0 TO nIdx - 1 DO
+          zero := zero AND indices[k].vKind = ValueKind.ConstInt
+                  AND indices[k].intVal = 0;
+        END;
+        IF zero THEN RETURN RetypeValue (d[0], TPtr (t)) END;
+        FOR k := nIdx TO 1 BY -1 DO t := TFixedArray (d[k].intVal, t) END;
+        a := RetypeValue (d[0], TPtr (t));
+        FOR k := 0 TO nIdx - 1 DO
+          a := BuildArrayElemAddr (b, "", a, indices[k]);
+        END;
+        RETURN a;
+      END;
+    END;
     i.op := Op.OpenArrayElemAddr;
     ops[0] := oa;
     FOR k := 0 TO nIdx - 1 DO ops[1 + k] := indices[k] END;

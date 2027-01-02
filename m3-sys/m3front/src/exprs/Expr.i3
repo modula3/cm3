@@ -37,14 +37,6 @@ PROCEDURE RepTypeOf (t: T): M3.Type;
 PROCEDURE TypeCheck (t: T;  VAR cs: CheckState);
 (* typechecks the expression. *)
 
-TYPE lengthTyp = INTEGER;
-(* NOTE: Modula3 uses "length" to mean an array element count. *)
-CONST lengthNonStatic = -1;
-CONST lengthNonArray = -2;
-CONST lengthInvalid = -3;
-
-PROCEDURE StaticLength (t: T): lengthTyp;
-
 (*** phase 3 ***)
 
 PROCEDURE ConstValue (t: T): T;

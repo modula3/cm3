@@ -9,7 +9,7 @@
 
 INTERFACE ExprRep;
 
-IMPORT M3, M3Buf, Target, Type, Expr, MSIR, MSIRBitLoc, MSIRBuilder;
+IMPORT M3, M3Buf, Target, Type, MSIR, MSIRBitLoc, MSIRBuilder;
 IMPORT CaptureAnalysis;
 
 REVEAL
@@ -66,7 +66,6 @@ REVEAL
                                                    := PackScalar;
     (* Put this constant in the image of a packed one (Expr.PackConst). *)
     exprAlign    (): Type.BitAlignT                := ExprAlignDefault;
-    staticLength (): Expr.lengthTyp                := StaticLengthDefault;
     useCanSucceed (): BOOLEAN                      := DefaultUseCanSucceed;
     (* FALSE for a use that is a statically detected runtime error; emits
        nothing. *)
@@ -149,7 +148,6 @@ PROCEDURE ExprIntAlign     (e: M3.Expr): Type.BitAlignT;
 PROCEDURE ExprAlignArg0    (e: Ta): Type.BitAlignT;
   (* ^Inherit alignment from argument zero. *)  
 
-PROCEDURE StaticLengthDefault (e: M3.Expr): Expr.lengthTyp;
 PROCEDURE DefaultUseCanSucceed (e: M3.Expr): BOOLEAN;
 PROCEDURE DefaultCheckUseFailure (e: M3.Expr): BOOLEAN;
 PROCEDURE NoBitLoc (e: M3.Expr;  VAR loc: MSIRBitLoc.T;

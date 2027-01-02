@@ -1459,6 +1459,10 @@ PROCEDURE UserInit (t: T) =
           END;
         END;
       END;
+    ELSIF t.initAllocated AND NOT t.global
+          AND OpenArrayType.Is (Type.Base (Expr.TypeOf (t.initExpr))) THEN
+      (* an open array constant for a fixed array: its elements *)
+      StoreInit (t, addr, Expr.Compile (t.initExpr));
     ELSIF t.initAllocated THEN
       (* memcpy from the initializer's lvalue; some value-typed constants
          (multi-word sets) have none, so compile the value instead.  That
@@ -1486,6 +1490,16 @@ PROCEDURE UserInit (t: T) =
     ForceInit (t);
   END UserInit;
 
+(* The map for the read barrier on t's elements copied from its initializer,
+   or NIL if they need none. *)
+PROCEDURE InitMap (t: T): MSIR.GcMapBytes =
+  BEGIN
+    IF t.initExpr # NIL AND NOT Expr.CopyNeedsBarrier (t.initExpr) THEN
+      RETURN NIL;
+    END;
+    RETURN MSIRType.BlockMap (t.type);
+  END InitMap;
+
 (* Store initVal, the value of t's initializer, at t's slot addr. *)
 PROCEDURE StoreInit (t: T;  addr, initVal: MSIR.Value) =
   BEGIN
@@ -1504,7 +1518,7 @@ PROCEDURE StoreInit (t: T;  addr, initVal: MSIR.Value) =
     ELSIF NOT MSIRBuilder.OpenArrayToFixedStore (addr, initVal,
                                                  MSIRType.ByteSize (t.type),
                                                  MSIRType.CopyUnit (t.type),
-                                                 MSIRType.BlockMap (t.type)) THEN
+                                                 InitMap (t)) THEN
       (* Fit the value to the slot, extending by the value's own sign. *)
       VAR blk := MSIRBuilder.CurrentBlock ();
       BEGIN

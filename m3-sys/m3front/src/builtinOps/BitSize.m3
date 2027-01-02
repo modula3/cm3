@@ -9,7 +9,7 @@
 MODULE BitSize;
 
 IMPORT CallExpr, Expr, ExprRep, Type, Procedure, IntegerExpr;
-IMPORT TypeExpr, OpenArrayType, ArrayExpr, Error, Card, Target, TInt, Int;
+IMPORT TypeExpr, OpenArrayType, Error, Card, Target, TInt, Int;
 IMPORT MSIR, MSIRBuilder;
 
 VAR Z: CallExpr.MethodList;
@@ -65,12 +65,10 @@ PROCEDURE DoCompile (e: Expr.T;  unit: INTEGER): MSIR.Value =
     oa := Expr.Compile (e);
     IF oa = NIL THEN RETURN NIL END;
     depth := OpenArrayType.OpenDepth (t);
-    total := ArrayExpr.OpenSize (e, oa, 0);
-    IF total = NIL THEN RETURN NIL END;
+    total := MSIR.BuildOpenArraySize (MSIRBuilder.CurrentBlock (), "", oa, 0);
     blk   := MSIRBuilder.CurrentBlock ();
     FOR i := 1 TO depth - 1 DO
-      dim   := ArrayExpr.OpenSize (e, oa, i);
-      IF dim = NIL THEN RETURN NIL END;
+      dim   := MSIR.BuildOpenArraySize (blk, "", oa, i);
       total := MSIR.BuildIMul (blk, "", total, dim);
     END;
     eltPack := OpenArrayType.EltPack (t);
