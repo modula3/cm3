@@ -488,9 +488,9 @@ CRITICAL_SECTION ThreadWin32__slotLock;     /* global lock for thread slots tabl
 CRITICAL_SECTION ThreadWin32__heapLock;
 CRITICAL_SECTION ThreadWin32__perfLock;
 CRITICAL_SECTION ThreadWin32__initLock;
-CRITICAL_SECTION ThreadWin32__joinLock;     /* the lock of every T's join Condition */
-CRITICAL_SECTION ThreadWin32__heapWaitMutexLock;     /* the lock of HeapWaitMutex */
-CRITICAL_SECTION ThreadWin32__heapWaitConditionLock; /* the lock of HeapWaitCondition */
+SRWLOCK ThreadWin32__joinLock = SRWLOCK_INIT;              /* the lock of every T's join Condition */
+SRWLOCK ThreadWin32__heapWaitMutexLock = SRWLOCK_INIT;     /* the lock of HeapWaitMutex */
+SRWLOCK ThreadWin32__heapWaitConditionLock = SRWLOCK_INIT; /* the lock of HeapWaitCondition */
 
 EXTERN_CONST m3_uint32_t ThreadWin32__TLS_OUT_OF_INDEXES = (m3_uint32_t)TLS_OUT_OF_INDEXES;
 EXTERN_CONST m3_uint32_t ThreadWin32__WAIT_OBJECT_0 = (m3_uint32_t)WAIT_OBJECT_0;
@@ -499,38 +499,25 @@ EXTERN_CONST m3_uint32_t ThreadWin32__CREATE_SUSPENDED = (m3_uint32_t)CREATE_SUS
 EXTERN_CONST m3_uint32_t ThreadWin32__DUPLICATE_SAME_ACCESS = (m3_uint32_t)DUPLICATE_SAME_ACCESS;
 EXTERN_CONST m3_uint32_t ThreadWin32__INFINITE = (m3_uint32_t)INFINITE;
 
-#if 1
-
-/* Previously the size of CRITICAL_SECTION is exposed in Modula-3,
- * and paired with a boolean for on-demand initialization.
- * This was efficient, however required rewriting "windows.h"
- * in Modula-3 and is less abstracted than the pthread code.
- */
-
-PCRITICAL_SECTION
-ThreadWin32__NewCriticalSection(void)
+PSRWLOCK
+ThreadWin32__NewSrwLock(void) /* small/slim reader/writer lock */
 {
-    PCRITICAL_SECTION p = (PCRITICAL_SECTION)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*p));
+    PSRWLOCK p = (PSRWLOCK)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*p));
     if (p)
-        InitializeCriticalSection(p);
+      InitializeSRWLock(p);
     return p;
 }
 
 void
-ThreadWin32__DelCriticalSection(
-    PCRITICAL_SECTION * a
-    )
+ThreadWin32__DelSrwLock( /* small/slim reader/writer lock */
+    PSRWLOCK * a)
 {
-    PCRITICAL_SECTION b;
+    PSRWLOCK b;
     if (!a) return;
     b = *a;
     *a = 0;
-    if (!b) return;
-    DeleteCriticalSection(b);
     HeapFree(GetProcessHeap(), 0, b);
 }
-
-#endif
 
 /* A thread that has made no GDI or USER call is not a GUI thread and has
  * no GDI batch to flush.  Calling GdiFlush would make it a GUI thread
