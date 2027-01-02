@@ -19,15 +19,15 @@ readonly TARGET = TARGET_ARCH & "_MINGW"  % code generation target I386_MINGW, A
 
 M3_PARALLEL_BACK = 20              % host vs. target confusion
 
-% setjmp/longjmp to avoid C++ runtime dependency
-%
-M3_USE_STACK_WALKER = FALSE
+M3_USE_STACK_WALKER = TRUE
+% and -static-libgcc -static-libstdc++ -static to avoid dependencies:
+% libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll
 
 include ("cm3cfg.common")
 
 SYSTEM_LIBS =
 {
-  "LIBC" : [ "-liphlpapi", "-lrpcrt4", "-lcomctl32", "-lws2_32", "-lgdi32", "-luser32", "-ladvapi32" ],
+  "LIBC" : [ "-static", "-static-libgcc", "-static-libstdc++", "-liphlpapi", "-lrpcrt4", "-lcomctl32", "-lws2_32", "-lgdi32", "-luser32", "-ladvapi32" ],
   "TCP" : [ ],
 
   % No libunwind on Windows.
