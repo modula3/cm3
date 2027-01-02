@@ -8,15 +8,16 @@
 UNSAFE MODULE ThreadWin32 EXPORTS
 Thread, ThreadF, Scheduler, RTThread, RTOS, RTHooks, ThreadWin32;
 
-IMPORT RTError, RTParams, FloatMode, RuntimeError;
+IMPORT AtomicWindowsCriticalSectionPointer, AtomicInteger, AtomicOrder, Cstdlib, RTError, RTParams, FloatMode, RuntimeError;
 IMPORT MutexRep, RTHeapRep, RTCollectorSRC, RTIO, WinBase, WinBaseTypes;
 IMPORT ThreadEvent, RTPerfTool, RTProcess, ThreadDebug;
 FROM Compiler IMPORT ThisFile, ThisLine;
 FROM WinNT IMPORT DWORD, HANDLE, SIZE_T;
+FROM WinBase IMPORT CRITICAL_SECTION, PCRITICAL_SECTION;
 FROM WinBase IMPORT CloseHandle, CreateEvent, CreateThread,
-    DuplicateHandle, EnterCriticalSection, GetCurrentProcess, GetCurrentThread,
-    GetCurrentThreadId, GetLastError,
-    LeaveCriticalSection, PCRITICAL_SECTION, ResumeThread, SetEvent,
+    DeleteCriticalSection, DuplicateHandle, EnterCriticalSection, GetCurrentProcess, GetCurrentThread,
+    GetCurrentThreadId, GetLastError, InitializeCriticalSection,
+    LeaveCriticalSection, ResumeThread, SetEvent, SetThreadStackGuarantee,
     Sleep, SuspendThread, TlsAlloc, TlsGetValue, TlsSetValue,
     WaitForMultipleObjects, WaitForSingleObject;
 FROM ThreadContext IMPORT PCONTEXT;
@@ -28,10 +29,82 @@ VAR default_stack: DWORD := 8192;
 (* Stack kept for reporting a stack overflow, as in RTSignal. *)
 CONST OverflowStack = 64 * 1024;
 
+PROCEDURE CriticalSectionInit(r: REFANY;
+                              VAR cs: CriticalSection;
+                              cleanup:PROCEDURE(r: REFANY)):PCRITICAL_SECTION=
+VAR lock: PCRITICAL_SECTION := AtomicWindowsCriticalSectionPointer.Load(cs.p, AtomicOrder.Acquire);
+    lock2: PCRITICAL_SECTION;
+BEGIN
+  IF lock # NIL THEN RETURN lock; END;
+  lock := LOOPHOLE(Cstdlib.calloc(1, BYTESIZE(CRITICAL_SECTION)), PCRITICAL_SECTION);
+  IF lock = NIL THEN
+    lock2 := AtomicWindowsCriticalSectionPointer.Load(cs.p, AtomicOrder.Acquire);
+    IF lock2 # NIL THEN (* Another thread won the race. *)
+      RETURN lock2;
+    END;
+  RuntimeError.Raise (RuntimeError.T.OutOfMemory);
+  END;
+  InitializeCriticalSection(lock);
+  EnterCriticalSection(ADR(initLock));
+  lock2 := AtomicWindowsCriticalSectionPointer.Load(cs.p, AtomicOrder.Acquire);
+  IF lock2 # NIL THEN (* Another thread won the race. *)
+    (* Another thread won the race. *)
+    LeaveCriticalSection(ADR(initLock));
+    DeleteCriticalSection(lock);
+    Cstdlib.free(lock);
+    RETURN lock2;
+  END;
+  (* This thread won the race. *)
+  TRY
+    RTHeapRep.RegisterFinalCleanup (r, cleanup);
+    AtomicWindowsCriticalSectionPointer.Store(cs.p, lock, AtomicOrder.Release);
+    lock := NIL;
+  FINALLY
+    LeaveCriticalSection(ADR(initLock));
+    IF lock # NIL THEN DeleteCriticalSection(lock) END;
+    Cstdlib.free(lock);
+  END;
+  RETURN lock;
+END CriticalSectionInit;
+
+PROCEDURE CriticalSectionEnter(r: REFANY; VAR cs: CriticalSection; cleanup:PROCEDURE(r: REFANY)):PCRITICAL_SECTION=
+VAR threadId := GetCurrentThreadId();
+    lock := CriticalSectionInit(r, cs, cleanup);
+BEGIN
+  IF AtomicInteger.Load(cs.holder, AtomicOrder.Relaxed) = threadId THEN
+    Die(ThisLine(), "attempt to lock mutex already locked by self");
+  END;
+  EnterCriticalSection(lock);
+  AtomicInteger.Store(cs.holder, threadId, AtomicOrder.Relaxed);
+  RETURN lock;
+END CriticalSectionEnter;
+
+PROCEDURE CriticalSectionLeave(VAR cs: CriticalSection)=
+VAR threadId := GetCurrentThreadId();
+    holder := AtomicInteger.Load(cs.holder, AtomicOrder.Relaxed);
+BEGIN
+  IF holder # threadId THEN
+    IF holder = 0 THEN Die(ThisLine(), "attempt to release an unlocked mutex");
+    ELSE Die(ThisLine(), "attempt to release a mutex held by another thread"); END;
+  END;
+  AtomicInteger.Store(cs.holder, 0, AtomicOrder.Relaxed);
+  LeaveCriticalSection(AtomicWindowsCriticalSectionPointer.Load(cs.p, AtomicOrder.Release));
+END CriticalSectionLeave;
+
+PROCEDURE CriticalSectionDel(VAR cs: CriticalSection)=
+VAR p := AtomicWindowsCriticalSectionPointer.Load(cs.p, AtomicOrder.Acquire);
+BEGIN
+  AtomicWindowsCriticalSectionPointer.Store(cs.p, NIL, AtomicOrder.Release);
+  IF p # NIL THEN
+    DeleteCriticalSection(p);
+    Cstdlib.free(p);
+  END;
+END CriticalSectionDel;
+
+(* Mutex can be moved, therefore contains no interior pointers. *)
 REVEAL
   Mutex = MutexRep.Public BRANDED "MUTEX Win32-1.0" OBJECT
-      lock: PCRITICAL_SECTION := NIL;
-      held: BOOLEAN := FALSE; (* LL = mutex.lock *) (* Because critical sections are thread re-entrant *)
+      lock: CriticalSection;
     OVERRIDES
       acquire := LockMutex;
       release := UnlockMutex;
@@ -41,7 +114,7 @@ REVEAL
   (* The threads waiting on the condition, in FIFO order, each parked on
    * its own wait event, as in ThreadPThread.  Signal dequeues the first
    * and sets its event; Broadcast dequeues them all. *)
-      lock: PCRITICAL_SECTION := NIL;
+      lock: CriticalSection;
       waiters: Activation := NIL; (* LL = condition.lock; tail of the queue *)
     END;
 
@@ -113,9 +186,8 @@ PROCEDURE Release (m: Mutex) =
   END Release;
 
 PROCEDURE CleanMutex (r: REFANY) =
-  VAR m := NARROW(r, Mutex);
   BEGIN
-    DelCriticalSection(m.lock);
+    CriticalSectionDel(NARROW(r, Mutex).lock);
   END CleanMutex;
 
 PROCEDURE DelHandle(VAR a: HANDLE; line: INTEGER) =
@@ -126,81 +198,21 @@ PROCEDURE DelHandle(VAR a: HANDLE; line: INTEGER) =
     END;
   END DelHandle;
 
-PROCEDURE InitMutex (mutex: Mutex) =
-  VAR lock := NewCriticalSection();
-  BEGIN
-    IF lock = NIL THEN
-      IF mutex.lock # NIL THEN (* Someone else won the race. *)
-        RETURN;
-      END;
-      RuntimeError.Raise (RuntimeError.T.OutOfMemory)
-    END;
-    EnterCriticalSection(ADR(initLock));
-    IF mutex.lock # NIL THEN
-      (* Someone else won the race. *)
-      LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
-      RETURN;
-    END;
-    (* We won the race. *)
-    TRY
-      RTHeapRep.RegisterFinalCleanup (mutex, CleanMutex);
-      mutex.lock := lock;
-      lock := NIL;
-    FINALLY
-      LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
-    END;
-  END InitMutex;      
-
 PROCEDURE CleanCondition (r: REFANY) =
-  VAR c := NARROW(r, Condition);
   BEGIN
-    DelCriticalSection(c.lock);
+    CriticalSectionDel(NARROW(r, Condition).lock);
   END CleanCondition;
-
-PROCEDURE InitCondition (c: Condition) =
-  VAR lock := NewCriticalSection();
-  BEGIN
-    IF lock = NIL THEN
-      IF c.lock # NIL THEN (* Someone else won the race. *)
-        RETURN;
-      END;
-      RuntimeError.Raise (RuntimeError.T.OutOfMemory);
-    END;
-    EnterCriticalSection(ADR(initLock));
-    IF c.lock # NIL THEN
-      (* Someone else won the race. *)
-      LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
-      RETURN;
-    END;
-    (* We won the race. *)
-    TRY
-      RTHeapRep.RegisterFinalCleanup (c, CleanCondition);
-      c.lock := lock;
-      lock := NIL;
-    FINALLY
-      LeaveCriticalSection(ADR(initLock));
-      DelCriticalSection(lock);
-    END;
-  END InitCondition;
 
 PROCEDURE LockMutex (m: Mutex) =
   BEGIN
     IF perfOn THEN PerfChanged(State.locking) END;
-    IF m.lock = NIL THEN InitMutex(m) END;
-    EnterCriticalSection(m.lock);
-    IF m.held THEN Die(ThisLine(), "attempt to lock mutex already locked by self") END;
-    m.held := TRUE;
+    EVAL CriticalSectionEnter(m, m.lock, CleanMutex);
     IF perfOn THEN PerfRunning() END;
   END LockMutex;
 
 PROCEDURE UnlockMutex(m: Mutex) =
   BEGIN
-    IF NOT m.held THEN Die(ThisLine(), "attempt to release an unlocked mutex") END;
-    m.held := FALSE;
-    LeaveCriticalSection(m.lock);
+    CriticalSectionLeave(m.lock);
   END UnlockMutex;
 
 (**********
@@ -249,18 +261,17 @@ PROCEDURE XWait (m: Mutex; c: Condition; self: Activation;
       wait: DWORD;
       next, prev, tail: Activation;
       alerted := FALSE;
+      lock: PCRITICAL_SECTION := NIL;
   BEGIN
     IF DEBUG THEN ThreadDebug.XWait(m, c, self); END;
 
-    IF c.lock = NIL THEN InitCondition(c) END;
-    <* ASSERT c.lock # NIL *>
     <* ASSERT self.waitEvent # NIL *>
     <* ASSERT self.alertEvent # NIL *>
 
-    EnterCriticalSection(c.lock);
+    lock := CriticalSectionEnter(c, c.lock, CleanCondition);
       <* ASSERT self.waitingOn = NIL *>
       <* ASSERT self.nextWaiter = NIL *>
-      self.waitingOn := c.lock;
+      self.waitingOn := lock;
       IF c.waiters = NIL THEN
         self.nextWaiter := self;
       ELSE
@@ -269,7 +280,7 @@ PROCEDURE XWait (m: Mutex; c: Condition; self: Activation;
         tail.nextWaiter := self;
       END;
       c.waiters := self;
-    LeaveCriticalSection(c.lock);
+    LeaveCriticalSection(lock);
 
     m.release();
 
@@ -289,10 +300,10 @@ PROCEDURE XWait (m: Mutex; c: Condition; self: Activation;
       END;
     ELSE
       <* ASSERT alertable AND wait = (WAIT_OBJECT_0 + 1) *>
-      EnterCriticalSection(c.lock);
+      EnterCriticalSection(lock);
       IF self.waitingOn # NIL THEN
         (* Still queued: remove ourselves and raise Alerted. *)
-        <* ASSERT self.waitingOn = c.lock *>
+        <* ASSERT self.waitingOn = lock *>
         prev := c.waiters; (* prev # NIL *)
         next := prev.nextWaiter;
         IF next = prev THEN (* Singleton list.  Make it empty. *)
@@ -309,14 +320,14 @@ PROCEDURE XWait (m: Mutex; c: Condition; self: Activation;
         END;
         self.nextWaiter := NIL;
         self.waitingOn := NIL;
-        LeaveCriticalSection(c.lock);
+        LeaveCriticalSection(lock);
       ELSE
         (* A Signal or Broadcast took us off the queue as the alert came.
          * The alert wins: the signal is used up.  Consume the wait event,
          * which the signaller set before it released c.lock, so that it
          * is not left set for our next wait. *)
         <* ASSERT self.nextWaiter = NIL *>
-        LeaveCriticalSection(c.lock);
+        LeaveCriticalSection(lock);
         wait := WaitForSingleObject(self.waitEvent, 0);
         <* ASSERT wait = WAIT_OBJECT_0 *>
       END;
@@ -359,13 +370,11 @@ PROCEDURE WakeWaiter (t: Activation) =
 
 PROCEDURE Signal (c: Condition) =
   VAR t: Activation;
+      lock: PCRITICAL_SECTION := NIL;
   BEGIN
     IF DEBUG THEN ThreadDebug.Signal(c); END;
 
-    IF c.lock = NIL THEN InitCondition(c) END;
-    <* ASSERT c.lock # NIL *>
-
-    EnterCriticalSection(c.lock);
+    lock := CriticalSectionEnter(c, c.lock, CleanCondition);
       t := c.waiters;
       IF t # NIL THEN (* There is a waiting thread to wake up. *)
         t := t.nextWaiter; (* Head (first out) of queue. *)
@@ -376,18 +385,16 @@ PROCEDURE Signal (c: Condition) =
         END;
         WakeWaiter(t);
       END;
-    LeaveCriticalSection(c.lock);
+    LeaveCriticalSection(lock);
   END Signal;
 
 PROCEDURE Broadcast (c: Condition) =
   VAR start, t, next: Activation;
+      lock: PCRITICAL_SECTION := NIL;
   BEGIN
     IF DEBUG THEN ThreadDebug.Broadcast(c); END;
 
-    IF c.lock = NIL THEN InitCondition(c) END;
-    <* ASSERT c.lock # NIL *>
-
-    EnterCriticalSection(c.lock);
+    lock := CriticalSectionEnter(c, c.lock, CleanCondition);
       start := c.waiters;
       c.waiters := NIL;
       IF start # NIL THEN
@@ -398,7 +405,7 @@ PROCEDURE Broadcast (c: Condition) =
           t := next;
         UNTIL t = start;
       END;
-    LeaveCriticalSection(c.lock);
+    LeaveCriticalSection(lock);
   END Broadcast;
 
 PROCEDURE Alert(t: T) =
@@ -593,7 +600,7 @@ PROCEDURE ThreadBase (param: ADDRESS): DWORD =
     (* Keep stack for the report of a stack overflow (RTSignal). *)
     VAR size: WinBaseTypes.UINT32 := OverflowStack;
     BEGIN
-      EVAL WinBase.SetThreadStackGuarantee (ADR (size));
+      EVAL SetThreadStackGuarantee (ADR (size));
     END;
 
     (* add to the list of active threads *)
@@ -680,7 +687,7 @@ PROCEDURE Fork(closure: Closure): T =
       t.closure := closure;
       (* The join Condition uses the static joinLock, so it holds nothing
          to free, and neither does the T: neither needs a cleanup. *)
-      t.join := NEW(Condition, lock := ADR(joinLock));
+      t.join := NEW(Condition, lock := joinLock);
 
       (* create suspended just so we can store act.handle before it runs;
        * act.handle := CreateThread() is not good enough. *)
@@ -1108,9 +1115,8 @@ PROCEDURE Init() =
     WinBase.InitializeCriticalSection(ADR(perfLock));
     WinBase.InitializeCriticalSection(ADR(slotLock));
     WinBase.InitializeCriticalSection(ADR(initLock));
-    WinBase.InitializeCriticalSection(ADR(joinLock));
-    WinBase.InitializeCriticalSection(ADR(heapWaitMutexLock));
-    WinBase.InitializeCriticalSection(ADR(heapWaitConditionLock));
+    WinBase.InitializeCriticalSection(AtomicWindowsCriticalSectionPointer.Load(joinLock.p, AtomicOrder.Relaxed));
+    WinBase.InitializeCriticalSection(AtomicWindowsCriticalSectionPointer.Load(heapWaitConditionLock.p, AtomicOrder.Relaxed));
 
     (* This CAN fail under low resources. *)
     threadIndex := TlsAlloc();
@@ -1140,13 +1146,13 @@ PROCEDURE Init() =
 
     (* HeapWaitMutex and HeapWaitCondition have static locks, as the join
        Condition has, so that they are never initialised lazily.  WaitHeap
-       locks HeapWaitMutex with the heap lock held, and InitMutex and
-       InitCondition hold initLock while RegisterFinalCleanup takes the heap
+       locks HeapWaitMutex with the heap lock held, and CriticalSectionEnter
+       hold initLock while RegisterFinalCleanup takes the heap
        lock: lazy initialisation there takes the two in the opposite order,
        and deadlocks with any other thread initialising a mutex or a
        condition.  They last as long as the process, so need no cleanup. *)
-    HeapWaitMutex := NEW(MUTEX, lock := ADR(heapWaitMutexLock));
-    HeapWaitCondition := NEW(Condition, lock := ADR(heapWaitConditionLock));
+    HeapWaitMutex := NEW(MUTEX, lock := heapWaitMutexLock);
+    HeapWaitCondition := NEW(Condition, lock := heapWaitConditionLock);
 
     GetStackBounds(me.stackStart, me.stackEnd);
     IF me.stackStart = NIL OR me.stackEnd = NIL THEN Choke(ThisLine()); END;

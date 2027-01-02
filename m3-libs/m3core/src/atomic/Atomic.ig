@@ -6,6 +6,7 @@
    standard: http://www.open-std.org/JTC1/SC22/wg14/www/docs/n1425.pdf *)
 
 GENERIC INTERFACE Atomic(Rep);
+IMPORT AtomicOrder;
 
 TYPE T = RECORD rep: Rep.T END;
 (* T must be a type that is not directly assignable to Rep.T, but can be used
@@ -13,22 +14,7 @@ TYPE T = RECORD rep: Rep.T END;
    same size. *)
 
 TYPE
-  Order = { Relaxed, Release, Acquire, AcquireRelease, Sequential };
-  (* "Relaxed": The operation does not order memory.
-
-     "Release": Performs a release operation on the affected memory locations,
-     thus making regular memory writes visible to other threads through the
-     variable to which it is applied.
-
-     "Acquire": Performs an acquire operation on the affected memory
-     locations, thus making regular memory writes in other threads released
-     through the atomic variable to which it is applied, visible to the
-     current thread.
-
-     "AcquireRelease": The operation has both acquire and release semantics.
-
-     "Sequential": The operation has both acquire and release semantics, and
-     in addition, has sequentially-consistent operation ordering. *)
+  Order = AtomicOrder.T;
 
 PROCEDURE IsLockFree(): BOOLEAN;
   (* True if the operations on T are lock-free, false otherwise. *)
