@@ -512,7 +512,7 @@ PROCEDURE Load (t: T): MSIR.Value =
           MSIRBuilder.Abandon ("BuildClosureValue: shim creation failed");
           RETURN NIL;
         END;
-        IF fv # NIL THEN frame := Variable.CGVar (fv) END;
+        IF fv # NIL THEN frame := Variable.CGName (fv) END;
         RETURN MSIRBuilder.BuildClosureValue (msirProc, resultT, formals^,
                                               CapturesMSIR (t), frame);
       END;
@@ -899,7 +899,7 @@ PROCEDURE ToMSIR (caps: REF ARRAY OF CaptureAnalysis.Capture)
     r := NEW (REF ARRAY OF MSIRBuilder.Capture, NUMBER (caps^));
     FOR i := 0 TO LAST (caps^) DO
       WITH c = caps[i], v = c.var, m = r[i] DO
-        m.var     := Variable.CGVar (v);
+        m.var     := Variable.CGName (v);
         m.written := c.written;
         m.storage := MSIRType.Translate (Variable.StorageType (v));
         m.value   := NIL;

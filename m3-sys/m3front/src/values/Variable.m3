@@ -70,7 +70,7 @@ REVEAL
           (* ^Has allocated space in the global variable area. *)
         initAllocated : M3.Flag := FALSE;
           (* ^Static initial value has allocated space in the global constant area. *)
-        cg_var      : MSIRBuilder.Var := NIL; (* MSIR: its binding (CGVar) *)
+        cg_var      : MSIRBuilder.Var := NIL; (* MSIR: its binding (CGName) *)
         nextTWACGVar: T := NIL; (* Linked list of all Variable.Ts with a
                                    non-NIL cg_var. *)
       OVERRIDES
@@ -122,7 +122,7 @@ PROCEDURE Reset () =
   END Reset;
 
 (* EXPORTED *)
-PROCEDURE CGVar (t: T): MSIRBuilder.Var =
+PROCEDURE CGName (t: T): MSIRBuilder.Var =
   BEGIN
     IF t.cg_var = NIL THEN
       t.cg_var := MSIRBuilder.NewVar (
@@ -130,7 +130,7 @@ PROCEDURE CGVar (t: T): MSIRBuilder.Var =
       t.nextTWACGVar := TsWCGVars;  TsWCGVars := t;
     END;
     RETURN t.cg_var;
-  END CGVar;
+  END CGName;
 
 (* EXPORTED *)
 PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
@@ -139,16 +139,40 @@ PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   END BitLoc;
 
 (* EXPORTED *)
-PROCEDURE SetLValue (t: T;  addr: MSIR.Value;  elemType: MSIR.T;
-                    container: MSIR.Value) =
+PROCEDURE SetLValue (t: T;  addr, container: MSIR.Value) =
+  VAR mt := MSIRType.Translate (StorageType (t));
   BEGIN
-    MSIRBuilder.BindAddr (CGVar (t), addr, elemType, container);
+    IF mt = NIL THEN
+      MSIRBuilder.Abandon ("WITH alias: unsupported type");  RETURN
+    END;
+    MSIRBuilder.BindAddr (CGName (t), addr, mt, container);
+    IF OpenArrayType.OpenDepth (t.type) = 0 THEN DescribeAlias (t, addr, mt) END;
   END SetLValue;
 
-(* EXPORTED *)
-PROCEDURE SetBitLValue (t: T;  READONLY loc: MSIRBitLoc.T;  captured: BOOLEAN) =
+(* The alias t to a debugger: a slot holding the designator's address,
+   described as the variable one dereference further, as the CG walk declares
+   the alias (a pointer local of an indirect type).  The code reads the alias
+   through addr; an optimizer drops the slot and keeps the description. *)
+PROCEDURE DescribeAlias (t: T;  addr: MSIR.Value;  mt: MSIR.T) =
+  VAR
+    blk  := MSIRBuilder.CurrentBlock ();
+    slot := MSIR.BuildAlloca (blk, MSIRBuilder.UniqueLocalName (
+              Value.GlobalName (t, dots := FALSE, with_module := FALSE) & ".alias"),
+              MSIR.TPtr (mt));
   BEGIN
-    MSIRBuilder.BindBitField (CGVar (t), loc, captured);
+    IF slot # NIL THEN
+      MSIR.SetAllocaDbg (slot, MSIRType.DbgType (t.type), line := DeclLine (t),
+                         indirect := TRUE);
+      MSIR.BuildStore (blk, MSIR.RetypeValue (addr, MSIR.TPtr (mt)), slot);
+    END;
+  END DescribeAlias;
+
+(* EXPORTED *)
+PROCEDURE SetBitLValue (t: T;  READONLY loc: MSIRBitLoc.T) =
+  BEGIN
+    (* A nested procedure that uses the alias receives it through a view of
+       its base and index (B50). *)
+    MSIRBuilder.BindBitField (CGName (t), loc, captured := t.up_level);
   END SetBitLValue;
 
 (* t's slot is val, of MSIR type storageType, its storage width: a read
@@ -173,7 +197,7 @@ PROCEDURE BindSlot (t: T;  val: MSIR.Value;  storageType: MSIR.T) =
         signedWiden := Type.GetBounds (vType, lo, hi) AND TInt.LT (lo, TInt.Zero);
       END;
     END;
-    MSIRBuilder.BindSlot (CGVar (t), val, storageType, wideType, signedWiden);
+    MSIRBuilder.BindSlot (CGName (t), val, storageType, wideType, signedWiden);
   END BindSlot;
 
 (* EXPORTED *)
@@ -341,11 +365,6 @@ PROCEDURE IsFormal (t: T): BOOLEAN =
     RETURN (t # NIL) AND (t.formal # NIL);
   END IsFormal;
 
-PROCEDURE IsUpLevel (t: T): BOOLEAN =
-  BEGIN
-    RETURN (t # NIL) AND t.up_level;
-  END IsUpLevel;
-
 (* Externally dispatched-to: named from a nested procedure, t is one of
    its captures if it belongs to an enclosing procedure (up_level; a
    module global is never one, CaptureAnalysis.Note). *)
@@ -425,7 +444,7 @@ PROCEDURE EmitGlobal (d: Declaration) =
         MSIR.GlobalSetStructField(g, -1, addrVal);
       END;
       MSIR.ModuleAddGlobal(m, g);
-      MSIRBuilder.BindGlobal(CGVar (t), g, m);
+      MSIRBuilder.BindGlobal(CGName (t), g, m);
       MSIR.ModuleAddDbgGlobal(m, M3ID.ToText(t.name), MSIRType.DbgType(t.type),
                               DeclLine(t), MSIR.GlobalName(g), 0);
       (* The OWNER accesses this indirect global via the backing address directly
@@ -472,7 +491,7 @@ PROCEDURE EmitGlobal (d: Declaration) =
     BEGIN
       IF isTraced THEN fieldType := MSIR.TGcSlot(eltType)
                   ELSE fieldType := MSIR.TPtr(eltType) END;
-      MSIRBuilder.BindGlobalStruct(CGVar (t), g, m, infoName, byteOff, fieldType);
+      MSIRBuilder.BindGlobalStruct(CGName (t), g, m, infoName, byteOff, fieldType);
     END;
     MSIR.ModuleAddDbgGlobal(m, M3ID.ToText(t.name), MSIRType.DbgType(t.type),
                             DeclLine(t), infoName, byteOff);
@@ -502,7 +521,7 @@ PROCEDURE EmitGlobal (d: Declaration) =
       VAR cv: MSIR.Value;  save := Scanner.offset;
       BEGIN
         Scanner.offset := t.origin;  (* for its errors *)
-        cv := Expr.ConstLiteral (t.initExpr, mt);
+        cv := Expr.GenLiteral (t.initExpr, mt);
         Scanner.offset := save;
         IF cv # NIL THEN
           MSIR.ModuleAddGlobalInit (m, byteOff, cv);
@@ -579,14 +598,14 @@ PROCEDURE RegisterExtern (t: T;  imported: BOOLEAN) =
              through it.
              (Without this, indirect imported globals were dropped entirely,
              producing "unbound variable reference".) *)
-          MSIRBuilder.BindImport(CGVar (t), binderName, byteOff,
+          MSIRBuilder.BindImport(CGName (t), binderName, byteOff,
                                  MSIR.TPtr(MSIR.TVoid()),
                                  needsLoad := TRUE, dataType := mt);
         ELSE
           (* Pass the actual MSIR type (not ptr(void)) so Load returns a
              correctly-typed value for traced references (gc_ref @T) rather than
              a raw ptr that causes a type mismatch at every RETURN site. *)
-          MSIRBuilder.BindImport(CGVar (t), binderName, byteOff, mt);
+          MSIRBuilder.BindImport(CGName (t), binderName, byteOff, mt);
         END;
       END;
       RETURN;
@@ -601,7 +620,7 @@ PROCEDURE RegisterExtern (t: T;  imported: BOOLEAN) =
     FOR i := 0 TO MSIR.ModuleGlobalCount(m) - 1 DO
       g := MSIR.ModuleGlobal(m, i);
       IF MSIR.GlobalIsExternal(g) AND Text.Equal(MSIR.GlobalName(g), nm) THEN
-        MSIRBuilder.BindGlobal(CGVar (t), g, m);
+        MSIRBuilder.BindGlobal(CGName (t), g, m);
         RETURN;
       END;
     END;
@@ -615,7 +634,7 @@ PROCEDURE RegisterExtern (t: T;  imported: BOOLEAN) =
        the external symbol to its own GC map. *)
     eltType  := mt;
     g := MSIR.NewGlobal(nm, eltType, isTraced := FALSE, isExternal := TRUE);
-    MSIRBuilder.BindGlobal(CGVar (t), g, m);
+    MSIRBuilder.BindGlobal(CGName (t), g, m);
   END RegisterExtern;
 
 (* EXPORTED *)

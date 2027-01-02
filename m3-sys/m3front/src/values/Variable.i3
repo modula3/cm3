@@ -42,7 +42,6 @@ PROCEDURE InFrame (t: T): BOOLEAN;
    indirect (see Expr.LoadNeedsBarrier). *)
 
 PROCEDURE IsFormal   (t: T): BOOLEAN;
-PROCEDURE IsUpLevel  (t: T): BOOLEAN;  (* accessed from a nested procedure *)
 
 PROCEDURE GenGlobalMap (s: Scope.T): MSIR.GcMapBytes;
 (* The garbage collector's map of the scope's traced globals
@@ -53,21 +52,20 @@ PROCEDURE Load       (t: T): MSIR.Value;
    deferred default first; Value.LoadLValue does so too.  Neither adds a read
    barrier: the expression decides it. *)
 
-PROCEDURE CGVar (t: T): MSIRBuilder.Var;
-(* MSIR: t's binding (cg_var), made the first time it is asked for in the
-   unit. *)
+PROCEDURE CGName (t: T): MSIRBuilder.Var;
+(* return the back-end's name for the variable: its binding in MSIR, made the
+   first time it is asked for in the unit. *)
 
 PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
 (* MSIR: TRUE, with t's location in loc, if t is a WITH alias bound to a
    bit location (SetBitLValue). *)
 
-PROCEDURE SetLValue (t: T;  addr: MSIR.Value;  elemType: MSIR.T;
-                    container: MSIR.Value);
-PROCEDURE SetBitLValue (t: T;  READONLY loc: MSIRBitLoc.T;  captured: BOOLEAN);
-(* MSIR: bind t, a WITH alias of a designator, to its address addr, of
-   elemType's, in the heap object container (or NIL), or to its bit
-   location loc, captured if a nested procedure uses it
-   (MSIRBuilder.BindAddr, BindBitField). *)
+PROCEDURE SetLValue (t: T;  addr, container: MSIR.Value);
+(* t, a WITH alias of a designator, is at addr, in the heap object container
+   (NIL if in none), which a store to t must dirty. *)
+
+PROCEDURE SetBitLValue (t: T;  READONLY loc: MSIRBitLoc.T);
+(* t, a WITH alias of a designator that has no byte address, is at loc. *)
 
 PROCEDURE Reset ();
 
@@ -121,9 +119,6 @@ PROCEDURE NeedGlobalInit (t: T): BOOLEAN;
 PROCEDURE ParseTrace (): Tracer.T;
 PROCEDURE BindTrace  (t: T;  x: Tracer.T);
 PROCEDURE CheckTrace (x: Tracer.T;  VAR cs: Value.CheckState);
-PROCEDURE DeclLine (t: T): INTEGER;
-(* The source line t is declared on, for debug information. *)
-
 PROCEDURE ScheduleTrace (t: T);
 
 END Variable.

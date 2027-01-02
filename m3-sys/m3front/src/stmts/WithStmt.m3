@@ -13,7 +13,7 @@ IMPORT M3ID, Expr, Scope, Value, Variable, OpenArrayType;
 IMPORT Type, Stmt, StmtRep, Token, Tracer, AssignStmt;
 IMPORT ArrayExpr;
 FROM Scanner IMPORT Match, MatchID, GetToken, cur;
-IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis;
+IMPORT MSIR, MSIRBitLoc, MSIRBuilder, CaptureAnalysis;
 
 TYPE
   Kind = {designator, openarray, structure, other};
@@ -121,10 +121,6 @@ PROCEDURE Compile (p: P) =
   VAR
     addr:               MSIR.Value := NIL;
     val:                MSIR.Value := NIL;
-    mt:                 MSIR.T;
-    t:                  Type.T;
-    global, indirect,
-    lhs:                BOOLEAN;
     bitField          := FALSE;
     bfLoc:              MSIRBitLoc.T;
     container:          MSIR.Value;   (* heap object holding the designator *)
@@ -182,48 +178,17 @@ PROCEDURE Compile (p: P) =
     CASE p.kind OF
     | Kind.designator =>
         IF bitField THEN
-          (* A nested procedure that uses the alias receives it through a
-             view of its base and index (B50). *)
-          Variable.SetBitLValue (p.var, bfLoc,
-                                 captured := Variable.IsUpLevel (p.var));
+          Variable.SetBitLValue (p.var, bfLoc);
         ELSIF val # NIL THEN
           IF NOT StoreValue (p, val) THEN
             MSIRBuilder.Abandon ("WITH designator: no local slot");  RETURN
           END;
         ELSE
-          Variable.Split (p.var, t, global, indirect, lhs);
-          mt := MSIRType.Translate (Variable.StorageType (p.var));
-          IF mt = NIL THEN
-            MSIRBuilder.Abandon ("WITH designator: unsupported type");
-            RETURN;
-          END;
-          Variable.SetLValue (p.var, addr, mt, container);
-          (* The alias to a debugger: a slot holding the designator's
-             address, described as the variable one dereference further,
-             as the CG walk declares the alias (a pointer local of an
-             indirect type).  The code reads the alias through addr; an
-             optimizer drops the slot and keeps the description. *)
-          VAR blk := MSIRBuilder.CurrentBlock ();
-              slot := MSIR.BuildAlloca (blk, MSIRBuilder.UniqueLocalName (
-                        Value.GlobalName (p.var, dots := FALSE, with_module := FALSE) & ".alias"),
-                        MSIR.TPtr (mt));
-          BEGIN
-            IF slot # NIL THEN
-              MSIR.SetAllocaDbg (slot, MSIRType.DbgType (t),
-                                 line := Variable.DeclLine (p.var),
-                                 indirect := TRUE);
-              MSIR.BuildStore (blk, MSIR.RetypeValue (addr, MSIR.TPtr (mt)), slot);
-            END;
-          END;
+          Variable.SetLValue (p.var, addr, container);
         END;
 
     | Kind.openarray =>
-        Variable.Split (p.var, t, global, indirect, lhs);
-        mt := MSIRType.Translate (Variable.StorageType (p.var));
-        IF mt = NIL THEN
-          MSIRBuilder.Abandon ("WITH open array: unsupported type");  RETURN
-        END;
-        Variable.SetLValue (p.var, addr, mt, container);
+        Variable.SetLValue (p.var, addr, container);
 
     | Kind.other, Kind.structure =>
         IF NOT StoreValue (p, val) THEN
