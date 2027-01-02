@@ -8,7 +8,7 @@
 
 MODULE Subarray;
 
-IMPORT M3CG, CallExpr, Expr, ExprRep, Type, Procedure, Error, ArrayType, Card;
+IMPORT Align, M3CG, CallExpr, Expr, ExprRep, Type, Procedure, Error, ArrayType, Card;
 IMPORT OpenArrayType, CheckExpr, Host, Target, TInt, M3RT, IntegerExpr;
 IMPORT ErrType, ArrayExpr;
 IMPORT MSIR, MSIRBuilder, MSIRType;
@@ -109,7 +109,7 @@ PROCEDURE SubarrayExprAlign (ce: CallExpr.T): Type.BitAlignT =
       END; 
       eltPack  := ArrayType.EltPack (arrayType);
     END;
-    RETURN Expr.GCD (align, eltPack);
+    RETURN Align.GCD (align, eltPack);
   END SubarrayExprAlign;
 
 PROCEDURE GetCard (e: Expr.T;  VAR i: INTEGER;  VAR x: Target.Int): BOOLEAN =

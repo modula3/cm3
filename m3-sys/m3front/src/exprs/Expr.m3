@@ -121,7 +121,8 @@ PROCEDURE DefaultCheckUseFailure (<*UNUSED*>e: M3.Expr): BOOLEAN =
 
 (* EXPORTED: (ExprRep)*)
 PROCEDURE NoBitLoc (<*UNUSED*> e: M3.Expr;
-                        <*UNUSED*> VAR loc: MSIRBitLoc.T): BOOLEAN =
+                        <*UNUSED*> VAR loc: MSIRBitLoc.T;
+                        <*UNUSED*> wholeBytes: BOOLEAN): BOOLEAN =
   BEGIN
     RETURN FALSE;
   END NoBitLoc;
@@ -347,20 +348,6 @@ PROCEDURE IsMisaligned (t: T): BOOLEAN =
     RETURN info.class # Type.Class.OpenArray AND Alignment (t) < info.alignment;
   END IsMisaligned;
 
-(* EXPORTED: *)
-PROCEDURE GCD (a, b: INTEGER): INTEGER =
-  VAR c: INTEGER;
-  BEGIN
-    a := ABS (a);
-    b := ABS (b);
-    IF (b = 0) THEN RETURN a END;
-    LOOP
-      c := a MOD b;
-      IF (c = 0) THEN RETURN b END;
-      a := b; b := c;
-    END;
-  END GCD;
-
 (* Multi-use overrides for exprAlign, declared in ExprRep:  *)
 
 PROCEDURE ExprAlignDefault (e: T): Type.BitAlignT =
@@ -516,17 +503,11 @@ PROCEDURE NoLiteral (<*UNUSED*> e: T;  <*UNUSED*> ft: MSIR.T): MSIR.Value =
   END NoLiteral;
 
 PROCEDURE GenLiteral (t: T;  ft: MSIR.T): MSIR.Value =
-  BEGIN
-    IF (t # NIL) THEN Type.Compile (t.type) END;
-    RETURN t.genLiteral (ft);
-  END GenLiteral;
-
-PROCEDURE ConstLiteral (t: T;  ft: MSIR.T): MSIR.Value =
   VAR folded := ConstValue (t);
   BEGIN
     IF folded = NIL THEN RETURN NIL END;
     RETURN folded.genLiteral (ft);
-  END ConstLiteral;
+  END GenLiteral;
 
 PROCEDURE PackConst (t: T;  type: Type.T;  bitOff: INTEGER;
                      image: MSIRBuilder.ConstImage): BOOLEAN =
@@ -550,7 +531,7 @@ PROCEDURE PackScalar (e: T;  t: Type.T;  bitOff: INTEGER;
     n: INTEGER;
   BEGIN
     EVAL Type.CheckInfo (t, info);
-    fv := ConstLiteral (e, mt);
+    fv := GenLiteral (e, mt);
     IF fv = NIL THEN RETURN FALSE END;
     IF MSIRType.IsPointer (mt) THEN
       (* an address, or NIL: kept apart if the image keeps addresses; else
@@ -641,10 +622,11 @@ PROCEDURE HeapLValue (t: T;  VAR container: MSIR.Value): MSIR.Value =
     RETURN t.compileLV (container);
   END HeapLValue;
 
-PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T;
+                  wholeBytes := FALSE): BOOLEAN =
   BEGIN
     IF (t = NIL) THEN RETURN FALSE END;
-    RETURN t.bitLoc (loc);
+    RETURN t.bitLoc (loc, wholeBytes);
   END BitLoc;
 
 PROCEDURE CheckUseFailure (t: T): BOOLEAN =

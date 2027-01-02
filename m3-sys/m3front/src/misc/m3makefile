@@ -10,6 +10,7 @@ Module ("M3Front")
 Module ("M3Compiler")
 
 module ("M3")
+module ("Align")
 module ("M3Header")
 module ("M3String")
 module ("M3WString")

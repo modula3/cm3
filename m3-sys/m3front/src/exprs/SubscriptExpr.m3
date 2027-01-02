@@ -8,7 +8,7 @@
 
 MODULE SubscriptExpr;
 
-IMPORT M3CG, Expr, ExprRep, ArrayType, Error, Type, Int, LInt, QualifyExpr;
+IMPORT Align, M3CG, Expr, ExprRep, ArrayType, Error, Type, Int, LInt, QualifyExpr;
 IMPORT ArrayExpr, OpenArrayType, Host, EnumExpr;
 IMPORT CheckExpr, SubtractExpr, IntegerExpr, ErrType;
 IMPORT RefType, DerefExpr, Target, TInt, M3RT;
@@ -292,7 +292,7 @@ PROCEDURE SubscriptExprAlign (p: P): Type.BitAlignT =
           RETURN arrayAlign (* element's align is no smaller than array's. *);
         END
       END;
-      RETURN Expr.GCD (arrayAlign, eltPack);
+      RETURN Align.GCD (arrayAlign, eltPack);
     END;
     RETURN Expr.Alignment (p.a);
   END SubscriptExprAlign;
@@ -787,7 +787,8 @@ PROCEDURE GetOpenPackedBase (p: P;  VAR idxVal: MSIR.Value;
     RETURN MSIR.BuildOpenArrayElemAddr (blk, "", oa, zeros^);
   END GetOpenPackedBase;
 
-PROCEDURE BitLocElem (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+PROCEDURE BitLocElem (p: P;  VAR loc: MSIRBitLoc.T;
+                      <*UNUSED*> wholeBytes: BOOLEAN): BOOLEAN =
 (* bitLoc: the location of an element that has no byte address, with
    the array and index evaluated once: an element of a packed array whose
    elements are addressed by bits, or an element of any fixed array that is
@@ -897,7 +898,7 @@ PROCEDURE ElemOfBitLoc (p: P;  READONLY aLoc: MSIRBitLoc.T;
       ELSE
         (* both run-time parts in one, in units of their common divisor *)
         aScale := loc.scale;
-        g := GCD (aScale, eltPack);
+        g := Align.GCD (aScale, eltPack);
         aIdx := loc.idx;
         IF MSIR.BitWidth (MSIR.ValueType (aIdx)) < Target.Integer.size THEN
           aIdx := MSIR.BuildZExt (blk, "", aIdx, intT);
@@ -919,13 +920,6 @@ PROCEDURE ElemOfBitLoc (p: P;  READONLY aLoc: MSIRBitLoc.T;
     MSIRBuilder.NarrowUnit (loc);
     RETURN TRUE;
   END ElemOfBitLoc;
-
-PROCEDURE GCD (a, b: INTEGER): INTEGER =
-  VAR t: INTEGER;
-  BEGIN
-    WHILE b # 0 DO t := a MOD b;  a := b;  b := t END;
-    RETURN a;
-  END GCD;
 
 PROCEDURE Index (p: P): MSIR.Value =
 (* The element's index from the array's first, as an integer of the
@@ -960,7 +954,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
        (flat bit-packed data, p277, p269 EI4): no element address. *)
     VAR loc: MSIRBitLoc.T;
     BEGIN
-      IF BitLocElem (p, loc) THEN RETURN MSIRType.LoadBitLoc (loc) END;
+      IF BitLocElem (p, loc, wholeBytes := FALSE) THEN RETURN MSIRType.LoadBitLoc (loc) END;
       IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
     END;
     addr := Expr.CompileLValue (p);

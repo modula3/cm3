@@ -114,6 +114,7 @@ PROCEDURE NewMethodList (minArgs, maxArgs: INTEGER;
                          noteWriter   : NoteWriter;
                          builtinAlign : BuiltinAlign := BuiltinAlignDefault;
                          compilerBitLoc : CompilerBitLoc := NIL;
+                         capturer     : Capturer := NIL;
                    (* usesAssignProtocol : Predicate; *)
                         ): MethodList =
   VAR m: MethodList;
@@ -139,6 +140,7 @@ PROCEDURE NewMethodList (minArgs, maxArgs: INTEGER;
     m.builtinAlign := builtinAlign;
     m.compilerBitLoc := compilerBitLoc;
     m.capture      := CaptureDefault;  (* default: all args are reads *)
+    IF capturer # NIL THEN m.capture := capturer END;
     RETURN m;
   END NewMethodList;
 
@@ -319,9 +321,6 @@ PROCEDURE CallExprAlign (p: T): Type.BitAlignT =
     END;
   END CallExprAlign;
 
-PROCEDURE SetMethodCapture (ml: MethodList;  c: Capturer) =
-  BEGIN ml.capture := c END SetMethodCapture;
-
 PROCEDURE BuiltinAlignDefault (p: T): Type.BitAlignT =
   VAR
     resultType : Type.T;
@@ -407,7 +406,8 @@ PROCEDURE CompileLV (p: T;  VAR container: MSIR.Value): MSIR.Value =
     RETURN p.methods.compilerLV (p, container);
   END CompileLV;
 
-PROCEDURE BitLoc (p: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+PROCEDURE BitLoc (p: T;  VAR loc: MSIRBitLoc.T;
+                  <*UNUSED*> wholeBytes: BOOLEAN): BOOLEAN =
   BEGIN
     IF p.methods = NIL OR p.methods.compilerBitLoc = NIL THEN RETURN FALSE END;
     RETURN p.methods.compilerBitLoc (p, loc);

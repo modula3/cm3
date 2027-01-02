@@ -720,7 +720,7 @@ PROCEDURE TryCompileConst(e: Expr.T; VAR v: MSIR.Value): BOOLEAN =
       ELSIF p.map^[k].expr = NIL THEN
         fields[i] := MSIR.ConstZero(ft);  INC(k);
       ELSE
-        fv := Expr.ConstLiteral(p.map^[k].expr, ft);  INC(k);
+        fv := Expr.GenLiteral(p.map^[k].expr, ft);  INC(k);
         IF fv = NIL THEN
           (* A pointer/reference field whose constant value we cannot otherwise
              represent (e.g. an ADDRESS field defaulting to NIL, like InfoMap.map)

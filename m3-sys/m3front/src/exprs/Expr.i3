@@ -123,10 +123,6 @@ PROCEDURE IsMisaligned (t: T): BOOLEAN;
    its type wants: part of a packed field at an odd offset.  It cannot be
    passed by reference, since the callee counts on its formal's type. *)
 
-PROCEDURE GCD (a, b: INTEGER): INTEGER;
-(* The greatest x that divides both a and b: the alignment two alignments
-   or an alignment and an offset have in common. *)
-
 
 (*** phase 4 ****)
 
@@ -144,12 +140,18 @@ PROCEDURE HeapLValue (t: T;  VAR container: MSIR.Value): MSIR.Value;
 (* CompileLValue, also returning the heap object that holds the lvalue (NIL if
    none): a store through the address must dirty it.  For assignments, VAR
    arguments, atomic stores and WITH bindings. *)
-PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
+PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T;
+                  wholeBytes := FALSE): BOOLEAN;
 (* If designator t has no byte address (a sub-byte field or element, or a
    bit-field WITH alias), evaluate its base once, set loc, and return TRUE;
    reads and writes then go through MSIRBuilder.ExtractBitLoc/InsertBitLoc.
    Otherwise return FALSE having emitted nothing, unless the base could not
-   be compiled, in which case MSIRBuilder.Abandon has been called. *)
+   be compiled, in which case MSIRBuilder.Abandon has been called.
+   With wholeBytes, for a load or a store of t's value, t may also be a
+   packed ordinal field of whole bytes that no one load or store of its own
+   size does for (24 bits, or 16 at an odd byte) and that has a unit
+   (MSIRBitLoc).  Such a field has a byte address too, which a VAR parameter
+   can take. *)
 
 PROCEDURE NoteWrite (t: T);
 (* generates any tracing implied by a write to 't' *)
@@ -158,14 +160,10 @@ PROCEDURE IsEqual (a, b: T;  x: M3.EqAssumption): BOOLEAN;
 (* TRUE iff (value(a) = value(b)), assuming a constant global store
    and the type equalities represented by 'x'.  *)
 
-(* A PURE constant MSIR value for this (folded) constant expr, for a
-   global/static initializer (emits no IR).  NIL if none.  ft is the desired
-   MSIR type (may be NIL). *)
 PROCEDURE GenLiteral (t: T;  ft: MSIR.T): MSIR.Value;
-
-PROCEDURE ConstLiteral (t: T;  ft: MSIR.T): MSIR.Value;
-(* GenLiteral of the constant t folds to (ConstValue); NIL if t is not
-   constant or has no static-constant form. *)
+(* The constant t folds to (ConstValue), of the MSIR type ft (which may be
+   NIL), for a global's initializer: emits no code.  NIL if t is not constant
+   or has no such form. *)
 
 PROCEDURE PackConst (t: T;  type: M3.Type;  bitOff: INTEGER;
                      image: MSIRBuilder.ConstImage): BOOLEAN;

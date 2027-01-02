@@ -307,7 +307,8 @@ PROCEDURE CaptureLV (p: P;  ca: CaptureAnalysis.T) =
   END CaptureLV;
 
 (* MSIR: rvalue LOOPHOLE *)
-PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T;
+                  <*UNUSED*> wholeBytes: BOOLEAN): BOOLEAN =
 (* bitLoc: a LOOPHOLE of a designator that has no byte address (a
    sub-byte field or element) is the same bits seen as p.tipe.  Without
    this, a WITH alias or an assignment through the LOOPHOLE worked on a

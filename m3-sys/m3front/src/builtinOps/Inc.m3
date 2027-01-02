@@ -43,8 +43,8 @@ PROCEDURE Initialize () =
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
-                                 CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodCapture (Z, Capture);
+                                 CallExpr.NotWritable, (* noteWriter *)
+                                 capturer := Capture);
     Procedure.DefinePredefined ("INC", Z, TRUE);
   END Initialize;
 

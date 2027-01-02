@@ -8,7 +8,7 @@
 
 MODULE ArrayType;
 
-IMPORT M3, M3CG, Type, TypeRep, Error, Token;
+IMPORT Align, M3, M3CG, Type, TypeRep, Error, Token;
 IMPORT OpenArrayType, RecordType;
 IMPORT Word, Target, TInt, TipeMap, TipeDesc, ErrType;
 IMPORT MSIR, MSIRBuilder, MSIRType;
@@ -435,13 +435,6 @@ PROCEDURE InitCoster (p: P; zeroed: BOOLEAN): INTEGER =
 CONST MaxUnrolledInits = 4;      (* element inits emitted inline *)
       MaxSubByteInits  = 256;    (* likewise, of elements not on bytes *)
 
-PROCEDURE GCD (a, b: INTEGER): INTEGER =
-  VAR t: INTEGER;
-  BEGIN
-    WHILE b # 0 DO t := a MOD b;  a := b;  b := t END;
-    RETURN a;
-  END GCD;
-
 PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
                    zeroed: BOOLEAN) =
   VAR
@@ -461,7 +454,7 @@ PROCEDURE GenInit (p: P;  base: MSIR.Value;  bitOff: INTEGER;
            together (two of four bits, eight of twelve): each element of a
            group is at a known bit offset from the group's first byte.
            Then the elements left over. *)
-        VAR per  := Target.Byte DIV GCD (p.elt_pack, Target.Byte);
+        VAR per  := Target.Byte DIV Align.GCD (p.elt_pack, Target.Byte);
             full := p.n_elts DIV per;
             grp  : MSIR.Value;
         BEGIN

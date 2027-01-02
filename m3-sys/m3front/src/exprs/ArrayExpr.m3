@@ -65,7 +65,7 @@ TYPE LevelInfoTyp = RECORD
 TYPE LevelsTyp = REF ARRAY OF LevelInfoTyp;
 
 (* Properties of an array constructor: *)
-REVEAL 
+TYPE
   T = Expr.T BRANDED "ArrayExpr.T" OBJECT
     (* Field repType, inherited from Expr.T:
        The type used in RT representation of the constructor.  Equals targetType
@@ -190,15 +190,15 @@ PROCEDURE ArrayConstrExpr (expr: Expr.T): T =
   END ArrayConstrExpr;
 
 (* EXPORTED: *) 
-PROCEDURE NoteNested (constr: T) =
-(* PRE: constr has not been checked. *)
-(* Mark constr as nested (ArrayExpr nested inside an ArrayExpr, directly,
-   except for a possible ConsExpr in between.  In particular, must not
-   be accessed by the outer ArrayExpr through a named constant. *)
+PROCEDURE NoteNested (constr: Expr.T) =
   BEGIN
-    IF constr = NIL THEN RETURN END;
-    <* ASSERT constr.state < StateTyp.Checking *>
-    constr.isNested := TRUE 
+    TYPECASE constr OF
+    | NULL => RETURN;
+    | T (p) =>
+        <* ASSERT p.state < StateTyp.Checking *>
+        p.isNested := TRUE;
+    ELSE <*ASSERT FALSE*>
+    END;
   END NoteNested;
 
 (* EXPORTED: *) 
@@ -2234,14 +2234,14 @@ PROCEDURE ConstEltValue (elt: Expr.T;  eltMsir: MSIR.T): MSIR.Value =
     IF AddressExpr.Split (Expr.ConstValue (elt), addr) THEN
       (* an address constant: its static image (other than NIL it has no
          value without a block to convert in) *)
-      cv := Expr.ConstLiteral (elt, eltMsir);
+      cv := Expr.GenLiteral (elt, eltMsir);
       IF cv # NIL THEN RETURN cv END;
     END;
     IF SetExpr.Is (Expr.ConstValue (elt)) THEN
       (* A constant set, as data: Compile builds a multi-word set from
          set intrinsics, and a global's initializer has no block for them
          (sgml's SymSet, an array of SET OF Symbol). *)
-      cv := Expr.ConstLiteral (elt, eltMsir);
+      cv := Expr.GenLiteral (elt, eltMsir);
       IF cv # NIL THEN RETURN cv END;
     END;
     v := Expr.Compile (elt);

@@ -10,7 +10,7 @@ MODULE Adr;
 
 IMPORT CallExpr, Expr, ExprRep, Procedure, Error, Module, Addr;
 IMPORT RefType, Type, Host, Target;
-IMPORT MSIR, MSIRBuilder, MSIRBitLoc, M3CG, QualifyExpr;
+IMPORT MSIR, MSIRBuilder, MSIRBitLoc, M3CG;
 
 VAR Z: CallExpr.MethodList;
 
@@ -77,8 +77,6 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
       RETURN lv;
     END;
     IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
-    lv := QualifyExpr.FieldByteAddr (ce.args[0]);
-    IF lv # NIL THEN RETURN lv END;
     MSIRBuilder.Abandon ("ADR: argument has no addressable lvalue");
     RETURN NIL;
   END Compile;

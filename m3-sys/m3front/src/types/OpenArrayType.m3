@@ -8,7 +8,7 @@
 
 MODULE OpenArrayType;
 
-IMPORT M3, M3CG, Type, TypeRep, Error, Target, TInt, Word;
+IMPORT Align, M3, M3CG, Type, TypeRep, Error, Target, TInt, Word;
 IMPORT ArrayType, PackedType, RecordType, TipeMap, TipeDesc;
 IMPORT MSIR, MSIRBuilder, MSIRType, M3RT;
 IMPORT WebInfo;
@@ -328,7 +328,7 @@ PROCEDURE InitSubByteElts (elt: Type.T;  pack: INTEGER;
      left over, fewer than a group, each under a test of the count. *)
   VAR
     intT     := MSIR.TI (Target.Integer.size);
-    per      := Target.Byte DIV GCD (pack, Target.Byte);
+    per      := Target.Byte DIV Align.GCD (pack, Target.Byte);
     grpBytes := per * pack DIV Target.Byte;
     b        := MSIRBuilder.CurrentBlock ();
     full, rem, idx, grp, tail: MSIR.Value;
@@ -363,13 +363,6 @@ PROCEDURE InitSubByteElts (elt: Type.T;  pack: INTEGER;
       MSIRBuilder.SetCurrentBlock (nextB);
     END;
   END InitSubByteElts;
-
-PROCEDURE GCD (a, b: INTEGER): INTEGER =
-  VAR t: INTEGER;
-  BEGIN
-    WHILE b # 0 DO t := a MOD b;  a := b;  b := t END;
-    RETURN a;
-  END GCD;
 
 (* The open array type in m's type table (O24): its MSIR open array. *)
 PROCEDURE Describe (p: P;  m: MSIR.Module) =

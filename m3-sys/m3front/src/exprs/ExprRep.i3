@@ -61,7 +61,7 @@ REVEAL
        IR.  ft is the desired MSIR type (may be NIL).
        Returns NIL when this expr kind has no static-constant MSIR form.  Each
        const-capable leaf *Expr overrides this (Integer/Enum/Reel/Text/Proc/Set/
-       Array/Record).  Expr.ConstLiteral folds first. *)
+       Array/Record).  Expr.GenLiteral folds first. *)
     packConst (t: M3.Type;  bitOff: INTEGER;
                image: MSIRBuilder.ConstImage): BOOLEAN
                                                    := PackScalar;
@@ -75,7 +75,8 @@ REVEAL
     checkUseFailure (): BOOLEAN                    := DefaultCheckUseFailure;
     (* Emit the fault for a use that is a statically detected runtime error
        and return FALSE (D22). *)
-    bitLoc (VAR loc: MSIRBitLoc.T): BOOLEAN     := NoBitLoc;
+    bitLoc (VAR loc: MSIRBitLoc.T;  wholeBytes: BOOLEAN): BOOLEAN
+                                                   := NoBitLoc;
     (* The location of this designator when it has no byte address (sub-byte
        field or element, bit-field WITH alias); see Expr.BitLoc.  FALSE,
        emitting nothing, for designators addressed through
@@ -154,7 +155,8 @@ PROCEDURE StaticLengthDefault (e: M3.Expr): Expr.lengthTyp;
 PROCEDURE UsesAssignProtocolDefault (e: M3.Expr): BOOLEAN;
 PROCEDURE DefaultUseCanSucceed (e: M3.Expr): BOOLEAN;
 PROCEDURE DefaultCheckUseFailure (e: M3.Expr): BOOLEAN;
-PROCEDURE NoBitLoc (e: M3.Expr;  VAR loc: MSIRBitLoc.T): BOOLEAN;
+PROCEDURE NoBitLoc (e: M3.Expr;  VAR loc: MSIRBitLoc.T;
+                    wholeBytes: BOOLEAN): BOOLEAN;
 
 PROCEDURE EqCheckA  (e: Ta;  x: M3.Expr;  z: M3.EqAssumption): BOOLEAN;
 PROCEDURE EqCheckAB (e: Tab; x: M3.Expr;  z: M3.EqAssumption): BOOLEAN;

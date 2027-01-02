@@ -8,7 +8,7 @@
 
 MODULE Dec;
 
-IMPORT M3CG, CallExpr, Expr, ExprRep, Type, Procedure, Error, Int, LInt, Module, QualifyExpr;
+IMPORT M3CG, CallExpr, Expr, ExprRep, Type, Procedure, Error, Int, LInt, Module;
 IMPORT M3ID, Addr, Target, TInt, Host, NamedExpr, MSIR, MSIRBitLoc, MSIRBuilder, MSIRType;
 IMPORT CaptureAnalysis, CheckExpr, OverflowChk;
 
@@ -77,9 +77,7 @@ PROCEDURE Update (ce: CallExpr.T;  dec: BOOLEAN): MSIR.Value =
     loc     : MSIRBitLoc.T;
   BEGIN
     IF NOT MSIRBuilder.InProc () THEN RETURN NIL END;
-    IF Expr.BitLoc (lhsExpr, loc)
-       OR NOT MSIRBuilder.IsAbandoned ()
-          AND QualifyExpr.UnitLoc (lhsExpr, loc) THEN
+    IF Expr.BitLoc (lhsExpr, loc, wholeBytes := TRUE) THEN
       (* Packed sub-byte field or element: read-modify-write at its bit
          location, whose base is evaluated once (B8). *)
       IF NOT Delta (ce, delta) THEN RETURN NIL END;
@@ -248,8 +246,8 @@ PROCEDURE Initialize () =
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
-                                 CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodCapture (Z, Capture);
+                                 CallExpr.NotWritable, (* noteWriter *)
+                                 capturer := Capture);
     Procedure.DefinePredefined ("DEC", Z, TRUE);
   END Initialize;
 

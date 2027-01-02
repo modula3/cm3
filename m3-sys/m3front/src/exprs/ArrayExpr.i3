@@ -11,17 +11,12 @@ INTERFACE ArrayExpr;
 
 IMPORT Type, Expr, Target, M3CG, MSIR;
 
-TYPE T <: Expr.T;
-
 PROCEDURE New
   (type: Type.T; args: Expr.List; dots: BOOLEAN): Expr.T;
 (* PRE: type is a fixed or open array type. *)
 
-PROCEDURE ArrayConstrExpr (expr: Expr.T): T;
-(* Look through a ConsExpr for an ArrayExpr.  NIL if not. *)
-
-PROCEDURE NoteNested (constr: T);
-(* PRE: constr has not been checked. *)
+PROCEDURE NoteNested (constr: Expr.T);
+(* PRE: constr is an array constructor that has not been checked. *)
 (* Mark constr as nested (ArrayExpr nested inside an ArrayExpr, directly,
    except for a possible ConsExpr in between.  In particular, must not
    be accessed by the outer ArrayExpr through a named constant. *)

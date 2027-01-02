@@ -169,10 +169,16 @@ VAR
   imagesOf : MSIR.Module := NIL;
   images   : T := NIL;
 
+(* t's value is an array constructor. *)
+PROCEDURE IsArray (t: T): BOOLEAN =
+  BEGIN
+    RETURN ArrayExpr.Is (Expr.StripNamedCons (t.valExpr));
+  END IsArray;
+
 PROCEDURE HasImage (t: T): BOOLEAN =
   VAR fields: Value.T;
   BEGIN
-    RETURN ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL
+    RETURN IsArray (t)
         OR RecordType.Split (t.tipe, fields);
   END HasImage;
 
@@ -190,11 +196,11 @@ PROCEDURE Image (t: T): MSIR.Value =
       imagesOf := m;
     END;
     IF t.image # NIL THEN RETURN t.image END;
-    IF ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL THEN
+    IF IsArray (t) THEN
       v := ArrayExpr.ConstArray (t.valExpr);
     ELSE
       mt := MSIRType.Translate (t.tipe);
-      IF mt # NIL THEN v := Expr.ConstLiteral (t.valExpr, mt) END;
+      IF mt # NIL THEN v := Expr.GenLiteral (t.valExpr, mt) END;
       IF v # NIL THEN
         (* a record laid out as bits can have an image of another type
            (RecordExpr.TryPackedRecordConst) *)
@@ -266,13 +272,13 @@ PROCEDURE DeclareImage (t: T) =
     IF m = NIL OR NOT t.structured OR t.imported THEN RETURN END;
     IF OpenArrayType.OpenDepth (t.tipe) > 0 THEN
       image := ArrayExpr.ConstDope (t.valExpr, Image (t));
-    ELSIF ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL THEN
+    ELSIF IsArray (t) THEN
       image := Image (t);
     ELSE
       (* This unit need not have a copy of a record it does not use: only
          check that the value can be laid out. *)
       mt := MSIRType.Translate (t.tipe);
-      IF mt # NIL THEN image := Expr.ConstLiteral (t.valExpr, mt) END;
+      IF mt # NIL THEN image := Expr.GenLiteral (t.valExpr, mt) END;
     END;
     IF image = NIL THEN
       MSIR.ModuleSetIncomplete (m, "no MSIR image of constant " & t.qualName);

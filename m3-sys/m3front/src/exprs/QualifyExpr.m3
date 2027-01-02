@@ -8,7 +8,7 @@
 
 MODULE QualifyExpr;
 
-IMPORT M3, M3ID, M3CG, Expr, ExprRep, Value, Type, Module;
+IMPORT Align, M3, M3ID, M3CG, Expr, ExprRep, Value, Type, Module;
 IMPORT RecordType, ObjectType, OpaqueType, Variable, VarExpr, Scope;
 IMPORT EnumType, RefType, DerefExpr, NilChkExpr, NamedExpr, Error, ProcType;
 IMPORT ErrType, RecordExpr, TypeExpr, MethodExpr, ProcExpr;
@@ -59,7 +59,7 @@ TYPE
         captureLV := CaptureLV;
         compile           := Compile;
         compileLV := CompileLV;
-        bitLoc            := BitLoc;
+        bitLoc            := Locate;
         inFrame           := InFrame;
       END;
 
@@ -290,7 +290,7 @@ PROCEDURE QualifyExprAlign (p: P): Type.BitAlignT =
     
     CASE p.class <*NOWARN*>
     OF Class.recField =>
-        result := Expr.GCD (Expr.Alignment (p.lhsExpr), fieldInfo.offset);
+        result := Align.GCD (Expr.Alignment (p.lhsExpr), fieldInfo.offset);
         (* Less than the field's type wants, if the record is a packed field
            that is not aligned as its own type is. *)
         RETURN result;
@@ -309,7 +309,7 @@ PROCEDURE QualifyExprAlign (p: P): Type.BitAlignT =
           fieldsAlign
             := MAX (fieldsAlign, ObjectType.FieldAlignment (lhsRepType) );
         END;
-        result := Expr.GCD (MAX (fieldsAlign, fieldTypeAlign), fieldInfo.offset);
+        result := Align.GCD (MAX (fieldsAlign, fieldTypeAlign), fieldInfo.offset);
         <*ASSERT result MOD fieldTypeAlign = 0 *>
         RETURN result;
     END (*CASE*)
@@ -774,25 +774,6 @@ PROCEDURE CompileMethodCall (e: Expr.T;  args: ArgsMSIR;
     RETURN TRUE;
   END CompileMethodCall;
 
-(* bitLoc: the location of a sub-byte record or object field, or of
-   any field of a record that itself has no byte address (a BITS n FOR
-   RECORD field at a bit offset).  The base is evaluated once.  FALSE,
-   emitting nothing, for byte-addressed fields. *)
-PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
-  BEGIN
-    RETURN Locate (p, loc, wholeBytes := FALSE);
-  END BitLoc;
-
-(*EXPORTED*)
-PROCEDURE UnitLoc (e: Expr.T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
-  BEGIN
-    TYPECASE e OF
-    | NULL => RETURN FALSE;
-    | P(p) => RETURN Locate (p, loc, wholeBytes := TRUE);
-    ELSE      RETURN FALSE;
-    END;
-  END UnitLoc;
-
 (*EXPORTED*)
 PROCEDURE UnitOf (fields: Value.T;  align, first, end: INTEGER;
                   offset, width: INTEGER): INTEGER =
@@ -875,7 +856,11 @@ PROCEDURE IsOddBytes (p: P;  READONLY f: Field.Info;
        AND NOT Expr.IsAligned (p);
   END IsOddBytes;
 
-(* BitLoc, or if wholeBytes UnitLoc. *)
+(* bitLoc: the location of a sub-byte record or object field, or of
+   any field of a record that itself has no byte address (a BITS n FOR
+   RECORD field at a bit offset).  The base is evaluated once.  FALSE,
+   emitting nothing, for byte-addressed fields, unless
+   wholeBytes asks for the unit of one (Expr.BitLoc). *)
 PROCEDURE Locate (p: P;  VAR loc: MSIRBitLoc.T;  wholeBytes: BOOLEAN): BOOLEAN =
   VAR
     fieldInfo : Field.Info;
@@ -1051,26 +1036,6 @@ PROCEDURE LoadFieldValue (addr: MSIR.Value;  naturalT: MSIR.T;
 
 
 (*EXPORTED*)
-PROCEDURE FieldByteAddr (e: Expr.T): MSIR.Value =
-  VAR p: P;  fieldInfo: Field.Info;  baseAddr: MSIR.Value;
-  BEGIN
-    TYPECASE e OF
-    | NULL => RETURN NIL;
-    | P(x) => p := x;
-    ELSE      RETURN NIL;
-    END;
-    Resolve (p);
-    IF p.class # Class.recField THEN RETURN NIL END;
-    Field.Split (p.rhsValue, fieldInfo);
-    IF fieldInfo.offset MOD Target.Byte # 0 THEN RETURN NIL END;
-    baseAddr := Expr.CompileLValue (p.lhsExpr);
-    IF baseAddr = NIL THEN RETURN NIL END;
-    RETURN MSIRBuilder.BuildFieldAddr (MSIRBuilder.CurrentBlock (), baseAddr,
-             fieldInfo.offset DIV Target.Byte, MSIR.FieldIn.Record,
-             fieldInfo.index, NIL,
-             MSIRType.FieldOf (p.holder, fieldInfo.name));
-  END FieldByteAddr;
-
 PROCEDURE Compile (p: P): MSIR.Value =
   VAR fieldInfo: Field.Info;  fieldType: MSIR.T;  addr: MSIR.Value;
       folded: Expr.T;

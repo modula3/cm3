@@ -396,8 +396,8 @@ PROCEDURE Initialize () =
                                  CallExpr.NoBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
-                                 CallExpr.NotWritable (* noteWriter *));
-    CallExpr.SetMethodCapture   (Methods, Capture);
+                                 CallExpr.NotWritable, (* noteWriter *)
+                                 capturer := Capture);
   END Initialize;
 
 BEGIN

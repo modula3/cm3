@@ -62,11 +62,13 @@ PROCEDURE NewMethodList
    isDesignator : Predicate;
    noteWriter   : NoteWriter;
    builtinAlign : BuiltinAlign := BuiltinAlignDefault;
-   compilerBitLoc : CompilerBitLoc := NIL
+   compilerBitLoc : CompilerBitLoc := NIL;
+   capturer     : Capturer := NIL
   ): MethodList;
 (* compilerLV may be NIL: the builtin is not a designator.  compilerBitLoc
    is for a builtin that can be a designator with no byte address (LOOPHOLE
-   of a sub-byte field or element): its Expr.BitLoc. *)
+   of a sub-byte field or element): its Expr.BitLoc.  capturer is its
+   Expr.Capture, NIL if it reads every argument. *)
 
 PROCEDURE Is (e: Expr.T): BOOLEAN;
 PROCEDURE IsCallOn (e: Expr.T;  m: MethodList): BOOLEAN;
@@ -78,7 +80,5 @@ PROCEDURE NoBounds       (t: T;  VAR min, max: Target.Int);
 PROCEDURE NotAddressable (t: T);
 PROCEDURE NotWritable    (t: T);
 PROCEDURE BuiltinAlignDefault (t: T): Type.BitAlignT;
-
-PROCEDURE SetMethodCapture    (ml: MethodList;  s: Capturer);
 
 END CallExpr.

@@ -162,8 +162,8 @@ PROCEDURE Initialize () =
                                  IsDesignator,
                                  NoteWrites,
                                  LoopholeExprAlign,
-                                 compilerBitLoc := BitLoc);
-    CallExpr.SetMethodCapture   (Z, Capture);
+                                 compilerBitLoc := BitLoc,
+                                 capturer := Capture);
     Procedure.DefinePredefined ("LOOPHOLE", Z, TRUE);
   END Initialize;
 

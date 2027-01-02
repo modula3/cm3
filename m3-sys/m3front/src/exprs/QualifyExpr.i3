@@ -8,7 +8,7 @@
 
 INTERFACE QualifyExpr;
 
-IMPORT M3ID, Expr, Value, Type, MSIR, MSIRBitLoc;
+IMPORT M3ID, Expr, Value, Type, MSIR;
 
 PROCEDURE New (a: Expr.T;  id: M3ID.T): Expr.T;
 
@@ -35,20 +35,6 @@ PROCEDURE CompileMethodCall (e: Expr.T;  args: ArgsMSIR;
    receiver (obj.m), then args.compile(), then dispatch through the vtable
    (obj.m) or T's default methods (T.m, whose receiver is the first explicit
    actual).  FALSE, emitting nothing, if e is not a method. *)
-
-PROCEDURE FieldByteAddr (e: Expr.T): MSIR.Value;
-(* The raw byte address of a record-field access whose BIT OFFSET is
-   byte-aligned, regardless of the field's bit WIDTH — for ADR of a packed
-   field (ADR(r.f) where f: BITS 23 FOR ... starts on a byte boundary),
-   which has a well-defined address but no loadable/storable lvalue.
-   Returns NIL when e is not such an access. *)
-
-PROCEDURE UnitLoc (e: Expr.T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
-(* If e is a packed ordinal field of whole bytes that no one load or store
-   of its own size does for (24 bits, or 16 at an odd byte), and it has a
-   unit (MSIRBitLoc), then loc is its location, for a load or a store of its
-   value.  Otherwise FALSE, emitting nothing.  Expr.BitLoc is FALSE for such
-   a field: it has a byte address, which a VAR parameter can take. *)
 
 PROCEDURE UnitOf (fields: Value.T;  align, first, end: INTEGER;
                   offset, width: INTEGER): INTEGER;

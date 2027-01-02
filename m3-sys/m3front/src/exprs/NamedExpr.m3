@@ -243,7 +243,8 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
   END CompileLV;
 
 (* bitLoc: a bit-field WITH alias's location, bound at WITH entry. *)
-PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T): BOOLEAN =
+PROCEDURE BitLoc (p: P;  VAR loc: MSIRBitLoc.T;
+                  <*UNUSED*> wholeBytes: BOOLEAN): BOOLEAN =
   BEGIN
     IF p.value = NIL THEN Resolve (p) END;
     IF Value.ClassOf (p.value) # Value.Class.Var THEN RETURN FALSE END;
