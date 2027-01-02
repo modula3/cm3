@@ -7831,6 +7831,16 @@ fallback** (Tony chose full lowering over a hybrid that kept CG's data).
     and unit, in the constant itself, and `Load` and `LoadLValue` both use
     it.  A record whose value cannot be laid out is built at each use, as
     every record was, and so is a set.
+    **Interfaces close to SRC's (Tony, 2027-01-02).**  The front end's
+    interfaces stay as close to SRC 3.6's as they can, and enforce its
+    abstractions the same way: a module exports only what others use and
+    keeps its `T` private where SRC did, what does the job of something of
+    SRC's has SRC's name, and a procedure that several values, types or
+    expressions each have their own form of is a method.  So
+    `Variable.SetLValue` (was `BindAddr`), `TipeMap.Finish`,
+    `TipeDesc.Finish`, `WebInfo.Declare_indirect`, and the method
+    `packConst` of expressions.  This is for master too, where the
+    interfaces have also drifted.
   - **Step 3 done (2026-12-13, #71): a `capture` method on `Value`**.
     `ValueRep` has `capture (ca, written)` and `capture_init (ca)`
     (no-ops by default), reached through `Value.Capture` and
@@ -8718,8 +8728,8 @@ The audit's two lists, as they stand (2026-12-01).
   that order.  `open := open` copies with overlap allowed
   (`MSIRBuilder.EmitMemmoveDyn`).  A constant array of bit-addressed
   elements and a constant packed record with array, record or set fields
-  have one recursive bit image (`RecordExpr.PackConstMSIR`,
-  `ArrayExpr.PackConstMSIR`), a set wider than a word included; a
+  have one recursive bit image (the method `packConst`, through
+  `Expr.PackConst`), a set wider than a word included; a
   module-level variable initialized from one is initialized.  An actual
   with no MSIR value is an error, not a call that disappears
   (`Formal.EmitArgMSIR`).  m3tests p360, p363.
@@ -8766,7 +8776,7 @@ The audit's two lists, as they stand (2026-12-01).
   from two live activations of its parent compared equal.  A closure's
   environment is built afresh where the closure is, so it had no identity
   to compare.  Now a scope in which a procedure is declared, other than a
-  module's, has a hidden variable (`Procedure.FrameVar`, made when the
+  module's, has a hidden variable (`Procedure`'s `frameVar`, made when the
   nested procedure's declaration is parsed), and every closure's
   environment begins with its address: `{address of the frame variable,
   capture 0, ...}`.  The shim reads the captures from the second slot.
@@ -10303,7 +10313,7 @@ Nothing is deleted yet; this is for approval.
     `Field`/`Formal.EmitDeclaration`, `ESet`'s raises lists and
     `Revelation`'s `Reveal_opaque` now call `WebInfo` directly, as
     decision (b) planned.  The 21 `CG` wrappers that fed WebInfo are
-    gone.  `WebInfo.Indirect` replaces `CG.Declare_indirect`: it keeps a
+    gone.  `WebInfo.Declare_indirect` replaces `CG.Declare_indirect`: it keeps a
     per-unit table, writes the `Q` record the first time, and returns
     the indirect's id.  `ObjectType.Compiler` keeps `GetOffsets (p,
     TRUE)` for the offsets' link notes (`FindMagic`).  The typecells'
@@ -10349,7 +10359,7 @@ Nothing is deleted yet; this is for approval.
   - *What stays for later* (Tony, 2026-12-09).
     1. *The declare methods* stay as they are.  `declare ()` returns
        "needs a version stamp" and also records the link notes,
-       `WebInfo.Indirect` and `initDone`.  A later change could split
+       `WebInfo.Declare_indirect` and `initDone`.  A later change could split
        the BOOLEAN out as a pure `needs_stamp ()`.  The pattern is
        inherited from master's `ValueRep.declare (): BOOLEAN`, and step
        2's comments on each method say what it records.
