@@ -9433,6 +9433,12 @@ its inventory).  Rules first, where one was decided:
     to a procedure; and a constructor given to a fixed array with padded
     rows failed an assertion (`ArrayExpr.CheckFixedOpenEltPack`).
   m3tests p527 and p528.
+- **B116. FIRST of an open array did not evaluate it.**  The report
+  (2.6.13) has FIRST, LAST and NUMBER evaluate an array argument if it is
+  an open array.  FIRST was folded to 0, so `FIRST (F ()^)` did not call F
+  and `FIRST (r^)` did not notice that r was NIL.  It is still a constant
+  for a name, whose evaluation does nothing.  SRC and master did the same;
+  master's NUMBER and LAST also skipped a constructor.  m3tests p529.
 
 - **The CG walk's own bugs the probes found**, on master.  Fixed there:
   B77 (#1477), B76 (#1478), B80 (#1479); `NUMBER` and `LAST` of a

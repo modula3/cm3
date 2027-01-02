@@ -747,6 +747,7 @@ p_test ("p5", "p525", "FINALLY and LOCK whose bodies end, return, exit or raise"
 p_test ("p5", "p526", "record constants keep their values when copies change")
 p_test ("p5", "p527", "constants and constructors of open array types, wherever an array is used")
 p_test ("p5", "p528", "fixed arrays of padded rows given the value of an open array")
+p_test ("p5", "p529", "FIRST, LAST and NUMBER evaluate an open array and not a fixed one")
 p_test ("p4", "p435", "a LONGREAL literal whose low bytes are a REAL literal's gets its own slot")
 p_test ("p4", "p436", "fields of no size: no C member, and the later fields at their offsets")
 p_test ("p4", "p445", "stores into LONGREAL variables of library interfaces whose import links are only 4-aligned (#1717)")

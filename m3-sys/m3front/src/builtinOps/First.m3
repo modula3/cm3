@@ -9,6 +9,7 @@
 MODULE First;
 
 IMPORT CallExpr, Expr, ExprRep, Type, Procedure, Error, ArrayType;
+IMPORT M3ID, NamedExpr, Value;
 IMPORT Int, LInt, EnumType, IntegerExpr, EnumExpr, TypeExpr;
 IMPORT Reel, LReel, EReel, ReelExpr, Target, TInt;
 IMPORT MSIR, MSIRBuilder, MSIRType;
@@ -70,14 +71,31 @@ PROCEDURE DoCheck (name: TEXT;  ce: CallExpr.T) =
   END DoCheck;
 
 PROCEDURE Fold (ce: CallExpr.T): Expr.T =
-  VAR t, index, elem: Type.T;  e: Expr.T;
+  VAR t, index, elem: Type.T;  e: Expr.T;  name: M3ID.T;  value: Value.T;
   BEGIN
     e := ce.args[0];
     IF TypeExpr.Split (e, t) THEN RETURN FirstOfType (t) END;
     t := Expr.TypeOf (e);
     IF NOT ArrayType.Split (t, index, elem) THEN RETURN NIL END;
+    IF (index = NIL) AND NOT NamedExpr.Split (e, name, value)
+       AND (Expr.ConstValue (e) = NIL) THEN
+      (* FIRST (open array value) is 0, but the array is evaluated. *)
+      RETURN NIL;
+    END;
     RETURN FirstOfType (t);
   END Fold;
+
+PROCEDURE GetBounds (ce: CallExpr.T;  VAR min, max: Target.Int) =
+  VAR index, elem: Type.T;
+  BEGIN
+    IF ArrayType.Split (Expr.TypeOf (ce.args[0]), index, elem)
+       AND (index = NIL) THEN
+      min := TInt.Zero;
+      max := TInt.Zero;
+    ELSE
+      CallExpr.NoBounds (ce, min, max);
+    END;
+  END GetBounds;
 
 PROCEDURE FirstOfType (t: Type.T): Expr.T =
   VAR min, max: Target.Int;  elem, t_base: Type.T;
@@ -113,7 +131,8 @@ PROCEDURE Compile (ce: CallExpr.T): MSIR.Value =
     IF NOT TypeExpr.Split (e, t) THEN t := Expr.TypeOf (e) END;
     IF ArrayType.Split (t, index, elt) THEN t := index END;
     IF t = NIL THEN
-      (* open array: FIRST is always 0 *)
+      (* open array: evaluated, though FIRST is always 0 *)
+      IF Expr.Compile (e) = NIL THEN RETURN NIL END;
       mt := MSIRType.Translate (Int.T);
       IF mt = NIL THEN MSIRBuilder.Abandon ("FIRST: cannot translate INTEGER"); RETURN NIL END;
       RETURN MSIR.ConstInt (mt, 0);
@@ -145,7 +164,7 @@ PROCEDURE Initialize () =
                                  Compile,
                                  NIL,
                                  Fold,
-                                 CallExpr.NoBounds,
+                                 GetBounds,
                                  CallExpr.IsNever, (* writable *)
                                  CallExpr.IsNever, (* designator *)
                                  CallExpr.NotWritable (* noteWriter *));
