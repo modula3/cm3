@@ -75,9 +75,10 @@ PROCEDURE NoType (v: M3.Value): M3.Type;
 (* == ASSERT (FALSE) *)
 
 PROCEDURE NoLoader (v: M3.Value): MSIR.Value;
+(* == ASSERT (FALSE) *)
+
 PROCEDURE LoadTemp (v: M3.Value;  VAR container: MSIR.Value): MSIR.Value;
 (* loadLV for a value with no address: that of a temporary that holds it. *)
-(* == ASSERT (FALSE) *)
 
 PROCEDURE Never (v: M3.Value): BOOLEAN;
 (* returns FALSE *)

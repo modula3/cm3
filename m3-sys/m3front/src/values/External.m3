@@ -42,6 +42,7 @@ TYPE
     typeCheck   := Check;
     set_globals := ValueRep.NoInit;
     load        := Load;
+    loadLV      := LoadLValue;
     declare     := Declare;
     const_init  := ConstInit;
     need_init   := NeedInit;
@@ -428,6 +429,11 @@ PROCEDURE UserInit (t: T) =
   BEGIN
     Value.UserInit (t.obj);
   END UserInit;
+
+PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value =
+  BEGIN
+    RETURN Value.LoadLValue (t.obj, container);
+  END LoadLValue;
 
 PROCEDURE ToExpr (t: T): Expr.T =
   BEGIN
