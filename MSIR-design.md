@@ -9431,7 +9431,10 @@ its inventory).  Rules first, where one was decided:
     alignment (`MSIRToLLVM.EmitOAElemAddr`); a constant with an empty row
     (`ARRAY OF ARRAY OF INTEGER {ARRAY OF INTEGER {}}`) could not be passed
     to a procedure; and a constructor given to a fixed array with padded
-    rows failed an assertion (`ArrayExpr.CheckFixedOpenEltPack`).
+    rows failed an assertion (`ArrayExpr.CheckFixedOpenEltPack`).  A
+    constructor of two rows of three 4-bit elements, assigned to an open
+    array, left its second row at the next byte; p487's expected output had
+    the wrong digits, which hid it.
   m3tests p527 and p528.
 - **B116. FIRST of an open array did not evaluate it.**  The report
   (2.6.13) has FIRST, LAST and NUMBER evaluate an array argument if it is
