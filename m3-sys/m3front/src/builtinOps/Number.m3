@@ -65,10 +65,7 @@ PROCEDURE Prep (ce: CallExpr.T) =
   BEGIN
     IF NOT TypeExpr.Split (e, t) THEN t := Expr.TypeOf (e) END;
     Type.Compile (t);
-    IF ArrayType.Split (t, index, element) THEN
-      t := index;
-      IF (t = NIL) THEN t := RepIndex (e) END;
-    END;
+    IF ArrayType.Split (t, index, element) THEN t := index END;
 
     IF (t = NIL) THEN (* open array *)
       Expr.Prep (e);
@@ -84,11 +81,15 @@ PROCEDURE Compile (ce: CallExpr.T) =
     IF NOT TypeExpr.Split (e, t) THEN t := Expr.TypeOf (e) END;
     IF ArrayType.Split (t, index, element) THEN
       t := index;
-      IF (t = NIL) THEN t := RepIndex (e) END;
+      IF (t = NIL) THEN
+        (* An open array is evaluated, even if its length is known. *)
+        Expr.Compile (e);
+        t := RepIndex (e);
+        IF (t # NIL) THEN CG.Discard (Type.CGType (Expr.TypeOf (e))) END;
+      END;
     END;
 
     IF (t = NIL) THEN (* open array *)
-      Expr.Compile (e);
       CG.Open_size (0);
     ELSE
       EVAL Type.GetBounds (t, min, max);
