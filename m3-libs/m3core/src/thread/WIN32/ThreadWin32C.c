@@ -456,11 +456,7 @@ void ThreadWin32__ProcessLive(char *bottom, void (*p)(char *start, char *limit))
   else
 #endif
   {
-#ifdef __GNUC__
-    char* top = (char*)__builtin_alloca(1);
-#else
-    char* top = (char*)_alloca(1);
-#endif
+    char* top = (char*)alloca(1);
     assert(bottom);
     if (top < bottom)
         p(top, bottom);
