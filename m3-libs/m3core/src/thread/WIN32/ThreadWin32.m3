@@ -8,7 +8,7 @@
 UNSAFE MODULE ThreadWin32 EXPORTS
 Thread, ThreadF, Scheduler, RTThread, RTOS, RTHooks, ThreadWin32;
 
-IMPORT RTError, RTParams, FloatMode, RuntimeError;
+IMPORT Cstdlib, RTError, RTParams, FloatMode, RuntimeError;
 IMPORT MutexRep, RTHeapRep, RTCollectorSRC, RTIO, WinBase, WinBaseTypes;
 IMPORT ThreadEvent, RTPerfTool, RTProcess, ThreadDebug;
 FROM Compiler IMPORT ThisFile, ThisLine;
@@ -68,6 +68,7 @@ REVEAL Activation = UNTRACED BRANDED REF RECORD
       slot := 0;                        (* LL = slotLock;  index into global array of active, slotted threads *)
       suspendCount := 0;                (* LL = activeLock *)
       context: PCONTEXT := NIL;         (* registers of suspended thread *)
+      context_free: ADDRESS := NIL;     (* registers of suspended thread -- the pointer to free *)
       stackPointer: ADDRESS := NIL;     (* context->Esp etc. (processor dependent) *)
       alertEvent: HANDLE := NIL;        (* event for blocking during "Wait", "AlertWait", "AlertPause", etc. *)
       waitEvent: HANDLE := NIL;         (* auto-reset; set once each time a Signal or Broadcast
@@ -534,7 +535,7 @@ PROCEDURE CreateT (act: Activation): T =
      act.slot = 0 and the caller still owns act. *)
   VAR t: T;
   BEGIN
-    act.context := NewContext();
+    act.context := NewContext(act.context_free);
     act.alertEvent := CreateEvent(NIL, 0, 0, NIL);
     act.waitEvent := CreateEvent(NIL, 0, 0, NIL);
     IF act.context = NIL OR act.alertEvent = NIL OR act.waitEvent = NIL THEN
@@ -567,7 +568,8 @@ PROCEDURE FreeActivation (act: Activation) =
   BEGIN
     <* ASSERT act.slot = 0 *>
     <* ASSERT act.waitingOn = NIL AND act.nextWaiter = NIL *>
-    IF act.context # NIL THEN DeleteContext(act.context) END;
+    Cstdlib.free(act.context_free);
+    act.context_free := NIL;
     DelHandle(act.alertEvent, ThisLine());
     DelHandle(act.waitEvent, ThisLine());
     DelHandle(act.handle, ThisLine());

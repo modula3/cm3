@@ -100,40 +100,29 @@ void* ThreadWin32__StackPointerFromContext(CONTEXT* context)
    where only InitializeContext can make room for it. */
 
 #ifdef _X86_
-#ifndef CONTEXT_EXTENDED_REGISTERS
-#define CONTEXT_EXTENDED_REGISTERS 0x00010020
+
+#ifndef CONTEXT_XSTATE
+#define CONTEXT_XSTATE (CONTEXT_i386 | 0x40)
 #endif
+M3_STATIC_ASSERT (CONTEXT_XSTATE == (CONTEXT_i386 | 0x40));
 #define M3_CONTEXT_FLAGS (CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_EXTENDED_REGISTERS)
-#define M3_CONTEXT_XSTATE 0x00010040
-#elif defined(_AMD64_)
-#define M3_CONTEXT_FLAGS (CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_FLOATING_POINT)
-#define M3_CONTEXT_XSTATE 0x00100040
+
 #else
-#define M3_CONTEXT_FLAGS (CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_FLOATING_POINT)
+
+#define M3_CONTEXT_FLAGS CONTEXT_FULL
+
+#if defined(_AMD64_)
+#ifndef CONTEXT_XSTATE
+#define CONTEXT_XSTATE (CONTEXT_AMD64 | 0x40)
+#endif
+M3_STATIC_ASSERT (CONTEXT_XSTATE == (CONTEXT_AMD64 | 0x40));
+
+#else
+/* Handle e.g. ARM64 if headers define CONTEXT_STATE, e.g. SVE beyond 128bits. */
+#endif
 #endif
 
-#ifdef M3_CONTEXT_XSTATE
-
-/* bits of the feature mask: the high halves of YMM0-15, the high halves of
-   ZMM0-15, and ZMM16-31 */
-#define M3_XSTATE_FIRST 2
-#define M3_XSTATE_LAST  7
-#define M3_XSTATE_MASK  ((1 << 2) | (1 << 6) | (1 << 7))
-
-/* those to ask for; 0 if none */
-static DWORD64 ThreadWin32__XStateFeatures(void)
-{
-    return GetEnabledXStateFeatures() & M3_XSTATE_MASK;
-}
-
-#endif /* M3_CONTEXT_XSTATE */
-
-/* The block that holds a context starts with its own address just before the
-   context, for DeleteContext: InitializeContext aligns the context, so it
-   may not be at the start of what it is given. */
-#define M3_CONTEXT_HEADER 64
-
-PCONTEXT ThreadWin32__NewContext(void)
+PCONTEXT ThreadWin32__NewContext(ADDRESS* var_context_free)
 {
     /* 0x300 to workaround Windows 7 pre-SP1 bug
        GetThreadContext fails when using pageheap due to buffer overrun */
@@ -142,34 +131,35 @@ PCONTEXT ThreadWin32__NewContext(void)
         unsigned char b[0x300];
     } CONTEXT300;
     DWORD size = sizeof(CONTEXT300);
-    PCONTEXT context;
-    char* block;
+    PCONTEXT context = 0;
+    ADDRESS context_free = 0;
 
-#ifdef M3_CONTEXT_XSTATE
-    const DWORD64 features = ThreadWin32__XStateFeatures();
+    *var_context_free = 0;
+
+#ifdef CONTEXT_XSTATE
+    const DWORD64 features = GetEnabledXStateFeatures();
     if (features)
     {
         /* fails, and gives the size */
         DWORD xsize = 0;
-        InitializeContext(NULL, M3_CONTEXT_FLAGS | M3_CONTEXT_XSTATE, NULL, &xsize);
+        InitializeContext(NULL, M3_CONTEXT_FLAGS | CONTEXT_XSTATE, NULL, &xsize);
         if (xsize > size)
             size = xsize;
     }
 #endif
-    block = (char*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, M3_CONTEXT_HEADER + size);
-    if (!block)
+    context_free = (ADDRESS)calloc(1, size);
+    if (!context_free)
         return NULL;
-    context = (PCONTEXT)(block + M3_CONTEXT_HEADER);
-#ifdef M3_CONTEXT_XSTATE
-    if (features
-            && !InitializeContext(block + M3_CONTEXT_HEADER, M3_CONTEXT_FLAGS | M3_CONTEXT_XSTATE,
-                                  &context, &size))
+    context = (PCONTEXT)context_free;
+#ifdef CONTEXT_XSTATE
+    /* Context points into context_free. */
+    if (features && !InitializeContext(context_free, M3_CONTEXT_FLAGS | CONTEXT_XSTATE, &context, &size))
     {
-        HeapFree(GetProcessHeap(), 0, block);
+        free(context_free);
         return NULL;
     }
 #endif
-    ((char**)context)[-1] = block;
+    *var_context_free = context_free;
     context->ContextFlags = M3_CONTEXT_FLAGS;
     return context;
 }
@@ -209,12 +199,12 @@ BOOL ThreadWin32__GetContext(HANDLE thread, CONTEXT* context)
                              | CONTEXT_EXCEPTION_REQUEST
 #endif
                              );
-#ifdef M3_CONTEXT_XSTATE
+#ifdef CONTEXT_XSTATE
     /* GetThreadContext writes the mask back too */
-    const DWORD64 features = ThreadWin32__XStateFeatures();
+    const DWORD64 features = GetEnabledXStateFeatures();
     if (features)
     {
-        context->ContextFlags |= M3_CONTEXT_XSTATE;
+        context->ContextFlags |= CONTEXT_XSTATE;
         if (!SetXStateFeaturesMask(context, features))
             return FALSE;
     }
@@ -229,14 +219,6 @@ BOOL ThreadWin32__ContextIsCurrent(CONTEXT* context)
 {
     const DWORD stale = CONTEXT_EXCEPTION_REPORTING | CONTEXT_EXCEPTION_ACTIVE;
     return (context->ContextFlags & stale) != stale;
-}
-
-void ThreadWin32__DeleteContext(void** p)
-{
-	void* q = *p;
-	*p = 0;
-    if (q)
-        HeapFree(GetProcessHeap(), 0, ((char**)q)[-1]);
 }
 
 /*-------------------------------------------------------------------------*/
@@ -379,9 +361,6 @@ void ThreadWin32__ProcessStopped(
 {
   volatile char assertReadable = { 0 };
   char* top = { 0 };
-#ifdef M3_CONTEXT_XSTATE
-  const DWORD64 features = ThreadWin32__XStateFeatures();
-#endif
 
   /* stack bounds are not yet set or have been cleared;
      therefore the thread either doesn't yet have any traced
@@ -413,22 +392,23 @@ void ThreadWin32__ProcessStopped(
   p((char*)context, (char*)(context + 1)); /* just do the whole thing */
 #endif
 
-#ifdef M3_CONTEXT_XSTATE
-  if (features)
+#ifdef CONTEXT_XSTATE
+  if (GetEnabledXStateFeatures())
   {
     DWORD64 present = 0;
     if (GetXStateFeaturesMask(context, &present)) /* the others are all zero */
     {
-      DWORD i;
-      for (i = M3_XSTATE_FIRST; i <= M3_XSTATE_LAST; ++i)
+      UINT64 one = 1;
+      UINT64 i;
+      for (i = 0; i < 64; ++i)
       {
-        DWORD length = 0;
-        char* start;
-        if (!((present & features) >> i & 1))
-          continue;
-        start = (char*)LocateXStateFeature(context, i, &length);
-        if (start)
-          p(start, start + length);
+        if (present & (one << i))
+        {
+          DWORD size = 0;
+          PCH start = (PCH)LocateXStateFeature(context, i, &size);
+          if (start)
+            p(start, start + size);
+        }
       }
     }
   }
