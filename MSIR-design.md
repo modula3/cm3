@@ -160,9 +160,9 @@ Every back end on a target meets these six items.
        (`MSIRBuilder.TypeLinkValueForRef`).
      - Exception descriptors: through each unit's own
        `<Mod>__<Exc>_excptr`, matched by uid (`MSIRBuilder.ExcDescFor`).
-     - Structured constants: materialized at each use
-       (`NamedExpr.CompileMSIR`).  An array constant's uses in its own
-       unit share one image (`ArrayExpr.ConstArrayMSIR`).
+     - Structured constants: an array or record constant's uses in a unit
+       share that unit's image of it (`Constant.Image`); a set is
+       materialized at each use.
      - Global initializers and other unit-private data.
    - *What the front end no longer reserves.*  It reserves no
      global-data slot for typecells, exception descriptors or a
@@ -7822,6 +7822,15 @@ fallback** (Tony chose full lowering over a hybrid that kept CG's data).
       folded value only for the bounds.  `run-llvm-link-test.sh`
       181/181.  Front-end time (as for step 1, against the step-1
       compiler) within noise: m3core +1.7%, libm3 +1.2%, m3front -2.2%.
+    **2027-01-02:** `LoadLValue` is a method too, `Value.T.loadLV`, called
+    through `Value.LoadLValue` as `load` is through `Value.Load`; `Variable`
+    and `Constant` override it and no longer export theirs, any other value
+    gives a temporary that holds it, and `NamedExpr` and `QualifyExpr` no
+    longer ask for the value's class.  A record constant now has an image, as
+    an array constant has: `Constant.Image` keeps one address per constant
+    and unit, in the constant itself, and `Load` and `LoadLValue` both use
+    it.  A record whose value cannot be laid out is built at each use, as
+    every record was, and so is a set.
   - **Step 3 done (2026-12-13, #71): a `capture` method on `Value`**.
     `ValueRep` has `capture (ca, written)` and `capture_init (ca)`
     (no-ops by default), reached through `Value.Capture` and
