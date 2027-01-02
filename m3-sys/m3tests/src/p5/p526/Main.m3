@@ -49,7 +49,7 @@ PROCEDURE Spoil (VAR r: Rec) =
     r.s := r.s + SET OF [0..199] {100};  r.c := Color.Blue;  r.f := 0.0D0;
   END Spoil;
 
-PROCEDURE ByValue (r: Rec) = BEGIN Spoil (r);  Test.check (r.i = 0) END ByValue;
+PROCEDURE ByValue (<*NOWARN*> r: Rec) = BEGIN Spoil (r);  Test.check (r.i = 0) END ByValue;
 
 PROCEDURE PtByValue (p: Consts.Pt): INTEGER =
   BEGIN INC (p.x, 10);  p.y := 0;  RETURN p.x + p.y END PtByValue;
@@ -59,7 +59,7 @@ PROCEDURE BitsByValue (b: Consts.Packed) =
 
 PROCEDURE Result (): Rec = BEGIN RETURN C END Result;
 
-PROCEDURE Default (r := C): INTEGER =
+PROCEDURE Default (<*NOWARN*> r := C): INTEGER =
   BEGIN r.a[0] := 50;  RETURN r.a[0] + r.a[1] END Default;
 
 PROCEDURE Check () =
