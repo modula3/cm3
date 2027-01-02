@@ -13,6 +13,7 @@ IMPORT MutexRep, RTHeapRep, RTCollectorSRC, RTIO, WinBase, WinBaseTypes;
 IMPORT ThreadEvent, RTPerfTool, RTProcess, ThreadDebug;
 FROM Compiler IMPORT ThisFile, ThisLine;
 FROM WinNT IMPORT DWORD, HANDLE, SIZE_T;
+FROM WinBase IMPORT AcquireSRWLockExclusive, ReleaseSRWLockExclusive;
 FROM WinBase IMPORT CloseHandle, CreateEvent, CreateThread,
     DuplicateHandle, EnterCriticalSection, GetCurrentProcess, GetCurrentThread,
     GetCurrentThreadId, GetLastError,
@@ -29,6 +30,7 @@ VAR default_stack: DWORD := 8192;
 CONST OverflowStack = 64 * 1024;
 
 REVEAL
+  (* Mutex can be moved by garbage collector, therefore contains no interior pointers. *)
   Mutex = MutexRep.Public BRANDED "MUTEX Win32-1.0" OBJECT
       lock: PCRITICAL_SECTION := NIL;
       held: BOOLEAN := FALSE; (* LL = mutex.lock *) (* Because critical sections are thread re-entrant *)
@@ -37,6 +39,7 @@ REVEAL
       release := UnlockMutex;
     END;
 
+  (* Condition can be moved by garbage collector, therefore contains no interior pointers. *)
   Condition = BRANDED "Thread.Condition Win32-2.0" OBJECT
   (* The threads waiting on the condition, in FIFO order, each parked on
    * its own wait event, as in ThreadPThread.  Signal dequeues the first
@@ -135,10 +138,10 @@ PROCEDURE InitMutex (mutex: Mutex) =
       END;
       RuntimeError.Raise (RuntimeError.T.OutOfMemory)
     END;
-    EnterCriticalSection(ADR(initLock));
+    AcquireSRWLockExclusive(ADR(initLock));
     IF mutex.lock # NIL THEN
       (* Someone else won the race. *)
-      LeaveCriticalSection(ADR(initLock));
+      ReleaseSRWLockExclusive(ADR(initLock));
       DelCriticalSection(lock);
       RETURN;
     END;
@@ -148,7 +151,7 @@ PROCEDURE InitMutex (mutex: Mutex) =
       mutex.lock := lock;
       lock := NIL;
     FINALLY
-      LeaveCriticalSection(ADR(initLock));
+      ReleaseSRWLockExclusive(ADR(initLock));
       DelCriticalSection(lock);
     END;
   END InitMutex;      
@@ -168,10 +171,10 @@ PROCEDURE InitCondition (c: Condition) =
       END;
       RuntimeError.Raise (RuntimeError.T.OutOfMemory);
     END;
-    EnterCriticalSection(ADR(initLock));
+    AcquireSRWLockExclusive(ADR(initLock));
     IF c.lock # NIL THEN
       (* Someone else won the race. *)
-      LeaveCriticalSection(ADR(initLock));
+      ReleaseSRWLockExclusive(ADR(initLock));
       DelCriticalSection(lock);
       RETURN;
     END;
@@ -181,7 +184,7 @@ PROCEDURE InitCondition (c: Condition) =
       c.lock := lock;
       lock := NIL;
     FINALLY
-      LeaveCriticalSection(ADR(initLock));
+      ReleaseSRWLockExclusive(ADR(initLock));
       DelCriticalSection(lock);
     END;
   END InitCondition;
@@ -408,12 +411,12 @@ PROCEDURE Alert(t: T) =
     IF t = NIL THEN Die(ThisLine(), "Alert called from non-Modula-3 thread") END;
     (* slotLock keeps the thread from finishing and freeing its Activation
        while we use it; a finished thread has no Activation to alert. *)
-    EnterCriticalSection(ADR(slotLock));
+    AcquireSRWLockExclusive(ADR(slotLock));
       act := t.act;
       IF act # NIL THEN
         IF SetEvent(act.alertEvent) = 0 THEN Choke(ThisLine()) END;
       END;
-    LeaveCriticalSection(ADR(slotLock));
+    ReleaseSRWLockExclusive(ADR(slotLock));
   END Alert;
 
 PROCEDURE XTestAlert(self: Activation): BOOLEAN =
@@ -450,10 +453,10 @@ PROCEDURE Self (): T =
       t: T;
   BEGIN
     IF me = NIL THEN RETURN NIL; END;
-    EnterCriticalSection(ADR(slotLock));
+    AcquireSRWLockExclusive(ADR(slotLock));
       t := slots[me.slot];
       IF t.act # me THEN Die (ThisLine(), "thread with bad slot!"); END;
-    LeaveCriticalSection(ADR(slotLock));
+    ReleaseSRWLockExclusive(ADR(slotLock));
     RETURN t;
   END Self;
 
@@ -462,22 +465,22 @@ PROCEDURE AssignSlot (t: T) =
   VAR n: CARDINAL := 0;  old_slots, new_slots: REF ARRAY OF T := NIL;
       retry := TRUE;
   BEGIN
-    EnterCriticalSection(ADR(slotLock));
+    AcquireSRWLockExclusive(ADR(slotLock));
       WHILE retry DO
         retry := FALSE;
 
         (* make sure we have room to register this guy *)
         IF slots = NIL THEN
-          LeaveCriticalSection(ADR(slotLock));
+          ReleaseSRWLockExclusive(ADR(slotLock));
             slots := NEW (REF ARRAY OF T, 20);
-          EnterCriticalSection(ADR(slotLock));
+          AcquireSRWLockExclusive(ADR(slotLock));
         END;
         IF n_slotted >= LAST (slots^) THEN
           old_slots := slots;
           n := NUMBER (old_slots^);
-          LeaveCriticalSection(ADR(slotLock));
+          ReleaseSRWLockExclusive(ADR(slotLock));
             new_slots := NEW (REF ARRAY OF T, n+n);
-          EnterCriticalSection(ADR(slotLock));
+          AcquireSRWLockExclusive(ADR(slotLock));
           IF old_slots = slots THEN
             (* we won any races that may have occurred. *)
             SUBARRAY (new_slots^, 0, n) := slots^;
@@ -502,13 +505,13 @@ PROCEDURE AssignSlot (t: T) =
       t.act.slot := next_slot;
       slots [next_slot] := t;
 
-    LeaveCriticalSection(ADR(slotLock));
+    ReleaseSRWLockExclusive(ADR(slotLock));
   END AssignSlot;
 
 PROCEDURE FreeSlot (self: T) =
   (* LL = 0 *)
   BEGIN
-    EnterCriticalSection(ADR(slotLock));
+    AcquireSRWLockExclusive(ADR(slotLock));
       <* ASSERT self.act.slot > 0 *>
       <* ASSERT n_slotted > 0 *>
       DEC(n_slotted);
@@ -518,7 +521,7 @@ PROCEDURE FreeSlot (self: T) =
       END;
       self.act.slot := 0;
       self.act := NIL;  (* the T no longer reaches the Activation *)
-    LeaveCriticalSection(ADR(slotLock));
+    ReleaseSRWLockExclusive(ADR(slotLock));
   END FreeSlot;
 
 (*------------------------------------------------------------ Fork, Join ---*)
@@ -598,12 +601,12 @@ PROCEDURE ThreadBase (param: ADDRESS): DWORD =
 
     (* add to the list of active threads *)
     <* ASSERT allThreads # NIL *>
-    EnterCriticalSection(ADR(activeLock));
+    AcquireSRWLockExclusive(ADR(activeLock));
       me.next := allThreads;
       me.prev := allThreads.prev;
       allThreads.prev.next := me;
       allThreads.prev := me;
-    LeaveCriticalSection(ADR(activeLock));
+    ReleaseSRWLockExclusive(ADR(activeLock));
 
     (* begin "RunThread" *)
 
@@ -641,12 +644,12 @@ PROCEDURE ThreadBase (param: ADDRESS): DWORD =
     (* remove from the list of active threads *)
     <* ASSERT allThreads # NIL *>
     <* ASSERT allThreads # me *>
-    EnterCriticalSection(ADR(activeLock));
+    AcquireSRWLockExclusive(ADR(activeLock));
       me.stackStart := NIL; (* disable GC scanning of my stack *)
       me.stackEnd := NIL;
       me.next.prev := me.prev;
       me.prev.next := me.next;
-    LeaveCriticalSection(ADR(activeLock));
+    ReleaseSRWLockExclusive(ADR(activeLock));
 
     GdiFlushIfGUI();  (* help out Trestle *)
 
@@ -850,7 +853,7 @@ PROCEDURE SuspendOthers () =
       act: Activation := NIL;
       retry: BOOLEAN := FALSE;
   BEGIN
-    EnterCriticalSection(ADR(activeLock));
+    AcquireSRWLockExclusive(ADR(activeLock));
 
     <* ASSERT suspend_cnt = 0 *>
     INC (suspend_cnt);
@@ -936,7 +939,7 @@ PROCEDURE ResumeOthers () =
       END;
     END;
 
-    LeaveCriticalSection(ADR(activeLock));
+    ReleaseSRWLockExclusive(ADR(activeLock));
   END ResumeOthers;
 
 PROCEDURE ProcessStacks (p: PROCEDURE (start, limit: ADDRESS)) =
@@ -1052,25 +1055,25 @@ TYPE
 PROCEDURE PerfChanged (s: State) =
   VAR e := ThreadEvent.T {kind := TE.Changed, id := GetCurrentThreadId(), state := s};
   BEGIN
-    EnterCriticalSection(ADR(perfLock));
+    AcquireSRWLockExclusive(ADR(perfLock));
       perfOn := RTPerfTool.Send (perfW, ADR (e), EventSize);
-    LeaveCriticalSection(ADR(perfLock));
+    ReleaseSRWLockExclusive(ADR(perfLock));
   END PerfChanged;
 
 PROCEDURE PerfDeleted () =
   VAR e := ThreadEvent.T {kind := TE.Deleted, id := GetCurrentThreadId()};
   BEGIN
-    EnterCriticalSection(ADR(perfLock));
+    AcquireSRWLockExclusive(ADR(perfLock));
       perfOn := RTPerfTool.Send (perfW, ADR (e), EventSize);
-    LeaveCriticalSection(ADR(perfLock));
+    ReleaseSRWLockExclusive(ADR(perfLock));
   END PerfDeleted;
 
 PROCEDURE PerfRunning () =
   VAR e := ThreadEvent.T {kind := TE.Running, id := GetCurrentThreadId()};
   BEGIN
-    EnterCriticalSection(ADR(perfLock));
+    AcquireSRWLockExclusive(ADR(perfLock));
       perfOn := RTPerfTool.Send (perfW, ADR (e), EventSize);
-    LeaveCriticalSection(ADR(perfLock));
+    ReleaseSRWLockExclusive(ADR(perfLock));
   END PerfRunning;
 
 (*-------------------------------------------------------- Initialization ---*)
@@ -1103,11 +1106,7 @@ PROCEDURE Init() =
   VAR self: T := NIL;
       me := NEW(Activation);
   BEGIN
-    WinBase.InitializeCriticalSection(ADR(activeLock));
     WinBase.InitializeCriticalSection(ADR(heapLock));
-    WinBase.InitializeCriticalSection(ADR(perfLock));
-    WinBase.InitializeCriticalSection(ADR(slotLock));
-    WinBase.InitializeCriticalSection(ADR(initLock));
     WinBase.InitializeCriticalSection(ADR(joinLock));
     WinBase.InitializeCriticalSection(ADR(heapWaitMutexLock));
     WinBase.InitializeCriticalSection(ADR(heapWaitConditionLock));
