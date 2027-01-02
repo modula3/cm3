@@ -1,7 +1,7 @@
 MODULE M3C;
 
 IMPORT RefSeq, TextSeq, Wr, Text, IntRefTbl, TIntN;
-IMPORT M3CG, M3CG_Ops, Target, TFloat, TargetMap, IntArraySort, Process;
+IMPORT M3CG, M3CG_Ops, CTarget, Target, TFloat, TargetMap, IntArraySort, Process;
 IMPORT M3ID, TInt, TWord, ASCII, Thread, Stdio, Word, TextUtils;
 FROM TargetMap IMPORT CG_Bytes, CG_Size;
 FROM M3CG IMPORT Name, ByteOffset, CallingConvention;
@@ -14,7 +14,7 @@ FROM M3CG_Ops IMPORT ErrorHandler;
 IMPORT M3CG_MultiPass, M3CG_DoNothing, M3CG_Binary, M3CG_Once, RTIO;
 IMPORT CharSeq, CharSeqRep, RTParams;
 FROM M3CC IMPORT IntToDec, IntToHex, UIntToHex, INT32;
-IMPORT TextSetDef, Fmt, CTarget;
+IMPORT TextSetDef, Fmt;
 CONST NameT = M3ID.ToText;
 
 VAR debug := TRUE;                (* command line @M3m3c-debug *)
@@ -370,7 +370,6 @@ CONST suppressImports = ARRAY OF TEXT{
 "brk", "sbrk",
 };
 *)
-
 
 PROCEDURE AnonymousCounter(self: T): INTEGER =
 BEGIN
@@ -2396,8 +2395,6 @@ PROCEDURE Proc_Locals(p: Proc_t; i: INTEGER): Var_t = BEGIN RETURN NARROW(p.loca
 
 (*---------------------------------------------------------------------------*)
 
-
-
 CONST intLiteralPrefix = ARRAY CGType OF TEXT {
     "",  "((INT8)",             (* 0 1 *)
     "",  "((INT16)",            (* 2 2 *)
@@ -2917,20 +2914,20 @@ BEGIN
             print(self, "#include <assert.h>\n");
         END;
     END;
-    WITH prefix = CTarget.Prefix() DO
-      FOR i := FIRST(prefix^) TO LAST(prefix^) DO
-          print(self, prefix[i] & "\n");
+    WITH prefix = CTarget.Prefix () DO
+      FOR i := FIRST (prefix^) TO LAST (prefix^) DO
+        print (self, prefix[i] & "\n");
       END;
     END;
-    WITH extended = CTarget.ExtendedTypedef() DO
-      FOR i := FIRST(extended^) TO LAST(extended^) DO
-          print(self, extended[i]);
+    WITH extended = CTarget.ExtendedTypedef () DO
+      FOR i := FIRST (extended^) TO LAST (extended^) DO
+        print (self, extended[i]);
       END;
     END;
     (* MSIR ABI link guard (CTarget.AbiGuard), scoped to ex_stack builds, as
        MSIRToLLVM is. *)
     IF Target.Has_stack_walker THEN
-      print(self, CTarget.AbiGuard());
+      print (self, CTarget.AbiGuard ());
     END;
     (* The front end lays out every record and every module's data from
        Target's sizes and alignments; the C compiler lays out the same
@@ -3024,10 +3021,10 @@ BEGIN
     self.line_directive := ""; (* really suppress *)
     self.nl_line_directive := "\n"; (* really suppress *)
     SuppressLineDirective(self, 1, "end_unit");
-    WITH suffix = CTarget.Suffix() DO
-      FOR i := FIRST(suffix^) TO LAST(suffix^) DO
-          print(self, suffix[i]);
-          print(self, "\n");
+    WITH suffix = CTarget.Suffix () DO
+      FOR i := FIRST (suffix^) TO LAST (suffix^) DO
+        print (self, suffix[i]);
+        print (self, "\n");
       END;
     END;
     SuppressLineDirective(self, -1, "end_unit");
@@ -3452,7 +3449,7 @@ BEGIN
         RETURN;
     END;
 
-    CTarget.ReplaceName(name);
+    CTarget.ReplaceName (name);
 
     field := NEW(Field_t, bit_offset := bit_offset, bit_size := bit_size, typeid := typeid, name := name);
     self.record.fields.addhi(field);
@@ -3816,7 +3813,7 @@ PROCEDURE include_setjmp_h(self: T) =
 BEGIN
   (* This is messy. See CsetjmpC.c. *)
   IF NOT self.done_include_setjmp_h THEN
-    print(self, CTarget.SetjmpLines ());
+    print (self, CTarget.SetjmpLines ());
     self.done_include_setjmp_h := TRUE;
   END;
 END include_setjmp_h;
@@ -5985,7 +5982,6 @@ PROCEDURE IntLiteral(self: T; type: CGType; i: INTEGER): TEXT =
 BEGIN
     RETURN self.TIntLiteral(type, IntToTarget(self, i));
 END IntLiteral;
-
 
 PROCEDURE init_float(self: T; offset: ByteOffset; READONLY float: Target.Float) =
 VAR cg_type := TargetMap.Float_types[TFloat.Prec(float)].cg_type;

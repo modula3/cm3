@@ -11,6 +11,7 @@ UNSAFE MODULE M3CG_LLVM;
 IMPORT FileRd;
 IMPORT IntRefTbl;
 IMPORT IO;                       (* debug this module *)
+IMPORT Fmt;
 IMPORT Long;
 IMPORT MD5;
 IMPORT Pathname;
@@ -6536,22 +6537,86 @@ PROCEDURE DebugOpenArray (self: U; a: OpenArrayDebug; ofs: CARDINAL := 0):
   END DebugOpenArray;
 
 PROCEDURE DebugSet (self: U; s: SetDebug): MetadataRef =
+  (* gdb and lldb print no DW_TAG_set_type; gdb stops at one ("Unhandled type
+     code 11").  So a set of up to a word is an enumeration of flags, one for
+     each element, which they show as Red | Blue, and a larger one is an
+     array of its words. *)
   VAR
-    baseType: MetadataRef;
-    setDIT  : MetadataRef;
-    typeName: TEXT;
+    domain            : BaseDebug;
+    elts              : EnumDebug := NIL;
+    wordType          : MetadataRef;
+    paramsArr         : REF ARRAY OF MetadataRef;
+    paramsMetadata    : LLVMTypes.ArrayRefOfMetadataRef;
+    typeName, eltName : TEXT;
+    min, num          : TInt.Int;
+    first, count      : INTEGER;
+
+  PROCEDURE SetWord (bits: LONGINT): MetadataRef =
+    BEGIN
+      RETURN M3DIB.CreateBasicType(
+               self.debugRef, Name := "SET", NameLen := 3,
+               SizeInBits := VAL(bits, uint64_t),
+               Encoding := DC.DW_ATE_unsigned, Flags := 0);
+    END SetWord;
+
   BEGIN
     typeName := M3ID.ToText(s.typeName);
-    baseType := DebugLookupLL(self, s.domain);
 
-    setDIT :=
-      M3DIB.CreateSetType(
-        self.debugRef, Scope := DebugScope(self, s), Name := typeName,
+    IF s.bitSize > intBits THEN
+      wordType := SetWord(intBits);
+      NewArrayRefOfMetadataRef(1, (*OUT*) paramsArr, (*OUT*) paramsMetadata);
+      paramsArr[0] := M3DIB.GetOrCreateSubrange(
+                        self.debugRef, LowerBound := 0L,
+                        Count := s.bitSize DIV intBits);
+      RETURN M3DIB.CreateArrayType(
+               self.debugRef, Size := VAL(s.bitSize, uint64_t),
+               AlignInBits := VAL(s.align, uint32_t), Ty := wordType,
+               Subscripts := paramsMetadata.Data, NumSubscripts := 1);
+    END;
+
+    DebugLookupOrdinalBounds(self, s.domain, (*OUT*) min, (*OUT*) num);
+    IF NOT TInt.ToInt(min, first) OR NOT TInt.ToInt(num, count)
+         OR VAL(count, LONGINT) > s.bitSize THEN
+      RETURN SetWord(s.bitSize);
+    END;
+
+    (* the names of the elements, if the domain is an enumeration's *)
+    domain := DebugLookupML(self, s.domain);
+    LOOP
+      TYPECASE domain OF
+      | NULL => EXIT;
+      | EnumDebug (e) => elts := e; EXIT;
+      | SubrangeDebug (r) =>
+          IF r.domain = NO_UID OR r.domain = r.tUid THEN EXIT END;
+          domain := DebugLookupML(self, r.domain);
+      ELSE EXIT;
+      END;
+    END;
+
+    NewArrayRefOfMetadataRef(
+      count + 1, (*OUT*) paramsArr, (*OUT*) paramsMetadata);
+    paramsArr[0] := M3DIB.CreateEnumerator(
+                      self.debugRef, Name := "{}", NameLen := 2, Value := 0L,
+                      IsUnsigned := TRUE);
+    FOR i := 0 TO count - 1 DO
+      IF elts # NIL AND first + i < elts.numElts
+        THEN eltName := M3ID.ToText(elts.elts[first + i]);
+        ELSE eltName := Fmt.Int(first + i);
+      END;
+      paramsArr[i + 1] :=
+        M3DIB.CreateEnumerator(
+          self.debugRef, Name := eltName, NameLen := Text.Length(eltName),
+          Value := Long.LeftShift(1L, i), IsUnsigned := TRUE);
+    END;
+
+    RETURN
+      M3DIB.CreateEnumerationType(
+        self.debugRef, Scope := self.fileRef, Name := typeName,
         NameLen := Text.Length(typeName), File := self.fileRef,
         LineNumber := 1, SizeInBits := VAL(s.bitSize, uint64_t),
-        AlignInBits := VAL(s.align, uint32_t), BaseTy := baseType);
-
-    RETURN setDIT;
+        AlignInBits := VAL(s.align, uint32_t),
+        Elements := paramsMetadata.Data, NumElements := count + 1,
+        ClassTy := SetWord(s.bitSize));
   END DebugSet;
 
 PROCEDURE DebugEnum (self: U; e: EnumDebug): MetadataRef =
@@ -6579,9 +6644,11 @@ PROCEDURE DebugEnum (self: U; e: EnumDebug): MetadataRef =
 
     size := VAL(e.bitSize, uint64_t);
     align := VAL(e.align, uint32_t);
+    (* In the file's scope, even if it is a procedure's: gdb's "info locals"
+       lists the elements of a procedure's enumerations as variables. *)
     RETURN
       M3DIB.CreateEnumerationType(
-        self.debugRef, Scope := DebugScope(self, e), Name := typeName,
+        self.debugRef, Scope := self.fileRef, Name := typeName,
         NameLen := Text.Length(typeName), File := self.fileRef,
         LineNumber := 1, SizeInBits := size, AlignInBits := align,
         Elements := paramsMetadata.Data, NumElements := e.numElts,
