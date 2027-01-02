@@ -63,7 +63,7 @@ PROCEDURE ProcessStopped(stackStart, stackEnd: ADDRESS; context: PCONTEXT;
 PROCEDURE StackPointerFromContext(context: PCONTEXT): ADDRESS;
 
 <*EXTERNAL ThreadWin32__NewContext*>
-PROCEDURE NewContext(): ADDRESS;
+PROCEDURE NewContext(VAR context_free: ADDRESS): PCONTEXT;
 
 <*EXTERNAL ThreadWin32__GetContext*>
 PROCEDURE GetContext(thread: HANDLE; context: PCONTEXT): BOOL;
@@ -75,9 +75,6 @@ PROCEDURE ContextIsCurrent(context: PCONTEXT): BOOL;
 (* Whether the registers that GetContext returned are the thread's current
    ones.  A 32-bit thread under WOW64 stopped in WOW64's 64-bit code gets
    registers saved earlier: resume it and try again (#1742). *)
-
-<*EXTERNAL ThreadWin32__DeleteContext*>
-PROCEDURE DeleteContext(VAR a: PCONTEXT);
 
 (*---------------------------------------------------------------------------*)
 
