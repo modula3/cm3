@@ -9,7 +9,7 @@
 INTERFACE ArrayExpr;
 (* An array constructor. *) 
 
-IMPORT Type, Expr, Target, M3CG, Value, MSIR;
+IMPORT Type, Expr, Target, M3CG, MSIR;
 
 TYPE T <: Expr.T;
 
@@ -73,16 +73,16 @@ PROCEDURE PackConst (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
    array type t: each element at its place, ArrayType.EltPack (t) bits
    apart. *)
 
-PROCEDURE ConstArray (key: Value.T;  constExpr: Expr.T): MSIR.Value;
-(* The named CONST array 'key', whose value is the array constructor
-   constExpr (possibly under a ConsExpr), as a private constant global of
-   the current MSIR unit; one global per CONST and unit.  Returns a pointer
-   to it, suitable as an lvalue, or NIL after Abandon. *)
+PROCEDURE ConstArray (constExpr: Expr.T): MSIR.Value;
+(* A new private constant global of the current MSIR unit that holds the
+   constant constExpr, an array constructor (possibly under a ConsExpr).
+   Returns a pointer to it, suitable as an lvalue, or NIL after Abandon.
+   Constant keeps one for each named constant. *)
 
-PROCEDURE ConstDope (key: Value.T;  constExpr: Expr.T): MSIR.Value;
-(* For a one-dimensional open-array constant: a constant global holding its
-   dope {ADR(elements), NUMBER}, as CG lays out the constant's contents;
-   NIL if it has no MSIR form. *)
+PROCEDURE ConstDope (constExpr: Expr.T;  image: MSIR.Value): MSIR.Value;
+(* For an open-array constant whose elements are at image (ConstArray's): a
+   constant global holding its dope {image, NUMBER ..}, as CG lays out the
+   constant's contents; NIL if it has no MSIR form. *)
 
 PROCEDURE IsFlat (lv: MSIR.Value): BOOLEAN;
 (* lv is the address of an MSIR fixed array.  A constructor or constant of

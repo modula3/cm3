@@ -9,7 +9,7 @@ MODULE Constant;
 
 IMPORT M3, M3ID, Value, ValueRep, Type, Expr, Scope, Error;
 IMPORT Token, AssignStmt, Scanner, UserProc, M3Buf;
-IMPORT Decl, ProcType, Procedure, OpenArrayType, Module, ErrType;
+IMPORT Decl, ProcType, Procedure, OpenArrayType, RecordType, Module, ErrType;
 IMPORT ArrayExpr, ExprRep, MSIR, MSIRBuilder, MSIREmit, MSIRType;
 IMPORT WebInfo;
 FROM Scanner IMPORT GetToken, Match, MatchID, cur;
@@ -21,9 +21,11 @@ REVEAL
         valExpr    : Expr.T;
         qualName   : TEXT;
         structured : BOOLEAN;
-        (* A structured constant has no slot in the module's global data:
-           each use materializes its value (NamedExpr), and its MSIR image
-           is laid out by MSIRToM3CG or MSIRToLLVM. *)
+        (* A structured constant has no slot in the module's global data.
+           Each unit that uses an array or a record has a copy of it, its
+           image; a use of a set materializes its value. *)
+        image      : MSIR.Value := NIL;  (* in the unit imagesOf: see Image *)
+        next_image : T := NIL;
       OVERRIDES
         typeCheck   := Check;
         load        := Load;
@@ -174,28 +176,73 @@ PROCEDURE Declarer (t: T): BOOLEAN =
     RETURN TRUE;
   END Declarer;
 
-(* Externally dispatched-to: t's value.  An array constant is read from
-   its image (ArrayExpr.ConstArray, one per constant and unit, whether
-   the constant is this unit's or imported), so that open-typed nested
-   array constants (b = ARRAY OF ARRAY OF INTEGER {c,...}) are constant
-   globals rather than abandoning (p081).  Any other constant is compiled
-   where it is used. *)
-PROCEDURE Load (t: T): MSIR.Value =
-  VAR image: MSIR.Value;
+(* The constants that have an image in the unit imagesOf. *)
+VAR
+  imagesOf : MSIR.Module := NIL;
+  images   : T := NIL;
+
+PROCEDURE HasImage (t: T): BOOLEAN =
+  VAR fields: Value.T;
   BEGIN
-    IF ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL THEN
-      Type.Compile (TypeOf (t));  (* as Expr.CompileLValue *)
-      (* Using a const array with a statically out-of-range element is a
-         CT-warned RT error; ConstArray skips the fault the inline path
-         emits, so raise it here at the use site (p270). *)
-      EVAL Expr.CheckUseFailure (t.valExpr);
-      image := ArrayExpr.ConstArray (t, t.valExpr);
-      IF image # NIL THEN
-        RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "",
-                               MSIR.EltType (MSIR.ValueType (image)), image);
-      END;
-      IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
+    RETURN ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL
+        OR RecordType.Split (t.tipe, fields);
+  END HasImage;
+
+(* The address of t, an array or a record, in the constant data of the
+   current unit, which has one copy of it however often it is used, and
+   whether it is this unit's or imported.  NIL for a record with a value that
+   the linker or the front end cannot lay out, and, after Abandon, for such an
+   array. *)
+PROCEDURE Image (t: T): MSIR.Value =
+  VAR m := MSIREmit.CurrentModule ();  mt: MSIR.T;  v: MSIR.Value := NIL;
+  BEGIN
+    IF m = NIL THEN RETURN NIL END;
+    IF m # imagesOf THEN
+      WHILE images # NIL DO images.image := NIL;  images := images.next_image END;
+      imagesOf := m;
     END;
+    IF t.image # NIL THEN RETURN t.image END;
+    IF ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL THEN
+      v := ArrayExpr.ConstArray (t.valExpr);
+    ELSE
+      mt := MSIRType.Translate (t.tipe);
+      IF mt # NIL THEN v := Expr.ConstLiteral (t.valExpr, mt) END;
+      IF v # NIL THEN
+        (* a record laid out as bits can have an image of another type
+           (RecordExpr.TryPackedRecordConst) *)
+        v := MSIR.RetypeValue (
+               MSIRBuilder.ConstArrayGlobal (MSIR.ValueType (v),
+                                             ARRAY OF MSIR.Value {v}),
+               MSIR.TPtr (mt));
+      END;
+    END;
+    IF v # NIL THEN t.image := v;  t.next_image := images;  images := t END;
+    RETURN v;
+  END Image;
+
+(* Image, for a use of t in a procedure: a constant with a statically
+   out-of-range element or field has been warned of, and is a runtime error
+   where it is used (p270). *)
+PROCEDURE UseImage (t: T): MSIR.Value =
+  VAR v: MSIR.Value;
+  BEGIN
+    IF NOT HasImage (t) THEN RETURN NIL END;
+    Type.Compile (TypeOf (t));  (* as Expr.CompileLValue *)
+    v := Image (t);
+    IF v # NIL THEN EVAL Expr.CheckUseFailure (t.valExpr) END;
+    RETURN v;
+  END UseImage;
+
+(* Externally dispatched-to: t's value, that of its image if it has one.
+   Any other constant is compiled where it is used. *)
+PROCEDURE Load (t: T): MSIR.Value =
+  VAR image := UseImage (t);
+  BEGIN
+    IF image # NIL THEN
+      RETURN MSIR.BuildLoad (MSIRBuilder.CurrentBlock (), "",
+                             MSIR.EltType (MSIR.ValueType (image)), image);
+    END;
+    IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
     RETURN Expr.Compile (t.valExpr);
   END Load;
 
@@ -205,39 +252,25 @@ PROCEDURE LoadLValue (v: Value.T): MSIR.Value =
       lv, val: MSIR.Value;
   BEGIN
     t.used := TRUE;
-    IF t.valExpr # NIL THEN
-      (* CONST ARRAY OF T — materialise as a private constant global. *)
-      IF ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL THEN
-        (* Using a const array with a statically out-of-range element is a
-           CT-warned RT error; ArrayExpr.ConstArray skips the fault the
-           inline path emits, so raise it here at the use site (p270). *)
-        EVAL Expr.CheckUseFailure (t.valExpr);
-        RETURN ArrayExpr.ConstArray (t, t.valExpr);
-      END;
-      (* Other named constants (record, set, scalar) referenced where an
-         lvalue is needed (e.g. an aggregate passed by reference, or a
-         record-field default): use the constructor's own lvalue when it
-         has one (RecordExpr does), otherwise compile the value and spill
-         it to a temp.  Returning a real address here — rather than
-         abandoning — keeps the enclosing procedure intact. *)
-      lv := Expr.CompileLValue (t.valExpr);
-      IF lv # NIL THEN RETURN lv END;
-      val := Expr.Compile (t.valExpr);
-      IF val # NIL THEN
-        VAR b    := MSIRBuilder.CurrentBlock ();
-            slot := MSIR.BuildAlloca (b, "", MSIR.ValueType (val));
-        BEGIN
-          MSIR.BuildStore (b, val, slot);
-          RETURN slot;
-        END;
-      END;
+    lv := UseImage (t);
+    IF lv # NIL THEN RETURN lv END;
+    IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
+    (* A set or a scalar, or a record without an image: the constructor's own
+       address if it has one, otherwise a temporary that holds the value. *)
+    lv := Expr.CompileLValue (t.valExpr);
+    IF lv # NIL THEN RETURN lv END;
+    val := Expr.Compile (t.valExpr);
+    IF val = NIL THEN
+      MSIRBuilder.Abandon ("named constant has no address");
+      RETURN NIL;
     END;
-    MSIRBuilder.Abandon ("named lvalue is not a Variable or CONST array");
-    RETURN NIL;
+    lv := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", MSIR.ValueType (val));
+    MSIR.BuildStore (MSIRBuilder.CurrentBlock (), val, lv);
+    RETURN lv;
   END LoadLValue;
 
 (* MSIR: what Declarer emits for a structured constant this unit declares:
-   its image, which an array constant's uses share (ArrayExpr.ConstArray).
+   its image, which its uses share (Image).
    The MSIR module is marked incomplete if the constant has none. *)
 TYPE
   ImageDecl = Module.Declaration OBJECT const: T OVERRIDES emit := EmitImage END;
@@ -255,12 +288,12 @@ PROCEDURE DeclareImage (t: T) =
   BEGIN
     IF m = NIL OR NOT t.structured OR t.imported THEN RETURN END;
     IF OpenArrayType.OpenDepth (t.tipe) > 0 THEN
-      image := ArrayExpr.ConstDope (t, t.valExpr);
+      image := ArrayExpr.ConstDope (t.valExpr, Image (t));
     ELSIF ArrayExpr.ArrayConstrExpr (t.valExpr) # NIL THEN
-      image := ArrayExpr.ConstArray (t, t.valExpr);
+      image := Image (t);
     ELSE
-      (* Each use materializes the value itself, so nothing refers to a
-         global image: only check that the value has one. *)
+      (* This unit need not have a copy of a record it does not use: only
+         check that the value can be laid out. *)
       mt := MSIRType.Translate (t.tipe);
       IF mt # NIL THEN image := Expr.ConstLiteral (t.valExpr, mt) END;
     END;

@@ -28,7 +28,7 @@ IMPORT M3, M3ID, M3CG, Expr, ExprRep, Error, Type, ArrayType, PackedType;
 IMPORT KeywordExpr, RangeExpr, NamedExpr, OpenArrayType, RefType, Module;
 IMPORT IntegerExpr, EnumExpr, ConsExpr, SubrangeType, Target, TInt, Int, M3Buf;
 IMPORT AssignStmt, M3RT, ErrType;
-IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, MSIREmit, RecordExpr, SetExpr, Value;
+IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, MSIREmit, RecordExpr, SetExpr;
 IMPORT AddressExpr;
 
 (* Monitor sequencing of operations: *)
@@ -2371,12 +2371,6 @@ PROCEDURE ConstAgg (p: T;  arrType: Type.T;  arrMsir: MSIR.T): MSIR.Value =
    and takes the element MSIR type from the built elements).  The root fix would
    be in Constant.Check, storing the concrete inferred type. *)
 
-TYPE ConstArrayEntry = RECORD key: Value.T;  val: MSIR.Value END;
-VAR
-  constArrays     : REF ARRAY OF ConstArrayEntry := NIL;
-  constArraysN    : INTEGER := 0;
-  constArraysUnit : MSIR.Module := NIL;
-
 (* The byte image of the constant p of the bit-addressed fixed array type
    arrT, at the size the type is declared with; FALSE if it has none. *)
 PROCEDURE BitAddressedDecl (arrT: Type.T;  p: T;
@@ -2692,10 +2686,10 @@ PROCEDURE OpenSize (e: Expr.T;  v: MSIR.Value;  dim: INTEGER): MSIR.Value =
   END OpenSize;
 
 (* EXPORTED: *)
-PROCEDURE ConstDope (key: Value.T;  constExpr: Expr.T): MSIR.Value =
+PROCEDURE ConstDope (constExpr: Expr.T;  image: MSIR.Value): MSIR.Value =
 (* The dope of an open-array constant, {data, n0, .., n(depth-1)}, as
-   Constant.SetGlobals lays it out for CG, with the data ConstArray
-   builds (the elements flattened).  n0 is the number of elements; an inner
+   Constant.SetGlobals lays it out for CG, with the data at image
+   (the elements flattened).  n0 is the number of elements; an inner
    size is the length of the first element's concrete type at that level,
    or, where that level is open too, the number of elements of its
    constructor. *)
@@ -2742,7 +2736,7 @@ PROCEDURE ConstDope (key: Value.T;  constExpr: Expr.T): MSIR.Value =
         elts := MSIRBuilder.ConstArrayGlobal (intT,
                   ARRAY OF MSIR.Value {MSIR.ConstInt (intT, 0)});
       ELSE
-        elts := ConstArray (key, constExpr);
+        elts := image;
       END;
       IF elts = NIL THEN RETURN NIL END;
       fields[0] := MSIR.Field {"data", MSIR.TPtr (MSIR.TVoid ())};
@@ -2753,7 +2747,7 @@ PROCEDURE ConstDope (key: Value.T;  constExpr: Expr.T): MSIR.Value =
     END;
   END ConstDope;
 
-PROCEDURE ConstArray (key: Value.T;  constExpr: Expr.T): MSIR.Value =
+PROCEDURE ConstArray (constExpr: Expr.T): MSIR.Value =
   VAR
     p        := ArrayConstrExpr (constExpr);
     arrT     := Expr.TypeOf (constExpr);
@@ -2766,11 +2760,6 @@ PROCEDURE ConstArray (key: Value.T;  constExpr: Expr.T): MSIR.Value =
     v        : MSIR.Value;
   BEGIN
     IF NOT MSIREmit.IsEnabled () OR m = NIL THEN RETURN NIL END;
-    (* One global per CONST and unit. *)
-    IF m # constArraysUnit THEN constArraysUnit := m;  constArraysN := 0 END;
-    FOR i := 0 TO constArraysN - 1 DO
-      IF constArrays[i].key = key THEN RETURN constArrays[i].val END;
-    END;
     IF p = NIL THEN
       MSIRBuilder.Abandon ("ConstArray: not an array constructor");  RETURN NIL;
     END;
@@ -2847,17 +2836,6 @@ PROCEDURE ConstArray (key: Value.T;  constExpr: Expr.T): MSIR.Value =
     ELSE
       v := MSIRBuilder.ConstArrayGlobal (eltMsir, elts^);
     END;
-    IF constArrays = NIL THEN
-      constArrays := NEW (REF ARRAY OF ConstArrayEntry, 16);
-    ELSIF constArraysN = NUMBER (constArrays^) THEN
-      VAR bigger := NEW (REF ARRAY OF ConstArrayEntry, 2 * constArraysN);
-      BEGIN
-        SUBARRAY (bigger^, 0, constArraysN) := constArrays^;
-        constArrays := bigger;
-      END;
-    END;
-    constArrays[constArraysN] := ConstArrayEntry {key, v};
-    INC (constArraysN);
     RETURN v;
   END ConstArray;
 
