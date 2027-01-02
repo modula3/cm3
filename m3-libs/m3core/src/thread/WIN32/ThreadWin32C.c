@@ -511,8 +511,8 @@ PCRITICAL_SECTION
 ThreadWin32__NewCriticalSection(void)
 {
     PCRITICAL_SECTION p = (PCRITICAL_SECTION)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*p));
-    if (p)
-        InitializeCriticalSection(p);
+    if (p) /* EXPERIMENTALLY disable dynamic spin and match SRWLOCK spin count */
+        InitializeCriticalSectionAndSpinCount(p, 512);
     return p;
 }
 
