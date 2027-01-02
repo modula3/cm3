@@ -21,10 +21,11 @@ PROCEDURE Declare (name: TEXT;  value: Expr.T;  reserved: BOOLEAN): T;
 PROCEDURE DeclareGlobal (name: TEXT;  valExpr: Expr.T;  reserved := FALSE): T;
 
 PROCEDURE LoadLValue (t: Value.T): MSIR.Value;
-(* MSIR: the address of the named constant t, where an lvalue is needed:
-   an array constant's image, the constructor's own lvalue, or a temporary
-   holding its value.  The counterpart of Variable.LoadLValue; master's
-   CompileLV calls Load, which in M3CG pushes a structured constant's
-   address.  t must be a Constant.T. *)
+(* The address of the named constant t, where one is needed (to subscript it,
+   or to pass it READONLY): an array constant's image, the constructor's own
+   address, or a temporary holding its value.  Nothing may be stored there.
+   Named as Variable.LoadLValue.  Master has no such procedure: its CompileLV
+   calls Load, which pushes a structured constant's address, while here Load
+   gives the value itself.  t must be a Constant.T. *)
 
 END Constant.

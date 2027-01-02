@@ -47,7 +47,8 @@ REVEAL
        enclosing procedure will be dropped. *)
     compileLV (VAR container: MSIR.Value): MSIR.Value
                                                    := NotLValue;
-    (* Emit MSIR address of this lvalue. Returns NIL on unsupported.  Sets
+    (* Emit the byte address of this lvalue (see Expr.CompileLValue).
+       Returns NIL if it has none, or on unsupported.  Sets
        container to the heap object holding the lvalue, which a store through
        it must dirty (the GC write barrier), and leaves it NIL otherwise
        (Expr.HeapLValue sets it NIL before the call).  A designator built

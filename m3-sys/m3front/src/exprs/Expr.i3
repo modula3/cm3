@@ -137,7 +137,12 @@ PROCEDURE Compile (t: T): MSIR.Value;
 (* Emit MSIR for the expression and return its result Value.
    NIL on unsupported (the enclosing proc will be dropped). *)
 PROCEDURE CompileLValue (t: T): MSIR.Value;
-(* Return the MSIR address (pointer) for lvalue t. NIL on unsupported. *)
+(* Return the address of the designator t, or of the storage that holds the
+   value of a constructor or a named constant.  It is a pointer, so always a
+   byte address, as master's CompileAddress gives, and not a location with a
+   bit position, as master's CompileLValue may: for a designator without a
+   byte address use BitLoc.  NIL if t has no address (a procedure's result),
+   or on unsupported. *)
 PROCEDURE HeapLValue (t: T;  VAR container: MSIR.Value): MSIR.Value;
 (* CompileLValue, also returning the heap object that holds the lvalue (NIL if
    none): a store through the address must dirty it.  For assignments, VAR
