@@ -1457,18 +1457,54 @@ def CopyConfigForDistribution(To):
     for File in glob.glob(os.path.join(Root, "m3-sys", "cminstall", "src", "config", "*")):
         if isfile(File):
             CopyFile(File, dir)
-    open(os.path.join(Bin, "cm3.cfg"), "w").write("\
-%-------------------------------------------------------------------\n\
-% defined by cm3, but not the other MxConfig users\n\
-if not defined(\"CR\") CR = \"\\n\" end\n\
-if not defined(\"EOL\") EOL = \"\\n\" end\n\
-if not defined(\"M3_PROFILING\") M3_PROFILING = FALSE end\n\
-if not defined(\"SL\") SL = \"/\" end\n\
-%-------------------------------------------------------------------\n\
-if not defined(\"HOST\") HOST = \"" + Config + "\" end\n\
-if not defined(\"TARGET\") TARGET = HOST end\n\
-INSTALL_ROOT = (path() & SL & \"..\")\n\
-include(path() & SL & \"config\" & SL & TARGET" + ")")
+    open(os.path.join(Bin, "cm3.cfg"), "w").write("""
+%-------------------------------------------------------------------
+% defined by cm3, but not the other MxConfig users
+if not defined(\"CR\") CR = \"\\n\" end
+if not defined(\"EOL\") EOL = \"\\n\" end
+if not defined(\"M3_PROFILING\") M3_PROFILING = FALSE end
+if not defined(\"SL\") SL = \"/\" end
+%-------------------------------------------------------------------
+if not defined(\"HOST\") HOST = \"""" + Config + """\" end
+
+% If host is NT and target is not specified or NT, then probe for target, based on cl.exe in PATH's banner.
+
+MSVC_TARGETS = {"I386_NT","AMD64_NT","ARM64_NT"}
+
+probe_target = FALSE
+initial_target = ""
+
+if MSVC_TARGETS contains HOST
+  if not defined("TARGET")
+    probe_target = TRUE
+  else
+    if MSVC_TARGETS contains TARGET
+      probe_target = TRUE
+      initial_target = TARGET
+    end
+  end
+end
+
+if probe_target
+  if equal(0, try_exec("@cl 2>&1 | findstr >nul /e /c:\\" for ARM64\\""))
+    TARGET = "ARM64_NT"
+  else
+    if equal(0, try_exec("@cl 2>&1 | findstr >nul /e /c:\\" for x64\\""))
+      TARGET = "AMD64_NT"
+    else
+      if equal(0, try_exec("@cl 2>&1 | findstr >nul /e /c:\\" for x86\\""))
+        TARGET = "I386_NT"
+      end
+    end
+  end
+  if not equal(initial_target, "") and not equal(initial_target, TARGET)
+    write("warning: TARGET detected:", TARGET, " vs. ", initial_target, "\\n")
+  end
+end
+if not defined("TARGET") TARGET = HOST end
+INSTALL_ROOT = (path() & SL & "..")
+include(path() & SL & "config" & SL & TARGET)
+""")
     return True
 
 #-----------------------------------------------------------------------------
