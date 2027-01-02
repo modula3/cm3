@@ -12,7 +12,6 @@ IMPORT M3, M3ID, Expr, ExprRep, Value, Target;
 IMPORT Type, Variable, VarExpr, ProcExpr, Scanner;
 IMPORT Scope, Error, ErrType, TInt;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, CaptureAnalysis;
-IMPORT Constant;
 
 TYPE
   P = Expr.T BRANDED "Named Expr" OBJECT
