@@ -164,13 +164,6 @@ PROCEDURE NameAnonConstr (VAR (*IN OUT*) o: Value.T; VAR cs: Value.CheckState) =
     END;
   END NameAnonConstr;
 
-(*EXPORTED, Externally dispatched-to:*)
-PROCEDURE Compile (t: T) =
-  BEGIN
-    Type.Compile (t.tipe);
- (* Expr.Compile (t.dfault); *)
-  END Compile;
-
 (*Externally dispatched-to:*)
 PROCEDURE SetGlobals (<*UNUSED*> t: T) =
   BEGIN

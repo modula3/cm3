@@ -31,9 +31,6 @@ PROCEDURE Split (field: Value.T;  VAR info: Info);
 
 PROCEDURE NameAnonConstr (VAR (*IN OUT*) o: Value.T; VAR cs: Value.CheckState);
 
-PROCEDURE Compile (field: T);
-(* compile, i.e. declare, the underlying type *)
-
 PROCEDURE EmitDeclaration (field: Value.T);
 (* emit the C struct member or bit-field for 'field' *)
 

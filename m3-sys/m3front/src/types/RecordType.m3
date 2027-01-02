@@ -338,7 +338,7 @@ PROCEDURE Compiler (p: P) =
   BEGIN
     o := fields;  n := 0;
     WHILE (o # NIL) DO
-      Field.Compile (NARROW (o, Field.T));
+      Type.Compile (Value.TypeOf (o));
       o := o.next;
       INC (n);
     END;
