@@ -52,10 +52,10 @@ PROCEDURE MyFPState (): UNTRACED REF FloatMode.ThreadState;
 (*---------------------------------------------------- exception delivery ---*)
 
 PROCEDURE GetCurrentHandlers(): ADDRESS;
-(* == RETURN WinBase.TlsGetValue(handlersIndex) *)
+(* == RETURN GetActivation().frame *)
 
 PROCEDURE SetCurrentHandlers(h: ADDRESS);
-(* == WinBase.TlsSetValue(handlersIndex, h) *)
+(* == GetActivation().frame = h *)
 
 TYPE
   RaisingSlot = RECORD
