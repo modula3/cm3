@@ -1,0 +1,3 @@
+interface ("Consts")
+implementation ("Main")
+include ("../../Test.common")
