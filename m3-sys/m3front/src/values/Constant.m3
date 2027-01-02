@@ -76,32 +76,19 @@ PROCEDURE Create (name: M3ID.T): T =
   END Create;
 
 (* EXPORTED: *)
-PROCEDURE
-  Declare (name: TEXT;  valExpr: Expr.T;  reserved: BOOLEAN): T =
-(* Declare in the current scope. *)
-  VAR t: T;
+PROCEDURE Declare (name: TEXT;  value: Expr.T;  reserved: BOOLEAN;
+                   scope: Scope.T := NIL): T =
+  VAR t := Create (M3ID.Add (name));
   BEGIN
-    t := Create (M3ID.Add (name));
-    t.tipe := Expr.TypeOf (valExpr);
-    t.valExpr := valExpr;
-    Scope.Insert (t);
+    t.tipe := Expr.TypeOf (value);
+    t.valExpr := value;
+    IF (scope = NIL)
+      THEN Scope.Insert (t);
+      ELSE Scope.InsertScope (t, scope);
+    END;
     IF (reserved) THEN Scanner.NoteReserved (t.name, t) END;
     RETURN t;
   END Declare;
-
-(* EXPORTED: *)
-PROCEDURE DeclareGlobal
-  (name: TEXT;  valExpr: Expr.T;  reserved := FALSE): T =
-(* Declare in the global scope. *)
-  VAR t: T;
-  BEGIN
-    t := Create (M3ID.Add (name));
-    t.tipe := Expr.TypeOf (valExpr);
-    t.valExpr := valExpr;
-    Scope.InsertScope (t, Module.ExportScope (Module.Current ()));
-    IF (reserved) THEN Scanner.NoteReserved (t.name, t) END;
-    RETURN t;
-  END DeclareGlobal;
 
 (* Externally dispatched-to: *)
 PROCEDURE TypeOf

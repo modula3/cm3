@@ -8,16 +8,15 @@
 
 INTERFACE Constant;
 
-IMPORT Expr, Decl, Value;
+IMPORT Expr, Decl, Scope, Value;
 
 TYPE
   T <: Value.T;
 
 PROCEDURE ParseDecl (READONLY att: Decl.Attributes);
 
-PROCEDURE Declare (name: TEXT;  value: Expr.T;  reserved: BOOLEAN): T;
-(* Declare in the current scope. *)
-
-PROCEDURE DeclareGlobal (name: TEXT;  valExpr: Expr.T;  reserved := FALSE): T;
+PROCEDURE Declare (name: TEXT;  value: Expr.T;  reserved: BOOLEAN;
+                   scope: Scope.T := NIL): T;
+(* Declare in scope, or in the current scope if it is NIL. *)
 
 END Constant.

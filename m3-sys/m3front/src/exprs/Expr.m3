@@ -14,7 +14,7 @@ IMPORT Target, TInt, ErrType, Error;
 IMPORT NamedExpr, ConsExpr, OpenArrayType, ArrayType, Value;
 IMPORT Bool, Int;
 IMPORT SetExpr, RecordExpr, ArrayExpr;
-IMPORT Constant, RTTypeSRC, Host;
+IMPORT Constant, RTTypeSRC, Host, Module;
 IMPORT MSIR, MSIRBitLoc, MSIRBuilder, CaptureAnalysis;
 
 (********************************************************************)
@@ -294,7 +294,9 @@ PROCEDURE NameAnonConstr
       <* ASSERT Constr.checked *>
       name
         := "%Anon%" & IdToNonNilText (unitId) & "%" & IdToNonNilText (constId);
-      namedConst := Constant.DeclareGlobal (name, Constr);
+      (* in the unit's own scope, whichever is current *)
+      namedConst := Constant.Declare (name, Constr, FALSE,
+                                      Module.ExportScope (Module.Current ()));
       newExpr := NamedExpr.FromValue (namedConst);
       TypeCheck (newExpr, cs);
       Constr := newExpr;
