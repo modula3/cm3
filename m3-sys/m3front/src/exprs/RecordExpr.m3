@@ -13,7 +13,7 @@ MODULE RecordExpr;
 IMPORT M3, M3ID, M3CG, Error, Type, RecordType, Target;
 IMPORT Value, Field, AssignStmt, M3Buf;
 IMPORT Expr, ExprRep, KeywordExpr, RangeExpr, ArrayExpr, CaptureAnalysis;
-IMPORT MSIR, MSIRBuilder, MSIRType, Text, ArrayType, TFloat;
+IMPORT MSIR, MSIRBuilder, MSIRType, Text, ArrayType;
 
 TYPE
   Info = RECORD
@@ -52,6 +52,7 @@ TYPE
         isZeroes     := IsZeroes;
         genFPLiteral := GenFPLiteral;
         genLiteral := GenLiteral;
+        packConst    := PackConst;
         note_write   := ExprRep.NotWritable;
         usesAssignProtocol := UsesAssignProtocol;
         useCanSucceed := UseCanSucceed;
@@ -724,9 +725,7 @@ PROCEDURE TryCompileConst(e: Expr.T; VAR v: MSIR.Value): BOOLEAN =
           (* A pointer/reference field whose constant value we cannot otherwise
              represent (e.g. an ADDRESS field defaulting to NIL, like InfoMap.map)
              is a null pointer — safe to zero-initialize. *)
-          IF (MSIR.Kind(ft) = MSIR.TypeKind.Ptr
-              OR MSIR.Kind(ft) = MSIR.TypeKind.GcRef
-              OR MSIR.Kind(ft) = MSIR.TypeKind.GcSlot)
+          IF MSIRType.IsPointer (ft)
              AND Expr.IsZeroes (p.map^[k - 1].expr) THEN
             (* only a value that is NIL: any other with no image leaves the
                record with none, rather than a NIL that is not its value *)
@@ -745,268 +744,49 @@ PROCEDURE TryCompileConst(e: Expr.T; VAR v: MSIR.Value): BOOLEAN =
     RETURN TRUE;
   END TryCompileConst;
 
-(* A record laid out as bits (it has BITS fields) is a byte array in MSIR,
-   and a byte cannot hold an address that the linker fills in: a text, a
-   procedure, a global.  While TryPackedRecordConst builds a constant's
-   image, PackConst notes each field or element of a pointer type here:
-   its place, its MSIR type and its value (NIL included, so that every
-   constant of one type has the same slots).  The image is then a struct of
-   the bytes between the slots and the slots. *)
-TYPE
-  Slot = RECORD byteOff: INTEGER;  type: MSIR.T;  val: MSIR.Value END;
-VAR
-  slots    : REF ARRAY OF Slot := NIL;
-  nSlots   : INTEGER := 0;
-  slotting : BOOLEAN := FALSE;
-
-PROCEDURE IsPtrMSIR (t: MSIR.T): BOOLEAN =
+PROCEDURE PackConst (p: P;  <*UNUSED*> t: Type.T;  bitOff: INTEGER;
+                     image: MSIRBuilder.ConstImage): BOOLEAN =
+(* each field at its offset *)
+  VAR info: Type.Info;  fieldInfo: Field.Info;  ft: MSIR.T;
   BEGIN
-    RETURN t # NIL AND (MSIR.Kind (t) = MSIR.TypeKind.Ptr
-                        OR MSIR.Kind (t) = MSIR.TypeKind.GcRef
-                        OR MSIR.Kind (t) = MSIR.TypeKind.GcSlot);
-  END IsPtrMSIR;
-
-PROCEDURE NoteSlot (bitOff, size: INTEGER;  type: MSIR.T;
-                    val: MSIR.Value): BOOLEAN =
-(* FALSE if no slots are being noted, or this one is not a whole pointer
-   where a pointer is aligned (the struct of byte runs and slots lays its
-   members out by their own alignment). *)
-  BEGIN
-    IF NOT slotting OR bitOff MOD Target.Address.align # 0
-       OR size # Target.Address.size THEN
-      RETURN FALSE;
-    END;
-    IF slots = NIL THEN
-      slots := NEW (REF ARRAY OF Slot, 8);
-    ELSIF nSlots = NUMBER (slots^) THEN
-      VAR bigger := NEW (REF ARRAY OF Slot, 2 * nSlots);
-      BEGIN
-        SUBARRAY (bigger^, 0, nSlots) := slots^;
-        slots := bigger;
+    IF p.map = NIL THEN RETURN FALSE END;
+    FOR i := 0 TO LAST (p.map^) DO
+      WITH m = p.map^[i] DO
+        Field.Split (m.field, fieldInfo);
+        IF m.expr # NIL THEN
+          IF NOT Expr.PackConst (m.expr, fieldInfo.type,
+                                 bitOff + fieldInfo.offset, image) THEN
+            RETURN FALSE;
+          END;
+        ELSE
+          (* no value: zero; a pointer still has its place *)
+          ft := MSIRType.Translate (fieldInfo.type);
+          EVAL Type.CheckInfo (fieldInfo.type, info);
+          IF MSIRType.IsPointer (ft) THEN
+            EVAL MSIRBuilder.PackConstAddr (image, bitOff + fieldInfo.offset,
+                                            info.size, ft, NIL);
+          END;
+        END;
       END;
     END;
-    IF val = NIL THEN val := MSIR.ConstNil (type) END;
-    slots[nSlots] := Slot {bitOff DIV Target.Byte, type, val};
-    INC (nSlots);
     RETURN TRUE;
-  END NoteSlot;
-
-(* EXPORTED: *)
-PROCEDURE PackConst (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
-                     bytes: REF ARRAY OF INTEGER): BOOLEAN =
-  VAR
-    c := Expr.ConstValue (e);
-    s: Expr.T;
-    info: Type.Info;
-    fieldInfo: Field.Info;
-    fv: MSIR.Value;
-    f: Target.Float;
-    buf: ARRAY [0 .. 15] OF TFloat.Byte;
-    n: INTEGER;
-  BEGIN
-    IF c = NIL THEN RETURN FALSE END;
-    s := Expr.StripNamedCons (c);
-    IF s = NIL THEN s := c END;
-    TYPECASE s OF
-    | P (rp) =>
-        (* a record: each field at its offset *)
-        IF rp.map = NIL THEN RETURN FALSE END;
-        FOR i := 0 TO LAST (rp.map^) DO
-          WITH m = rp.map^[i] DO
-            Field.Split (m.field, fieldInfo);
-            IF m.expr # NIL THEN
-              IF NOT PackConst (m.expr, fieldInfo.type,
-                                    bitOff + fieldInfo.offset, bytes) THEN
-                RETURN FALSE;
-              END;
-            ELSIF slotting THEN
-              (* no value: zero; a pointer still has its slot *)
-              VAR ft := MSIRType.Translate (fieldInfo.type);
-              BEGIN
-                EVAL Type.CheckInfo (fieldInfo.type, info);
-                IF IsPtrMSIR (ft) THEN
-                  EVAL NoteSlot (bitOff + fieldInfo.offset, info.size, ft, NIL);
-                END;
-              END;
-            END;
-          END;
-        END;
-        RETURN TRUE;
-    ELSE (* not a record *)
-    END;
-    IF ArrayExpr.Is (s) THEN
-      RETURN ArrayExpr.PackConst (s, t, bitOff, bytes);
-    END;
-    EVAL Type.CheckInfo (t, info);
-    fv := Expr.ConstLiteral (c, MSIRType.Translate (t));
-    IF fv = NIL THEN RETURN FALSE END;
-    IF IsPtrMSIR (MSIRType.Translate (t)) THEN
-      (* an address, or NIL: a slot of its own where slots are noted; else
-         only NIL has an image as bits *)
-      IF NoteSlot (bitOff, info.size, MSIRType.Translate (t), fv) THEN
-        RETURN TRUE;
-      END;
-      RETURN MSIR.GetValueKind (fv) = MSIR.ValueKind.ConstNil;
-    END;
-    CASE MSIR.GetValueKind (fv) OF
-    | MSIR.ValueKind.ConstInt =>
-        IF NOT MSIR.IntValFits (fv) THEN RETURN FALSE END;
-        MSIRBuilder.PackConstBits (bytes, bitOff, info.size, MSIR.GetIntVal (fv));
-        RETURN TRUE;
-    | MSIR.ValueKind.ConstNil =>
-        RETURN TRUE;  (* all zero bits *)
-    | MSIR.ValueKind.ConstFloat =>
-        MSIR.GetFloatVal (fv, f);
-        (* its representation, as an integer of the field's width: buf
-           is its bytes, the least significant first *)
-        n := TFloat.ToBytes (f, buf);
-        FOR k := 0 TO n - 1 DO
-          MSIRBuilder.PackConstByte (bytes, bitOff, info.size, k, buf[k]);
-        END;
-        RETURN TRUE;
-    | MSIR.ValueKind.ConstAggArray, MSIR.ValueKind.ConstStruct =>
-        (* a value already laid out as an array of integers (a wide set,
-           as bytes or as words) *)
-        VAR vt := MSIR.ValueType (fv);  bv: MSIR.Value;  w: INTEGER;
-            tv: Target.Int;
-        BEGIN
-          IF MSIR.Kind (vt) # MSIR.TypeKind.FixedArray THEN RETURN FALSE END;
-          w := MSIR.BitWidth (MSIR.FixedArrayElt (vt));
-          IF w <= 0 OR w MOD Target.Byte # 0 OR w > 64 THEN RETURN FALSE END;
-          FOR j := 0 TO MSIR.GetConstStructFieldCount (fv) - 1 DO
-            bv := MSIR.GetConstStructField (fv, j);
-            IF MSIR.GetValueKind (bv) # MSIR.ValueKind.ConstInt THEN
-              RETURN FALSE;
-            END;
-            (* byte by byte (a Target.Int is its bytes, low byte first, in
-               two's complement): a word of a set need not fit a host
-               INTEGER.  Word j is an integer of w bits at bit j * w, or
-               of the bits left of the field if fewer. *)
-            tv := MSIR.GetTIntVal (bv);
-            FOR k := 0 TO w DIV Target.Byte - 1 DO
-              MSIRBuilder.PackConstByte (bytes, bitOff + j * w,
-                                         MIN (w, info.size - j * w), k, tv[k]);
-            END;
-          END;
-          RETURN TRUE;
-        END;
-    ELSE
-        RETURN FALSE;  (* an address: a text, a procedure, a global *)
-    END;
   END PackConst;
 
-PROCEDURE TryPackedRecordConst(p: P;  msirT: MSIR.T;
-                               VAR v: MSIR.Value): BOOLEAN =
+PROCEDURE TryPackedRecordConst (p: P;  msirT: MSIR.T;
+                                VAR v: MSIR.Value): BOOLEAN =
   (* Build a constant for a const record that is laid out as bytes because
      some field is bit-packed (BITS n FOR ...).  Each field's image goes in
      at its bit offset (PackConst), nested records and arrays to any
      depth, matching the runtime constructor (InsertBitField) and the
-     readers (ExtractBitField).  With no field of a pointer type the
-     constant is the [N x i8] itself.  With some, it is a struct of the
-     same size and layout: the bytes up to a pointer, the pointer, and so
-     on (see Slot).  Returns FALSE (caller leaves the global unhandled) for
-     a field with no image. *)
-  VAR
-    nBytes   := VAL(MSIR.FixedArrayLen(msirT), INTEGER);
-    byteVals := NEW(REF ARRAY OF INTEGER, MAX (nBytes, 1));
-    fieldInfo: Field.Info;
-    info     : Type.Info;
-    ok       := TRUE;
-    (* a record within a record is packed by PackConst, not by a nested
-       call here; but keep an outer image's slots safe all the same *)
-    saveSlots := slots;  saveN := nSlots;  saveOn := slotting;
+     readers (ExtractBitField).  Returns FALSE (caller leaves the global
+     unhandled) for a field with no image. *)
+  VAR image := MSIRBuilder.NewConstImage (MSIR.FixedArrayLen (msirT),
+                                          addrs := TRUE);
   BEGIN
-    FOR j := 0 TO LAST(byteVals^) DO byteVals[j] := 0 END;
-    slots := NIL;  nSlots := 0;  slotting := TRUE;
-    FOR i := 0 TO LAST(p.map^) DO
-      WITH m = p.map^[i] DO
-        Field.Split(m.field, fieldInfo);
-        IF m.expr # NIL THEN
-          IF NOT PackConst (m.expr, fieldInfo.type, fieldInfo.offset,
-                                byteVals) THEN
-            ok := FALSE;  EXIT;
-          END;
-        ELSE
-          VAR ft := MSIRType.Translate (fieldInfo.type);
-          BEGIN
-            EVAL Type.CheckInfo (fieldInfo.type, info);
-            IF IsPtrMSIR (ft) THEN
-              EVAL NoteSlot (fieldInfo.offset, info.size, ft, NIL);
-            END;
-          END;
-        END;
-      END;
-    END;
-    IF ok THEN v := PackedImage (msirT, nBytes, byteVals) END;
-    slots := saveSlots;  nSlots := saveN;  slotting := saveOn;
-    RETURN ok AND v # NIL;
+    IF NOT PackConst (p, p.tipe, 0, image) THEN RETURN FALSE END;
+    v := MSIRBuilder.ConstImageValue (image, msirT);
+    RETURN v # NIL;
   END TryPackedRecordConst;
-
-PROCEDURE ByteRun (byteVals: REF ARRAY OF INTEGER;  from, n: INTEGER): MSIR.Value =
-  VAR elts := NEW (REF ARRAY OF MSIR.Value, n);
-  BEGIN
-    FOR j := 0 TO n - 1 DO
-      elts[j] := MSIR.ConstInt (MSIR.TI (Target.Byte), byteVals[from + j]);
-    END;
-    RETURN MSIR.ConstAggArray (MSIRBuilder.TFixedArrayI (n, MSIR.TI (Target.Byte)),
-                               elts^);
-  END ByteRun;
-
-PROCEDURE PackedImage (msirT: MSIR.T;  nBytes: INTEGER;
-                       byteVals: REF ARRAY OF INTEGER): MSIR.Value =
-(* The constant: byteVals as msirT, or, with slots noted, the struct of
-   byte runs and slots.  NIL if two slots overlap or one lies outside. *)
-  VAR
-    ptrB   := Target.Address.size DIV Target.Byte;
-    fields : REF ARRAY OF MSIR.Field;
-    vals   : REF ARRAY OF MSIR.Value;
-    n, at  : INTEGER := 0;
-    tmp    : Slot;
-  BEGIN
-    IF nSlots = 0 THEN RETURN ByteRunAs (msirT, nBytes, byteVals) END;
-    (* by offset (few slots: insertion sort) *)
-    FOR i := 1 TO nSlots - 1 DO
-      tmp := slots[i];  n := i;
-      WHILE n > 0 AND slots[n - 1].byteOff > tmp.byteOff DO
-        slots[n] := slots[n - 1];  DEC (n);
-      END;
-      slots[n] := tmp;
-    END;
-    fields := NEW (REF ARRAY OF MSIR.Field, 2 * nSlots + 1);
-    vals   := NEW (REF ARRAY OF MSIR.Value, 2 * nSlots + 1);
-    n := 0;
-    FOR i := 0 TO nSlots - 1 DO
-      WITH s = slots[i] DO
-        IF s.byteOff < at OR s.byteOff + ptrB > nBytes THEN RETURN NIL END;
-        IF s.byteOff > at THEN
-          vals[n] := ByteRun (byteVals, at, s.byteOff - at);
-          fields[n] := MSIR.Field {"", MSIR.ValueType (vals[n])};
-          INC (n);
-        END;
-        vals[n] := s.val;
-        fields[n] := MSIR.Field {"", s.type};
-        INC (n);
-        at := s.byteOff + ptrB;
-      END;
-    END;
-    IF at < nBytes THEN
-      vals[n] := ByteRun (byteVals, at, nBytes - at);
-      fields[n] := MSIR.Field {"", MSIR.ValueType (vals[n])};
-      INC (n);
-    END;
-    RETURN MSIR.ConstStruct (MSIR.TStruct ("", SUBARRAY (fields^, 0, n)),
-                             SUBARRAY (vals^, 0, n));
-  END PackedImage;
-
-PROCEDURE ByteRunAs (msirT: MSIR.T;  nBytes: INTEGER;
-                     byteVals: REF ARRAY OF INTEGER): MSIR.Value =
-  VAR belts := NEW(REF ARRAY OF MSIR.Value, nBytes);
-  BEGIN
-    FOR j := 0 TO nBytes - 1 DO
-      belts[j] := MSIR.ConstInt(MSIR.TI(Target.Byte), byteVals[j]);
-    END;
-    RETURN MSIR.ConstAggArray(msirT, belts^);
-  END ByteRunAs;
 
 BEGIN
 END RecordExpr.

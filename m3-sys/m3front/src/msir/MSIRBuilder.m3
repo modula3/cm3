@@ -1918,15 +1918,34 @@ PROCEDURE WidenCallResult(v: MSIR.Value;  zt: MSIR.T): MSIR.Value =
     RETURN CoerceToMSIR(CurrentBlock(), v, zt);
   END WidenCallResult;
 
-PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
-                        bitOff, bitWidth, value: INTEGER) =
-  (* OR the low bitWidth bits of value (two's complement; bits past the
-     host word repeat its sign) into byteVals at bit offset bitOff.  Bit by
+TYPE
+  ConstAddr = RECORD byteOff: INTEGER;  type: MSIR.T;  val: MSIR.Value END;
+
+REVEAL
+  ConstImage = BRANDED "MSIRBuilder.ConstImage" REF RECORD
+    nBytes : INTEGER;
+    bytes  : REF ARRAY OF INTEGER;     (* one byte an element *)
+    keeps  : BOOLEAN;                  (* keeps addresses *)
+    addrs  : REF ARRAY OF ConstAddr := NIL;
+    nAddrs : INTEGER := 0;
+  END;
+
+PROCEDURE NewConstImage (nBytes: INTEGER;  addrs: BOOLEAN): ConstImage =
+  VAR image := NEW (ConstImage, nBytes := nBytes, keeps := addrs,
+                    bytes := NEW (REF ARRAY OF INTEGER, MAX (nBytes, 1)));
+  BEGIN
+    FOR j := 0 TO LAST (image.bytes^) DO image.bytes[j] := 0 END;
+    RETURN image;
+  END NewConstImage;
+
+PROCEDURE PackConstBits (image: ConstImage;  bitOff, bitWidth, value: INTEGER) =
+  (* value is in two's complement; bits past the host word repeat its sign.
+     Bit by
      bit with Word.Extract: 2^bitWidth, which this once computed, wraps to 0
      for a full-word field (a 32-bit field on a 32-bit host, a 64-bit one on
      a 64-bit host), and "MOD 0" traps on x86 (SIGFPE compiling m3core's
      LongRealRep on I386) and silently gives garbage on ARM64. *)
-  VAR b, pos: INTEGER;
+  VAR b, pos: INTEGER;  byteVals := image.bytes;
   BEGIN
     FOR bit := 0 TO bitWidth - 1 DO
       IF bit < BITSIZE(INTEGER) THEN
@@ -1953,17 +1972,105 @@ PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
     END;
   END PackConstBits;
 
-PROCEDURE PackConstByte (byteVals: REF ARRAY OF INTEGER;
+PROCEDURE PackConstByte (image: ConstImage;
                          bitOff, bitWidth, k, byte: INTEGER) =
   VAR w := MIN (Target.Byte, bitWidth - k * Target.Byte);
   BEGIN
     IF w <= 0 THEN RETURN END;
     IF BigEndian () THEN
-      PackConstBits (byteVals, bitOff + bitWidth - k * Target.Byte - w, w, byte);
+      PackConstBits (image, bitOff + bitWidth - k * Target.Byte - w, w, byte);
     ELSE
-      PackConstBits (byteVals, bitOff + k * Target.Byte, w, byte);
+      PackConstBits (image, bitOff + k * Target.Byte, w, byte);
     END;
   END PackConstByte;
+
+PROCEDURE PackConstAddr (image: ConstImage;  bitOff, size: INTEGER;
+                         type: MSIR.T;  val: MSIR.Value): BOOLEAN =
+  BEGIN
+    IF NOT image.keeps OR bitOff MOD Target.Address.align # 0
+       OR size # Target.Address.size THEN
+      RETURN FALSE;
+    END;
+    IF image.addrs = NIL THEN
+      image.addrs := NEW (REF ARRAY OF ConstAddr, 8);
+    ELSIF image.nAddrs = NUMBER (image.addrs^) THEN
+      VAR bigger := NEW (REF ARRAY OF ConstAddr, 2 * image.nAddrs);
+      BEGIN
+        SUBARRAY (bigger^, 0, image.nAddrs) := image.addrs^;
+        image.addrs := bigger;
+      END;
+    END;
+    IF val = NIL THEN val := MSIR.ConstNil (type) END;
+    image.addrs[image.nAddrs] := ConstAddr {bitOff DIV Target.Byte, type, val};
+    INC (image.nAddrs);
+    RETURN TRUE;
+  END PackConstAddr;
+
+PROCEDURE ConstImageBytes (image: ConstImage): REF ARRAY OF MSIR.Value =
+  BEGIN
+    RETURN ByteRun (image, 0, image.nBytes);
+  END ConstImageBytes;
+
+PROCEDURE ByteRun (image: ConstImage;  from, n: INTEGER)
+  : REF ARRAY OF MSIR.Value =
+  VAR elts := NEW (REF ARRAY OF MSIR.Value, n);
+  BEGIN
+    FOR j := 0 TO n - 1 DO
+      elts[j] := MSIR.ConstInt (MSIR.TI (Target.Byte), image.bytes[from + j]);
+    END;
+    RETURN elts;
+  END ByteRun;
+
+PROCEDURE ConstImageValue (image: ConstImage;  t: MSIR.T): MSIR.Value =
+  VAR
+    ptrB   := Target.Address.size DIV Target.Byte;
+    addrs  := image.addrs;
+    nAddrs := image.nAddrs;
+    fields : REF ARRAY OF MSIR.Field;
+    vals   : REF ARRAY OF MSIR.Value;
+    n, at  : INTEGER := 0;
+    tmp    : ConstAddr;
+
+  PROCEDURE AddBytes (upTo: INTEGER) =
+    BEGIN
+      IF upTo > at THEN
+        vals[n] := MSIR.ConstAggArray (
+                     TFixedArrayI (upTo - at, MSIR.TI (Target.Byte)),
+                     ByteRun (image, at, upTo - at)^);
+        fields[n] := MSIR.Field {"", MSIR.ValueType (vals[n])};
+        INC (n);
+      END;
+    END AddBytes;
+
+  BEGIN
+    IF nAddrs = 0 THEN
+      RETURN MSIR.ConstAggArray (t, ConstImageBytes (image)^);
+    END;
+    (* by offset (few addresses: insertion sort) *)
+    FOR i := 1 TO nAddrs - 1 DO
+      tmp := addrs[i];  n := i;
+      WHILE n > 0 AND addrs[n - 1].byteOff > tmp.byteOff DO
+        addrs[n] := addrs[n - 1];  DEC (n);
+      END;
+      addrs[n] := tmp;
+    END;
+    fields := NEW (REF ARRAY OF MSIR.Field, 2 * nAddrs + 1);
+    vals   := NEW (REF ARRAY OF MSIR.Value, 2 * nAddrs + 1);
+    n := 0;
+    FOR i := 0 TO nAddrs - 1 DO
+      WITH a = addrs[i] DO
+        IF a.byteOff < at OR a.byteOff + ptrB > image.nBytes THEN RETURN NIL END;
+        AddBytes (a.byteOff);
+        vals[n] := a.val;
+        fields[n] := MSIR.Field {"", a.type};
+        INC (n);
+        at := a.byteOff + ptrB;
+      END;
+    END;
+    AddBytes (image.nBytes);
+    RETURN MSIR.ConstStruct (MSIR.TStruct ("", SUBARRAY (fields^, 0, n)),
+                             SUBARRAY (vals^, 0, n));
+  END ConstImageValue;
 
 PROCEDURE EmitAssertFail(faultCond: MSIR.Value;  msgVal: MSIR.Value) =
   VAR

@@ -67,12 +67,6 @@ PROCEDURE CheckStaticRTErrAssign
    statically unconditional runtime error when assigned to a variable
    of lhsType. *)
 
-PROCEDURE PackConst (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
-                     bytes: REF ARRAY OF INTEGER): BOOLEAN;
-(* As RecordExpr.PackConst, for the array constructor e of the fixed
-   array type t: each element at its place, ArrayType.EltPack (t) bits
-   apart. *)
-
 PROCEDURE ConstArray (constExpr: Expr.T): MSIR.Value;
 (* A new private constant global of the current MSIR unit that holds the
    constant constExpr, an array constructor (possibly under a ConsExpr).

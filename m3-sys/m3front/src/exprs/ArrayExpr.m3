@@ -131,6 +131,7 @@ REVEAL
     isZeroes     := IsZeroes;
     genFPLiteral := GenFPLiteral;
     genLiteral := GenLiteral;
+    packConst    := PackConst;
     note_write   := ExprRep.NotWritable;
     staticLength := StaticLength;
     usesAssignProtocol := UsesAssignProtocol;
@@ -2101,32 +2102,26 @@ PROCEDURE PackedConstBytes (p: T;  n, eltPack, nBytes: INTEGER)
    (ExtractBitField) see the same bits.  NIL (after Abandon) if an element is
    not a constant integer. *)
   VAR
-    byteVals := NEW (REF ARRAY OF INTEGER, nBytes);
-    belts    := NEW (REF ARRAY OF MSIR.Value, nBytes);
-    ev       : MSIR.Value;
+    image := MSIRBuilder.NewConstImage (nBytes, addrs := FALSE);
+    ev    : MSIR.Value;
   BEGIN
-    FOR j := 0 TO nBytes - 1 DO byteVals[j] := 0 END;
     FOR i := 0 TO n - 1 DO
       ev := Expr.Compile (ConstElt (p, i));
       IF ev = NIL OR MSIR.GetValueKind (ev) # MSIR.ValueKind.ConstInt THEN
         MSIRBuilder.Abandon ("ConstArray: packed element is not a constant integer");
         RETURN NIL;
       END;
-      MSIRBuilder.PackConstBits (byteVals, i * eltPack, eltPack,
+      MSIRBuilder.PackConstBits (image, i * eltPack, eltPack,
                                  MSIR.GetIntVal (ev));
     END;
-    FOR j := 0 TO nBytes - 1 DO
-      belts[j] := MSIR.ConstInt (MSIR.TI (Target.Byte), byteVals[j]);
-    END;
-    RETURN belts;
+    RETURN MSIRBuilder.ConstImageBytes (image);
   END PackedConstBytes;
 
-(* EXPORTED: *)
-PROCEDURE PackConst (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
-                     bytes: REF ARRAY OF INTEGER): BOOLEAN =
-  VAR p := ArrayConstrExpr (e);  indexT, eltT: Type.T;  n, pack: INTEGER;
+PROCEDURE PackConst (p: T;  t: Type.T;  bitOff: INTEGER;
+                     image: MSIRBuilder.ConstImage): BOOLEAN =
+(* each element at its place, ArrayType.EltPack (t) bits apart *)
+  VAR indexT, eltT: Type.T;  n, pack: INTEGER;
   BEGIN
-    IF p = NIL THEN RETURN FALSE END;
     IF NOT ArrayType.Split (t, indexT, eltT) OR indexT = NIL THEN
       RETURN FALSE;  (* a fixed array type only: its elements' spacing *)
     END;
@@ -2135,8 +2130,7 @@ PROCEDURE PackConst (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
     pack := ArrayType.EltPack (t);
     IF pack <= 0 THEN RETURN n = 0 END;
     FOR i := 0 TO n - 1 DO
-      IF NOT RecordExpr.PackConst (ConstElt (p, i), eltT,
-                                       bitOff + i * pack, bytes) THEN
+      IF NOT Expr.PackConst (ConstElt (p, i), eltT, bitOff + i * pack, image) THEN
         RETURN FALSE;
       END;
     END;
@@ -2149,16 +2143,10 @@ PROCEDURE PackConst (e: Expr.T;  t: Type.T;  bitOff: INTEGER;
    apart, zero-padded.  NIL if some element has no image as bits. *)
 PROCEDURE BitAddressedConstBytes (p: T;  arrT: Type.T;  nBytes: INTEGER)
   : REF ARRAY OF MSIR.Value =
-  VAR
-    bytes := NEW (REF ARRAY OF INTEGER, MAX (nBytes, 1));
-    belts := NEW (REF ARRAY OF MSIR.Value, nBytes);
+  VAR image := MSIRBuilder.NewConstImage (nBytes, addrs := FALSE);
   BEGIN
-    FOR j := 0 TO LAST (bytes^) DO bytes[j] := 0 END;
-    IF NOT PackConst (p, arrT, 0, bytes) THEN RETURN NIL END;
-    FOR j := 0 TO nBytes - 1 DO
-      belts[j] := MSIR.ConstInt (MSIR.TI (Target.Byte), bytes[j]);
-    END;
-    RETURN belts;
+    IF NOT PackConst (p, arrT, 0, image) THEN RETURN NIL END;
+    RETURN MSIRBuilder.ConstImageBytes (image);
   END BitAddressedConstBytes;
 
 PROCEDURE ConcreteConstAggType (elt: Expr.T): MSIR.T =

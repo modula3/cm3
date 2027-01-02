@@ -7,7 +7,8 @@
 
 INTERFACE Expr;
 
-IMPORT M3, M3Buf, M3ID, Target, Type, Value, MSIR, MSIRBitLoc, CaptureAnalysis;
+IMPORT M3, M3Buf, M3ID, Target, Type, Value, MSIR, MSIRBitLoc, MSIRBuilder;
+IMPORT CaptureAnalysis;
 
 TYPE
   T    = M3.Expr;
@@ -165,6 +166,13 @@ PROCEDURE GenLiteral (t: T;  ft: MSIR.T): MSIR.Value;
 PROCEDURE ConstLiteral (t: T;  ft: MSIR.T): MSIR.Value;
 (* GenLiteral of the constant t folds to (ConstValue); NIL if t is not
    constant or has no static-constant form. *)
+
+PROCEDURE PackConst (t: T;  type: M3.Type;  bitOff: INTEGER;
+                     image: MSIRBuilder.ConstImage): BOOLEAN;
+(* Put the value of t, which is assigned to something of the given type, in
+   the image from bit bitOff on.  t may be a record or array constructor, to
+   any depth, or a scalar.  FALSE if t is not constant or has no image as
+   bits (an address other than NIL, in an image that keeps none). *)
 
 PROCEDURE GenFPLiteral (t: T;  mbuf: M3Buf.T);
 (* add the string denoting the literal value of 't' to 'mbuf' *)

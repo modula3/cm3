@@ -821,6 +821,13 @@ PROCEDURE TranslateFixedArray(t: Type.T): MSIR.T =
     END;
   END TranslateFixedArray;
 
+PROCEDURE IsPointer (mt: MSIR.T): BOOLEAN =
+  BEGIN
+    RETURN mt # NIL AND (MSIR.Kind (mt) = MSIR.TypeKind.Ptr
+                         OR MSIR.Kind (mt) = MSIR.TypeKind.GcRef
+                         OR MSIR.Kind (mt) = MSIR.TypeKind.GcSlot);
+  END IsPointer;
+
 PROCEDURE ComputeType(t: Type.T): MSIR.T =
   (* ZType: ZWidth(t) for any ordinal (BOOLEAN, CHAR, WIDECHAR, enumerations,
      subranges, LONGINT); Translate(t) otherwise.  See MSIRType.i3. *)

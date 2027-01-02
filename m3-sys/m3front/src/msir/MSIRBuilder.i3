@@ -625,23 +625,46 @@ PROCEDURE FitToSlot(blk: MSIR.Block;  v: MSIR.Value;  slotT: MSIR.T): MSIR.Value
 PROCEDURE WidenCallResult(v: MSIR.Value;  zt: MSIR.T): MSIR.Value;
 (* zt is the result type's computation type (MSIRType.ComputeType). *)
 
-(* OR the low bitWidth bits of `value` into the byte array `byteVals` as a
-   field at logical bit offset `bitOff`, matching InsertBitField's layout
-   (byte = bit DIV 8; the bit in the byte, and which of the value's bits comes
-   first, as the target's byte order puts them).  Used to assemble packed
-   BITS-n-FOR array/record CONSTANTS at compile time so their const-init bytes
-   match what the runtime constructor path (InsertBitField) and the readers
-   (ExtractBitField) expect.  Callers pre-zero byteVals and pass non-overlapping
-   fields, so bits are only ever set (never cleared). *)
-PROCEDURE PackConstBits(byteVals: REF ARRAY OF INTEGER;
-                        bitOff, bitWidth, value: INTEGER);
+(* The image, as bits, of a constant laid out as bytes because something in
+   it is packed (BITS n FOR ...), built up field by field (Expr.PackConst).
+   It starts as zeros. *)
+TYPE ConstImage <: REFANY;
 
+PROCEDURE NewConstImage (nBytes: INTEGER;  addrs: BOOLEAN): ConstImage;
+(* A new image.  A byte cannot hold an address that the linker fills in (a
+   text, a procedure, a global): with addrs, the image keeps those apart
+   (PackConstAddr) and its value is a struct; without, it has none. *)
+
+PROCEDURE PackConstBits (image: ConstImage;  bitOff, bitWidth, value: INTEGER);
+(* OR the low bitWidth bits of value into the image as a field at logical bit
+   offset bitOff, matching InsertBitField's layout (byte = bit DIV 8; the bit
+   in the byte, and which of the value's bits comes first, as the target's
+   byte order puts them), so that the constant is what the runtime
+   constructor (InsertBitField) would build and the readers
+   (ExtractBitField) expect.  Fields don't overlap, so bits are only ever
+   set. *)
+
+PROCEDURE PackConstByte (image: ConstImage;  bitOff, bitWidth, k, byte: INTEGER);
 (* PackConstBits for byte k (0 the least significant) of a value of
    bitWidth bits at bitOff, given as its bytes (a Target.Int, a
    TFloat.ToBytes image): the byte's bits that are within bitWidth, at their
    place in the field.  Nothing if 8 * k >= bitWidth. *)
-PROCEDURE PackConstByte(byteVals: REF ARRAY OF INTEGER;
-                        bitOff, bitWidth, k, byte: INTEGER);
+
+PROCEDURE PackConstAddr (image: ConstImage;  bitOff, size: INTEGER;
+                         type: MSIR.T;  val: MSIR.Value): BOOLEAN;
+(* Put the pointer val, or NIL if val is NIL, in the image.  NIL gets its
+   place too, so that every constant of one type has the same struct.  FALSE,
+   doing nothing, if the image keeps no addresses, or this is not a whole
+   pointer where a pointer is aligned (the struct lays its members out by
+   their own alignment). *)
+
+PROCEDURE ConstImageBytes (image: ConstImage): REF ARRAY OF MSIR.Value;
+(* The image's bytes, as constants. *)
+
+PROCEDURE ConstImageValue (image: ConstImage;  t: MSIR.T): MSIR.Value;
+(* The constant: the bytes as t, an [N x i8]; or, if it holds addresses, a
+   struct of the same size and layout, the bytes up to an address, the
+   address, and so on.  NIL if two addresses overlap or one lies outside. *)
 
 (* Front-end INTEGER helpers — avoid LONGINT in m3front source files. *)
 PROCEDURE ConstInt       (t: MSIR.T;  READONLY v: Target.Int): MSIR.Value;

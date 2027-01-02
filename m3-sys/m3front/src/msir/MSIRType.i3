@@ -29,6 +29,10 @@ PROCEDURE FieldType(t: Type.T): MSIR.T;
 PROCEDURE TranslateResult(t: Type.T): MSIR.T;
 (* Like Translate, but maps NIL (no result) to MSIR.TVoid(). *)
 
+PROCEDURE IsPointer (mt: MSIR.T): BOOLEAN;
+(* mt is a pointer type: an address, a traced reference or a slot that holds
+   one. *)
+
 PROCEDURE ComputeType(t: Type.T): MSIR.T;
 (* The ZType (computation width) of t: the width at which values of t live in
    registers, as opposed to Translate's MType (memory/storage width).  For an

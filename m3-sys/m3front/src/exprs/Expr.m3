@@ -15,7 +15,7 @@ IMPORT NamedExpr, ConsExpr, OpenArrayType, ArrayType, Value;
 IMPORT Bool, Int;
 IMPORT SetExpr, RecordExpr, ArrayExpr;
 IMPORT Constant, RTTypeSRC, Host, Module;
-IMPORT MSIR, MSIRBitLoc, MSIRBuilder, CaptureAnalysis;
+IMPORT MSIR, MSIRBitLoc, MSIRBuilder, MSIRType, TFloat, CaptureAnalysis;
 
 (********************************************************************)
 
@@ -527,6 +527,83 @@ PROCEDURE ConstLiteral (t: T;  ft: MSIR.T): MSIR.Value =
     IF folded = NIL THEN RETURN NIL END;
     RETURN folded.genLiteral (ft);
   END ConstLiteral;
+
+PROCEDURE PackConst (t: T;  type: Type.T;  bitOff: INTEGER;
+                     image: MSIRBuilder.ConstImage): BOOLEAN =
+  VAR c := ConstValue (t);  s: T;
+  BEGIN
+    IF c = NIL THEN RETURN FALSE END;
+    s := StripNamedCons (c);
+    IF s = NIL THEN s := c END;
+    RETURN s.packConst (type, bitOff, image);
+  END PackConst;
+
+PROCEDURE PackScalar (e: T;  t: Type.T;  bitOff: INTEGER;
+                      image: MSIRBuilder.ConstImage): BOOLEAN =
+(* The default packConst: the image of e's genLiteral. *)
+  VAR
+    mt := MSIRType.Translate (t);
+    info: Type.Info;
+    fv: MSIR.Value;
+    f: Target.Float;
+    buf: ARRAY [0 .. 15] OF TFloat.Byte;
+    n: INTEGER;
+  BEGIN
+    EVAL Type.CheckInfo (t, info);
+    fv := ConstLiteral (e, mt);
+    IF fv = NIL THEN RETURN FALSE END;
+    IF MSIRType.IsPointer (mt) THEN
+      (* an address, or NIL: kept apart if the image keeps addresses; else
+         only NIL has an image as bits *)
+      RETURN MSIRBuilder.PackConstAddr (image, bitOff, info.size, mt, fv)
+             OR MSIR.GetValueKind (fv) = MSIR.ValueKind.ConstNil;
+    END;
+    CASE MSIR.GetValueKind (fv) OF
+    | MSIR.ValueKind.ConstInt =>
+        IF NOT MSIR.IntValFits (fv) THEN RETURN FALSE END;
+        MSIRBuilder.PackConstBits (image, bitOff, info.size, MSIR.GetIntVal (fv));
+        RETURN TRUE;
+    | MSIR.ValueKind.ConstNil =>
+        RETURN TRUE;  (* all zero bits *)
+    | MSIR.ValueKind.ConstFloat =>
+        MSIR.GetFloatVal (fv, f);
+        (* its representation, as an integer of the field's width: buf
+           is its bytes, the least significant first *)
+        n := TFloat.ToBytes (f, buf);
+        FOR k := 0 TO n - 1 DO
+          MSIRBuilder.PackConstByte (image, bitOff, info.size, k, buf[k]);
+        END;
+        RETURN TRUE;
+    | MSIR.ValueKind.ConstAggArray, MSIR.ValueKind.ConstStruct =>
+        (* a value already laid out as an array of integers (a wide set,
+           as bytes or as words) *)
+        VAR vt := MSIR.ValueType (fv);  bv: MSIR.Value;  w: INTEGER;
+            tv: Target.Int;
+        BEGIN
+          IF MSIR.Kind (vt) # MSIR.TypeKind.FixedArray THEN RETURN FALSE END;
+          w := MSIR.BitWidth (MSIR.FixedArrayElt (vt));
+          IF w <= 0 OR w MOD Target.Byte # 0 OR w > 64 THEN RETURN FALSE END;
+          FOR j := 0 TO MSIR.GetConstStructFieldCount (fv) - 1 DO
+            bv := MSIR.GetConstStructField (fv, j);
+            IF MSIR.GetValueKind (bv) # MSIR.ValueKind.ConstInt THEN
+              RETURN FALSE;
+            END;
+            (* byte by byte (a Target.Int is its bytes, low byte first, in
+               two's complement): a word of a set need not fit a host
+               INTEGER.  Word j is an integer of w bits at bit j * w, or
+               of the bits left of the field if fewer. *)
+            tv := MSIR.GetTIntVal (bv);
+            FOR k := 0 TO w DIV Target.Byte - 1 DO
+              MSIRBuilder.PackConstByte (image, bitOff + j * w,
+                                         MIN (w, info.size - j * w), k, tv[k]);
+            END;
+          END;
+          RETURN TRUE;
+        END;
+    ELSE
+        RETURN FALSE;  (* an address: a text, a procedure, a global *)
+    END;
+  END PackScalar;
 
 PROCEDURE NotLValue (<*UNUSED*> e: T;
                      <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =

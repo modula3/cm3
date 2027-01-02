@@ -9,7 +9,8 @@
 
 INTERFACE ExprRep;
 
-IMPORT M3, M3Buf, Target, Type, Expr, MSIR, MSIRBitLoc, CaptureAnalysis;
+IMPORT M3, M3Buf, Target, Type, Expr, MSIR, MSIRBitLoc, MSIRBuilder;
+IMPORT CaptureAnalysis;
 
 REVEAL
   M3.Expr = M3.Node BRANDED "Expr.T" OBJECT
@@ -61,6 +62,10 @@ REVEAL
        Returns NIL when this expr kind has no static-constant MSIR form.  Each
        const-capable leaf *Expr overrides this (Integer/Enum/Reel/Text/Proc/Set/
        Array/Record).  Expr.ConstLiteral folds first. *)
+    packConst (t: M3.Type;  bitOff: INTEGER;
+               image: MSIRBuilder.ConstImage): BOOLEAN
+                                                   := PackScalar;
+    (* Put this constant in the image of a packed one (Expr.PackConst). *)
     exprAlign    (): Type.BitAlignT                := ExprAlignDefault;
     staticLength (): Expr.lengthTyp                := StaticLengthDefault;
     usesAssignProtocol (): BOOLEAN                 := UsesAssignProtocolDefault;
@@ -120,6 +125,9 @@ PROCEDURE NoCompile    (e: M3.Expr): MSIR.Value;
    a translation. *)
 PROCEDURE NoLiteral  (e: M3.Expr;  ft: MSIR.T): MSIR.Value;
 (* default genLiteral: NIL (no static-constant form), emitting nothing. *)
+PROCEDURE PackScalar (e: M3.Expr;  t: M3.Type;  bitOff: INTEGER;
+                      image: MSIRBuilder.ConstImage): BOOLEAN;
+(* default packConst: genLiteral's value, a scalar or a set. *)
 PROCEDURE NotLValue (e: M3.Expr;  VAR container: MSIR.Value): MSIR.Value;
 (* default lvalue: returns NIL silently. Override in designator/aggregate expressions. *)
 
