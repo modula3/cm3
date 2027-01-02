@@ -462,6 +462,15 @@ PROCEDURE Compile (p: P): MSIR.Value =
             IF v = NIL THEN RETURN NIL END;
             RETURN MSIR.BuildConvert (MSIRBuilder.CurrentBlock (), "", v, dstT);
           END;
+        ELSIF NOT Type.IsStructured (Expr.TypeOf (p.expr)) THEN
+          (* A scalar: its value, as it may be a packed field or element
+             that has no byte address. *)
+          VAR v := SourceValue (p, Expr.Compile (p.expr));
+          BEGIN
+            IF v = NIL THEN RETURN NIL END;
+            IF MSIR.Equal (MSIR.ValueType (v), dstT) THEN RETURN v END;
+            RETURN MSIR.BuildConvert (MSIRBuilder.CurrentBlock (), "", v, dstT);
+          END;
         END;
         VAR addr := Expr.CompileLValue (p.expr); BEGIN
           IF addr = NIL THEN RETURN NIL END;

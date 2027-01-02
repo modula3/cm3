@@ -1,4 +1,4 @@
-MODULE Main;
+UNSAFE MODULE Main;
 
 (* A REAL packed into its 32 bits at a bit offset that is not a byte, and at
    a byte that is not a multiple of four: its bits are stored and read, not
@@ -61,8 +61,22 @@ PROCEDURE OddByte () =
     Test.check (r # s);
   END OddByte;
 
+(* its bits seen as another type, and another's as a REAL *)
+PROCEDURE Loophole () =
+  TYPE Int32 = BITS 32 FOR [-16_7FFFFFFF - 1 .. 16_7FFFFFFF];
+  VAR p: P;  i: RECORD b: BITS 3 FOR [0..7];  i: Int32;  c: BITS 29 FOR [0..1] END;
+  BEGIN
+    p.r := 1.5;
+    Test.checkI (LOOPHOLE (p.r, Int32), 16_3FC00000);
+    p.r := -2.0;
+    Test.checkI (LOOPHOLE (p.r, Int32), -16_40000000);
+    i.i := 16_3FC00000;
+    Test.checkR (LOOPHOLE (i.i, REAL), 1.5);
+  END Loophole;
+
 BEGIN
   OddBit ();
+  Loophole ();
   OddByte ();
   Test.done ();
 END Main.
