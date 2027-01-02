@@ -4,9 +4,12 @@
 (*                                                             *)
 (* Last modified on Thu May  5 08:10:43 PDT 1994 by kalsow     *)
 
-INTERFACE RTHeapStatsInternal;
+UNSAFE INTERFACE RTHeapStatsInternal;
+IMPORT RTStack;
 
 (* Internals exposed and test hooks added, to test RTStack vs. RTUnwind. *)
+
+VAR StackWalkConfig := RTStack.ConfigType.Auto;
 
 PROCEDURE ReportReachableInternal (onlyDumpCurrentStack: BOOLEAN);
 

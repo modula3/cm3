@@ -105,4 +105,14 @@ PROCEDURE InstallTerminateHandler ();
    Called once, from RTExStack's initialization; ex_stack only, like
    ThrowM3Exc. *)
 
+(* For testing purposes, configure historical RTStack users to use RTUnwind.
+* Stack means use historical RTStack.
+* Unwind means use newer RTUnwind.
+* RTStack is either slow or requires caching for performance, upon the base libgcc.
+* Either work fine on NT or with libunwind.
+*)
+TYPE ConfigType = {Auto, Unwind, Stack, None};
+
+PROCEDURE ResolveConfig(config:ConfigType):ConfigType;
+
 END RTStack.

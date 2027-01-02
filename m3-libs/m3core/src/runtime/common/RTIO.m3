@@ -7,7 +7,7 @@
 
 UNSAFE MODULE RTIO;
 
-IMPORT Long, RT0, Text, Word;
+IMPORT Long, Text, Word;
 
 VAR
   len : INTEGER := 0;
