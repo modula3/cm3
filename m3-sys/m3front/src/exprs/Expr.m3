@@ -194,7 +194,8 @@ PROCEDURE TracedRefLoad (loaded: Type.T): BOOLEAN =
     END;
   END TracedRefLoad;
 
-(* EXPORTED: *)
+(* Is 'src' a designator of global, heap or indirect storage, which another
+   thread may write? *)
 PROCEDURE IsShared (src: T): BOOLEAN =
   BEGIN
     IF src = NIL THEN RETURN FALSE END;

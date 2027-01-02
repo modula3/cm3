@@ -151,7 +151,7 @@ PROCEDURE Declare_pointer (t, target: TypeUID;  brand: TEXT; traced: BOOLEAN) =
     NL ();
   END Declare_pointer;
 
-PROCEDURE Indirect (target: TypeUID): TypeUID =
+PROCEDURE Declare_indirect (target: TypeUID): TypeUID =
   VAR t: INTEGER;
   BEGIN
     IF (indirects = NIL) THEN indirects := NEW (IntIntTbl.Default).init () END;
@@ -163,7 +163,7 @@ PROCEDURE Indirect (target: TypeUID): TypeUID =
       EVAL indirects.put (target, t);
     END;
     RETURN t;
-  END Indirect;
+  END Declare_indirect;
 
 PROCEDURE Declare_proctype (t: TypeUID; n_formals: INTEGER;
                             result: TypeUID;  n_raises: INTEGER) =

@@ -166,7 +166,7 @@ PROCEDURE EmitDeclaration (formal: Value.T;  types_only, param: BOOLEAN) =
       Compile (t);
       t.cg_type := Type.GlobalUID (TypeOf (t));
       IF indirect THEN (* passed by reference *)
-        t.cg_type := WebInfo.Indirect (t.cg_type);
+        t.cg_type := WebInfo.Declare_indirect (t.cg_type);
       END;
     ELSIF (param) THEN
       (* a scalar formal is represented as its type less any BITS FOR *)

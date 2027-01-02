@@ -158,7 +158,7 @@ PROCEDURE Declarer (t: T): BOOLEAN =
     IF (t.imported) THEN
       EVAL Scope.ToUnit (t); (* force the module to be imported *)
     ELSE
-      EVAL WebInfo.Indirect (Type.GlobalUID (t.tipe));
+      EVAL WebInfo.Declare_indirect (Type.GlobalUID (t.tipe));
       Module.DeferDeclaration (NEW (ImageDecl, const := t));
     END;
     RETURN TRUE;

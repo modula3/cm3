@@ -16,7 +16,6 @@ PROCEDURE ArgType (t: Value.T): Type.T;
 
 PROCEDURE ArgByReference (type: Type.T): BOOLEAN;
 
-PROCEDURE UID (t: Value.T): INTEGER;
 
 PROCEDURE IsImplicit (t: Value.T): BOOLEAN;
 

@@ -1,7 +1,7 @@
 (* Typecell -- a backend-neutral description of the runtime typecell of one REF or
    OBJECT type: the data parts of RT0.Typecell and of its ArrayTypecell and
-   ObjectTypecell extensions.  RefType.DescribeTypecell and
-   ObjectType.DescribeTypecell build it, and InitTypecell writes it out.
+   ObjectTypecell extensions.  RefType and ObjectType build it (DescribeTypecell), and
+   InitTypecell writes it out.
 
    Not described: the code parts (TC_initProc, OTC_linkProc,
    OTC_defaultMethods), which each path generates in its own form; and the

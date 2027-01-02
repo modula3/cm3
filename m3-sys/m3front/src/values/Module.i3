@@ -44,8 +44,6 @@ PROCEDURE NotePun (t: Type.T);
    type of an ADR's argument, or the reference type an ADDRESS is
    converted to.  Nothing in a safe module, which can do none of these. *)
 
-PROCEDURE Puns (t: T): PunList;
-(* The types noted by NotePun while t was the current module. *)
 PROCEDURE IsInterface (): BOOLEAN;
 PROCEDURE IsExternal (): BOOLEAN;
 

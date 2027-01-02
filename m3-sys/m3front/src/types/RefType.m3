@@ -252,7 +252,7 @@ PROCEDURE OpenArraySizes (ta: Type.T;  dims, addrAlign: INTEGER;
     END;
   END OpenArraySizes;
 
-(* EXPORTED *)
+(* Describe the typecell of the REF type 't' (see Typecell). *)
 PROCEDURE DescribeTypecell (t: Type.T;  VAR d: Typecell.T) =
   VAR
     p          := Reduce (t);
@@ -433,7 +433,7 @@ PROCEDURE TargetMap (p: P;  refs_only: BOOLEAN): Typecell.Bytes =
   BEGIN
     TipeMap.Start ();
     Type.GenMap (p.target, 0, -1, refs_only);
-    RETURN TipeMap.FinishBytes ();
+    RETURN TipeMap.Finish ();
   END TargetMap;
 
 PROCEDURE TargetDesc (p: P): Typecell.Bytes =
@@ -442,7 +442,7 @@ PROCEDURE TargetDesc (p: P): Typecell.Bytes =
     IF NOT p.isTraced THEN RETURN NIL END;
     TipeDesc.Start ();
     Type.GenDesc (p.target);
-    RETURN TipeDesc.FinishBytes ();
+    RETURN TipeDesc.Finish ();
   END TargetDesc;
 
 (* Externally dispatched-to: *)

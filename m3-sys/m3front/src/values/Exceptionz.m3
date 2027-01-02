@@ -101,16 +101,6 @@ PROCEDURE ArgType (v: Value.T): Type.T =
   END ArgType;
 
 (* EXPORTED: *)
-PROCEDURE UID (v: Value.T): INTEGER =
-  BEGIN
-    TYPECASE Value.Base (v) OF
-    | NULL => RETURN 0;
-    | T(t) => <*ASSERT t.uid # 0*> RETURN t.uid;
-    ELSE      RETURN 0;
-    END;
-  END UID;
-
-(* EXPORTED: *)
 PROCEDURE IsImplicit (v: Value.T): BOOLEAN =
   BEGIN
     TYPECASE Value.Base (v) OF
@@ -142,7 +132,7 @@ PROCEDURE Declarer (t: T): BOOLEAN =
     IF NOT (t.external OR t.imported) THEN
       SetGlobals (t);
       IF (t.refTipe # NIL) THEN
-        EVAL WebInfo.Indirect (Type.GlobalUID (t.tipe));
+        EVAL WebInfo.Declare_indirect (Type.GlobalUID (t.tipe));
       END;
       Module.DeferDeclaration (NEW (DescDecl, exc := t));
     END;

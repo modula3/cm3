@@ -139,17 +139,17 @@ PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN =
   END BitLoc;
 
 (* EXPORTED *)
-PROCEDURE BindAddr (t: T;  addr: MSIR.Value;  elemType: MSIR.T;
+PROCEDURE SetLValue (t: T;  addr: MSIR.Value;  elemType: MSIR.T;
                     container: MSIR.Value) =
   BEGIN
     MSIRBuilder.BindAddr (CGVar (t), addr, elemType, container);
-  END BindAddr;
+  END SetLValue;
 
 (* EXPORTED *)
-PROCEDURE BindBitField (t: T;  READONLY loc: MSIRBitLoc.T;  captured: BOOLEAN) =
+PROCEDURE SetBitLValue (t: T;  READONLY loc: MSIRBitLoc.T;  captured: BOOLEAN) =
   BEGIN
     MSIRBuilder.BindBitField (CGVar (t), loc, captured);
-  END BindBitField;
+  END SetBitLValue;
 
 (* t's slot is val, of MSIR type storageType, its storage width: a read
    widens an ordinal to its computation width (ZType) by SExt if its lower
@@ -1227,7 +1227,7 @@ PROCEDURE Declare (t: T): BOOLEAN =
     Type.Compile (t.type);
     Type.Compile (declType);
     IF (t.indirect) THEN
-      EVAL WebInfo.Indirect (Type.GlobalUID (declType));
+      EVAL WebInfo.Declare_indirect (Type.GlobalUID (declType));
     END;
 
     (* declare the actual variable *)
@@ -1293,7 +1293,7 @@ PROCEDURE ConstInit (t: T) =
       constInitExpr := Expr.ConstValue (t.initExpr);
       <* ASSERT constInitExpr # NIL *>
       IF (t.indirect) THEN
-        EVAL WebInfo.Indirect (Type.GlobalUID (t.type));
+        EVAL WebInfo.Declare_indirect (Type.GlobalUID (t.type));
         initSize  := Target.Address.size;
         initAlign := Target.Address.align;
       ELSE
@@ -1555,7 +1555,7 @@ PROCEDURE GenGlobalMap (s: Scope.T): MSIR.GcMapBytes =
       v := v.next;
     END;
     IF (started)
-      THEN RETURN TipeMap.FinishBytes ();
+      THEN RETURN TipeMap.Finish ();
       ELSE RETURN NIL;
     END;
   END GenGlobalMap;

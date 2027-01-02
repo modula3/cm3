@@ -59,11 +59,11 @@ PROCEDURE CGVar (t: T): MSIRBuilder.Var;
 
 PROCEDURE BitLoc (t: T;  VAR loc: MSIRBitLoc.T): BOOLEAN;
 (* MSIR: TRUE, with t's location in loc, if t is a WITH alias bound to a
-   bit location (BindBitField). *)
+   bit location (SetBitLValue). *)
 
-PROCEDURE BindAddr (t: T;  addr: MSIR.Value;  elemType: MSIR.T;
+PROCEDURE SetLValue (t: T;  addr: MSIR.Value;  elemType: MSIR.T;
                     container: MSIR.Value);
-PROCEDURE BindBitField (t: T;  READONLY loc: MSIRBitLoc.T;  captured: BOOLEAN);
+PROCEDURE SetBitLValue (t: T;  READONLY loc: MSIRBitLoc.T;  captured: BOOLEAN);
 (* MSIR: bind t, a WITH alias of a designator, to its address addr, of
    elemType's, in the heap object container (or NIL), or to its bit
    location loc, captured if a nested procedure uses it

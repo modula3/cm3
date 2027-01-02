@@ -28,7 +28,7 @@ PROCEDURE Start ();
 
 TYPE Bytes = REF ARRAY OF [0..255];
 
-PROCEDURE FinishBytes (): Bytes;
+PROCEDURE Finish (): Bytes;
 (* finish the map and return its bytes directly, without emitting anything
    to the global constant pool.  Returns NIL if the map is empty. *)
 

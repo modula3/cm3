@@ -50,7 +50,7 @@ REVEAL
         (* ^MSIR: a nested procedure's capture list (SetCaptures). *)
         frameVar     : Variable.T := NIL;
         (* ^MSIR: for a procedure declared in another, the hidden variable
-           of the scope it is declared in (FrameVar). *)
+           of the scope it is declared in (frameVar). *)
         decls        : Module.Declaration := NIL;
         lastDecl     : Module.Declaration := NIL;
         (* ^MSIR: its formals' and locals' declarations (DeferDeclaration). *)
@@ -139,13 +139,6 @@ PROCEDURE FrameVarOf (s: Scope.T): Variable.T =
     Scope.Insert (fv);
     RETURN fv;
   END FrameVarOf;
-
-(* EXPORTED *)
-PROCEDURE FrameVar (t: T): Variable.T =
-  BEGIN
-    IF (t = NIL) THEN RETURN NIL END;
-    RETURN t.frameVar;
-  END FrameVar;
 
 PROCEDURE ParseDecl (READONLY att: Decl.Attributes;
                      headerOnly: BOOLEAN := FALSE) =
@@ -509,7 +502,7 @@ PROCEDURE Load (t: T): MSIR.Value =
       IF NOT MSIRBuilder.InProc () THEN RETURN NIL END;
       VAR msirProc := CGName (t);
           resultT: MSIR.T;  formals: REF ARRAY OF MSIR.Param;
-          fv := FrameVar (t);  frame: MSIRBuilder.Var := NIL;
+          fv := t.frameVar;  frame: MSIRBuilder.Var := NIL;
       BEGIN
         IF msirProc = NIL THEN RETURN NIL END;
         (* for its closure shim *)
@@ -617,6 +610,9 @@ PROCEDURE Begin (p: T;  name: TEXT;  ca: CaptureAnalysis.T): BOOLEAN =
                                   isExternal := TRUE, caps := caps);
   END Begin;
 
+(* v is used as a value, not called: report it if it is a builtin
+   operation, which is not a procedure, or a predefined procedure that
+   cannot be passed or assigned.  TRUE if it is a procedure value. *)
 PROCEDURE CheckValueUse (v: Value.T): BOOLEAN =
   VAR t: T := v;  ok := TRUE;
   BEGIN
@@ -686,7 +682,7 @@ PROCEDURE DeclareResult (result: Type.T) =
   BEGIN
     IF (result # NIL) AND ProcType.LargeResult (result) THEN
       (* the result's indirect type, for WebInfo *)
-      EVAL WebInfo.Indirect (Type.GlobalUID (result));
+      EVAL WebInfo.Declare_indirect (Type.GlobalUID (result));
     END;
   END DeclareResult;
 
@@ -921,7 +917,7 @@ PROCEDURE ToMSIR (caps: REF ARRAY OF CaptureAnalysis.Capture)
    a value or called: building its closure, or calling it, needs its own
    captures, so the naming procedure captures them too, with the hidden
    variable of the scope t is declared in, whose address the closure holds
-   (FrameVar), by reference.  Without this, a variable only the inner
+   (frameVar), by reference.  Without this, a variable only the inner
    procedure uses was missing from the enclosing procedure's map (B35:
    caltech-other/magic MagCell.FlatMapAll.Recurse). *)
 PROCEDURE Capture (t: T;  ca: CaptureAnalysis.T;  <*UNUSED*> written: BOOLEAN) =

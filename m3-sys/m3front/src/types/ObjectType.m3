@@ -613,7 +613,7 @@ PROCEDURE UserName (t: Type.T): TEXT =
     RETURN p.user_name;
   END UserName;
 
-(*EXPORTED*)
+(* Describe the typecell of the object type 't' (see Typecell). *)
 PROCEDURE DescribeTypecell (t: Type.T;  VAR d: Typecell.T) =
   VAR p := Confirm (t);  fields: Value.T;
   BEGIN
@@ -1036,7 +1036,7 @@ PROCEDURE FieldsMap (fields: Value.T;  refs_only: BOOLEAN): Typecell.Bytes =
       fields := fields.next;
     END;
 
-    RETURN TipeMap.FinishBytes ();
+    RETURN TipeMap.Finish ();
   END FieldsMap;
 
 PROCEDURE FieldsDesc (p: P;  fields: Value.T): Typecell.Bytes =
@@ -1059,7 +1059,7 @@ PROCEDURE FieldsDesc (p: P;  fields: Value.T): Typecell.Bytes =
       END;
     END;
 
-    RETURN TipeDesc.FinishBytes ();
+    RETURN TipeDesc.Finish ();
   END FieldsDesc;
 
 (*Externally dispatched-to.*)

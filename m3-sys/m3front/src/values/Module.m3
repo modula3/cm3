@@ -760,12 +760,6 @@ PROCEDURE NotePun (t: Type.T) =
     END;
   END NotePun;
 
-PROCEDURE Puns (t: T): PunList =
-  BEGIN
-    IF t = NIL THEN RETURN NIL END;
-    RETURN t.puns;
-  END Puns;
-
 PROCEDURE IsInterface (): BOOLEAN =
   BEGIN
     RETURN (curModule = NIL) OR (curModule.interface);

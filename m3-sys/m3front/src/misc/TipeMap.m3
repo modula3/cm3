@@ -151,7 +151,7 @@ PROCEDURE Start () =
     cursor  := 0;
   END Start;
 
-PROCEDURE FinishBytes (): Bytes =
+PROCEDURE Finish (): Bytes =
   VAR res: Bytes;
   BEGIN
     IF (n_bytes = 0) THEN busy := FALSE; RETURN NIL END;
@@ -160,7 +160,7 @@ PROCEDURE FinishBytes (): Bytes =
     res^ := SUBARRAY (bytes^, 0, n_bytes);
     busy := FALSE;
     RETURN res;
-  END FinishBytes;
+  END Finish;
 
 PROCEDURE Add (offset: INTEGER;  o: Op;  arg: INTEGER) =
   VAR x, y, z, n: INTEGER;

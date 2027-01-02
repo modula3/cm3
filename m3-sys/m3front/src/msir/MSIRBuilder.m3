@@ -1344,7 +1344,7 @@ PROCEDURE BuildClosureValue(msirProc: MSIR.Proc;
     b := CurrentBlock();
 
     (* The environment: the address of the frame variable of the scope the
-       procedure is declared in (frame, Procedure.FrameVar), which stands for the
+       procedure is declared in (frame, its frameVar), which stands for the
        activation the closure is of, then a slot for each capture.  Two
        closures of one procedure are equal if they are of one activation
        (EqualExpr reads slot 0); the capture slots say nothing of that, a

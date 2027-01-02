@@ -75,7 +75,7 @@ PROCEDURE Start ();
 
 TYPE Bytes = REF ARRAY OF [0..255];
 
-PROCEDURE FinishBytes (): Bytes;
+PROCEDURE Finish (): Bytes;
 (* finish the description and return its bytes (op count first, then the
    preorder data).  Returns NIL if the description is empty. *)
 

@@ -8,7 +8,7 @@
 
 INTERFACE Procedure;
 
-IMPORT Value, Type, CallExpr, Decl, Scope, CaptureAnalysis, Variable, Module;
+IMPORT Value, Type, CallExpr, Decl, Scope, CaptureAnalysis, Module;
 IMPORT MSIR, MSIRBuilder;
 
 TYPE T <: Value.T;
@@ -50,11 +50,6 @@ PROCEDURE NoteUsed (t: Value.T);
    declare it, so an imported procedure used as a value gets its version
    stamp. *)
 
-PROCEDURE CheckValueUse (t: Value.T): BOOLEAN;
-(* t is used as a value, not called: report it if it is a builtin
-   operation, which is not a procedure, or a predefined procedure that
-   cannot be passed or assigned.  TRUE if it is a procedure value. *)
-
 PROCEDURE PreRegisterScopeCapturesMSIR (scope: Scope.T);
 
 (* Pre-register (to a fixpoint) the capture list of every nested procedure
@@ -68,13 +63,6 @@ PROCEDURE DeferDeclaration (s: Scope.T;  d: Module.Declaration): BOOLEAN;
 (* MSIR: if s is the scope of the procedure being declared (its formals and
    locals), hold d for the start of the procedure's body, where its formals
    and locals are bound, and return TRUE; otherwise return FALSE. *)
-
-PROCEDURE FrameVar (t: T): Variable.T;
-(* For a procedure t declared in another procedure, the hidden variable of
-   the scope t is declared in, whose address stands for an activation of
-   that scope; NIL if t is not nested.  MSIR's closures hold it (MSIRBuilder.
-   BuildClosureValue), and a procedure that names t from another procedure
-   captures it (t's capture method). *)
 
 PROCEDURE CaptureCallee (t: Value.T;  ca: CaptureAnalysis.T);
 (* A call of t, named as the callee: if t is nested, its captures (its

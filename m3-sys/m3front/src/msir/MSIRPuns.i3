@@ -22,7 +22,7 @@ INTERFACE MSIRPuns;
 IMPORT Type, Module, MSIR;
 
 PROCEDURE Begin (puns: Module.PunList);
-(* Start a unit whose module noted puns (Module.Puns). *)
+(* Start a unit whose module noted puns (Module.NotePun). *)
 
 PROCEDURE IsPunned (t: Type.T): BOOLEAN;
 (* Is the container t (a record, object or array) punned in the current

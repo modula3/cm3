@@ -363,7 +363,7 @@ PROCEDURE EmitClosureCall(name: TEXT;  fn: MSIR.Value;  rtype: MSIR.T;
    record {CL_marker=-1, CL_proc=shim, CL_frame=env}'s address encoded by
    Target.Closure_encoding (plus 1, the top bit set, or as it is).  caps is its
    capture list (Procedure.CapturesMSIR); frame the frame variable of the
-   scope it is declared in (Procedure.FrameVar), whose address is the
+   scope it is declared in (its frameVar), whose address is the
    environment's first word, or NIL if it has none (NIL is that word).  Abandons and returns NIL if
    captures are unsupported. *)
 PROCEDURE BuildClosureValue(msirProc: MSIR.Proc;

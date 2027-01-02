@@ -32,7 +32,7 @@ PROCEDURE Start () =
     n_types := 0;
   END Start;
     
-PROCEDURE FinishBytes (): Bytes =
+PROCEDURE Finish (): Bytes =
   VAR res: Bytes;  n_data_bytes, k: INTEGER;
   BEGIN
     IF (n_bytes = 0) THEN busy := FALSE; RETURN NIL END;
@@ -49,7 +49,7 @@ PROCEDURE FinishBytes (): Bytes =
 
     busy := FALSE;
     RETURN res;
-  END FinishBytes;
+  END Finish;
 
 PROCEDURE AddO (o: Op;  type: Type.T): BOOLEAN =
   CONST MaxSmall = 255 - ORD (Op.Old0);

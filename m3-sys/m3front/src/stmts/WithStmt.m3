@@ -143,7 +143,7 @@ PROCEDURE Compile (p: P) =
           RETURN;
         ELSE
           (* container: the heap object that stores THROUGH the alias must
-             dirty (write barrier); BindAddr records it for the alias. *)
+             dirty (write barrier); SetLValue records it for the alias. *)
           addr := Expr.HeapLValue (p.expr, container);
           IF addr = NIL THEN
             (* Any other no-lvalue designator (enum literal, method ref, ...):
@@ -184,7 +184,7 @@ PROCEDURE Compile (p: P) =
         IF bitField THEN
           (* A nested procedure that uses the alias receives it through a
              view of its base and index (B50). *)
-          Variable.BindBitField (p.var, bfLoc,
+          Variable.SetBitLValue (p.var, bfLoc,
                                  captured := Variable.IsUpLevel (p.var));
         ELSIF val # NIL THEN
           IF NOT StoreValue (p, val) THEN
@@ -197,7 +197,7 @@ PROCEDURE Compile (p: P) =
             MSIRBuilder.Abandon ("WITH designator: unsupported type");
             RETURN;
           END;
-          Variable.BindAddr (p.var, addr, mt, container);
+          Variable.SetLValue (p.var, addr, mt, container);
           (* The alias to a debugger: a slot holding the designator's
              address, described as the variable one dereference further,
              as the CG walk declares the alias (a pointer local of an
@@ -223,7 +223,7 @@ PROCEDURE Compile (p: P) =
         IF mt = NIL THEN
           MSIRBuilder.Abandon ("WITH open array: unsupported type");  RETURN
         END;
-        Variable.BindAddr (p.var, addr, mt, container);
+        Variable.SetLValue (p.var, addr, mt, container);
 
     | Kind.other, Kind.structure =>
         IF NOT StoreValue (p, val) THEN

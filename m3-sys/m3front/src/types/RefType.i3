@@ -7,7 +7,7 @@
 
 INTERFACE RefType;
 
-IMPORT Type, Brand, MSIR, Typecell;
+IMPORT Type, Brand, MSIR;
 
 PROCEDURE Parse (): Type.T;
 
@@ -34,9 +34,6 @@ PROCEDURE ReduceToRef (t: Type.T): Type.T;
 
 PROCEDURE NoteRefName (t: Type.T;  name: TEXT);
 (* record a user name for the ref type 't' *)
-
-PROCEDURE DescribeTypecell (t: Type.T;  VAR d: Typecell.T);
-(* describe the typecell of the REF type 't' (see Typecell) *)
 
 PROCEDURE TypecellAddr (t: Type.T): MSIR.Value;
 (* The typecell of REF type t at a use site (NEW, RAISE).  As CG: when

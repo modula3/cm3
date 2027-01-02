@@ -43,7 +43,7 @@ PROCEDURE BlockMap(t: Type.T): MSIR.GcMapBytes =
     END;
     TipeMap.Start();
     Type.GenMap(t, 0, -1, refs_only := TRUE);
-    m := NEW(BlockMapEntry, uid := uid, map := TipeMap.FinishBytes(),
+    m := NEW(BlockMapEntry, uid := uid, map := TipeMap.Finish(),
              next := blockMaps);
     blockMaps := m;
     RETURN m.map;
