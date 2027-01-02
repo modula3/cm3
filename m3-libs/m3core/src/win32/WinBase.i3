@@ -206,6 +206,10 @@ TYPE
 
   LPTHREAD_START_ROUTINE = PTHREAD_START_ROUTINE; (* compat *)
 
+  SRWLOCK = RECORD bits := 0; END;
+(*  PSRWLOCK = UNTRACED REF SRWLOCK; *)
+(* temporary *) PSRWLOCK = ADDRESS;
+
   CRITICAL_SECTION = WinNT.RTL_CRITICAL_SECTION;
   PCRITICAL_SECTION = WinNT.PRTL_CRITICAL_SECTION;
   LPCRITICAL_SECTION = PCRITICAL_SECTION; (* compat *)
@@ -1484,6 +1488,12 @@ TYPE
     NumberOfHeaps         : UINT32;
     HeapInfo: ARRAY [0 .. 0] OF DEBUG_HEAP_INFO;
   END;
+
+<*EXTERNAL AcquireSRWLockExclusive:WINAPI*>
+PROCEDURE AcquireSRWLockExclusive (srwlock: PSRWLOCK);
+
+<*EXTERNAL ReleaseSRWLockExclusive:WINAPI*>
+PROCEDURE ReleaseSRWLockExclusive (srwlock: PSRWLOCK);
 
 <*EXTERNAL InitializeCriticalSection:WINAPI*>
 PROCEDURE InitializeCriticalSection (lpCriticalSection: PCRITICAL_SECTION);

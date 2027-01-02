@@ -508,16 +508,17 @@ EXTERN_CONST m3_uint32_t ThreadWin32__INFINITE = (m3_uint32_t)INFINITE;
  */
 
 PCRITICAL_SECTION
-ThreadWin32__NewCriticalSection(void)
+ThreadWin32__NewCriticalSection(void) // temp: actually srwlock
 {
     PCRITICAL_SECTION p = (PCRITICAL_SECTION)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*p));
     if (p)
-        InitializeCriticalSection(p);
+//        InitializeCriticalSection(p);
+        ZeroMemory(p, sizeof(*p));
     return p;
 }
 
 void
-ThreadWin32__DelCriticalSection(
+ThreadWin32__DelCriticalSection( // temp: actually srwlock
     PCRITICAL_SECTION * a
     )
 {
@@ -526,7 +527,7 @@ ThreadWin32__DelCriticalSection(
     b = *a;
     *a = 0;
     if (!b) return;
-    DeleteCriticalSection(b);
+//    DeleteCriticalSection(b);
     HeapFree(GetProcessHeap(), 0, b);
 }
 
