@@ -49,14 +49,9 @@ PROCEDURE GenGlobalMap (s: Scope.T): MSIR.GcMapBytes;
    (RT0.ModuleInfo's gc_map and var_map), as bytes; NIL if none. *)
 
 PROCEDURE Load       (t: T): MSIR.Value;
-PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value;
-(* t's value, and its address.  As master's Load and LoadLValue, each notes
-   t used, declares it and stores a deferred default first.  Unlike master's,
-   LoadLValue gives only a byte address: it returns NIL for a WITH alias of a
-   packed field or element (Expr.BitLoc reaches it), where master's gives a
-   location with a bit position.  container is the heap object a WITH alias
-   over a heap designator keeps, so a store through it dirties the object.
-   Neither adds a read barrier: the expression decides it. *)
+(* t's value.  As master's Load, notes t used, declares it and stores a
+   deferred default first; Value.LoadLValue does so too.  Neither adds a read
+   barrier: the expression decides it. *)
 
 PROCEDURE CGVar (t: T): MSIRBuilder.Var;
 (* MSIR: t's binding (cg_var), made the first time it is asked for in the

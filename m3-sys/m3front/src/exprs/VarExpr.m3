@@ -91,7 +91,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
       (* A traced reference in a global or indirect variable: the read
          barrier, as NamedExpr decides it. *)
       VAR container: MSIR.Value;
-          addr := Variable.LoadLValue (p.v, container);
+          addr := Value.LoadLValue (p.v, container);
       BEGIN
         IF addr # NIL THEN
           RETURN MSIRBuilder.LoadTracedRef (

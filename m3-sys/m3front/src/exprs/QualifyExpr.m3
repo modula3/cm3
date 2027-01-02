@@ -580,35 +580,7 @@ PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
     Resolve (p);
     CASE p.class OF
     | Class.importDecl =>
-        CASE Value.ClassOf (p.rhsValue) OF
-        | Value.Class.Var =>
-          RETURN Variable.LoadLValue (p.rhsValue, container);
-        | Value.Class.Expr =>
-          (* an imported constant: its image, as a named one's *)
-          RETURN Constant.LoadLValue (p.rhsValue);
-        ELSE
-          (* Any other import: fold, then try CompileLV first.  Scalars
-             return NIL (no abandon); fall back to compile+spill in that
-             case. *)
-          VAR folded := Fold (p); BEGIN
-            IF folded = NIL THEN
-              MSIRBuilder.Abandon ("importDecl lvalue: cannot fold constant");
-              RETURN NIL;
-            END;
-            VAR lv := Expr.CompileLValue (folded); BEGIN
-              IF lv # NIL THEN RETURN lv END;
-            END;
-            VAR v := Expr.Compile (folded); BEGIN
-              IF v = NIL THEN RETURN NIL END;
-              VAR blk  := MSIRBuilder.CurrentBlock ();
-                  slot := MSIR.BuildAlloca (blk, "", MSIR.ValueType (v));
-              BEGIN
-                MSIR.BuildStore (blk, v, slot);
-                RETURN slot;
-              END;
-            END;
-          END;
-        END;
+        RETURN Value.LoadLValue (p.rhsValue, container);
     | Class.recField =>
         Field.Split (p.rhsValue, fieldInfo);
         (* Sub-byte field: no byte address; Expr.BitLoc locates it.
@@ -1112,7 +1084,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
           (* A traced reference in an imported variable: the read barrier,
              decided here as master's Prep decides it. *)
           VAR container: MSIR.Value;
-              addr := Variable.LoadLValue (p.rhsValue, container);
+              addr := Value.LoadLValue (p.rhsValue, container);
           BEGIN
             IF addr # NIL THEN
               RETURN MSIRBuilder.LoadTracedRef (
@@ -1126,7 +1098,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
           (* An imported record or array variable holding traced
              references: the block read barrier on its copy (#1388). *)
           VAR container: MSIR.Value;
-              addr := Variable.LoadLValue (p.rhsValue, container);
+              addr := Value.LoadLValue (p.rhsValue, container);
               ty   := MSIRType.Translate (Value.TypeOf (p.rhsValue));
           BEGIN
             IF addr # NIL AND ty # NIL THEN

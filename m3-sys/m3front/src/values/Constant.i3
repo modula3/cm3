@@ -8,7 +8,7 @@
 
 INTERFACE Constant;
 
-IMPORT Expr, Decl, Value, MSIR;
+IMPORT Expr, Decl, Value;
 
 TYPE
   T <: Value.T;
@@ -19,13 +19,5 @@ PROCEDURE Declare (name: TEXT;  value: Expr.T;  reserved: BOOLEAN): T;
 (* Declare in the current scope. *)
 
 PROCEDURE DeclareGlobal (name: TEXT;  valExpr: Expr.T;  reserved := FALSE): T;
-
-PROCEDURE LoadLValue (t: Value.T): MSIR.Value;
-(* The address of the named constant t, where one is needed (to subscript it,
-   or to pass it READONLY): an array constant's image, the constructor's own
-   address, or a temporary holding its value.  Nothing may be stored there.
-   Named as Variable.LoadLValue.  Master has no such procedure: its CompileLV
-   calls Load, which pushes a structured constant's address, while here Load
-   gives the value itself.  t must be a Constant.T. *)
 
 END Constant.

@@ -10,7 +10,7 @@
 MODULE ForStmt;
 
 IMPORT M3ID, Error, Scope, Expr, Stmt, StmtRep;
-IMPORT EnumType, Type, Int, LInt, Variable, Target, TInt, ErrType;
+IMPORT EnumType, Type, Int, LInt, Value, Variable, Target, TInt, ErrType;
 IMPORT IntegerExpr, EnumExpr, Token, Marker, Tracer, Scanner;
 FROM Scanner IMPORT Match, MatchID, GetToken, cur;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
@@ -243,7 +243,7 @@ PROCEDURE Compile (p: P) =
 
     (* the loop variable's slot *)
     Scope.Enter (p.scope);
-    varAddr := Variable.LoadLValue (loopVar, container);
+    varAddr := Value.LoadLValue (loopVar, container);
     IF varAddr = NIL THEN
       MSIRBuilder.Abandon ("FOR variable not mapped in MSIR");
       RETURN;

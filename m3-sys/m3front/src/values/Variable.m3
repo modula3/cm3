@@ -77,6 +77,7 @@ REVEAL
         typeCheck   := Check;
         set_globals := AllocGlobalVarSpace;
         load        := Load;
+        loadLV      := LoadLValue;
         declare     := Declare;
         const_init  := ConstInit;
         need_init   := NeedInit;
@@ -868,12 +869,10 @@ PROCEDURE IsMisalignedAlias (t: T;  tt: Type.T): BOOLEAN =
        AND t.alias_align MOD MIN (info.size, Target.Word.size) # 0;
   END IsMisalignedAlias;
 
-(* EXPORTED *)
+(* Externally dispatched-to (Value.LoadLValue) *)
 PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value =
   VAR addr: MSIR.Value;
   BEGIN
-    container := NIL;
-    t.used := TRUE;
     Value.Declare (t);
     ForceInit (t);
     IF MSIRBuilder.IsBitField (t.cg_var) THEN RETURN NIL END;

@@ -239,7 +239,7 @@ PROCEDURE Compile (p: P) =
 (* Store val in the slot p.var's declaration made; FALSE if it has none. *)
 PROCEDURE StoreValue (p: P;  val: MSIR.Value): BOOLEAN =
   VAR container: MSIR.Value;
-      addr := Variable.LoadLValue (p.var, container);
+      addr := Value.LoadLValue (p.var, container);
   BEGIN
     IF addr = NIL THEN RETURN FALSE END;
     MSIR.BuildStore (MSIRBuilder.CurrentBlock (),

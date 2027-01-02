@@ -44,6 +44,7 @@ REVEAL
     typeCheck   (VAR cs: M3.CheckState);
     set_globals ()                        := NoInit;
     load        (): MSIR.Value            := NoLoader;
+    loadLV      (VAR container: MSIR.Value): MSIR.Value := LoadTemp;
     declare     (): BOOLEAN               := Never;
     const_init  ()                        := NoInit;
     need_init   (): BOOLEAN               := Never;
@@ -74,6 +75,8 @@ PROCEDURE NoType (v: M3.Value): M3.Type;
 (* == ASSERT (FALSE) *)
 
 PROCEDURE NoLoader (v: M3.Value): MSIR.Value;
+PROCEDURE LoadTemp (v: M3.Value;  VAR container: MSIR.Value): MSIR.Value;
+(* loadLV for a value with no address: that of a temporary that holds it. *)
 (* == ASSERT (FALSE) *)
 
 PROCEDURE Never (v: M3.Value): BOOLEAN;

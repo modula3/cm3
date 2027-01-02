@@ -208,7 +208,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
       (* A traced reference in a global or indirect variable: the read
          barrier, decided here as master's Prep decides it. *)
       VAR container: MSIR.Value;
-          addr := Variable.LoadLValue (p.value, container);
+          addr := Value.LoadLValue (p.value, container);
       BEGIN
         IF addr # NIL THEN
           RETURN MSIRBuilder.LoadTracedRef (
@@ -222,7 +222,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
          references: the block read barrier on its copy (#1388), decided
          here as master's Prep decides a load's. *)
       VAR container: MSIR.Value;
-          addr := Variable.LoadLValue (p.value, container);
+          addr := Value.LoadLValue (p.value, container);
           ty   := MSIRType.Translate (Value.TypeOf (p.value));
       BEGIN
         IF addr # NIL AND ty # NIL THEN
@@ -240,15 +240,7 @@ PROCEDURE Compile (p: P): MSIR.Value =
 PROCEDURE CompileLV (p: P;  VAR container: MSIR.Value): MSIR.Value =
   BEGIN
     IF p.value = NIL THEN Resolve (p) END;
-    CASE Value.ClassOf (p.value) OF
-    | Value.Class.Var =>
-        RETURN Variable.LoadLValue (p.value, container);
-    | Value.Class.Expr =>
-        RETURN Constant.LoadLValue (p.value);
-    ELSE (* skip *)
-    END;
-    MSIRBuilder.Abandon ("named lvalue is not a Variable or CONST array");
-    RETURN NIL;
+    RETURN Value.LoadLValue (p.value, container);
   END CompileLV;
 
 (* bitLoc: a bit-field WITH alias's location, bound at WITH entry. *)

@@ -33,6 +33,17 @@ PROCEDURE Load (t: T): MSIR.Value;
 (* generate code to load 't'; MSIR has no evaluation stack, so the value
    is returned *)
 
+PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value;
+(* The address of 't': a variable's, that of a constant's copy in the unit's
+   data, or that of a temporary that holds the value of anything else.  It is
+   a byte address: NIL for a WITH alias of a packed field or element, which
+   Expr.BitLoc reaches.  container is the heap object that a WITH alias over a
+   heap designator keeps, so that a store through it dirties the object, and
+   otherwise NIL.  No read barrier is added: the expression decides it.
+
+   Master has only Variable.LoadLValue, as its Load pushes the address of a
+   structured constant; and that may give a location with a bit position. *)
+
 PROCEDURE Capture (t: T;  ca: M3.CaptureSet;  written: BOOLEAN);
 (* MSIR: note in ca (a CaptureAnalysis.T) what a procedure that names 't'
    from an enclosing procedure captures; written if it assigns 't'. *)

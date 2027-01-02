@@ -29,6 +29,7 @@ REVEAL
       OVERRIDES
         typeCheck   := Check;
         load        := Load;
+        loadLV      := LoadLValue;
         declare     := Declarer;
         need_init   := ValueRep.Never;
         toExpr      := ToExpr;
@@ -246,27 +247,16 @@ PROCEDURE Load (t: T): MSIR.Value =
     RETURN Expr.Compile (t.valExpr);
   END Load;
 
-(* EXPORTED *)
-PROCEDURE LoadLValue (v: Value.T): MSIR.Value =
-  VAR t: T := v;  (* not an EnumElt: none is named unqualified *)
-      lv, val: MSIR.Value;
+(* Externally dispatched-to: the address of t's image; or, for a set or a
+   scalar, or a record without an image, the constructor's own address if it
+   has one, and otherwise that of a temporary. *)
+PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value =
+  VAR lv := UseImage (t);
   BEGIN
-    t.used := TRUE;
-    lv := UseImage (t);
-    IF lv # NIL THEN RETURN lv END;
-    IF MSIRBuilder.IsAbandoned () THEN RETURN NIL END;
-    (* A set or a scalar, or a record without an image: the constructor's own
-       address if it has one, otherwise a temporary that holds the value. *)
+    IF lv # NIL OR MSIRBuilder.IsAbandoned () THEN RETURN lv END;
     lv := Expr.CompileLValue (t.valExpr);
-    IF lv # NIL THEN RETURN lv END;
-    val := Expr.Compile (t.valExpr);
-    IF val = NIL THEN
-      MSIRBuilder.Abandon ("named constant has no address");
-      RETURN NIL;
-    END;
-    lv := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "", MSIR.ValueType (val));
-    MSIR.BuildStore (MSIRBuilder.CurrentBlock (), val, lv);
-    RETURN lv;
+    IF lv # NIL OR MSIRBuilder.IsAbandoned () THEN RETURN lv END;
+    RETURN ValueRep.LoadTemp (t, container);
   END LoadLValue;
 
 (* MSIR: what Declarer emits for a structured constant this unit declares:

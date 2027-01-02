@@ -9,7 +9,7 @@
 MODULE Value EXPORTS Value, ValueRep;
 
 IMPORT M3, M3ID, Type, Expr, Error, M3Buf, Scope, M3FP;
-IMPORT Scanner, Host, ErrType, TypeFP, Procedure, MSIR;
+IMPORT Scanner, Host, ErrType, TypeFP, Procedure, MSIR, MSIRBuilder;
 
 CONST NOT_CHECKED = -1;
 CONST CHECKED     = 0;
@@ -73,6 +73,15 @@ PROCEDURE Load (t: T): MSIR.Value =
     t.used := TRUE;
     RETURN t.load ();
   END Load;
+
+PROCEDURE LoadLValue (t: T;  VAR container: MSIR.Value): MSIR.Value =
+  BEGIN
+    container := NIL;
+    IF (t = NIL) THEN RETURN NIL END;
+    <* ASSERT t.checked *>
+    t.used := TRUE;
+    RETURN t.loadLV (container);
+  END LoadLValue;
 
 PROCEDURE Capture (t: T;  ca: M3.CaptureSet;  written: BOOLEAN) =
   BEGIN
@@ -338,6 +347,16 @@ PROCEDURE NoLoader (<*UNUSED*> t: T): MSIR.Value =
     <* ASSERT FALSE *>
     RETURN NIL; <*NOWARN*>
   END NoLoader;
+
+PROCEDURE LoadTemp (t: T;  <*UNUSED*> VAR container: MSIR.Value): MSIR.Value =
+  VAR val := t.load ();  slot: MSIR.Value;
+  BEGIN
+    IF val = NIL THEN RETURN NIL END;
+    slot := MSIR.BuildAlloca (MSIRBuilder.CurrentBlock (), "",
+                              MSIR.ValueType (val));
+    MSIR.BuildStore (MSIRBuilder.CurrentBlock (), val, slot);
+    RETURN slot;
+  END LoadTemp;
 
 PROCEDURE Never (<*UNUSED*> t: T): BOOLEAN =
   BEGIN

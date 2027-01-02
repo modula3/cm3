@@ -8,7 +8,7 @@
 
 MODULE TypeCaseStmt;
 
-IMPORT M3ID, M3CG, Expr, Stmt, StmtRep, Type, Variable, Scope;
+IMPORT M3ID, M3CG, Expr, Stmt, StmtRep, Type, Value, Variable, Scope;
 IMPORT Error, Token, ObjectAdr, Scanner;
 IMPORT Host, Reff, Tracer;
 IMPORT MSIR, MSIRBuilder, MSIRType, CaptureAnalysis;
@@ -310,7 +310,7 @@ PROCEDURE Compile (p: P) =
 
       (* Bind the narrowed variable if present. *)
       IF c.scope # NIL THEN
-        varAddr := Variable.LoadLValue (c.var, container);
+        varAddr := Value.LoadLValue (c.var, container);
         IF varAddr # NIL THEN
           mt := MSIRType.Translate (c.tags[0]);
           IF mt = NIL THEN mt := MSIR.ValueType (refVal) END;
